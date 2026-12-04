@@ -5,6 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.164.1/build/three.module.js","three/addons/":"https://unpkg.com/three@0.164.1/examples/jsm/"}}</script>
 <style>
 :root{color-scheme:dark;--bg:#14161b;--panel:#1f2229;--line:#363a46;--ink:#f1ece4;--mute:#aaa59c;--gold:#e9c46a}
 *{box-sizing:border-box;min-width:0}
@@ -242,7 +243,7 @@ function hit(f,h){
  if(f.inv>0||f.dead||G.phase!=='fight')return false;
  let dmg=h.dmg;
  if(h.e){const c=clash(h.e,f.els[f.el]);if(c>0)dmg*=1.25;if(c<0)dmg*=.8}
- f.hp=Math.max(0,f.hp-dmg);f.hurt=.18;f.kb=h.dir*(h.kb||160);
+ f.hp=Math.max(0,f.hp-dmg);f.hurt=.18;f.kb=h.dir*(h.kb||160);G.shake=Math.max(G.shake||0,h.k==='a'?.35:.15);
  const A=h.k==='a';
  switch(h.e){
   case'agua':f.kb=h.dir*(A?640:400);f.mp=Math.max(0,f.mp-(A?22:8));break;
@@ -413,8 +414,23 @@ function hud(){for(const f of G.f){const p=$('#p'+f.side);
  [...p.querySelectorAll('.chip')].forEach((s,i)=>s.classList.toggle('on',i===f.el));
  const st=[];if(f.burn>0)st.push('Quemado');if(f.slow>0)st.push('Ralentizado');if(f.frost)st.push(`Escarcha ${f.frost}/3`);if(f.stun>0)st.push('Aturdido');if(f.freeze>0)st.push('Congelado');
  const t=st.join(' · ')||'Vida · maná · estamina';const e=p.querySelector('.stt');if(e.textContent!==t)e.textContent=t}}
+/* ---------- 3D (arena3d.js) con vuelta al 2D si falla ---------- */
+let R3=null;
+window.ARENA={G,EL,W,H,FLOOR,set3D:r=>{R3=r}};
+function drawOverlay(){
+ const c=ctx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);
+ if(G.f.length!==2)return;
+ const k=cv.width/W;c.textAlign='center';
+ const txt=(t,x,y,size,col,lw)=>{c.font=`800 ${size*k}px "Nunito Sans",sans-serif`;c.lineWidth=lw*k;c.strokeStyle='rgba(0,0,0,.6)';c.strokeText(t,x,y);c.fillStyle=col;c.fillText(t,x,y)};
+ for(const p of G.pops){const s=R3.toScreen(p.x,p.y);c.globalAlpha=Math.min(1,p.life*2);txt(p.t,s[0]*cv.width,s[1]*cv.height,18,p.c,4)}c.globalAlpha=1;
+ if(G.mode==='net'){const me=G.f[G.me];if(me){const s=R3.toScreen(me.x,me.y-158);txt('TÚ',s[0]*cv.width,s[1]*cv.height,14,'#e9c46a',3)}}
+ let big='';if(G.phase==='count')big=String(Math.ceil(G.count));else if(G.phase==='fight'&&G.fightT<.7)big='¡Lucha!';else if(G.phase==='ko')big='¡K.O.!';
+ if(big){c.font=`900 ${96*k}px Cinzel,serif`;c.lineWidth=10*k;c.strokeStyle='rgba(20,22,27,.75)';c.strokeText(big,cv.width/2,cv.height*.46);c.fillStyle='#e9c46a';c.fillText(big,cv.width/2,cv.height*.46)}
+}
 let last=performance.now();
-function frame(now){const dt=Math.min(.033,(now-last)/1000);last=now;step(dt);draw();if(G.f.length===2)hud();requestAnimationFrame(frame)}
+function frame(now){const dt=Math.min(.033,(now-last)/1000);last=now;step(dt);
+ if(R3){try{R3.render(dt);drawOverlay()}catch(e){console.error('3D desactivado:',e);R3=null}}else draw();
+ if(G.f.length===2)hud();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 
 /* ---------- entrada ---------- */
@@ -526,4 +542,5 @@ function netOut(){
 }
 }
 </script>
+<script type="module" src="arena3d.js"></script>
 </body></html>
