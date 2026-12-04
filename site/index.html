@@ -83,6 +83,7 @@ kbd{font:700 13px/1 "Nunito Sans",sans-serif;background:#0f1115;border:1px solid
  <h2>Domina tus elementos y derrota a tu rival</h2>
  <p class="note">Combate 1 contra 1. Elige hasta 3 elementos, cambia entre ellos en plena pelea y aprovecha las debilidades del rival.</p>
  <div class="modes">
+  <button data-m="world">Mundo abierto (nuevo)<small>Explora un mundo enorme y practica tu magia elemental.</small></button>
   <button data-m="cpu">Contra la CPU<small>Practica contra un rival controlado por el ordenador.</small></button>
   <button data-m="local">2 jugadores en este dispositivo<small>Un teclado, dos luchadores.</small></button>
   <button data-m="net" id="netBtn" disabled>Online 1 contra 1<small id="netNote">Comprobando la conexión…</small></button>
@@ -185,7 +186,7 @@ let myName='';try{myName=localStorage.getItem('arena-name')||''}catch(e){}
 $('#name').value=myName;
 
 function show(id){for(const s of ['scMenu','scPick','scLobby','scGame'])$('#'+s).classList.toggle('hide',s!==id);$('#toMenu').classList.toggle('hide',id==='scMenu')}
-$('.modes').addEventListener('click',e=>{const b=e.target.closest('button[data-m]');if(!b||b.disabled)return;G.mode=b.dataset.m;pickFor=0;renderPick();show('scPick');G.phase='pick'});
+$('.modes').addEventListener('click',e=>{const b=e.target.closest('button[data-m]');if(!b||b.disabled)return;if(b.dataset.m==='world'){location.href='mundo.html';return}G.mode=b.dataset.m;pickFor=0;renderPick();show('scPick');G.phase='pick'});
 function renderPick(){
  const p=picks[pickFor];
  $('#pickTitle').textContent=G.mode==='local'?`Jugador ${pickFor+1}: elige tus elementos`:'Elige tus elementos';
