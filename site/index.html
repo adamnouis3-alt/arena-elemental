@@ -71,6 +71,7 @@ kbd{font:700 13px/1 "Nunito Sans",sans-serif;background:#0f1115;border:1px solid
 .pad div{display:flex;gap:6px;flex-wrap:wrap}
 .pad button{padding:6px 12px;user-select:none;-webkit-user-select:none;touch-action:none;line-height:1.2}
 .pad small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.pad .fo{display:none}.pad.free .fo{display:inline-block}
 .hint{font-size:13px;color:var(--mute);margin-top:8px}
 .hide{display:none!important}
 @media(max-width:600px){.card{padding:8px 10px}.card h2{font-size:18px;margin:0}.card p{margin:2px 0}.card .row{margin-top:6px;gap:6px}.card button{min-height:36px;padding:4px 10px;font-size:14px}.hud{gap:6px}.pc{padding:6px 8px}.chip{font-size:12px}.pad button{flex:1 1 auto}.pad div{width:100%}}
@@ -105,8 +106,8 @@ kbd{font:700 13px/1 "Nunito Sans",sans-serif;background:#0f1115;border:1px solid
    <ul>
     <li>Jugador 1: <kbd>A</kbd><kbd>D</kbd> moverse, <kbd>W</kbd> saltar, <kbd>F</kbd> golpe, <kbd>G</kbd> elemental, <kbd>H</kbd> avanzado, <kbd>S</kbd> esquivar, <kbd>E</kbd> esquive elemental, <kbd>Q</kbd> cambiar elemento.</li>
     <li>Jugador 2: <kbd>←</kbd><kbd>→</kbd> moverse, <kbd>↑</kbd> saltar, <kbd>J</kbd> golpe, <kbd>K</kbd> elemental, <kbd>L</kbd> avanzado, <kbd>↓</kbd> esquivar, <kbd>O</kbd> esquive elemental, <kbd>U</kbd> cambiar.</li>
-    <li>Contra la CPU y online sirven los dos juegos de teclas, y <kbd>Espacio</kbd> también esquiva.</li>
-    <li>En móvil, usa los botones bajo la arena.</li>
+    <li>Contra la CPU y online te mueves libre por la arena 3D: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas moverse, ratón mirar y apuntar (haz clic en la arena; <kbd>Esc</kbd> lo suelta), <kbd>Espacio</kbd> saltar, <kbd>Mayús</kbd> esquivar, clic izquierdo o <kbd>G</kbd> elemental, clic derecho o <kbd>H</kbd> avanzado, <kbd>F</kbd> golpe, <kbd>E</kbd> esquive elemental, <kbd>Q</kbd> cambiar, <kbd>V</kbd> cámara en 3.ª o 1.ª persona.</li>
+    <li>En móvil, usa los botones bajo la arena y arrastra el dedo sobre la arena para girar la cámara.</li>
    </ul>
   </div>
  </div>
@@ -148,8 +149,8 @@ kbd{font:700 13px/1 "Nunito Sans",sans-serif;background:#0f1115;border:1px solid
    <div class="row"><button class="pri" id="ovA"></button><button id="ovPick">Cambiar elementos</button><button id="ovMenu">Menú</button></div></div></div>
  </div>
  <div class="pad" id="pad">
-  <div><button data-a="l">◀<small>A</small></button><button data-a="j">Saltar<small>W</small></button><button data-a="r">▶<small>D</small></button></div>
-  <div><button data-a="atk">Golpe<small>F</small></button><button data-a="el">Elemental<small>G</small></button><button data-a="adv">Avanzado<small>H</small></button><button data-a="dodge">Esquivar<small>S</small></button><button data-a="edodge">Esquive elem.<small>E</small></button><button data-a="sw">Cambiar<small>Q</small></button></div>
+  <div><button data-a="l">◀<small>A</small></button><button data-a="f" class="fo">▲<small>W</small></button><button data-a="b" class="fo">▼<small>S</small></button><button data-a="r">▶<small>D</small></button><button data-a="j">Saltar<small>W</small></button></div>
+  <div><button data-a="atk">Golpe<small>F</small></button><button data-a="el">Elemental<small>G</small></button><button data-a="adv">Avanzado<small>H</small></button><button data-a="dodge">Esquivar<small>S</small></button><button data-a="edodge">Esquive elem.<small>E</small></button><button data-a="sw">Cambiar<small>Q</small></button><button data-a="cam" class="fo">Cámara<small>V</small></button></div>
  </div>
  <p class="hint" id="hint"></p>
 </section>
@@ -176,7 +177,9 @@ const nm=k=>EL[k].n, clamp=(v,a,b)=>v<a?a:v>b?b:v, num=(v,d=0)=>Number.isFinite(
 $('#tbl').innerHTML='<table><thead><tr><th>Ataca ↓ · recibe →</th>'+KEYS.map(k=>`<th style="color:${EL[k].c}">${EL[k].n}</th>`).join('')+'</tr></thead><tbody>'+
  KEYS.map(a=>`<tr><th style="color:${EL[a].c}">${EL[a].n}</th>`+KEYS.map(b=>{const c=clash(a,b);return `<td class="${c>0?'w':c<0?'l':'t'}">${c>0?'Gana':c<0?'Pierde':'Se anula'}</td>`}).join('')+'</tr>').join('')+'</tbody></table>';
 
-const G={mode:'cpu',phase:'menu',f:[],shots:[],rshots:[],parts:[],pops:[],t:0,count:0,me:0,gone:new Set(),got:[],acts:[],shotId:1,seq:1,wins:[0,0],fightT:0};
+const G={mode:'cpu',phase:'menu',f:[],shots:[],rshots:[],parts:[],pops:[],t:0,count:0,me:0,gone:new Set(),got:[],acts:[],shotId:1,seq:1,wins:[0,0],fightT:0,free:false,cam:'3p',yaw:0,pitch:.25};
+const CX=W/2,RAD=900;
+try{if(localStorage.getItem('arena-cam')==='1p')G.cam='1p'}catch(e){}
 let pickFor=0;const picks=[[],[]];
 let myName='';try{myName=localStorage.getItem('arena-name')||''}catch(e){}
 $('#name').value=myName;
@@ -204,19 +207,37 @@ $('#pickGo').onclick=()=>{
  G.me=0;show('scGame');startRound();
 };
 function cpuEls(){const a=KEYS.slice().sort(()=>Math.random()-.5);return a.slice(0,2)}
-function toMenu(){leaveRoom();G.phase='menu';G.f=[];$('#ov').classList.add('hide');show('scMenu')}
+function toMenu(){unlock();leaveRoom();G.phase='menu';G.f=[];$('#ov').classList.add('hide');show('scMenu')}
 $('#toMenu').onclick=toMenu;$('#ovMenu').onclick=toMenu;
 $('#ovPick').onclick=()=>{$('#ov').classList.add('hide');pickFor=0;G.phase='pick';if(G.mode==='net')myState='pick';renderPick();show('scPick')};
 $('#ovA').onclick=()=>{if(G.mode==='net'){setWait();ovNet();return}startRound()};
 
 /* ---------- luchadores ---------- */
-function mkF(side,name,els,kind){return{side,name,els,kind,el:0,x:side?W-230:230,y:FLOOR,tx:side?W-230:230,ty:FLOOR,vx:0,vy:0,face:side?-1:1,hp:100,mp:100,st:100,
- cd:{a:0,e:0,v:0,d:0,q:0},dodgeT:0,dodgeDir:1,dodgeSp:0,inv:0,kb:0,stun:0,freeze:0,slow:0,frost:0,burn:0,burnD:0,hurt:0,anim:'',animT:0,q:[],mv:{l:0,r:0,j:0},dead:false,trailEl:null,ai:null}}
+function mkF(side,name,els,kind){return{side,name,els,kind,el:0,x:side?W-230:230,y:FLOOR,z:0,tx:side?W-230:230,ty:FLOOR,tz:0,vx:0,vy:0,spd:0,face:side?-1:1,yaw:side?-Math.PI/2:Math.PI/2,hp:100,mp:100,st:100,
+ cd:{a:0,e:0,v:0,d:0,q:0},dodgeT:0,ddx:side?-1:1,ddz:0,dodgeSp:0,inv:0,kb:0,kbz:0,stun:0,freeze:0,slow:0,frost:0,burn:0,burnD:0,hurt:0,anim:'',animT:0,q:[],mv:{l:0,r:0,j:0,f:0,b:0},mx:0,mz:0,dead:false,trailEl:null,ai:null}}
+const PADK={lane:{l:'A',r:'D',j:'W',atk:'F',el:'G',adv:'H',dodge:'S',edodge:'E',sw:'Q'},free:{l:'A',r:'D',f:'W',b:'S',j:'Espacio',atk:'F',el:'G · clic',adv:'H · clic der.',dodge:'Mayús',edodge:'E',sw:'Q',cam:'V'}};
 function startRound(){
  G.f=G.f.map(f=>mkF(f.side,f.name,f.els,f.kind));
  G.shots=[];G.rshots=[];G.parts=[];G.pops=[];G.gone.clear();G.got=[];G.acts=[];
+ G.free=!!R3&&G.mode!=='local';
+ if(G.f[G.me]){G.yaw=G.f[G.me].yaw;G.pitch=G.cam==='1p'?0:.25}
+ $('#pad').classList.toggle('free',G.free);
+ const pk=PADK[G.free?'free':'lane'];for(const b of document.querySelectorAll('#pad button[data-a]')){const s=b.querySelector('small');if(s&&pk[b.dataset.a])s.textContent=pk[b.dataset.a]}
  G.phase='count';G.count=3;G.fightT=0;$('#ov').classList.add('hide');hudInit();
- $('#hint').textContent=G.mode==='local'?'El jugador 1 también puede usar los botones de abajo.':G.mode==='net'?'Online: tú eres el luchador marcado con «TÚ».':'';
+ $('#hint').textContent=G.free?'Haz clic en la arena para mirar y apuntar con el ratón (Esc lo suelta). En móvil, arrastra el dedo sobre la arena. V cambia entre 3.ª y 1.ª persona.':G.mode==='local'?'El jugador 1 también puede usar los botones de abajo.':G.mode==='net'?'Online: tú eres el luchador marcado con «TÚ».':'';
+}
+/* dirección a la que mira un luchador y dirección en la que quiere moverse */
+const fv=f=>G.free?[Math.sin(f.yaw),Math.cos(f.yaw)]:[f.face,0];
+function wish(f){
+ let mx,mz;
+ if(!G.free){mx=f.mv.r-f.mv.l;mz=0}
+ else if(f.kind==='key'){const a=f.yaw,fw=f.mv.f-f.mv.b,st=f.mv.r-f.mv.l;mx=Math.sin(a)*fw-Math.cos(a)*st;mz=Math.cos(a)*fw+Math.sin(a)*st}
+ else{mx=f.mx||0;mz=f.mz||0}
+ const l=Math.hypot(mx,mz);if(l>1){mx/=l;mz/=l}return[mx,mz];
+}
+function bound(f){
+ if(G.free){const dx=f.x-CX,d=Math.hypot(dx,f.z);if(d>RAD){f.x=CX+dx/d*RAD;f.z=f.z/d*RAD}}
+ else{f.x=clamp(f.x,40,W-40);f.z=0}
 }
 function shotSpec(e,adv){
  const s=adv?{sp:500,r:24,dmg:18,cd:2.2,mp:35}:{sp:580,r:12,dmg:8,cd:.55,mp:12};
@@ -224,37 +245,38 @@ function shotSpec(e,adv){
  if(e==='rayo')s.sp*=1.5;
  return s;
 }
-const inRange=(a,v)=>Math.abs(v.x-(a.x+a.face*38))<58&&Math.abs(v.y-a.y)<80;
+const inRange=(a,v,dx,dz)=>Math.hypot(v.x-(a.x+dx*38),(v.z||0)-((a.z||0)+dz*38))<58&&Math.abs(v.y-a.y)<80;
 function act(f,a,foe){
- if(a==='sw'){if(f.els.length>1&&!f.dead&&f.freeze<=0){f.el=(f.el+1)%f.els.length;pop(f.x,f.y-120,EL[f.els[f.el]].n,EL[f.els[f.el]].c)}return}
+ if(a==='sw'){if(f.els.length>1&&!f.dead&&f.freeze<=0){f.el=(f.el+1)%f.els.length;pop(f.x,f.y-120,EL[f.els[f.el]].n,EL[f.els[f.el]].c,f.z)}return}
  if(f.stun>0||f.freeze>0||f.dead||f.dodgeT>0)return;
- const ae=f.els[f.el],cm=ae==='rayo'?.7:1,air=ae==='aire';
+ const ae=f.els[f.el],cm=ae==='rayo'?.7:1,air=ae==='aire',[dx,dz]=fv(f);
  if(a==='atk'){if(f.cd.a>0||f.st<8)return;f.st-=8;f.cd.a=.38*cm;f.anim='atk';f.animT=.18;
-  if(foe.kind==='net'){G.acts.push([G.seq++,Math.round(f.x),Math.round(f.y),f.face]);G.acts=G.acts.slice(-3)}
-  else if(inRange(f,foe))hit(foe,{k:'m',dmg:6,dir:f.face,kb:200});
+  if(foe.kind==='net'){G.acts.push([G.seq++,Math.round(f.x),Math.round(f.y),Math.round(dx*100)/100,Math.round(dz*100)/100,Math.round(f.z)]);G.acts=G.acts.slice(-3)}
+  else if(inRange(f,foe,dx,dz))hit(foe,{k:'m',dmg:6,dx,dz,kb:200});
  }else if(a==='el'||a==='adv'){const A=a==='adv',s=shotSpec(ae,A),key=A?'v':'e';if(f.cd[key]>0||f.mp<s.mp)return;
   f.mp-=s.mp;f.cd[key]=s.cd*cm;f.anim='cast';f.animT=.25;
-  G.shots.push({id:G.shotId++,own:f.side,e:ae,k:A?'a':'n',x:f.x+f.face*40,y:f.y-58,vx:s.sp*f.face,r:s.r,dmg:s.dmg,t:0,gid:'l'+G.shotId});
+  G.shots.push({id:G.shotId++,own:f.side,e:ae,k:A?'a':'n',x:f.x+dx*40,y:f.y-58,z:f.z+dz*40,vx:s.sp*dx,vz:s.sp*dz,r:s.r,dmg:s.dmg,t:0,gid:'l'+G.shotId});
  }else if(a==='dodge'){const c=air?14:24;if(f.cd.d>0||f.st<c)return;f.st-=c;f.cd.d=air?.35:.7;dash(f,.26,640)}
  else if(a==='edodge'){if(f.cd.q>0||f.mp<15||f.st<8)return;f.mp-=15;f.st-=8;f.cd.q=air?.6:1.3;dash(f,.24,ae==='rayo'?1150:900);f.trailEl=ae;if(air)f.st=Math.min(100,f.st+10)}
 }
-function dash(f,t,sp){const m=f.mv.r-f.mv.l;f.dodgeDir=m||f.face;f.dodgeT=t;f.dodgeSp=sp;f.inv=t+.06;f.vy=Math.min(f.vy,0)}
+function dash(f,t,sp){let [mx,mz]=wish(f);const l=Math.hypot(mx,mz);if(l<.1)[mx,mz]=fv(f);else{mx/=l;mz/=l}f.ddx=mx;f.ddz=mz;f.dodgeT=t;f.dodgeSp=sp;f.inv=t+.06;f.vy=Math.min(f.vy,0)}
 function hit(f,h){
  if(f.inv>0||f.dead||G.phase!=='fight')return false;
  let dmg=h.dmg;
  if(h.e){const c=clash(h.e,f.els[f.el]);if(c>0)dmg*=1.25;if(c<0)dmg*=.8}
- f.hp=Math.max(0,f.hp-dmg);f.hurt=.18;f.kb=h.dir*(h.kb||160);G.shake=Math.max(G.shake||0,h.k==='a'?.35:.15);
+ const push=v=>{f.kb=h.dx*v;f.kbz=h.dz*v};
+ f.hp=Math.max(0,f.hp-dmg);f.hurt=.18;push(h.kb||160);G.shake=Math.max(G.shake||0,h.k==='a'?.35:.15);
  const A=h.k==='a';
  switch(h.e){
-  case'agua':f.kb=h.dir*(A?640:400);f.mp=Math.max(0,f.mp-(A?22:8));break;
+  case'agua':push(A?640:400);f.mp=Math.max(0,f.mp-(A?22:8));break;
   case'fuego':f.burn=A?4.5:3;f.burnD=A?4:2.5;break;
-  case'tierra':f.stun=Math.max(f.stun,A?1.1:.5);f.kb=h.dir*150;break;
-  case'aire':f.kb=h.dir*(A?1050:650);f.vy=Math.min(f.vy,A?-560:-280);break;
-  case'rayo':f.kb=h.dir*220;if(A)f.stun=Math.max(f.stun,.3);break;
-  case'hielo':f.slow=2.6;f.frost+=A?2:1;if(f.frost>=3){f.frost=0;f.freeze=1.1;pop(f.x,f.y-125,'¡Congelado!','#8ee8ff')}break;
+  case'tierra':f.stun=Math.max(f.stun,A?1.1:.5);push(150);break;
+  case'aire':push(A?1050:650);f.vy=Math.min(f.vy,A?-560:-280);break;
+  case'rayo':push(220);if(A)f.stun=Math.max(f.stun,.3);break;
+  case'hielo':f.slow=2.6;f.frost+=A?2:1;if(f.frost>=3){f.frost=0;f.freeze=1.1;pop(f.x,f.y-125,'¡Congelado!','#8ee8ff',f.z)}break;
  }
- burst(f.x,f.y-55,h.e?EL[h.e].c:'#fff',A?22:10,A?320:200);
- pop(f.x+(Math.random()*20-10),f.y-105,'-'+Math.round(dmg),'#ffd2c8');
+ burst(f.x,f.y-55,h.e?EL[h.e].c:'#fff',A?22:10,A?320:200,f.z);
+ pop(f.x+(Math.random()*20-10),f.y-105,'-'+Math.round(dmg),'#ffd2c8',f.z);
  if(f.hp<=0)f.dead=true;
  return true;
 }
@@ -263,32 +285,39 @@ function upd(f,dt,foe){
  for(const k of ['inv','stun','freeze','slow','hurt','animT','dodgeT'])f[k]=Math.max(0,f[k]-dt);
  if(f.dodgeT<=0)f.trailEl=null;
  if(f.slow<=0)f.frost=0;
- if(f.burn>0){f.burn-=dt;f.hp=Math.max(0,f.hp-f.burnD*dt);if(f.hp<=0)f.dead=true;if(Math.random()<dt*14)G.parts.push({x:f.x+Math.random()*30-15,y:f.y-30-Math.random()*50,vx:0,vy:-60,life:.5,max:.5,c:'#ff8a2b',r:4})}
+ if(f.burn>0){f.burn-=dt;f.hp=Math.max(0,f.hp-f.burnD*dt);if(f.hp<=0)f.dead=true;if(Math.random()<dt*14)G.parts.push({x:f.x+Math.random()*30-15,y:f.y-30-Math.random()*50,z:f.z+Math.random()*30-15,vx:0,vy:-60,life:.5,max:.5,c:'#ff8a2b',r:4})}
  const ae=f.els[f.el],busy=f.stun>0||f.freeze>0||f.dead;
  f.mp=Math.min(100,f.mp+9*dt);if(f.dodgeT<=0)f.st=Math.min(100,f.st+24*dt);
- let vx=0;
- if(f.dodgeT>0){vx=f.dodgeDir*f.dodgeSp;if(f.trailEl&&Math.random()<.8)G.parts.push({x:f.x,y:f.y-20-Math.random()*60,vx:-f.dodgeDir*60,vy:0,life:.35,max:.35,c:EL[f.trailEl].c,r:6})}
- else if(!busy){vx=(f.mv.r-f.mv.l)*250*(ae==='rayo'?1.3:1)*(f.slow>0?.55:1);if(f.mv.j&&f.y>=FLOOR)f.vy=-720*(f.slow>0?.82:1)}
- f.vx=vx;f.x+=(vx+f.kb)*dt;f.kb*=Math.exp(-7*dt);if(Math.abs(f.kb)<5)f.kb=0;
+ let vx=0,vz=0;
+ if(f.dodgeT>0){vx=f.ddx*f.dodgeSp;vz=f.ddz*f.dodgeSp;if(f.trailEl&&Math.random()<.8)G.parts.push({x:f.x,y:f.y-20-Math.random()*60,z:f.z,vx:-f.ddx*60,vz:-f.ddz*60,vy:0,life:.35,max:.35,c:EL[f.trailEl].c,r:6})}
+ else if(!busy){const sp=250*(ae==='rayo'?1.3:1)*(f.slow>0?.55:1),[mx,mz]=wish(f);vx=mx*sp;vz=mz*sp;if(f.mv.j&&f.y>=FLOOR)f.vy=-720*(f.slow>0?.82:1)}
+ f.vx=vx;f.spd=Math.hypot(vx,vz);f.x+=(vx+f.kb)*dt;f.z+=(vz+f.kbz)*dt;const kd=Math.exp(-7*dt);f.kb*=kd;f.kbz*=kd;if(Math.hypot(f.kb,f.kbz)<5)f.kb=f.kbz=0;
  f.vy+=1900*dt;f.y+=f.vy*dt;if(f.y>=FLOOR){f.y=FLOOR;f.vy=0}
- f.x=clamp(f.x,40,W-40);f.face=foe.x>=f.x?1:-1;
+ bound(f);
+ if(!G.free){f.face=foe.x>=f.x?1:-1;f.yaw=f.face*Math.PI/2}
+ else{if(f.kind==='cpu'&&!busy)f.yaw=Math.atan2(foe.x-f.x,foe.z-f.z);f.face=Math.sin(f.yaw)>=0?1:-1}
  const a=f.q.shift();if(a)act(f,a,foe);
 }
 function ai(f,foe,dt){
- const A=f.ai||(f.ai={t:.8,mt:0,want:300,seen:new Set()});
+ const A=f.ai||(f.ai={t:.8,mt:0,want:300,side:0,seen:new Set()});
  A.t-=dt;A.mt-=dt;
- if(A.mt<=0){A.mt=.8+Math.random()*1.3;A.want=Math.random()<.3?60:220+Math.random()*220}
- const dx=foe.x-f.x,d=Math.abs(dx),dir=dx>=0?1:-1;
+ if(A.mt<=0){A.mt=.8+Math.random()*1.3;A.want=Math.random()<.3?60:220+Math.random()*220;A.side=G.free?[-1,0,1][Math.random()*3|0]:0}
+ const dx=foe.x-f.x,dz=foe.z-f.z,d=Math.hypot(dx,dz)||1,ux=dx/d,uz=dz/d;
  f.mv.l=f.mv.r=f.mv.j=0;
- if(d>A.want+30)dir>0?f.mv.r=1:f.mv.l=1;else if(d<A.want-30)dir>0?f.mv.l=1:f.mv.r=1;
- for(const s of G.shots){if(s.own===f.side||A.seen.has(s.id))continue;const dist=Math.abs(s.x-f.x);
-  if(Math.sign(s.vx)===Math.sign(f.x-s.x)&&dist<180&&Math.abs(s.y-(f.y-50))<60){A.seen.add(s.id);const r=Math.random();
+ let mx=0,mz=0;if(d>A.want+30){mx=ux;mz=uz}else if(d<A.want-30){mx=-ux;mz=-uz}
+ mx+=-uz*A.side*.8;mz+=ux*A.side*.8;
+ if(!G.free){if(mx>.1)f.mv.r=1;else if(mx<-.1)f.mv.l=1}
+ f.mx=mx;f.mz=mz;
+ for(const s of G.shots){if(s.own===f.side||A.seen.has(s.id))continue;
+  const rx=f.x-s.x,rz=f.z-(s.z||0),sv=Math.hypot(s.vx,s.vz||0)||1,along=(rx*s.vx+rz*(s.vz||0))/sv,side=Math.abs(rx*(s.vz||0)-rz*s.vx)/sv;
+  if(along>0&&along<180&&side<40+s.r&&Math.abs(s.y-(f.y-50))<60){A.seen.add(s.id);const r=Math.random();
+   if(G.free){const sg=Math.random()<.5?1:-1;f.mx=-(s.vz||0)/sv*sg;f.mz=s.vx/sv*sg}
    if(r<.3)f.mv.j=1;else if(r<.55)f.q.push('dodge');else if(r<.7&&f.mp>=15)f.q.push('edodge');else if(r<.85&&f.mp>=12)f.q.push('el')}}
  if(f.els.length>1&&Math.random()<dt*.7&&clash(f.els[f.el],foe.els[foe.el])<0)f.q.push('sw');
  if(A.t<=0){A.t=.45+Math.random()*.6;if(d<90)f.q.push('atk');else if(f.mp>=40&&Math.random()<.3)f.q.push('adv');else if(f.mp>=12&&Math.random()<.7)f.q.push('el')}
 }
-function burst(x,y,c,n,sp){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=sp*(.3+Math.random()*.7);G.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.5,max:.5,c,r:3+Math.random()*4})}}
-function pop(x,y,t,c){G.pops.push({x,y,t,c,life:1})}
+function burst(x,y,c,n,sp,z=0){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=sp*(.3+Math.random()*.7);G.parts.push({x,y,z,vx:Math.cos(a)*v,vy:Math.sin(a)*v,vz:(Math.random()-.5)*v,life:.5,max:.5,c,r:3+Math.random()*4})}}
+function pop(x,y,t,c,z=0){G.pops.push({x,y,z,t,c,life:1})}
 
 /* ---------- bucle ---------- */
 function step(dt){
@@ -298,11 +327,11 @@ function step(dt){
  if(G.phase==='ko')dt*=.35;
  if((G.phase==='fight'||G.phase==='ko')&&G.f.length===2){
   G.fightT+=real;
-  for(const f of G.f){const foe=G.f[1-f.side];if(f.kind==='cpu')ai(f,foe,dt);if(f.kind==='net'){f.x+=(f.tx-f.x)*Math.min(1,dt*16);f.y+=(f.ty-f.y)*Math.min(1,dt*16);f.vx=(f.tx-f.x)*8;for(const k of ['hurt','animT'])f[k]=Math.max(0,f[k]-dt)}else upd(f,dt,foe)}
+  for(const f of G.f){const foe=G.f[1-f.side];if(G.free&&f.side===G.me&&f.kind==='key')f.yaw=G.yaw;if(f.kind==='cpu')ai(f,foe,dt);if(f.kind==='net'){const k=Math.min(1,dt*16);f.vx=(f.tx-f.x)*8;f.spd=Math.hypot(f.tx-f.x,f.tz-f.z)*8;f.x+=(f.tx-f.x)*k;f.y+=(f.ty-f.y)*k;f.z+=(f.tz-f.z)*k;for(const k2 of ['hurt','animT'])f[k2]=Math.max(0,f[k2]-dt)}else upd(f,dt,foe)}
   sep();
   shotsStep(dt);
  }
- for(const p of G.parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}G.parts=G.parts.filter(p=>p.life>0);
+ for(const p of G.parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z=(p.z||0)+(p.vz||0)*dt;p.life-=dt}G.parts=G.parts.filter(p=>p.life>0);
  for(const p of G.pops){p.y-=40*dt;p.life-=dt}G.pops=G.pops.filter(p=>p.life>0);
  if(G.phase==='fight'){const d=G.f.filter(f=>f.dead);if(d.length){G.phase='ko';G.koT=1.3;G.winner=d.length===2?-1:1-d[0].side}}
  else if(G.phase==='ko'){G.koT-=real;if(G.koT<=0)endRound()}
@@ -310,27 +339,30 @@ function step(dt){
 }
 function sep(){
  const [a,b]=G.f;if(a.dead||b.dead||a.dodgeT>0||b.dodgeT>0||Math.abs(a.y-b.y)>=70)return;
- const d=b.x-a.x,gap=44-Math.abs(d);if(gap<=0)return;const s=d>0?1:d<0?-1:1;
- if(G.mode==='net'){const me=G.f[G.me];me.x=clamp(me.x+(me===a?-s:s)*gap,40,W-40)}
- else{a.x=clamp(a.x-s*gap/2,40,W-40);b.x=clamp(b.x+s*gap/2,40,W-40)}
+ const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz),gap=44-d;if(gap<=0)return;const ux=d>.01?dx/d:1,uz=d>.01?dz/d:0;
+ if(G.mode==='net'){const me=G.f[G.me],s=me===a?-1:1;me.x+=s*ux*gap;me.z+=s*uz*gap;bound(me)}
+ else{a.x-=ux*gap/2;a.z-=uz*gap/2;b.x+=ux*gap/2;b.z+=uz*gap/2;bound(a);bound(b)}
 }
 function kill(s){if(s.remote)G.gone.add(s.gid);else s.dead=true}
+const outside=s=>G.free?Math.hypot(s.x-CX,s.z)>RAD+500||s.t>3:s.x<-80||s.x>W+80;
 function shotsStep(dt){
- for(const s of G.shots){s.x+=s.vx*dt;s.t+=dt;if(s.x<-80||s.x>W+80)s.dead=true;if(Math.random()<.5)G.parts.push({x:s.x,y:s.y+(Math.random()-.5)*s.r,vx:-s.vx*.1,vy:(Math.random()-.5)*30,life:.3,max:.3,c:EL[s.e].c,r:s.r*.3})}
- for(const s of G.rshots)s.x+=s.vx*dt;
+ for(const s of G.shots){s.x+=s.vx*dt;s.z+=s.vz*dt;s.t+=dt;if(outside(s))s.dead=true;if(Math.random()<.5)G.parts.push({x:s.x,y:s.y+(Math.random()-.5)*s.r,z:s.z+(Math.random()-.5)*s.r,vx:-s.vx*.1,vz:-s.vz*.1,vy:(Math.random()-.5)*30,life:.3,max:.3,c:EL[s.e].c,r:s.r*.3})}
+ for(const s of G.rshots){s.x+=s.vx*dt;s.z+=s.vz*dt}
  const all=G.shots.concat(G.rshots).filter(s=>!s.dead&&!G.gone.has(s.gid));
  for(const a of all)for(const b of all){
   if(a.own!==0||b.own!==1||a.dead||b.dead||G.gone.has(a.gid)||G.gone.has(b.gid))continue;
-  if(Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r){const c=clash(a.e,b.e);if(c>=0)kill(b);if(c<=0)kill(a);
-   burst((a.x+b.x)/2,(a.y+b.y)/2,EL[c>0?a.e:b.e].c,16,260);if(c===0)burst((a.x+b.x)/2,(a.y+b.y)/2,'#ffffff',8,160);
-   pop((a.x+b.x)/2,a.y-30,c===0?'¡Se anulan!':`¡${EL[c>0?a.e:b.e].n} gana!`,'#fff')}
+  if(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<a.r+b.r){const c=clash(a.e,b.e);if(c>=0)kill(b);if(c<=0)kill(a);
+   const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,mz=(a.z+b.z)/2;
+   burst(mx,my,EL[c>0?a.e:b.e].c,16,260,mz);if(c===0)burst(mx,my,'#ffffff',8,160,mz);
+   pop(mx,a.y-30,c===0?'¡Se anulan!':`¡${EL[c>0?a.e:b.e].n} gana!`,'#fff',mz)}
  }
  for(const s of all){if(s.dead||G.gone.has(s.gid))continue;const v=G.f[1-s.own];if(v.kind==='net')continue;
-  if(Math.abs(s.x-v.x)<20+s.r&&s.y+s.r>v.y-92&&s.y-s.r<v.y){if(hit(v,{e:s.e,k:s.k,dmg:s.dmg,dir:Math.sign(s.vx)||1})){kill(s);if(s.remote){G.got.push(s.id);G.got=G.got.slice(-12)}}}}
+  if(Math.hypot(s.x-v.x,s.z-v.z)<20+s.r&&s.y+s.r>v.y-92&&s.y-s.r<v.y){const sv=Math.hypot(s.vx,s.vz)||1;
+   if(hit(v,{e:s.e,k:s.k,dmg:s.dmg,dx:s.vx/sv,dz:s.vz/sv})){kill(s);if(s.remote){G.got.push(s.id);G.got=G.got.slice(-12)}}}}
  G.shots=G.shots.filter(s=>!s.dead);
 }
 function endRound(){
- G.phase='over';G.shots=[];G.rshots=[];if(G.winner>=0)G.wins[G.winner]++;
+ unlock();G.phase='over';G.shots=[];G.rshots=[];if(G.winner>=0)G.wins[G.winner]++;
  const w=G.winner<0?null:G.f[G.winner];
  $('#ovT').textContent=!w?'Empate':G.mode==='net'?(G.winner===G.me?'¡Has ganado!':`Gana ${w.name}`):G.mode==='cpu'?(G.winner===0?'¡Has ganado!':'Gana la CPU'):`Gana ${w.name}`;
  $('#ovS').textContent=`Marcador ${G.wins[0]} – ${G.wins[1]}`;
@@ -416,14 +448,23 @@ function hud(){for(const f of G.f){const p=$('#p'+f.side);
  const t=st.join(' · ')||'Vida · maná · estamina';const e=p.querySelector('.stt');if(e.textContent!==t)e.textContent=t}}
 /* ---------- 3D (arena3d.js) con vuelta al 2D si falla ---------- */
 let R3=null;
-window.ARENA={G,EL,W,H,FLOOR,set3D:r=>{R3=r}};
+window.ARENA={G,EL,W,H,FLOOR,RAD,set3D:r=>{R3=r}};
 function drawOverlay(){
  const c=ctx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);
  if(G.f.length!==2)return;
  const k=cv.width/W;c.textAlign='center';
  const txt=(t,x,y,size,col,lw)=>{c.font=`800 ${size*k}px "Nunito Sans",sans-serif`;c.lineWidth=lw*k;c.strokeStyle='rgba(0,0,0,.6)';c.strokeText(t,x,y);c.fillStyle=col;c.fillText(t,x,y)};
- for(const p of G.pops){const s=R3.toScreen(p.x,p.y);c.globalAlpha=Math.min(1,p.life*2);txt(p.t,s[0]*cv.width,s[1]*cv.height,18,p.c,4)}c.globalAlpha=1;
- if(G.mode==='net'){const me=G.f[G.me];if(me){const s=R3.toScreen(me.x,me.y-158);txt('TÚ',s[0]*cv.width,s[1]*cv.height,14,'#e9c46a',3)}}
+ for(const p of G.pops){const s=R3.toScreen(p.x,p.y,p.z);if(!s)continue;c.globalAlpha=Math.min(1,p.life*2);txt(p.t,s[0]*cv.width,s[1]*cv.height,18,p.c,4)}c.globalAlpha=1;
+ const me=G.f[G.me];
+ if(G.mode==='net'&&!G.free&&me){const s=R3.toScreen(me.x,me.y-158,me.z);if(s)txt('TÚ',s[0]*cv.width,s[1]*cv.height,14,'#e9c46a',3)}
+ if(G.free&&me&&!me.dead&&['count','fight'].includes(G.phase)){
+  const [dx,dz]=fv(me),s=R3.toScreen(me.x+dx*700,me.y-58,me.z+dz*700);
+  if(s){const x=s[0]*cv.width,y=s[1]*cv.height,r=9*k;c.lineWidth=2.5*k;c.strokeStyle='rgba(0,0,0,.55)';c.beginPath();c.arc(x,y,r+1.5*k,0,7);c.stroke();c.strokeStyle='#fff';c.beginPath();c.arc(x,y,r,0,7);c.stroke();c.fillStyle='#fff';c.beginPath();c.arc(x,y,2*k,0,7);c.fill()}
+  const foe=G.f[1-G.me];if(foe){const s2=R3.toScreen(foe.x,foe.y-150,foe.z);
+   if(s2&&s2[0]>0&&s2[0]<1&&s2[1]>0&&s2[1]<1){c.fillStyle='#ff7a6b';const x=s2[0]*cv.width,y=s2[1]*cv.height;c.beginPath();c.moveTo(x-7*k,y-10*k);c.lineTo(x+7*k,y-10*k);c.lineTo(x,y);c.fill()}
+   else{const a=Math.atan2(foe.x-me.x,foe.z-me.z)-G.yaw,sx=-Math.sin(a),sy=-Math.cos(a),R=Math.min(cv.width,cv.height)*.42,x=cv.width/2+sx*R,y=cv.height/2+sy*R;
+    c.save();c.translate(x,y);c.rotate(Math.atan2(sy,sx));c.fillStyle='#ff7a6b';c.beginPath();c.moveTo(16*k,0);c.lineTo(-8*k,-11*k);c.lineTo(-8*k,11*k);c.fill();c.restore()}}
+ }
  let big='';if(G.phase==='count')big=String(Math.ceil(G.count));else if(G.phase==='fight'&&G.fightT<.7)big='¡Lucha!';else if(G.phase==='ko')big='¡K.O.!';
  if(big){c.font=`900 ${96*k}px Cinzel,serif`;c.lineWidth=10*k;c.strokeStyle='rgba(20,22,27,.75)';c.strokeText(big,cv.width/2,cv.height*.46);c.fillStyle='#e9c46a';c.fillText(big,cv.width/2,cv.height*.46)}
 }
@@ -436,15 +477,37 @@ requestAnimationFrame(frame);
 /* ---------- entrada ---------- */
 const K1={KeyA:'l',KeyD:'r',KeyW:'j',KeyF:'atk',KeyG:'el',KeyH:'adv',KeyS:'dodge',KeyE:'edodge',KeyQ:'sw'};
 const K2={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'j',KeyJ:'atk',KeyK:'el',KeyL:'adv',ArrowDown:'dodge',KeyO:'edodge',KeyU:'sw'};
-const MOVE=new Set(['l','r','j']);
+const KF={KeyW:'f',KeyS:'b',KeyA:'l',KeyD:'r',ArrowUp:'f',ArrowDown:'b',ArrowLeft:'l',ArrowRight:'r',Space:'j',ShiftLeft:'dodge',ShiftRight:'dodge',KeyC:'dodge',KeyF:'atk',KeyJ:'atk',KeyG:'el',KeyK:'el',KeyH:'adv',KeyL:'adv',KeyE:'edodge',KeyO:'edodge',KeyQ:'sw',KeyU:'sw'};
+const MOVE=new Set(['l','r','j','f','b']);
 function route(code){const loc=G.mode==='local';let a,f;
- if(K1[code]){a=K1[code];f=G.f[loc?0:G.me]}else if(K2[code]){a=K2[code];f=G.f[loc?1:G.me]}else if(code==='Space'&&!loc){a='dodge';f=G.f[G.me]}
+ if(G.free){if(KF[code]){a=KF[code];f=G.f[G.me]}}
+ else if(K1[code]){a=K1[code];f=G.f[loc?0:G.me]}else if(K2[code]){a=K2[code];f=G.f[loc?1:G.me]}else if(code==='Space'&&!loc){a='dodge';f=G.f[G.me]}
  return f&&f.kind==='key'?[f,a]:null}
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||$('#scGame').classList.contains('hide'))return;const r=route(e.code);if(!r){if(e.code==='Space'&&e.target.tagName!=='BUTTON')e.preventDefault();return}e.preventDefault();const [f,a]=r;
+function toggleCam(){G.cam=G.cam==='3p'?'1p':'3p';G.pitch=clamp(G.pitch,-.6,.9);try{localStorage.setItem('arena-cam',G.cam)}catch(e){}}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||$('#scGame').classList.contains('hide'))return;
+ if(e.code==='KeyV'&&G.free){if(!e.repeat)toggleCam();return}
+ const r=route(e.code);if(!r){if(e.code==='Space'&&e.target.tagName!=='BUTTON')e.preventDefault();return}e.preventDefault();const [f,a]=r;
  if(MOVE.has(a))f.mv[a]=1;else if(!e.repeat){f.q.push(a);if(f.q.length>2)f.q.shift()}});
 addEventListener('keyup',e=>{const r=route(e.code);if(r&&MOVE.has(r[1]))r[0].mv[r[1]]=0});
-addEventListener('blur',()=>{for(const f of G.f)f.mv={l:0,r:0,j:0}});
-$('#pad').addEventListener('pointerdown',e=>{const b=e.target.closest('button[data-a]');if(!b)return;e.preventDefault();const f=G.f[G.me];if(!f||f.kind!=='key')return;const a=b.dataset.a;
+addEventListener('blur',()=>{for(const f of G.f)if(f)f.mv={l:0,r:0,j:0,f:0,b:0}});
+/* cámara con ratón (bloqueo del puntero) o arrastrando el dedo */
+const locked=()=>document.pointerLockElement===cv;
+function unlock(){try{if(locked())document.exitPointerLock()}catch(e){}}
+function look(dx,dy,s){G.yaw-=dx*s;G.pitch=clamp(G.pitch+dy*s*.85,-.6,.9)}
+const liveCam=()=>G.free&&['count','fight','ko'].includes(G.phase);
+let drag=null;
+cv.addEventListener('contextmenu',e=>{if(G.free)e.preventDefault()});
+cv.addEventListener('pointerdown',e=>{if(!liveCam())return;
+ if(e.pointerType==='mouse'){
+  if(locked()){const f=G.f[G.me];if(f&&f.kind==='key'&&(e.button===0||e.button===2)){f.q.push(e.button===2?'adv':'el');if(f.q.length>2)f.q.shift()}e.preventDefault();return}
+  try{const p=cv.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(x){}
+ }
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch(x){}});
+cv.addEventListener('pointermove',e=>{if(locked()||!drag||drag.id!==e.pointerId)return;look(e.clientX-drag.x,e.clientY-drag.y,.006);drag.x=e.clientX;drag.y=e.clientY});
+const endDrag=e=>{if(drag&&drag.id===e.pointerId)drag=null};
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+document.addEventListener('mousemove',e=>{if(locked()&&liveCam())look(e.movementX,e.movementY,.0024)});
+$('#pad').addEventListener('pointerdown',e=>{const b=e.target.closest('button[data-a]');if(!b)return;e.preventDefault();const a=b.dataset.a;if(a==='cam'){toggleCam();return}const f=G.f[G.me];if(!f||f.kind!=='key')return;
  if(MOVE.has(a)){f.mv[a]=1;try{b.setPointerCapture(e.pointerId)}catch(x){}const up=()=>{const g=G.f[G.me];if(g)g.mv[a]=0;b.removeEventListener('pointerup',up);b.removeEventListener('pointercancel',up)};b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up)}
  else{f.q.push(a);if(f.q.length>2)f.q.shift()}});
 
@@ -520,24 +583,28 @@ function netIn(){
  if(!o){G.phase='lobby';G.f=[];myState='wait';show('scLobby');$('#lbMsg').textContent='Tu rival se ha desconectado.';lobbyRender();return}
  const f=G.f[1-G.me],me=G.f[G.me],s=op.s;
  if(Array.isArray(s)&&op.st==='fight'){
-  f.tx=clamp(num(s[0],f.tx),0,W);f.ty=clamp(num(s[1],FLOOR),0,FLOOR);f.face=s[2]<0?-1:1;const hp=clamp(num(s[3]),0,100);if(hp<f.hp-.5)f.hurt=.18;f.hp=hp;
+  f.tx=G.free?clamp(num(s[0],f.tx),CX-RAD,CX+RAD):clamp(num(s[0],f.tx),0,W);f.ty=clamp(num(s[1],FLOOR),0,FLOOR);f.face=s[2]<0?-1:1;const hp=clamp(num(s[3]),0,100);if(hp<f.hp-.5)f.hurt=.18;f.hp=hp;
   f.mp=clamp(num(s[4]),0,100);f.st=clamp(num(s[5]),0,100);f.el=clamp(num(s[6])|0,0,f.els.length-1);
   if(s[7]==='atk'||s[7]==='cast'){if(f.anim!==s[7]||f.animT<=0){f.anim=s[7];f.animT=.2}}
   f.dodgeT=s[8]?.1:0;f.stun=num(s[9]);f.freeze=num(s[10]);f.slow=num(s[11]);f.burn=num(s[12]);f.frost=clamp(num(s[13])|0,0,3);
   if(G.phase==='fight'&&s[14])f.dead=true;
+  f.tz=G.free?clamp(num(s[15]),-RAD,RAD):0;f.yaw=G.free?num(s[16],f.yaw):f.face*Math.PI/2;
  }
  const lag=Math.min(.15,Math.max(0,(Date.now()-o.updatedAt)/1000));
- G.rshots=(G.phase==='fight'&&op.st==='fight'&&Array.isArray(op.sh)?op.sh:[]).filter(a=>Array.isArray(a)&&EL[a[2]]).slice(0,12).map(a=>({id:num(a[0]),k:a[1]==='a'?'a':'n',e:a[2],x:num(a[3])+num(a[5])*lag,y:num(a[4]),vx:clamp(num(a[5]),-1300,1300),r:clamp(num(a[6],12),4,32),dmg:clamp(num(a[7],8),0,30),own:1-G.me,remote:true,gid:'r'+num(a[0])}));
- for(const a of Array.isArray(op.ac)?op.ac:[]){if(!Array.isArray(a)||num(a[0])<=lastAct)continue;lastAct=num(a[0]);const att={x:num(a[1]),y:num(a[2]),face:a[3]<0?-1:1};if(inRange(att,me))hit(me,{k:'m',dmg:6,dir:att.face,kb:200})}
- const got=new Set(Array.isArray(op.got)?op.got:[]);for(const sh of G.shots)if(got.has(sh.id)&&!sh.dead){sh.dead=true;burst(sh.x,sh.y,EL[sh.e].c,8,160)}
+ G.rshots=(G.phase==='fight'&&op.st==='fight'&&Array.isArray(op.sh)?op.sh:[]).filter(a=>Array.isArray(a)&&EL[a[2]]).slice(0,12).map(a=>{const vx=clamp(num(a[5]),-1300,1300),vz=G.free?clamp(num(a[9]),-1300,1300):0;
+  return{id:num(a[0]),k:a[1]==='a'?'a':'n',e:a[2],x:num(a[3])+vx*lag,y:num(a[4]),z:(G.free?num(a[8]):0)+vz*lag,vx,vz,r:clamp(num(a[6],12),4,32),dmg:clamp(num(a[7],8),0,30),own:1-G.me,remote:true,gid:'r'+num(a[0])}});
+ for(const a of Array.isArray(op.ac)?op.ac:[]){if(!Array.isArray(a)||num(a[0])<=lastAct)continue;lastAct=num(a[0]);
+  let dx=num(a[3],1),dz=G.free?num(a[4]):0;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+  const att={x:num(a[1]),y:num(a[2]),z:G.free?num(a[5]):0};if(inRange(att,me,dx,dz))hit(me,{k:'m',dmg:6,dx,dz,kb:200})}
+ const got=new Set(Array.isArray(op.got)?op.got:[]);for(const sh of G.shots)if(got.has(sh.id)&&!sh.dead){sh.dead=true;burst(sh.x,sh.y,EL[sh.e].c,8,160,sh.z)}
 }
 function netOut(){
  if(!NR)return;const now=performance.now(),live=['count','fight','ko'].includes(G.phase);
  if(now-G.lastSend<(live?50:400))return;G.lastSend=now;
  const R=Math.round,R2=v=>Math.round(v*100)/100,p={n:myName||'Jugador',els:picks[0],j:joinedAt,st:myState,r:myR,s:null,sh:null,ac:null,got:null};
  const me=G.f[G.me];
- if(live&&me){p.s=[R(me.x),R(me.y),me.face,R2(me.hp),R(me.mp),R(me.st),me.el,me.animT>0?me.anim:'',me.dodgeT>0?1:0,R2(me.stun),R2(me.freeze),R2(me.slow),R2(me.burn),me.frost,me.dead?1:0];
-  p.sh=G.shots.filter(s=>!s.dead).slice(-10).map(s=>[s.id,s.k,s.e,R(s.x),R(s.y),R(s.vx),s.r,s.dmg]);p.ac=G.acts;p.got=G.got}
+ if(live&&me){p.s=[R(me.x),R(me.y),me.face,R2(me.hp),R(me.mp),R(me.st),me.el,me.animT>0?me.anim:'',me.dodgeT>0?1:0,R2(me.stun),R2(me.freeze),R2(me.slow),R2(me.burn),me.frost,me.dead?1:0,R(me.z),R2(me.yaw)];
+  p.sh=G.shots.filter(s=>!s.dead).slice(-10).map(s=>[s.id,s.k,s.e,R(s.x),R(s.y),R(s.vx),s.r,s.dmg,R(s.z),R(s.vz)]);p.ac=G.acts;p.got=G.got}
  NR.presence(p).catch(()=>{});
 }
 }
