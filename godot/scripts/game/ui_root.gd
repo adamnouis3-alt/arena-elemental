@@ -459,7 +459,8 @@ func handle_input(e: InputEvent) -> bool:
 		return false
 	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if start.visible:
-		return not name_input.has_focus() # keys do nothing on the start card (if(!playing)return)
+		# keys do nothing on the start card (if(!playing)return), except typing in its fields (name, room code)
+		return not (name_input.has_focus() or code_input.has_focus())
 	match ui(w):
 		"adm":
 			if k == KEY_ESCAPE or k == KEY_QUOTELEFT or k == KEY_F2:
