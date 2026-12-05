@@ -20,7 +20,7 @@ const RESP := {"tree": 180.0, "rock": 240.0, "bush": 120.0}
 ## chest refill: P.chest[c.i]=Date.now()+15*60000 (mundo.html:1623)
 const CHEST_MS := 15 * 60000
 ## chest loot pool [item, min, max] (mundo.html:1624)
-const CHEST_POOL := [["cristal", 1, 3], ["oro", 1, 2], ["hierro", 2, 4], ["pocion", 1, 1], ["seda", 1, 3], ["elixir", 1, 1], ["cuero", 2, 3], ["quitina", 1, 2]]
+const CHEST_POOL := [["moneda", 8, 20], ["cristal", 1, 3], ["oro", 1, 2], ["hierro", 2, 4], ["pocion", 1, 1], ["seda", 1, 3], ["elixir", 1, 1], ["cuero", 2, 3], ["quitina", 1, 2]]
 
 
 static func _combat():
@@ -144,6 +144,9 @@ static func find_target(w, include_tame: bool = true):
 			return {"k": "forja"}
 		if V.get("ax") != null and JS.hypot(V.ax - P.pos.x, V.az - P.pos.z) < 3:
 			return {"k": "arcana"}
+	var mer = load("res://scripts/sim/civs.gd").merchant_near(w)
+	if mer != null:
+		return {"k": "mer", "o": mer}
 	var tn = _camps().find_tunnel(w)
 	if tn != null:
 		return {"k": "tunnel", "o": tn}
@@ -197,6 +200,8 @@ static func t_label(w, tg: Dictionary) -> String:
 				return "Picar " + Ref.item_name(ore).to_lower()
 		"tame":
 			return _pets().tame_label(tg.o)
+		"mer":
+			return "Comerciar con " + String(tg.o.n)
 		"fire":
 			return "Asar carne" if P.inv.carne > 0 else "Descansar junto al fuego"
 	return String(Ref.t("LABEL").get(tg.k, ""))
@@ -240,6 +245,9 @@ static func interact_other(w) -> void:
 			return
 		"tunnel":
 			_camps().use_tunnel(w, tg.o)
+			return
+		"mer":
+			load("res://scripts/sim/civs.gd").open_trade(w, tg.o)
 			return
 		"cactus":
 			P.gather_cd = 2.0

@@ -21,7 +21,7 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o x z)", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
-	"/skills max|reset · árbol de habilidades al máximo o reiniciado",
+	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
 	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
@@ -328,6 +328,11 @@ static func run_cmd(w, text: String) -> String:
 			P.food = 100.0
 			P.water = 100.0
 			adm_log(w, "Curado", C_OK, out)
+		"coins", "monedas":
+			var pc = parse_int(a0)
+			var nc := clampi(pc if pc else 100, 1, 99999)
+			P.inv.moneda += nc
+			adm_log(w, "+%d monedas de oro" % nc, C_OK, out)
 		"skills", "habilidades":
 			# árbol de habilidades (skills.gd): /skills max | reset
 			var Sk = load("res://scripts/sim/skills.gd")
@@ -397,6 +402,13 @@ static func _cmd_tp(w, wh: String, a0: String, a1: String, na: int, out: Array) 
 		if w.village != null:
 			x = w.village.x + 4
 			z = w.village.z + 5
+	elif wh == "mercado" or wh == "mercado2" or wh == "market":
+		# mercados neutrales (civs.gd)
+		var MK: Array = load("res://scripts/sim/civs.gd").markets(w)
+		if MK.size():
+			var m = MK[1] if wh == "mercado2" and MK.size() > 1 else MK[0]
+			x = m.x + 3
+			z = m.z + float(m.R) - 4
 	elif wh == "santuario" or wh == "home" or wh == "spawn":
 		x = 0.0
 		z = 8.0

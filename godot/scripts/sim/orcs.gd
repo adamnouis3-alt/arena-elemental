@@ -86,7 +86,7 @@ static func is_forest(w, x: float, z: float) -> bool:
 static func spot_ok(w, x: float, z: float) -> bool:
 	if absf(x) > Terrain.HALF - 20 or absf(z) > Terrain.HALF - 20 or JS.hypot(x, z) < Terrain.PLAZA + 40:
 		return false
-	if w.near_fire(x, z, 25):
+	if w.near_fire(x, z, 25) or load("res://scripts/sim/civs.gd").in_safe(w, x, z, 30):
 		return false
 	for c in w.camps:
 		if JS.hypot(float(c.x) - x, float(c.z) - z) < float(c.get("R", 20.0)) + 25:

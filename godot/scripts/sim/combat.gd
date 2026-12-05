@@ -128,6 +128,7 @@ static func kill(w, o: Dictionary) -> void:
 		k += 1
 	if ri >= 2 and w.r() < 0.25 * ri:
 		drop_loot(w, "oro" if ri >= 4 else "cristal", ri - 1, Vector3(c.x - 0.8, c.y, c.z - 0.6))
+	load("res://scripts/sim/civs.gd").coin_drop(w, o, c) # monedas de oro (civs.gd, generador propio)
 	_mobs().remove_ent(w, o)
 
 

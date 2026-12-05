@@ -274,7 +274,7 @@ static func build_target(w, hit):
 		if q.type == type and absf(q.x - x) < 0.3 and absf(q.z - z) < 0.3 and absf(q.y - y) < 0.3 and ((type != "pared" and type != "muro") or int(q.r) == r):
 			dup = true
 			break
-	var ok: bool = can(P, def.need) and not dup and JS.hypot(x, z) > Terrain.PLAZA + 2 and JS.hypot(x - P.pos.x, z - P.pos.z) < 16
+	var ok: bool = can(P, def.need) and not dup and JS.hypot(x, z) > Terrain.PLAZA + 2 and JS.hypot(x - P.pos.x, z - P.pos.z) < 16 and not load("res://scripts/sim/civs.gd").in_safe(w, x, z, 4)
 	return {"type": type, "x": x, "y": y, "z": z, "r": r, "ok": ok, "dup": dup}
 
 

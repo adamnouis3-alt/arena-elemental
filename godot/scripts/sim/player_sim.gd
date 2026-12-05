@@ -279,7 +279,7 @@ static func dash(w) -> void:
 ## Runs on co-op clients too (coop.gd "dmg"), so a client's own guard works there.
 static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> String:
 	var P = w.P
-	if P.dead > 0 or P.dash_t > 0 or P.adm.god:
+	if P.dead > 0 or P.dash_t > 0 or P.adm.god or load("res://scripts/sim/civs.gd").in_safe(w, P.pos.x, P.pos.z): # mercado: zona neutral
 		return ""
 	var g: Dictionary = Duel.guard_hit(w, d, kx, kz)
 	var res: String = g.res

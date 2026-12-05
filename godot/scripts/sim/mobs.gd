@@ -9,6 +9,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Gob := preload("res://scripts/sim/goblin_ai.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
+const Civs := preload("res://scripts/sim/civs.gd") # mercados: zona neutral
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -94,7 +95,7 @@ static func target_for(w, o: Dictionary) -> Array:
 	var best = null
 	var bd := 1e9
 	for q in w.targets():
-		if not q.alive or JS.hypot(q.pos.x, q.pos.z) < Terrain.PLAZA + 3 or w.near_fire(q.pos.x, q.pos.z, 6):
+		if not q.alive or JS.hypot(q.pos.x, q.pos.z) < Terrain.PLAZA + 3 or w.near_fire(q.pos.x, q.pos.z, 6) or Civs.in_safe(w, q.pos.x, q.pos.z, 2):
 			continue
 		var d := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
 		if d < bd:
@@ -351,6 +352,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 			gp = Vector3(o.perch.x, o.perch.y, o.perch.z)
 			o.vx = 0.0; o.vz = 0.0; o.kx = 0.0; o.kz = 0.0
 		o.pos = gp
+		Civs.push_out(w, o) # las criaturas salvajes no entran en los mercados (zona neutral)
 		o.mv = JS.hypot(o.vx, o.vz)
 		if tgt or pet_face:
 			o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * 8)
@@ -684,7 +686,7 @@ static func spawn_tick(w) -> void:
 		var d: float = 45 + w.r() * 40
 		var x: float = q.pos.x + sin(a) * d
 		var z: float = q.pos.z + cos(a) * d
-		if absf(x) > Terrain.HALF - 20 or absf(z) > Terrain.HALF - 20 or JS.hypot(x, z) < Terrain.PLAZA + 30 or w.near_fire(x, z, 25):
+		if absf(x) > Terrain.HALF - 20 or absf(z) > Terrain.HALF - 20 or JS.hypot(x, z) < Terrain.PLAZA + 30 or w.near_fire(x, z, 25) or Civs.in_safe(w, x, z, 30):
 			continue
 		if Terrain.ground(x, z) < 0.5 or Terrain.slope_at(x, z) > 0.7:
 			continue
