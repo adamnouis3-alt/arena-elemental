@@ -21,6 +21,12 @@ Juego de navegador en 3D hecho con [Three.js](https://threejs.org/). No hace fal
 - **Reino goblin:**
   - campamentos con empalizada, torres, trampas y un sistema de alarma;
   - goblins guerrero, explorador o asesino, arquero, chamán, escudero y el Rey goblin.
+- **Razas con territorio:**
+  - la Fortaleza orca, el Santuario élfico, la Ciudadela oscura y la Fortaleza enana;
+  - cada una con su líder, sus guerreros y su estilo.
+- **Mercados neutrales:** zonas seguras con mercaderes de cada raza. Ahí se compra y se vende con monedas de oro.
+- **Árbol de habilidades** (tecla `K`): tres ramas, guerrero, arcano y explorador.
+- **Construcción estilo ARK** (tecla `B`): suelos y paredes de madera, piedra y metal, puertas, ventanas, tejados, cofres, cama, antorchas y torretas defensivas.
 - **Jefes:** Lobo Alfa, Titán de Magma y Wyvern de Tormenta.
 - **Supervivencia:** hambre, sed, recolectar, fabricar, construir, domar mascotas y misiones de la Maestra Ilia.
 - **Hechizos y fusión:** las criaturas sueltan esencias. Con ellas se fabrican hechizos en la mesa arcana y se fusionan con un arma.
@@ -79,7 +85,6 @@ También puedes editar desde la web de GitHub con el lápiz ✏️ del archivo y
 
 ## Ideas pendientes
 
-- Más razas con territorio propio: elfos, elfos oscuros, orcos y enanos.
-- Construcción avanzada estilo ARK.
-- Árbol de habilidades.
-- Zonas neutrales de comercio.
+- Misiones y reputación con cada raza.
+- Más piezas de construcción: escaleras, rejas y techos inclinados.
+- Mercaderes que cambian lo que venden con el tiempo.
