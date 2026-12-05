@@ -19,6 +19,8 @@ static func tables() -> Dictionary:
 			push_error("ref_data: bad JSON in " + PATH)
 			return {}
 		_t = parsed
+		# añadidos posteriores a la referencia (moneda, comercio): civ_data.gd, sin tocar el JSON generado
+		load("res://scripts/data/civ_data.gd").install(_t)
 	return _t
 
 
