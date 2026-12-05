@@ -7,6 +7,9 @@
 ## Visual parts of campVis (door mesh, torch colour/scale, fire particles, `found` from the camera) are
 ## not simulated here; trap spikes expose `t` (> 0 = spikes up) for the scene.
 ## Co-op is out of scope: auth()/host() are treated as true and bfx(...) is local only.
+## Civilisations (WIP site/mundo_razas_wip.html ~1290-1316): settlements of the four races are camps with
+## `c.civ` (scripts/world/civs_gen.gd); every goblin kind below goes through CIV[c.civ||'gob'].k[role]
+## (Ref.civ), and the alarm / cleared / tunnel messages use the race's article and leader.
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -19,18 +22,19 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 ## and update_arrows(w, dt) on its own, set this to false.
 const RUN_VIS_IN_UPDATE := false
 
-const REINF := ["gob_gue", "gob_exp", "gob_arq", "gob_esc"]
-const COMP_SMALL := ["gob_gue", "gob_gue", "gob_gue", "gob_esc", "gob_esc", "gob_cha", "gob_exp", "gob_exp", "gob_arq"]
-const COMP_BIG := ["gob_gue", "gob_gue", "gob_gue", "gob_gue", "gob_esc", "gob_esc", "gob_esc", "gob_cha", "gob_cha",
-	"gob_exp", "gob_exp", "gob_exp", "gob_arq", "gob_arq"]
+## roles (CIV[race].k[role] gives the kind: gob_gue, orco_gue, …)
+const REINF := ["gue", "exp", "arq", "esc"]
+const COMP_SMALL := ["gue", "gue", "gue", "esc", "esc", "cha", "exp", "exp", "arq"]
+const COMP_BIG := ["gue", "gue", "gue", "gue", "esc", "esc", "esc", "cha", "cha", "exp", "exp", "exp", "arq", "arq"]
+
+
+## CIV[c.civ||'gob'].k[role]
+static func kind_for(c: Dictionary, role: String) -> String:
+	return String(Ref.civ(String(c.get("civ", ""))).k[role])
 
 
 static func _mobs():
 	return load("res://scripts/sim/mobs.gd")
-
-
-static func _civs():
-	return load("res://scripts/sim/civs.gd")
 
 
 static func _combat():
@@ -77,13 +81,16 @@ static func raise_alarm(w, c, amt: float) -> void:
 	var was: float = c.alarm
 	c.alarm = minf(100, was + amt)
 	c.seen = 0.0
+	var civ: String = String(c.get("civ", ""))
+	var art: String = String(c.get("art", "")) if c.get("art") else "el"
 	if was < 1 and c.alarm >= 1:
-		bmsg(w, c.x, c.z, "¡Te han descubierto! Suena la alarma en %s %s" % [String(c.get("art", "el")), String(c.n).to_lower()], 0.3)
+		bmsg(w, c.x, c.z, "¡Te han descubierto! Suena la alarma en %s %s" % [art, String(c.n).to_lower()], 0.3)
 	if was < 40 and c.alarm >= 40:
-		bmsg(w, c.x, c.z, ("¡Cierran las puertas de %s %s!" % [c.art, String(c.n).to_lower()]) if c.has("civ") else "¡Cierran las puertas del campamento!")
+		bmsg(w, c.x, c.z, ("¡Cierran las puertas de %s %s!" % [art, String(c.n).to_lower()]) if civ != "" else "¡Cierran las puertas del campamento!")
 	if was < 100 and c.alarm >= 100 and not c.king_out:
 		c.king_out = true
-		bmsg(w, c.x, c.z, ("¡%s%s sale a combatir!" % [c.the, String(c.lead).to_lower()]) if c.has("civ") else "¡El Rey goblin sale de su fortaleza!", 0.6)
+		var R := Ref.civ(civ)
+		bmsg(w, c.x, c.z, "¡%s%s sale a combatir!" % [R.the, String(R.lead).to_lower()], 0.6)
 
 
 ## mk inside populateCamp: {lvl:opt.lvl||L(),rar:opt.rar} — L() draws rnd before mkMob does.
@@ -91,8 +98,7 @@ static func _camp_mk(w, c: Dictionary, kind: String, x: float, z: float, lvl: in
 	var L := lvl
 	if not L:
 		L = maxi(1, int(c.lvl) + int(w.r() * 7) - 3)
-	# pueblos de las razas (civs.gd): el mismo rol con la criatura de esa raza
-	var o: Dictionary = _mobs().mk_mob(w, _civs().camp_kind(c, kind), x, z, null, {"lvl": L, "rar": rar})
+	var o: Dictionary = _mobs().mk_mob(w, kind, x, z, null, {"lvl": L, "rar": rar})
 	o.camp = c.i
 	o.home = {"x": x, "z": z}
 	if perch != null:
@@ -107,9 +113,10 @@ static func populate_camp(w, c: Dictionary) -> void:
 	c.king_out = false
 	c.cleared = false
 	for p in c.towers:
-		_camp_mk(w, c, "gob_arq", p.x, p.z, 0, null, p)
+		_camp_mk(w, c, kind_for(c, "arq"), p.x, p.z, 0, null, p)
 	var comp: Array = COMP_BIG if c.lvl > 15 else COMP_SMALL
-	for k in comp:
+	for role in comp:
+		var k := kind_for(c, role)
 		var x: float = c.x
 		var z: float = c.z
 		for t in 25:
@@ -120,7 +127,7 @@ static func populate_camp(w, c: Dictionary) -> void:
 			if not w.cols.blocked(x, z, 0.9):
 				break
 		_camp_mk(w, c, k, x, z)
-	var kg := _camp_mk(w, c, "gob_rey", c.hall.x, c.hall.z, int(c.lvl) + 12, 6)
+	var kg := _camp_mk(w, c, kind_for(c, "rey"), c.hall.x, c.hall.z, int(c.lvl) + 12, 6)
 	kg.king = true
 
 
@@ -153,7 +160,7 @@ static func update_camps(w, dt: float) -> void:
 		if n == 0:
 			if not c.cleared:
 				c.cleared = true
-				bmsg(w, c.x, c.z, "¡%s %s!" % [c.n, "arrasada" if c.get("art", "") == "la" else "arrasado"], 0.4)
+				bmsg(w, c.x, c.z, "¡%s %s!" % [c.n, "arrasada" if c.get("art") == "la" else "arrasado"], 0.4)
 				_combat().award_xp(w, 150 + int(c.lvl) * 25, Vector3(c.x, c.h, c.z), "campamento")
 			c.pop = false
 			c.cd = 240.0
@@ -173,11 +180,11 @@ static func update_camps(w, dt: float) -> void:
 			if c.rt <= 0 and n < (22 if c.lvl > 15 else 16):
 				c.rt = 9.0
 				for i in 2:
-					var k: String = REINF[int(w.r() * 4)]
+					var k := kind_for(c, REINF[int(w.r() * 4)])
 					var x: float = c.hall.x + (w.r() - 0.5) * 3
 					var z: float = c.hall.z + (w.r() - 0.5) * 3
 					var L := maxi(1, int(c.lvl) + int(w.r() * 5) - 2)
-					var o: Dictionary = _mobs().mk_mob(w, _civs().camp_kind(c, k), x, z, null, {"lvl": L})
+					var o: Dictionary = _mobs().mk_mob(w, k, x, z, null, {"lvl": L})
 					o.camp = c.i
 					o.home = {"x": o.pos.x, "z": o.pos.z}
 					o.angry = 20.0
@@ -232,7 +239,7 @@ static func use_tunnel(w, tn: Dictionary) -> void:
 	P.fly = false
 	P.yaw = atan2(nx.ex - nx.x, nx.ez - nx.z) + PI
 	w.fx({"k": "burst", "p": P.pos + Vector3(0, 1, 0), "c": "#6a5a48"})
-	w.msg("Sales por el %s: %s te pierden el rastro" % [String(nx.n).to_lower(), "tus perseguidores" if nx.get("camp") != null and int(nx.camp) < w.camps.size() and w.camps[int(nx.camp)].has("civ") else "los goblins"])
+	w.msg("Sales por el %s: tus perseguidores te pierden el rastro" % String(nx.n).to_lower())
 	for c in w.camps:
 		c.alarm = minf(c.alarm, 5)
 		for o in w.ents:
@@ -252,7 +259,7 @@ static func arrows(w) -> Array:
 	return w.get_meta("gob_arrows")
 
 
-## function gobShoot(o,tgt,kind): 'arw' → arrow, anything else → orange orb (combat.gd orbs)
+## function gobShoot(o,tgt,kind): 'arw' → arrow, anything else → orb of colour MOB[kind].oc||'#ff7a2a' (combat.gd orbs)
 static func gob_shoot(w, o: Dictionary, tgt: Dictionary, kind: String) -> void:
 	var gp: Vector3 = o.pos
 	var sc: float = o.get("sc", 1.0)
@@ -268,7 +275,7 @@ static func gob_shoot(w, o: Dictionary, tgt: Dictionary, kind: String) -> void:
 		arrows(w).append({"pos": r3(from), "vel": r3(v), "dmg": dm, "t": 0.0})
 	else:
 		var v2: Vector3 = (Vector3(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z) - from).normalized() * 16
-		_combat().shoot_orb(w, r3(from), r3(v2), "#ff7a2a", dm)
+		_combat().shoot_orb(w, r3(from), r3(v2), String(Ref.mob(o.kind).get("oc", "#ff7a2a")), dm)
 
 
 ## shootArrow fx update

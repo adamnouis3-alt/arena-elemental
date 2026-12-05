@@ -47,7 +47,7 @@ static func mob_name(o: Dictionary) -> String:
 	var d: Dictionary = Ref.mob(o.kind)
 	if d.is_empty():
 		return "Gólem"
-	if not d.has("gob") or d.has("civ"): # las razas (civ_data.gd) ya traen su nombre
+	if not d.has("gob") or d.has("civ"): # civilisations (WIP): if(!d.gob||d.civ)return d.n
 		return d.n
 	var L: int = int(o.get("lvl", 1))
 	if d.gob == "gue":

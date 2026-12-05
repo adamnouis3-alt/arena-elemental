@@ -30,8 +30,8 @@ const TXT := Color("#f1ece4")
 const START_LI := [
 	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Mayús[/b][/color] correr · [color=#ffe08a][b]C[/b][/color] impulso · [color=#ffe08a][b]Espacio[/b][/color] saltar: dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color])",
 	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir · [color=#ffe08a][b]Z[/b][/color] bajar · [color=#ffe08a][b]Mayús[/b][/color] turbo · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
-	"Clic izquierdo: atacar · clic derecho o [color=#ffe08a][b]F[/b][/color]: ataque potente · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
-	"[b]Duelo:[/b] mantén [color=#ffe08a][b]Ctrl[/b][/color] (o el botón lateral del ratón) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (-70 % de daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear.",
+	"Clic izquierdo: atacar (con espada, [b]mantén[/b] el clic para un golpe potente) · [color=#ffe08a][b]F[/b][/color]: ataque potente · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
+	"[b]Duelo:[/b] mantén el [color=#ffe08a][b]clic derecho[/b][/color] (o [color=#ffe08a][b]Ctrl[/b][/color]) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (-70 % de daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear.",
 	"[b]La magia solo funciona con el báculo en la mano.[/b] Con él: [color=#ffe08a][b]1[/b][/color]–[color=#ffe08a][b]6[/b][/color], [color=#ffe08a][b]Q[/b][/color] o rueda cambian el elemento. Cada arma (katana, dagas, espada, lanza, hacha, mandoble) tiene sus propios golpes. Fabrica más en la forja.",
 	"[color=#ffe08a][b]E[/b][/color] talar, picar, recoger, beber y usar la hoguera · [color=#ffe08a][b]R[/b][/color] comer · [color=#ffe08a][b]T[/b][/color] poción · [color=#ffe08a][b]I[/b][/color] mochila · [color=#ffe08a][b]B[/b][/color] construir",
 	"Vigila el hambre y la sed. Los lobos atacan, los jabalíes se defienden y de noche salen espectros. Junto a una hoguera estás a salvo.",
@@ -82,6 +82,7 @@ var update_label: Label
 var update_url := ""
 var version_label: Label
 var updater: Node
+var update_popup: ConfirmationDialog
 var net_label: Label
 var room_label: Label
 var _joining := false
@@ -98,6 +99,7 @@ var _adm_n := -1
 var _adm_bkey := ""
 var _q_key := ""
 var _tip_t := -1.0
+var _duel_tip_t := -1.0 # not in the reference: shows the duel controls (duel.gd) once, after the flight tip
 
 
 func _init() -> void:
@@ -141,7 +143,12 @@ func setup(m, show_start: bool = DisplayServer.get_name() != "headless") -> void
 		updater = UpdateCheck.new()
 		add_child(updater)
 		updater.update_available.connect(show_update)
-		updater.start()
+		updater.update_downloading.connect(func(v: String):
+			update_label.text = "Descargando la actualización v%s…" % v
+			update_row.visible = true)
+		updater.update_ready.connect(show_update_ready)
+		updater.start.call_deferred() # HTTPRequest needs to be inside the tree
+		UpdateCheck.mark_boot_ok() # the menu appeared: a loaded update pack works
 
 
 ## Shows the new-version notice on the start card (from update_check.gd, or tests).
@@ -149,6 +156,58 @@ func show_update(version: String, url: String) -> void:
 	update_url = url
 	update_label.text = "Nueva versión disponible: v%s (tienes la v%s)" % [version, UpdateCheck.current_version()]
 	update_row.visible = true
+	# hard-to-miss popup on top of the menu (the banner alone went unnoticed)
+	if update_popup == null:
+		update_popup = ConfirmationDialog.new()
+		update_popup.name = "update_popup"
+		update_popup.title = "Nueva versión"
+		update_popup.ok_button_text = "Descargar"
+		update_popup.cancel_button_text = "Más tarde"
+		add_child(update_popup)
+	for c in update_popup.confirmed.get_connections():
+		update_popup.confirmed.disconnect(c.callable)
+	update_popup.title = "Nueva versión"
+	update_popup.ok_button_text = "Descargar"
+	update_popup.cancel_button_text = "Más tarde"
+	update_popup.confirmed.connect(func(): OS.shell_open(update_url))
+	update_popup.dialog_text = "Hay una versión nueva de Arena Elemental: v%s (tienes la v%s).\n\nDescárgala y descomprímela encima de la anterior. Tu partida se conserva." % [version, UpdateCheck.current_version()]
+	if is_inside_tree() and DisplayServer.get_name() != "headless":
+		update_popup.popup_centered(Vector2i(460, 0))
+
+
+## The update pack is downloaded (update_check.gd → boot.gd applies it on the next start).
+func show_update_ready(version: String) -> void:
+	update_url = ""
+	update_label.text = "Actualización v%s lista: se aplicará al reiniciar" % version
+	update_row.visible = true
+	if update_popup == null:
+		update_popup = ConfirmationDialog.new()
+		update_popup.name = "update_popup"
+		add_child(update_popup)
+	for c in update_popup.confirmed.get_connections():
+		update_popup.confirmed.disconnect(c.callable)
+	update_popup.title = "Actualización lista"
+	update_popup.ok_button_text = "Reiniciar ahora"
+	update_popup.cancel_button_text = "Más tarde"
+	update_popup.dialog_text = "Se ha descargado Arena Elemental v%s.\nReinicia el juego para usarla (o se aplicará la próxima vez que lo abras). Tu partida se conserva." % version
+	update_popup.confirmed.connect(restart_now)
+	if w != null and w.playing:
+		w.msg("Actualización v%s descargada: se aplicará al reiniciar" % version)
+	elif is_inside_tree() and DisplayServer.get_name() != "headless":
+		update_popup.popup_centered(Vector2i(460, 0))
+
+
+## "Reiniciar ahora": save, leave the room and start again (boot.gd loads the new pack).
+func restart_now() -> void:
+	if main != null and main.get("saves_enabled") and w != null and w.generated:
+		load("res://scripts/sim/save_game.gd").save(w)
+	var c = _coop()
+	if c != null and c.has_method("leave_room"):
+		c.leave_room()
+	if DisplayServer.get_name() == "headless":
+		return
+	OS.set_restart_on_exit(true, OS.get_cmdline_args())
+	get_tree().quit()
 
 
 # ---------------- panels ----------------
@@ -755,6 +814,11 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 		_tip_t -= dt
 		if _tip_t <= 0:
 			w.msg("Salta tres veces (Espacio) para volar")
+			_duel_tip_t = 4.0
+	if _duel_tip_t > 0:
+		_duel_tip_t -= dt
+		if _duel_tip_t <= 0:
+			w.msg("Espada con ratón: clic = golpe · mantener clic = golpe potente · clic derecho = guardia/parada · botón central = patada")
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
 	hud.refresh(w, prompt, dt)

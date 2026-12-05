@@ -6,6 +6,10 @@
 ## (capped at 120 like #admlog).
 ## host() = coop auth(): spawn/clear/testarena/invasion are refused on a co-op client. Visual-only parts skipped: burst particles of
 ## tpTo and /fusion (they spend rnd in the reference; here they are w.fx events), refreshInv/renderHot.
+## Civilisations (WIP site/mundo_razas_wip.html 1353-1392): race aliases (`/spawn orco|elfo|elfo_oscuro|enano`
+## = random role of that race), race leaders as bosses, `/tp orcos|elfos|elfos_oscuros|enanos|mercado|mercado2`,
+## `/coins N`. Not ported: `/skills` (the WIP's skill tree is a separate feature). "orco" now means the race
+## (as in the WIP); the warband orc of orcs.gd is `/spawn orco_salvaje` (or `jefe` for orco_jefe).
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -17,8 +21,8 @@ const C_OK := "#9ae8a8"
 const C_ERR := "#ff8a8a"
 
 const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-200)", "/give katana 3 · obtener objetos", "/giveall · todos los objetos", "/spell unlockall · todos los hechizos y esencias",
-	"/spawn goblin 50 · crear criaturas (goblin, guerrero, arquero, chaman, escudero, explorador, lobo, oso, orco, jefe…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
-	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o x z)", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
+	"/spawn goblin 50 · crear criaturas (goblin, orco, elfo, elfo_oscuro, enano, guerrero, arquero, chaman, escudero, explorador, lobo, oso…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
+	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o x z)", "/coins 500 · monedas de oro", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
 	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
@@ -26,9 +30,14 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
 const KALIAS := {"goblin": "*", "guerrero": "gob_gue", "arquero": "gob_arq", "chaman": "gob_cha", "escudero": "gob_esc", "explorador": "gob_exp", "asesino": "gob_exp", "rey": "gob_rey", "arana": "arana", "escorpion": "escorpion", "lobo": "lobo", "oso": "oso", "jabali": "jabali", "ciervo": "ciervo", "espectro": "espectro",
-	"orco": "orco", "orcos": "orco", "orco_jefe": "orco_jefe", "jefe": "orco_jefe", "jefe_orco": "orco_jefe"} # orcs: not in the reference (scripts/sim/orcs.gd)
+	"orco": "*orco", "orcos": "*orco", "elfo": "*elfo", "elfos": "*elfo", "elfo_oscuro": "*delfo", "elfos_oscuros": "*delfo", "enano": "*enano", "enanos": "*enano", # civilisations (WIP)
+	"orco_salvaje": "orco", "orco_jefe": "orco_jefe", "jefe": "orco_jefe", "jefe_orco": "orco_jefe"} # warband orcs: not in the reference (scripts/sim/orcs.gd)
 const RALIAS := {"comun": 0, "common": 0, "pococomun": 1, "poco_comun": 1, "uncommon": 1, "raro": 2, "rare": 2, "epico": 3, "epic": 3, "legendario": 4, "legendary": 4, "mitico": 5, "mythical": 5, "mythic": 5, "unico": 6, "unique": 6}
-const BOSS_ALIAS := {"dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey"}
+const BOSS_ALIAS := {"dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey",
+	"caudillo": "orco_rey", "orco": "orco_rey", "reina": "elfo_rey", "elfo": "elfo_rey", "matriarca": "delfo_rey", "elfo_oscuro": "delfo_rey", "rey_enano": "enano_rey", "enano": "enano_rey"}
+## roles of `*race` spawns: kind.slice(1)+'_'+['gue','arq','cha','esc','exp'][(rnd()*5)|0]
+const CIV_ROLES := ["gue", "arq", "cha", "esc", "exp"]
+const CIV_TP := {"orcos": "orco", "orco": "orco", "elfos": "elfo", "elfo": "elfo", "elfos_oscuros": "delfo", "elfo_oscuro": "delfo", "enanos": "enano", "enano": "enano"}
 # NFD + strip combining marks, for the Latin letters that can appear in Spanish input
 const _ACC := {"á": "a", "à": "a", "â": "a", "ä": "a", "ã": "a", "é": "e", "è": "e", "ê": "e", "ë": "e", "í": "i", "ì": "i", "î": "i", "ï": "i",
 	"ó": "o", "ò": "o", "ô": "o", "ö": "o", "õ": "o", "ú": "u", "ù": "u", "û": "u", "ü": "u", "ñ": "n", "ç": "c", "ý": "y", "ÿ": "y"}
@@ -130,7 +139,11 @@ static func adm_spawn(w, kind: String, n: int, dist: float = 10.0, opt: Dictiona
 	var P = w.P
 	var res: Array = []
 	for i in n:
-		var k: String = GOBS[int(w.r() * GOBS.size())] if kind == "*" else kind
+		var k: String = kind
+		if kind == "*":
+			k = GOBS[int(w.r() * GOBS.size())]
+		elif kind.begins_with("*"):
+			k = kind.substr(1) + "_" + CIV_ROLES[int(w.r() * 5)]
 		var a: float = w.r() * 6.283
 		var r: float = dist + w.r() * 5
 		var x: float = P.pos.x + sin(a) * r
@@ -248,6 +261,11 @@ static func run_cmd(w, text: String) -> String:
 				adm_log(w, "Uso: /spell unlockall", null, out)
 		"spawn":
 			_cmd_spawn(w, A0, A1, a1, out)
+		"coins", "monedas":
+			var pc = parse_int(a0)
+			var nc := clampi(pc if pc else 100, 1, 99999)
+			P.inv.moneda = int(P.inv.get("moneda", 0)) + nc
+			adm_log(w, "+%d monedas de oro" % nc, C_OK, out)
 		"moblevel":
 			var pi = parse_int(a0)
 			P.adm.ml = clampi(pi if pi else 0, 0, 300)
@@ -354,14 +372,15 @@ static func _cmd_spawn(w, A0: String, A1: String, a1: String, out: Array) -> voi
 	if A0 == "boss":
 		var key := A1 if A1 != "" else "dragon"
 		if not BOSS_ALIAS.has(key):
-			adm_log(w, "Jefes: dragon, alfa, titan, rey", C_ERR, out)
+			adm_log(w, "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano", C_ERR, out)
 			return
 		var b: String = BOSS_ALIAS[key]
-		var opt := {"lvl": int(P.adm.ml) if P.adm.ml else (30 if b == "gob_rey" else 0)}
-		if b == "gob_rey":
+		var kb: bool = Ref.mob(b).has("gob") # const kb=!!MOB[b].gob
+		var opt := {"lvl": int(P.adm.ml) if P.adm.ml else (30 if kb else 0)}
+		if kb:
 			opt.rar = 6
 		var o: Dictionary = adm_spawn(w, b, 1, 16, opt)[0]
-		if b == "gob_rey":
+		if kb:
 			o.angry = 60.0
 		adm_log(w, "Jefe invocado: " + (String(Ref.mob(b).n) if o.boss else _combat().mob_name(o)), C_OK, out)
 		return
@@ -398,6 +417,18 @@ static func _cmd_tp(w, wh: String, a0: String, a1: String, na: int, out: Array) 
 		if q != null:
 			x = q.x + sin(q.ga) * (q.R + 12)
 			z = q.z + cos(q.ga) * (q.R + 12)
+	elif CIV_TP.has(wh):
+		for q in w.camps:
+			if String(q.get("civ", "")) == CIV_TP[wh]:
+				x = q.x + sin(q.ga) * (q.R + 12)
+				z = q.z + cos(q.ga) * (q.R + 12)
+				break
+	elif wh == "mercado" or wh == "mercado2" or wh == "market":
+		var ms: Array = w.get_meta("markets", [])
+		if not ms.is_empty():
+			var m: Dictionary = ms[1] if wh == "mercado2" and ms.size() > 1 else ms[0]
+			x = m.x + 3
+			z = m.z + m.R - 4
 	elif wh == "aldea" or wh == "village":
 		if w.village != null:
 			x = w.village.x + 4
@@ -428,7 +459,7 @@ static func _cmd_tp(w, wh: String, a0: String, a1: String, na: int, out: Array) 
 				x = clampf(nx, -half + 15, half - 15)
 				z = clampf(nz, -half + 15, half - 15)
 	if x == null:
-		adm_log(w, "Lugares: goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", C_ERR, out)
+		adm_log(w, "Lugares: goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", C_ERR, out)
 		return
 	tp_to(w, float(x), float(z))
 	adm_log(w, "Teletransportado", C_OK, out)

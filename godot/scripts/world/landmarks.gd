@@ -118,6 +118,10 @@ static func list(w) -> Array:
 ## Place name for hud.place_name(): "" when (x,z) is not inside a landmark.
 static func name_at(w, x: float, z: float) -> String:
 	for L in list(w):
+		if L.has("prof"): # capital
+			if cap_covers(L, x, z, 12.0):
+				return String(L.n)
+			continue
 		var m := to_model(L, x, z)
 		if m.distance_to(PARADE) < float(L.name_r) / float(L.sh):
 			return String(L.n)
@@ -600,6 +604,207 @@ static func clear_resources(w, L: Dictionary) -> int:
 					if q.t == "cactus" and int(q.i) == i:
 						c = q
 						break
+			if c != null:
+				c.off = true
+			n += 1
+	return n
+
+
+# ---------------- capitals of the civilisations (mundo_razas_wip.html races; not in the reference) ----------------
+## One landmark per race next to its main settlement (w.camps entry with c.civ, from civs_gen.gd), using the
+## user's landmark models renamed: orcs "Torre Oscura", elves "Ciudad Blanca", dwarves "Salón de la Colina",
+## dark elves a smaller violet-tinted tower "Aguja de las Sombras". Call place_capitals(w) once AFTER
+## CivsGen.generate(w). Deterministic search (no randomness, no w.rnd) around the settlement for a dry, flat
+## site clear of the plaza, castle, lairs, camps, ruins, village, markets and the other capitals; the model's
+## front (+z) faces the settlement. Footprint = PROF (max horizontal radius of the model, real metres, in 72
+## bins of atan2(x, z) from +z, all geometry above y=0.5; computed from the glTF triangles). The model's
+## base (y = 0) sits at the highest ground under the footprint; its buried foundations (down to y = -80 real)
+## hide the lower side. Colliders: circles along the stepped outline (no entrance: the models are not walkable).
+const CAP_WALL_R := 1.2
+const CAP_STEP := 1.0
+const CAPITALS := {
+	"orco": {"k": "torre_oscura", "n": "Torre Oscura", "model": "res://assets/capitals/torre_oscura.gltf", "s": 0.2, "prof": "torre"},
+	"elfo": {"k": "ciudad_blanca", "n": "Ciudad Blanca", "model": "res://assets/capitals/ciudad_blanca.gltf", "s": 0.26, "prof": "ciudad"},
+	"enano": {"k": "salon_colina", "n": "Salón de la Colina", "model": "res://assets/capitals/salon_colina.gltf", "s": 0.5, "prof": "salon"},
+	"delfo": {"k": "aguja_sombras", "n": "Aguja de las Sombras", "model": "res://assets/capitals/torre_oscura.gltf", "s": 0.14, "prof": "torre", "tint": "#3a2450"},
+}
+const PROF := {
+	"torre": [145.5, 147.2, 150.1, 154.3, 160.0, 167.4, 177.0, 185.7, 185.3, 185.3, 187.4, 189.2, 184.6, 176.5, 170.2, 165.6, 162.5, 160.6, 160.6, 162.5, 165.6, 170.2, 176.5, 184.6, 189.2, 187.4, 185.3, 185.3, 185.7, 176.9, 167.4, 159.8, 154.2, 150.0, 147.2, 145.5, 145.5, 147.2, 150.0, 154.2, 159.8, 167.4, 176.9, 185.7, 185.3, 185.3, 187.4, 189.2, 184.6, 176.5, 170.2, 165.6, 162.5, 160.6, 160.6, 162.5, 165.6, 170.2, 176.5, 184.6, 189.2, 187.4, 185.3, 185.3, 185.7, 177.0, 167.4, 160.0, 154.3, 150.1, 147.2, 145.5],
+	"salon": [126.5, 124.6, 124.2, 124.1, 124.4, 124.8, 125.1, 125.1, 125.1, 125.0, 125.3, 126.2, 127.8, 129.6, 131.1, 131.9, 131.9, 131.6, 130.6, 129.4, 129.0, 130.3, 132.2, 134.1, 135.4, 135.9, 136.0, 135.6, 134.8, 133.8, 132.9, 132.0, 130.9, 129.5, 127.8, 125.9, 124.2, 123.2, 124.1, 125.8, 127.8, 129.7, 130.7, 131.0, 130.9, 130.4, 129.7, 129.1, 129.6, 130.5, 131.3, 131.7, 131.7, 131.5, 130.9, 130.1, 129.4, 128.9, 128.2, 127.2, 125.6, 123.4, 120.9, 118.7, 117.2, 117.3, 118.8, 120.7, 122.6, 123.9, 124.7, 126.3],
+	"ciudad": [222.4, 221.8, 222.7, 224.0, 225.5, 227.2, 229.4, 231.9, 234.7, 237.9, 241.3, 245.2, 249.1, 253.2, 257.6, 262.2, 267.0, 271.9, 276.8, 282.0, 283.4, 275.8, 275.5, 272.9, 268.1, 262.5, 257.8, 240.5, 222.5, 219.9, 220.2, 222.1, 226.7, 226.9, 224.3, 221.4, 216.0, 206.7, 200.5, 210.7, 226.8, 235.7, 239.4, 240.3, 243.0, 246.3, 250.7, 261.6, 270.4, 275.2, 275.5, 283.4, 282.0, 276.8, 271.9, 267.0, 262.2, 257.6, 253.2, 249.1, 245.2, 241.3, 237.9, 234.7, 231.9, 229.4, 227.2, 225.5, 224.0, 222.7, 221.8, 222.4],
+}
+
+
+## Model-frame bin of world point (x, z) for capital L.
+static func cap_bin(L: Dictionary, x: float, z: float) -> int:
+	var c := cos(float(L.rot))
+	var s := sin(float(L.rot))
+	var wx := x - float(L.x)
+	var wz := z - float(L.z)
+	var a := atan2(wx * c - wz * s, wx * s + wz * c)
+	return int(floor(fposmod(a, TAU) / TAU * 72.0)) % 72
+
+
+## Footprint radius (world metres) of capital L in the direction of (x, z).
+static func cap_radius(L: Dictionary, x: float, z: float) -> float:
+	var p: Array = PROF[L.prof]
+	return float(p[cap_bin(L, x, z)]) * float(L.s)
+
+
+static func cap_covers(L: Dictionary, x: float, z: float, margin: float = 0.0) -> bool:
+	return JS.hypot(x - float(L.x), z - float(L.z)) < cap_radius(L, x, z) + margin
+
+
+## World point of the outline at model angle a (radius r world metres).
+static func cap_point(L: Dictionary, a: float, r: float) -> Vector2:
+	var ang := a + float(L.rot)
+	return Vector2(float(L.x) + sin(ang) * r, float(L.z) + cos(ang) * r)
+
+
+static func cap_transform(L: Dictionary) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, float(L.rot)) * Basis.from_scale(Vector3.ONE * float(L.s)), Vector3(L.x, L.y, L.z))
+
+
+## Settlement (w.camps entry) of a race, or null.
+static func settlement(w, race: String):
+	for c in w.camps:
+		if str(c.get("civ", "")) == race:
+			return c
+	return null
+
+
+static func _cap_pois(w) -> Array:
+	var out := pois(w)
+	out.append([0.0, 0.0, float(T.PLAZA) + 20.0])
+	if w.has_meta("markets"):
+		for m in w.get_meta("markets"):
+			out.append([float(m.x), float(m.z), float(m.get("R", 18.0)) + 12.0])
+	for L in list(w):
+		out.append([float(L.x), float(L.z), float(L.r) + 12.0])
+	return out
+
+
+## Evaluates a capital site; {} if not allowed, else the record with its score (lower = better).
+static func eval_capital(race: String, cx: float, cz: float, rot: float, s: float, poi: Array, hg) -> Dictionary:
+	var D: Dictionary = CAPITALS[race]
+	var L := {"x": cx, "z": cz, "rot": rot, "s": s, "prof": D.prof}
+	var p: Array = PROF[D.prof]
+	var lim := T.HALF - 22.0
+	var lo := 1e9
+	var hi := -1e9
+	for k in 72:
+		var a := (k + 0.5) / 72.0 * TAU
+		for f in [1.0, 0.6, 0.25]:
+			var q := cap_point(L, a, float(p[k]) * s * f)
+			if f == 1.0 and (absf(q.x) > lim or absf(q.y) > lim):
+				return {}
+			var g: float = hg.at(q.x, q.y) if hg != null else T.ground(q.x, q.y)
+			lo = minf(lo, g)
+			hi = maxf(hi, g)
+	if lo < 1.5:
+		return {}
+	var spread := hi - lo
+	if spread > minf(80.0 * s * 0.8, 20.0):
+		return {}
+	var rmax: float = p.max() * s
+	for q in poi:
+		var d := JS.hypot(float(q[0]) - cx, float(q[1]) - cz)
+		if d - float(q[2]) < rmax and d - float(q[2]) < cap_radius(L, q[0], q[1]) + 4.0:
+			return {}
+		if d < float(q[2]) + rmax * 0.5:
+			return {}
+	L.score = spread
+	L.hi = hi
+	return L
+
+
+## Places the capitals (once; needs the settlements of civs_gen.gd) and returns them. No w.rnd draws.
+static func place_capitals(w) -> Array:
+	if w.has_meta("capitals"):
+		return w.get_meta("capitals")
+	var made: Array = []
+	w.set_meta("capitals", made)
+	if not w.has_meta("landmarks"):
+		w.set_meta("landmarks", [])
+	var hg := HeightGrid.new()
+	for race in ["orco", "elfo", "enano", "delfo"]:
+		var c = settlement(w, race)
+		if c == null:
+			continue
+		var D: Dictionary = CAPITALS[race]
+		var poi := _cap_pois(w)
+		var best := {}
+		for sf in [1.0, 0.85, 0.7, 0.55, 0.42]:
+			var s: float = float(D.s) * sf
+			var p: Array = PROF[D.prof]
+			for i in 48:
+				var th := i / 48.0 * TAU
+				for k in 26:
+					var d := float(c.R) + 8.0 + float(p[0]) * s + k * 6.0
+					var x := float(c.x) + sin(th) * d
+					var z := float(c.z) + cos(th) * d
+					var rot := atan2(float(c.x) - x, float(c.z) - z)
+					var L := eval_capital(race, x, z, rot, s, poi, hg)
+					if not L.is_empty():
+						L.score = float(L.score) + k * 0.3
+						if best.is_empty() or float(L.score) < float(best.score):
+							best = L
+			if not best.is_empty():
+				break
+		if best.is_empty():
+			continue
+		# exact ground for the base height
+		var hi := -1e9
+		var p2: Array = PROF[D.prof]
+		for k in 72:
+			for f in [1.0, 0.6, 0.25, 0.0]:
+				var q := cap_point(best, (k + 0.5) / 72.0 * TAU, float(p2[k]) * float(best.s) * f)
+				hi = maxf(hi, T.ground(q.x, q.y))
+		best.y = hi - 0.3
+		best.k = D.k
+		best.n = D.n
+		best.civ = race
+		best.model = D.model
+		best.tint = D.get("tint", "")
+		best.r = float(p2.max()) * float(best.s)
+		best.name_r = best.r + 12.0
+		best.camp = int(c.get("i", -1))
+		best.cols = _cap_colliders(w, best)
+		best.cleared = _cap_clear(w, best)
+		made.append(best)
+		(w.get_meta("landmarks") as Array).append(best)
+	return made
+
+
+## Wall circles along the stepped outline, set CAP_WALL_R*.85 inside it.
+static func _cap_colliders(w, L: Dictionary) -> Array:
+	var out: Array = []
+	var p: Array = PROF[L.prof]
+	var pts: Array = []
+	for k in 72:
+		var r := float(p[k]) * float(L.s) - CAP_WALL_R * 0.85
+		pts.append(cap_point(L, k / 72.0 * TAU, r))
+		pts.append(cap_point(L, (k + 1) / 72.0 * TAU, r))
+	for i in pts.size():
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		var n := maxi(1, int(ceil(a.distance_to(b) / CAP_STEP)))
+		for j in n:
+			var q := a.lerp(b, float(j) / n)
+			out.append(w.cols.add_col(q.x, q.y, CAP_WALL_R, null, -1, false))
+	return out
+
+
+static func _cap_clear(w, L: Dictionary) -> int:
+	var n := 0
+	for kind in ["tree", "rock", "bush", "cactus"]:
+		var arr: Array = w.cacti if kind == "cactus" else (w.trees if kind == "tree" else (w.rocks if kind == "rock" else w.bushes))
+		for i in arr.size():
+			var o: Dictionary = arr[i]
+			if not cap_covers(L, float(o.x), float(o.z), 3.0):
+				continue
+			o.removed = true
+			var c = o.get("col")
 			if c != null:
 				c.off = true
 			n += 1

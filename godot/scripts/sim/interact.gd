@@ -4,7 +4,8 @@
 ## state of "misiones" (~1677-1680 openQuest/closeQuest; quest logic itself is combat.gd cur_quest/q_event/turn_in).
 ## Taming is pets.gd: pets.interact() calls interact_other(w) when no tame target exists.
 ## UI drawing is not here: windows are state only —
-##   w.ui_open (bool, world.gd) + meta "ui" = "" | "quest" | "inv", meta "iv_tab" = "bag" | "craft" | ...
+##   w.ui_open (bool, world.gd) + meta "ui" = "" | "quest" | "inv" | "market", meta "iv_tab" = "bag" | "craft" | ...
+## Merchants of the markets (civilisations WIP): findTarget "mer" → civs.gd open_trade (inventory tab «Comercio»).
 ## Clocks:
 ##   - resources respawn on meta "res_clock" (seconds), advanced by update(w, dt) (the reference uses
 ##     performance.now(); this clock only runs while update() is called, i.e. while the sim is active);
@@ -33,6 +34,8 @@ static func _pets():
 
 static func _camps():
 	return load("res://scripts/sim/camps.gd")
+
+
 
 
 # ---------------- clocks ----------------
@@ -144,7 +147,7 @@ static func find_target(w, include_tame: bool = true):
 			return {"k": "forja"}
 		if V.get("ax") != null and JS.hypot(V.ax - P.pos.x, V.az - P.pos.z) < 3:
 			return {"k": "arcana"}
-	var mer = load("res://scripts/sim/civs.gd").merchant_near(w)
+	var mer = load("res://scripts/sim/civs.gd").merchant_near(w) # merchants of the markets (civs.gd)
 	if mer != null:
 		return {"k": "mer", "o": mer}
 	var tn = _camps().find_tunnel(w)
@@ -200,10 +203,10 @@ static func t_label(w, tg: Dictionary) -> String:
 				return "Picar " + Ref.item_name(ore).to_lower()
 		"tame":
 			return _pets().tame_label(tg.o)
-		"mer":
-			return "Comerciar con " + String(tg.o.n)
 		"fire":
 			return "Asar carne" if P.inv.carne > 0 else "Descansar junto al fuego"
+		"mer":
+			return "Comerciar con " + String(tg.o.n)
 	return String(Ref.t("LABEL").get(tg.k, ""))
 
 

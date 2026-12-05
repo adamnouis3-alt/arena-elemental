@@ -10,6 +10,11 @@
 ## Pivots are also named in the tree (Leg0.., Tail, Body, ArmL, ArmR, Core, Torso, Head, WingL, WingR,
 ## PincerL, PincerR, Bow, HandL, HandR, Weapon) so tests and tools can find them.
 ## opt: {lvl:int (goblin variants), col:String (golem element colour)}.
+## Civilisation kinds `<race>_<role>` (races orco/elfo/delfo/enano, roles gue/exp/arq/cha/esc/rey and the
+## merchant look 'mer', which is not a MOB kind) are built by _civ(), a port of the teammate's civBody
+## (mundo_razas_wip.html 1111-1167). creature_visual.gd only uses it for dwarves (enano_*) and as the
+## fallback when the orc/elf glTF models cannot be loaded; civ_hand_props() lends its weapon builders to
+## the glTF models.
 ##
 ## Geometry follows three.js exactly (same vertex layout for cylinders/cones/spheres/tori/octahedra/
 ## planes/shapes, Y-up right-handed), emitted with Godot's clockwise front faces. `flatShading:true`
@@ -577,8 +582,11 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 		_escorpion()
 	elif kind == "orco" or kind == "orco_jefe":
 		_orco(kind == "orco_jefe")
-	elif mob.has("civ"):
-		_civ(str(mob.civ), str(mob.gob), int(opt.get("lvl", 1)))
+	elif kind == "caballero_espectral":
+		_caballero_espectral()
+	elif not civ_parse(kind).is_empty():
+		var cp := civ_parse(kind)
+		_civ(cp[0], cp[1], int(opt.get("lvl", 1)))
 	elif mob.has("gob"):
 		_goblin(str(mob.gob), int(opt.get("lvl", 1)))
 	elif kind == "wyvern":
@@ -586,18 +594,6 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 	else:
 		_espectro()
 	return _finish(kind, opt)
-
-
-## Razas de civs.gd: de momento el modelo goblin de su rol, teñido con el color de la raza y con su tamaño
-## (civ_data.gd LOOK: color, ancho, alto). Provisional: el aspecto definitivo llegará más adelante.
-func _civ(race: String, role: String, L: int) -> void:
-	_goblin(role, L)
-	var look: Array = load("res://scripts/data/civ_data.gd").LOOK.get(race, ["#ffffff", 1.0, 1.0])
-	var tint := Color(String(look[0])).srgb_to_linear()
-	for m in mats:
-		if m is StandardMaterial3D:
-			m.albedo_color = m.albedo_color.lerp(tint, 0.45)
-	root.scale = Vector3(float(look[1]), float(look[2]), float(look[1]))
 
 
 ## Practice golem (mundo.html 729-745): gGeo boxes, element core + eyes (MeshBasic EL colour ×2.5).
@@ -1039,6 +1035,86 @@ func _wyvern() -> void:
 	glow_sprite(hexc(0x9ad8ff), 0.35, 3, Vector3(0, 1.2, 0), b)
 
 
+## Caballero espectral (not in the reference; user request): the hooded spectral knight of the user's
+## Oathless prototype (roadmap repo, scripts/presentation/wraith_look.gd): an empty deep hood with two
+## cold blue eyes, a tattered near-black robe that hides the feet, a cloak of rags, spiked blackened iron
+## pauldrons, clawed gauntlets and a long dark sword. Colours are WraithLook's (ROBE, RAG, IRON, RIM, EYES);
+## the faint cold rim light becomes a weak blue emission on cloth and iron.
+func _caballero_espectral() -> void:
+	var k := 1.18
+	var robe := std(Color(0.03, 0.03, 0.036), 0.95)
+	robe.emission_enabled = true
+	robe.emission = Color(0.32, 0.46, 0.72)
+	robe.emission_energy_multiplier = 0.05
+	robe.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var rag := std(Color(0.055, 0.052, 0.06), 0.95)
+	rag.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var iron := std(Color(0.07, 0.07, 0.078), 0.42, 0.75)
+	iron.emission_enabled = true
+	iron.emission = Color(0.32, 0.46, 0.72)
+	iron.emission_energy_multiplier = 0.12
+	var blade := std(Color(0.16, 0.18, 0.22), 0.3, 0.9)
+	blade.emission_enabled = true
+	blade.emission = Color(0.4, 0.6, 1.0)
+	blade.emission_energy_multiplier = 0.35
+	var voidm := basic_lin(Color(0.0, 0.0, 0.0))
+	var eye := basic_lin(Color(0.62 * 2.6, 0.86 * 2.6, 1.0 * 2.6))
+	mats.append_array([robe, rag, iron])
+	# legs under the robe (animLegs swings them; only the hem shows it)
+	for s in [-1, 1]:
+		var Lg := leg(s * 0.13 * k, 0.86 * k, 0, 0.14 * k, 0.86 * k, robe)
+		add(cone(0.16 * k, 0.5 * k, 7, true), rag, Vector3(0, -0.55 * k, 0), Lg)
+	# skirt of the robe and its ragged hem
+	var sk := add(cyl(0.26 * k, 0.5 * k, 0.95 * k, 9, true), robe, Vector3(0, 0.5 * k, 0))
+	sk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for i in 9:
+		var a := TAU * i / 9.0
+		var ln := (0.22 + 0.12 * ((i * 7) % 3)) * k
+		add(box(0.16 * k, ln, 0.015), rag, Vector3(sin(a) * 0.48 * k, 0.05 * k - ln * 0.3, cos(a) * 0.48 * k), null, Vector3(0, a, 0))
+	var T := node("Torso", Vector3(0, 0.98 * k, 0), root, Vector3(0.12, 0, 0))
+	extra.torso = T
+	add(cyl(0.3 * k, 0.24 * k, 0.6 * k, 8), robe, Vector3(0, 0.3 * k, 0), T)
+	# mantle over the shoulders + spiked pauldrons
+	add(cone(0.5 * k, 0.32 * k, 9, true), rag, Vector3(0, 0.6 * k, 0), T)
+	for s in [-1, 1]:
+		sph(0.14 * k, iron, Vector3(s * 0.34 * k, 0.56 * k, 0), Vector3(1.2, 0.75, 1.1), T)
+		for j in 3:
+			add(cone(0.035, 0.2, 4), iron, Vector3(s * (0.3 + j * 0.06) * k, 0.68 * k, -0.04 + j * 0.04), T, Vector3(0, 0, -s * 0.45))
+	# cloak of rags down the back
+	for c in [[-0.13, 0.17, 1.28], [0.0, 0.18, 1.36], [0.13, 0.17, 1.3]]:
+		var st := add(box(c[1] * k, c[2] * k, 0.02), rag, Vector3(c[0] * k, 0.62 * k - c[2] * k * 0.5, -0.27 * k), T, Vector3(-0.12, 0, 0))
+		st.name = "Cloak"
+	# hood: deep cowl, black void inside, two cold eyes
+	var Hd := node("Head", Vector3(0, 0.82 * k, 0.04 * k), T, Vector3(-0.12, 0, 0))
+	extra.head = Hd
+	sph(0.2 * k, robe, Vector3(0, 0.02 * k, -0.03 * k), Vector3(1.0, 1.15, 1.2), Hd)
+	add(cone(0.2 * k, 0.16 * k, 8, true), rag, Vector3(0, 0.03 * k, 0.15 * k), Hd, Vector3(-PI / 2, 0, 0))
+	sph(0.15 * k, voidm, Vector3(0, -0.01 * k, 0.07 * k), Vector3(0.9, 1.0, 0.8), Hd)
+	for s in [-1, 1]:
+		var e := add(sphere(0.026, 6, 5), eye, Vector3(s * 0.055 * k, 0.0, 0.17 * k), Hd)
+		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glow_sprite(Color(0.62, 0.86, 1.0), 0.35, 0.5, Vector3(0, 0.0, 0.2 * k), Hd, "EyeGlow")
+	# arms: wide ragged sleeves, clawed gauntlets
+	var hands := []
+	for s in [-1, 1]:
+		var A := node("ArmL" if s < 0 else "ArmR", Vector3(s * 0.38 * k, 0.5 * k, 0), T)
+		add(cyl(0.08 * k, 0.15 * k, 0.5 * k, 7, true), robe, Vector3(0, -0.25 * k, 0), A)
+		add(box(0.16 * k, 0.18 * k, 0.015), rag, Vector3(0, -0.52 * k, -0.06 * k), A)
+		add(box(0.1 * k, 0.12 * k, 0.1 * k), iron, Vector3(0, -0.56 * k, 0.01), A)
+		for j in 3:
+			add(cone(0.015, 0.08, 4), iron, Vector3((j - 1) * 0.03 * k, -0.64 * k, 0.04), A, Vector3(PI, 0, 0))
+		hands.append(node("HandL" if s < 0 else "HandR", Vector3(0, -0.6 * k, 0.03), A))
+		extra["aL" if s < 0 else "aR"] = A
+	var W := node("Weapon", Vector3.ZERO, hands[1], Vector3(PI / 2, 0, 0))
+	var sw := node("Sword", Vector3.ZERO, W)
+	add(cyl(0.03, 0.03, 0.26, 6), iron, Vector3.ZERO, sw)
+	add(box(0.3, 0.045, 0.06), iron, Vector3(0, 0.15, 0), sw)
+	add(box(0.085, 1.05, 0.018), blade, Vector3(0, 0.17 + 0.525, 0), sw)
+	add(cone(0.06, 0.14, 4), blade, Vector3(0, 0.17 + 1.12, 0), sw, Vector3.ZERO, Vector3(1, 1, 0.3))
+	extra.sword = sw
+	glow_sprite(Color(0.32, 0.46, 0.72), 0.25, 2.4, Vector3(0, 1.1 * k, 0), root)
+
+
 ## Final `else` of mobMesh: the espectro (also any unknown kind).
 func _espectro() -> void:
 	var cl := std(hexc(0x221433), 0.6)
@@ -1060,3 +1136,374 @@ func _espectro() -> void:
 		legs.append(a)
 	glow_sprite(hexc(0xa070ff), 0.55, 3, Vector3(0, 1.3, 0), root)
 	extra.cl = cl
+
+
+# =====================================================================================================
+# civilisations (mundo_razas_wip.html: CIV, RLOOK, civBody 1086-1167)
+# =====================================================================================================
+
+const CIV_RACES := ["orco", "elfo", "delfo", "enano"]
+const CIV_ROLES := ["gue", "exp", "arq", "cha", "esc", "rey", "mer"]
+## CIV[race].oc (staff/crown glow, cha colour) and CIV[race].col (MOB col of every other role)
+const CIV_OC := {"orco": "#ff5a1a", "elfo": "#7aff9a", "delfo": "#b060ff", "enano": "#6ac8ff"}
+const CIV_COL := {"orco": "#7a9a3a", "elfo": "#d8e8c0", "delfo": "#8a6aa8", "enano": "#c89a6a"}
+## RLOOK: colours, leg height, torso length, width, head radius, arm length, torso lean
+const RLOOK := {
+	"orco": {"skin": 0x5d7a3a, "dsk": 0x44602a, "cl": 0x4a3626, "ar": 0x55555c, "lea": 0x3a2a1e, "hair": 0x1a1410, "acc": 0x8a1a14, "eye": [2.6, 0.8, 0.3], "leg": 0.86, "tl": 0.64, "w": 1.3, "hd": 0.22, "arm": 0.42, "tb": 0.14},
+	"elfo": {"skin": 0xf0d4b4, "dsk": 0xd8b494, "cl": 0x2e6a3a, "ar": 0xd0d6c8, "lea": 0x6a5030, "hair": 0xf0d890, "acc": 0xd8b050, "eye": [0.5, 2, 1.3], "leg": 0.92, "tl": 0.6, "w": 0.9, "hd": 0.18, "arm": 0.42, "tb": 0.02},
+	"delfo": {"skin": 0x5c4c6e, "dsk": 0x463a56, "cl": 0x2a1e3a, "ar": 0x3a3046, "lea": 0x1e1a24, "hair": 0xeae6f4, "acc": 0xa040e0, "eye": [3, 0.35, 0.5], "leg": 0.92, "tl": 0.6, "w": 0.92, "hd": 0.18, "arm": 0.42, "tb": 0.04},
+	"enano": {"skin": 0xe0a888, "dsk": 0xc8907a, "cl": 0x3a4a7a, "ar": 0x8a8c94, "lea": 0x5a3a22, "hair": 0xa8582a, "acc": 0xd8a830, "eye": [0.15, 0.15, 0.2], "leg": 0.5, "tl": 0.56, "w": 1.35, "hd": 0.21, "arm": 0.34, "tb": 0.06},
+}
+
+
+## [race, role] of a civilisation kind ("elfo_arq" → ["elfo", "arq"]; "enano_mer" → merchant), else [].
+static func civ_parse(kind: String) -> Array:
+	var i := kind.find("_")
+	if i <= 0:
+		return []
+	var race := kind.substr(0, i)
+	var role := kind.substr(i + 1)
+	if race in CIV_RACES and role in CIV_ROLES:
+		return [race, role]
+	return []
+
+
+## civBody's M(c, mt): MeshStandardMaterial roughness .85 (.4 if metal), flat shading, pushed to mats.
+func CM(h: int, mt := 0.0) -> StandardMaterial3D:
+	var m := std(hexc(h), 0.4 if mt > 0 else 0.85, mt)
+	mats.append(m)
+	return m
+
+
+func _S(r: float, m: Material, pos: Vector3, scl: Vector3, p: Node3D) -> MeshInstance3D:
+	return add(sphere(r, 12, 9), m, pos, p, Vector3.ZERO, scl)
+
+
+func _K(r: float, h: float, m: Material, pos: Vector3, rx: float, rz: float, p: Node3D, n := 6) -> MeshInstance3D:
+	return add(cone(r, h, n), m, pos, p, Vector3(rx, 0, rz))
+
+
+func _Y(r1: float, r2: float, h: float, m: Material, pos: Vector3, p: Node3D, n := 7) -> MeshInstance3D:
+	return add(cyl(r1, r2, h, n), m, pos, p)
+
+
+## Materials shared by the weapon builders (civBody's wood/met/gold/lea/acc/bone for this race).
+func _civ_kit(race: String) -> Dictionary:
+	var R: Dictionary = RLOOK[race]
+	return {
+		"lea": CM(R.lea), "acc": CM(R.acc, 0.35), "cl": CM(R.cl),
+		"wood": CM(0xc8b080 if race == "elfo" else 0x5a3e26),
+		"met": CM(0x4a4058 if race == "delfo" else 0x9a9ca4, 0.75),
+		"bone": CM(0xe8dcc0), "gold": CM(0xe0b030, 0.8),
+	}
+
+
+## civBody: humanoid of a race in a role. Pivots: Leg0/Leg1, Torso (extra.torso, leaning R.tb), Head
+## (extra.head), ArmL/ArmR (extra.aL/aR) with HandL/HandR, Weapon (rotated x PI/2 on HandR), Shield/Bow on
+## HandL. extra.race/role/tb; extra.ghost for the dark-elf assassin (exp).
+func _civ(race: String, role: String, L: int) -> void:
+	var R: Dictionary = RLOOK[race]
+	extra.tb = R.tb
+	extra.race = race
+	extra.role = role
+	var skin := CM(R.skin)
+	var dsk := CM(R.dsk)
+	var ar := CM(R.ar, 0.55)
+	var hair := CM(R.hair)
+	var k := _civ_kit(race)
+	var cl: StandardMaterial3D = k.cl
+	var lea: StandardMaterial3D = k.lea
+	var acc: StandardMaterial3D = k.acc
+	var wood: StandardMaterial3D = k.wood
+	var met: StandardMaterial3D = k.met
+	var bone: StandardMaterial3D = k.bone
+	var gold: StandardMaterial3D = k.gold
+	var ec: Array = R.eye
+	var eye := basic_lin(Color(ec[0], ec[1], ec[2]))
+	var W: float = R.w
+	var lh: float = R.leg
+	var tl: float = R.tl
+	var hd: float = R.hd
+	var heavy := role == "esc" or role == "rey" or (role == "gue" and L >= 30) or (race == "enano" and role != "mer" and role != "cha")
+	for s in [-1, 1]:
+		var Lg := node("Leg%d" % legs.size(), Vector3(s * 0.13 * W, lh, 0), root)
+		add(capsule(0.075 * W, maxf(0.05, lh - 0.22), 3, 7), ar if heavy else cl, Vector3(0, -lh / 2 + 0.05, 0), Lg)
+		add(box(0.16 * W, 0.15, 0.28), lea, Vector3(0, -lh + 0.075, 0.04), Lg)
+		legs.append(Lg)
+	add(box(0.4 * W, 0.2, 0.27), lea, Vector3(0, lh + 0.02, 0))
+	var T := node("Torso", Vector3(0, lh + 0.06, 0), root, Vector3(R.tb, 0, 0))
+	extra.torso = T
+	_S(0.25, ar if heavy else cl, Vector3(0, tl * 0.5, 0), Vector3(1.1 * W, tl * 1.9, 0.72), T)
+	add(box(0.46 * W, 0.08, 0.3), lea, Vector3(0, 0.06, 0), T)
+	add(box(0.1, 0.07, 0.04), gold, Vector3(0, 0.06, 0.16), T)
+	if role == "cha" or role == "mer" or (role == "rey" and race != "enano"):
+		var rm: StandardMaterial3D = acc if role == "rey" else cl
+		rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_K(0.36 * W, tl * 1.45, rm, Vector3(0, tl * 0.3, 0), 0, 0, T, 10).name = "Robe"
+	for s in [-1, 1]:
+		_S(0.12, ar if heavy else lea, Vector3(s * 0.28 * W, tl - 0.04, 0), Vector3(1.15, 0.75, 1.05), T)
+		if heavy and race == "orco":
+			for j in 3:
+				_K(0.035, 0.2, bone, Vector3(s * (0.3 * W + j * 0.03), tl + 0.07, -0.06 + j * 0.06), 0, -s * 0.5, T)
+	if role == "rey" or (race == "delfo" and role != "mer"):
+		var ch := tl + lh * 0.75
+		var capc := 0x1a1424
+		if role == "rey":
+			capc = {"elfo": 0x2a7a4a, "delfo": 0x3a1050, "orco": 0x6a1010, "enano": 0x1a3a7a}[race]
+		var cm := CM(capc)
+		cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var cp := add(plane(0.7 * W, ch, 1, 3), cm, Vector3(0, tl - ch / 2, -0.2), T, Vector3(0.12, 0, 0))
+		cp.name = "Cape"
+	if role == "arq":
+		_Y(0.07, 0.07, 0.5, lea, Vector3(0.12, tl * 0.75, -0.2), T).rotation.z = 0.25
+		for j in 4:
+			_Y(0.01, 0.01, 0.5, wood, Vector3(0.07 + j * 0.03, tl * 0.95, -0.22), T, 4).rotation.z = 0.15
+	if role == "mer":
+		add(box(0.36, 0.4, 0.18), lea, Vector3(0, tl * 0.55, -0.24), T).name = "Pack"
+	# cabeza y rasgos de raza
+	var Hd := node("Head", Vector3(0, tl + 0.03, 0.02), T)
+	extra.head = Hd
+	_S(hd, skin, Vector3(0, hd, 0), Vector3(1, 1.08, 1.04), Hd)
+	for s in [-1, 1]:
+		add(sphere(0.03, 6, 5), eye, Vector3(s * hd * 0.38, hd * 1.08, hd * 0.9), Hd)
+	if race == "orco":
+		_S(hd * 0.78, skin, Vector3(0, hd * 0.52, 0.05), Vector3(1.25, 0.7, 1), Hd)
+		add(box(hd * 1.5, 0.05, 0.07), dsk, Vector3(0, hd * 1.3, hd * 0.82), Hd)
+		for s in [-1, 1]:
+			_K(0.028, 0.14, bone, Vector3(s * hd * 0.42, hd * 0.62, hd * 0.85), 0, 0, Hd)
+			_K(0.045, 0.16, skin, Vector3(s * hd * 0.98, hd * 1.1, 0), 0, -s * 1.3, Hd)
+		_K(0.06, 0.3, hair, Vector3(0, hd * 2.15, -0.04), -0.3, 0, Hd)
+		if role == "esc" or (role == "gue" and L >= 15):
+			_S(hd * 1.05, met, Vector3(0, hd * 1.18, -0.01), Vector3(1, 0.72, 1.05), Hd)
+	elif race == "elfo" or race == "delfo":
+		for s in [-1, 1]:
+			_K(0.035, 0.34, skin, Vector3(s * hd * 0.98, hd * 1.12, -0.03), -0.35, -s * 1.2, Hd)
+		_S(hd * 1.05, hair, Vector3(0, hd * 1.12, -0.03), Vector3(1, 0.8, 1.05), Hd)
+		add(box(hd * 1.7, hd * 2.4, 0.1), hair, Vector3(0, hd * 0.4, -hd * 0.8), Hd)
+		if role == "exp" or role == "arq":
+			cl.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_K(hd * 1.3, hd * 2.1, cl, Vector3(0, hd * 1.45, -0.04), -0.2, 0, Hd, 9).name = "Hood"
+		elif role != "rey" and role != "mer":
+			add(torus(hd * 1.02, 0.012, 5, 16), gold, Vector3(0, hd * 1.25, 0), Hd, Vector3(PI / 2, 0, 0)).name = "Circlet"
+	else:
+		_S(0.05, dsk, Vector3(0, hd * 0.95, hd * 1.02), Vector3.ONE, Hd)
+		_K(hd * 0.95, hd * 2.3, hair, Vector3(0, -hd * 0.15, hd * 0.55), PI + 0.25, 0, Hd, 8).name = "Beard"
+		add(box(hd * 1.2, 0.05, 0.06), hair, Vector3(0, hd * 0.75, hd * 0.98), Hd)
+		for s in [-1, 1]:
+			add(box(0.09, 0.04, 0.05), hair, Vector3(s * hd * 0.42, hd * 1.33, hd * 0.86), Hd)
+		if role != "rey" and role != "mer" and role != "cha":
+			add(sphere(hd * 1.12, 12, 8, 0.0, TAU, 0.0, PI / 2), met, Vector3(0, hd * 1.08, 0), Hd).name = "Helmet"
+			if role == "gue":
+				for s in [-1, 1]:
+					_K(0.04, 0.24, bone, Vector3(s * hd * 1.05, hd * 1.55, 0), 0, -s * 0.6, Hd)
+			if role == "exp":
+				glow_sprite(hexc(0xfff0a0), 0.85, 0.35, Vector3(0, hd * 1.5, hd * 1.05), Hd)
+		elif role == "cha":
+			_K(hd * 1.1, hd * 1.6, cl, Vector3(0, hd * 1.6, -0.02), -0.15, 0, Hd, 8)
+	if role == "rey":
+		_civ_crown(race, hd, Hd, gold)
+	if role == "mer":
+		_K(hd * 1.4, hd * 0.9, acc, Vector3(0, hd * 1.85, 0), 0, 0, Hd, 10).name = "Hat"
+	# brazos y armas
+	var hands := []
+	for s in [-1, 1]:
+		var A := node("ArmL" if s < 0 else "ArmR", Vector3(s * 0.3 * W, tl - 0.08, 0), T)
+		var arm: float = R.arm
+		add(capsule(0.065 * W, arm, 3, 6), ar if heavy else skin, Vector3(0, -arm / 2 - 0.04, 0), A)
+		_Y(0.08 * W, 0.075 * W, 0.14, met if heavy else lea, Vector3(0, -arm - 0.02, 0), A)
+		_S(0.07 * W, skin, Vector3(0, -arm - 0.15, 0.01), Vector3.ONE, A)
+		hands.append(node("HandL" if s < 0 else "HandR", Vector3(0, -arm - 0.15, 0.02), A))
+		extra["aL" if s < 0 else "aR"] = A
+	_civ_weapons(race, role, hands[0], hands[1], k)
+	if race == "delfo" and role == "exp":
+		extra.ghost = true
+		for m in mats:
+			(m as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+
+## Leader's crown: open gold band, 6 points (8 tall ones for the dark matriarch, green leaves for the
+## elven queen) and, except for orcs, a glow of CIV.oc over the brow.
+func _civ_crown(race: String, hd: float, Hd: Node3D, gold: StandardMaterial3D) -> void:
+	var n := 8 if race == "delfo" else 6
+	var band := add(cyl(hd * 0.95, hd * 1.02, 0.09, 10, true), gold, Vector3(0, hd * 1.75, 0), Hd)
+	band.name = "Crown"
+	gold.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var pm: StandardMaterial3D = CM(0x5ad86a) if race == "elfo" else gold
+	for j in n:
+		var a := j / float(n) * 6.283
+		_K(0.035, 0.26 if race == "delfo" else 0.15, pm, Vector3(sin(a) * hd * 0.95, hd * 1.88, cos(a) * hd * 0.95), 0, 0, Hd, 4)
+	if race != "orco":
+		glow_sprite(Color(CIV_OC[race]), 0.85, 0.4, Vector3(0, hd * 1.9, hd * 0.9), Hd, "GlowCrown")
+
+
+## civBody's weapon block: right hand Weapon group (rotated x PI/2), shield / bow / second blade on HandL.
+func _civ_weapons(race: String, role: String, hL: Node3D, hR: Node3D, k: Dictionary) -> void:
+	var met: StandardMaterial3D = k.met
+	var wood: StandardMaterial3D = k.wood
+	var Wp := node("Weapon", Vector3.ZERO, hR, Vector3(PI / 2, 0, 0))
+	if role == "gue":
+		if race == "orco":
+			_civ_blade(race, Wp, 0.7, 0.17, met, k)
+		elif race == "enano":
+			_civ_axe(Wp, 0.75, 0.32, k)
+		else:
+			_civ_blade(race, Wp, 0.85, 0.05, CM(0x5a3a7a, 0.7) if race == "delfo" else met, k)
+	elif role == "exp":
+		if race == "enano":
+			_Y(0.03, 0.03, 0.7, wood, Vector3(0, 0.25, 0), Wp)
+			_K(0.05, 0.6, met, Vector3(0, 0.58, 0), 0, PI / 2, Wp, 5).name = "Pick"
+		else:
+			_civ_blade(race, Wp, 0.32, 0.05, met, k)
+			_civ_dagger(race, hL, k)
+	elif role == "arq":
+		_civ_bow(race, hL, k)
+	elif role == "cha":
+		_civ_staff(race, Wp, k)
+	elif role == "esc":
+		if race == "enano":
+			_civ_hammer(Wp, 0.55, 0.16, k)
+		else:
+			_civ_blade(race, Wp, 0.45, 0.07, met, k)
+		_civ_shield(race, hL, k)
+	elif role == "rey":
+		if race == "orco":
+			_civ_axe(Wp, 1.1, 0.55, k)
+		elif race == "enano":
+			_civ_hammer(Wp, 1, 0.3, k)
+		else:
+			_Y(0.025, 0.025, 1.6, k.gold if race == "elfo" else met, Vector3(0, 0.6, 0), Wp)
+			_K(0.06, 0.4, CM(0xd8f0ff, 0.6) if race == "elfo" else CM(0x6a3a9a, 0.7), Vector3(0, 1.55, 0), 0, 0, Wp, 4)
+			glow_sprite(Color(CIV_OC[race]), 0.85, 0.6, Vector3(0, 1.5, 0), Wp, "GlowSpear")
+
+
+func _civ_blade(race: String, P0: Node3D, ln: float, w: float, m: Material, k: Dictionary) -> void:
+	add(box(0.05, 0.16, 0.05), k.lea, Vector3.ZERO, P0)
+	add(box(0.18, 0.035, 0.05), k.gold if race == "elfo" else k.met, Vector3(0, 0.09, 0), P0)
+	add(box(w, ln, 0.02), m, Vector3(0, 0.1 + ln / 2, 0), P0).name = "Blade"
+	_K(w * 0.7, 0.14, m, Vector3(0, 0.1 + ln + 0.06, 0), 0, 0, P0, 4).scale = Vector3(1, 1, 0.3)
+
+
+func _civ_dagger(race: String, hL: Node3D, k: Dictionary) -> void:
+	var W2 := node("Weapon2", Vector3.ZERO, hL, Vector3(PI / 2, 0, 0))
+	_civ_blade(race, W2, 0.32, 0.05, k.met, k)
+
+
+func _civ_axe(Wp: Node3D, ln: float, hw: float, k: Dictionary) -> void:
+	_Y(0.03, 0.03, ln, k.wood, Vector3(0, ln / 2 - 0.1, 0), Wp)
+	add(box(0.05, hw, hw * 0.9), k.met, Vector3(hw * 0.45, ln - 0.2, 0), Wp).name = "AxeHead"
+
+
+func _civ_hammer(Wp: Node3D, ln: float, hs: float, k: Dictionary) -> void:
+	_Y(0.03, 0.03, ln, k.wood, Vector3(0, ln / 2 - 0.1, 0), Wp)
+	add(box(hs * 1.5, hs, hs), k.met, Vector3(0, ln - 0.15, 0), Wp).name = "HammerHead"
+
+
+## staff(len,top): shaft, race ornament (orc skull, elven leaves, dark ring, dwarf rune block), CIV.oc glow.
+func _civ_staff(race: String, Wp: Node3D, k: Dictionary) -> void:
+	var ln := 1.1 if race == "enano" else 1.5
+	var sh := _Y(0.025, 0.032, ln, k.wood, Vector3(0, ln * 0.3, 0), Wp)
+	sh.name = "Staff"
+	var t := ln * 0.78
+	if race == "orco":
+		_S(0.1, k.bone, Vector3(0, t, 0), Vector3(1, 0.9, 1.1), Wp)
+	elif race == "elfo":
+		var lf := CM(0x4aa04a)
+		for j in 4:
+			_K(0.05, 0.2, lf, Vector3(sin(j * 1.6) * 0.08, t - 0.06, cos(j * 1.6) * 0.08), 0.6 * cos(j * 1.6), 0.6 * sin(j * 1.6), Wp, 4)
+	elif race == "delfo":
+		add(torus(0.12, 0.02, 5, 12), k.met, Vector3(0, t, 0), Wp)
+	else:
+		add(box(0.3, 0.18, 0.18), k.met, Vector3(0, t, 0), Wp)
+	glow_sprite(Color(CIV_OC[race]), 0.85, 0.55, Vector3(0, ln * 0.8 + 0.05, 0), Wp, "GlowStaff")
+
+
+## shield(r,m,kite): kite shield for elves / dark elves, round (bone studs for orcs) otherwise.
+func _civ_shield(race: String, hL: Node3D, k: Dictionary) -> void:
+	var r := 0.4 if race == "enano" else 0.34
+	var m: StandardMaterial3D
+	if race == "elfo":
+		m = CM(0xd8e0c8, 0.3)
+	elif race == "delfo":
+		m = CM(0x2a2236, 0.5)
+	elif race == "enano":
+		m = k.met
+	else:
+		m = k.wood
+	var G := node("Shield", Vector3(0, 0.02, 0.12), hL)
+	if race == "elfo" or race == "delfo":
+		add(box(r * 1.2, r * 2, 0.06), m, Vector3.ZERO, G)
+		add(box(r * 0.3, r * 2, 0.08), k.acc, Vector3(0, 0, 0.02), G)
+	else:
+		add(cyl(r, r, 0.06, 14), m, Vector3.ZERO, G, Vector3(PI / 2, 0, 0))
+		add(torus(r, 0.03, 5, 16), k.met, Vector3(0, 0, 0.03), G)
+		_S(0.07, k.met, Vector3(0, 0, 0.05), Vector3.ONE, G)
+		if race == "orco":
+			for j in 5:
+				var a := j / 5.0 * 6.283
+				_K(0.035, 0.14, k.bone, Vector3(sin(a) * r * 0.6, cos(a) * r * 0.6, 0.06), PI / 2, 0, G, 4)
+
+
+## bow(sz,m): arc of 1.15π on a group turned y PI/2 in the left hand, with its string.
+func _civ_bow(race: String, hL: Node3D, k: Dictionary) -> void:
+	var sz: float = {"elfo": 0.55, "enano": 0.36}.get(race, 0.48)
+	var m: StandardMaterial3D
+	if race == "elfo":
+		m = k.gold
+	elif race == "delfo":
+		m = CM(0x2a1e34)
+	else:
+		m = k.wood
+	var bw := node("Bow", Vector3(0, 0, 0.04), hL, Vector3(0, PI / 2, 0))
+	var arc := add(torus(sz, 0.02, 4, 18, PI * 1.15), m, Vector3(-sz * 0.42, 0, 0), bw, Vector3(0, 0, PI / 2 - PI * 1.15 / 2))
+	arc.name = "BowArc"
+	_Y(0.004, 0.004, sz * 1.85, CM(0xd8d0c0), Vector3(sz * 0.37, 0, 0), bw, 3)
+	extra.bow = bw
+
+
+## Props for the glTF humanoids (orc / elf models), built with civBody's own builders in civBody's hand
+## frame (HandR/HandL: arm along -Y, forward +Z; Head: base of the head, `hd` = head radius).
+## `which`: any of "staff", "bow", "shield", "dagger", "hat", "pack", "crown_glow".
+## Returns {"HandR": Node3D, "HandL": Node3D, "Head": Node3D, "Chest": Node3D (each may be absent),
+## "mats": Array (flash materials), "extra": Dictionary}.
+static func civ_hand_props(race: String, which: Array, hd := 0.16) -> Dictionary:
+	var b = load("res://scripts/game/mob_models.gd").new()
+	return b._hand_props(race, which, hd)
+
+
+func _hand_props(race: String, which: Array, hd: float) -> Dictionary:
+	root = Node3D.new()
+	var k := _civ_kit(race)
+	var out := {}
+	var need_r := "staff" in which
+	var need_l := "bow" in which or "shield" in which or "dagger" in which
+	if need_r:
+		var hR := node("HandR", Vector3.ZERO, root)
+		var Wp := node("Weapon", Vector3.ZERO, hR, Vector3(PI / 2, 0, 0))
+		_civ_staff(race, Wp, k)
+		out.HandR = hR
+	if need_l:
+		var hL := node("HandL", Vector3.ZERO, root)
+		if "bow" in which:
+			_civ_bow(race, hL, k)
+		if "shield" in which:
+			_civ_shield(race, hL, k)
+		if "dagger" in which:
+			_civ_dagger(race, hL, k)
+		out.HandL = hL
+	if "hat" in which or "crown_glow" in which:
+		var Hd := node("Head", Vector3.ZERO, root)
+		if "hat" in which:
+			_K(hd * 1.4, hd * 0.9, k.acc, Vector3(0, hd * 1.85, 0), 0, 0, Hd, 10).name = "Hat"
+		if "crown_glow" in which:
+			glow_sprite(Color(CIV_OC[race]), 0.85, 0.4, Vector3(0, hd * 1.9, hd * 0.9), Hd, "GlowCrown")
+		out.Head = Hd
+	if "pack" in which:
+		var Ch := node("Chest", Vector3.ZERO, root)
+		add(box(0.36, 0.4, 0.18), k.lea, Vector3.ZERO, Ch).name = "Pack"
+		out.Chest = Ch
+	for key in out.keys():
+		(out[key] as Node3D).get_parent().remove_child(out[key])
+	root.free()
+	out.mats = mats
+	out.extra = extra
+	return out

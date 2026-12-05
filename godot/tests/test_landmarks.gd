@@ -269,10 +269,7 @@ func _visual(h, w, L: Dictionary) -> void:
 	h.ok(lv.model != null, "castle.glb instantiated")
 	h.ok(lv.mesh_count > 300, "castle meshes (%d)" % lv.mesh_count)
 	h.ok(lv.surface_count >= lv.mesh_count, "every surface restyled")
-	h.ok(lv.sign_label != null and lv.sign_label.text == "Castillo de Sant Ferran", "sign text")
-	h.ok(lv.sign_label.position.y > float(L.gate.y) + 5.0, "sign above the gate")
-	h.ok(lv.sign_label.billboard == BaseMaterial3D.BILLBOARD_ENABLED, "sign faces the camera")
-	h.ok(lv.sign_label.visibility_range_end >= 120.0, "sign visible from >= 120 m")
+	h.ok(lv.sign_label == null and lv.find_children("*", "Label3D", true, false).is_empty(), "no floating name over the castle")
 	h.ok(lv.drape_tex != null and lv.drape_tex.get_width() == int(L.drape.n), "drape texture built")
 	h.ok(lv._shader != null and lv._shader.code.contains("world_vertex_coords"), "castle drape shader")
 	# world AABB of the model

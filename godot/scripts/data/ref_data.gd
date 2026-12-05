@@ -1,6 +1,11 @@
 ## Reference data tables (MOB, TAME, MOUNT, WPN, ITEMS, RARS, ATK, RECIPES, PIECES, QUESTS...).
 ## Source: data/reference_tables.json, written by tools/extract_reference.mjs which evaluates the
 ## table literals VERBATIM from reference/mundo.html. Do not hand-edit the JSON; re-run the tool.
+## EXCEPTIONS (hand-added, not produced by extract_reference.mjs — re-running it drops them):
+##   - MOB orco / orco_jefe + KINDS[17..18] (Godot-only orc warbands, scripts/sim/orcs.gd);
+##   - civilisations from the WIP site/mundo_razas_wip.html: the 24 MOB `<race>_<role>` entries appended at
+##     the END of KINDS (network index), CIV, ITEMS.moneda and the 'moneda' drops of the gob_* kinds.
+##     Re-add them with `node tools/extract_civs.mjs <mundo_razas_wip.html> --tables` (evaluates the WIP).
 extends RefCounted
 
 const PATH := "res://data/reference_tables.json"
@@ -46,3 +51,14 @@ static func wpn(id: String) -> Dictionary:
 
 static func item_name(id: String) -> String:
 	return tables().ITEMS.get(id, {}).get("n", id)
+
+
+## CIV[race] (CIV.gob for goblins): the/da articles, lead name, orb/magic colours, role → kind map `k`.
+static func civ(race: String) -> Dictionary:
+	var c: Dictionary = tables().get("CIV", {})
+	return c.get(race if race != "" else "gob", c.get("gob", {}))
+
+
+## Race of a kind ("orco", "elfo", "delfo", "enano") or "" for goblins / wild creatures.
+static func civ_of(kind: String) -> String:
+	return String(mob(kind).get("civ", ""))

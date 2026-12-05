@@ -8,11 +8,20 @@
 ## The bear (oso) uses its own GLB (assets/oso-bear.glb: scarred pale bear, baked fur texture + normal
 ## map, same pivot names with prefix "oso") and the wildlife gait; not in the reference, which builds it
 ## from spheres. The GLB's own animation clips are not used.
+## The deer (ciervo) uses assets/ciervo-deer.glb the same way (prefix "ciervo", baked fur, wildlife gait;
+## not in the reference, which builds it from boxes and cones).
 ## Orco / Orco jefe (not in the reference) use the user's own rigged glTF models (assets/orc/orco.gltf,
 ## orco_jefe.gltf: 17-bone Skeleton3D, clips Idle 3 s, March 1 s, Attack 1.2 s). Their AnimationPlayer is
 ## driven by the creature state (orc_anim_for: attacking → Attack, moving → March, else Idle). Both models
 ## already hold their blade on a BoneAttachment3D of bone "Hand.R"; attach_sword() uses it and only builds
 ## a procedural sword there when the hand is empty. Fallback without the models: mob_models.gd _orco().
+## Civilisations (mundo_razas_wip.html, kinds `<race>_<role>`, roles gue/exp/arq/cha/esc/rey, plus the
+## merchant look `<race>_mer` or setup(kind, -1, true)): orco_* on the orc glTF (orco_rey on orco_jefe),
+## elfo_* on assets/elf/elf.gltf (elfo_arq on elf_archer.gltf), delfo_* on the same elf models re-tinted
+## per instance (DARK_ELF_TINT: violet-grey skin, near-black/violet cloth, violet emissive eyes);
+## role props from mob_models.gd's civBody builders on the hand / head / chest bones (CIV_PROPS); the
+## glTF clips Idle / March / Attack are picked like the orc's (attack also on goblin_ai's `sw` / archer
+## `aim`). enano_* (and every civ kind when a model is missing) is mob_models.gd's civBody port.
 extends Node3D
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -20,7 +29,36 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
+const DEER := "res://assets/ciervo-deer.glb" # deer (ciervo): tawny deer with antlers, same pivot scheme (prefix "ciervo")
 const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/orco_jefe.gltf"}
+const ELF_SCENES := {"elf": "res://assets/elf/elf.gltf", "elf_archer": "res://assets/elf/elf_archer.gltf"}
+## Extra props per civ role on the glTF models ("hide" = hide the model's own hand weapon).
+const CIV_PROPS := {
+	"gue": [], "exp": ["dagger"], "arq": ["bow", "hide"], "cha": ["staff", "hide"], "esc": ["shield"],
+	"rey": ["crown_glow"], "mer": ["hat", "pack", "hide"],
+}
+## Dark elves: per-instance overrides of the elf models' materials (sRGB albedo, optional emission colour
+## and energy). Skin/cloth after RLOOK.delfo (skin 0x5c4c6e, cloth 0x2a1e3a, hair 0xeae6f4, metal 0x4a4058).
+const DARK_ELF_TINT := {
+	"Elf_Skin": ["#5c4c6e", "#3a2a5a", 0.06], "Elf_Skin_Shade": ["#463a56"],
+	"Elf_Hair": ["#d8d2e8"], "Elf_Hair_Light": ["#eae6f4", "#6a5a8a", 0.08], "Elf_Hair_Shade": ["#a8a0bc"],
+	"Elf_Eye": ["#b060ff", "#b060ff", 1.6], "Elf_Star": ["#d0a0ff", "#b060ff", 1.0],
+	"Elf_Robe": ["#2a1e3a"], "Elf_Robe_Deep": ["#1a1424"], "Elf_Ivory": ["#3a2e4a"],
+	"Elf_Cloak": ["#241a32"], "Elf_Cloak_Deep": ["#141018"], "Elf_Leather": ["#1e1a24"],
+	"Elf_Silver": ["#4a4058", "#3a1a5a", 0.1], "Elf_Silver_Edge": ["#6a5a80"], "Elf_Leaf": ["#3a1050"],
+	"Elf_Wood": ["#2a1e34"], "Elf_String": ["#8a80a0"],
+}
+## Role colours on the glTF models (CIV: cha wears CIV.oc-tinted robes; the leaders their cape colour).
+const ROLE_TINT := {
+	"elfo_cha": {"Elf_Robe": ["#2e6a3a"], "Elf_Robe_Deep": ["#1e4a28"]},
+	"elfo_rey": {"Elf_Robe": ["#e8e4d8"], "Elf_Robe_Deep": ["#2a7a4a"], "Elf_Silver": ["#e0b030", "#7a5a10", 0.15]},
+	"elfo_mer": {"Elf_Robe": ["#2a8a4a"]},
+	"delfo_cha": {"Elf_Robe": ["#4a1a6a"], "Elf_Robe_Deep": ["#2a0e40"]},
+	"delfo_rey": {"Elf_Robe": ["#3a1050"], "Elf_Robe_Deep": ["#1a0828"], "Elf_Silver": ["#a040e0", "#6020a0", 0.4]},
+	"delfo_mer": {"Elf_Robe": ["#6a2a9a"]},
+	"orco_cha": {"Cloth_Dark": ["#6a1a14"]},
+	"orco_mer": {"Cloth_Dark": ["#9a2a1a"]},
+}
 ## Attack clip (1.2 s) is played in this many seconds (swing starts when the sim lands the hit).
 const ORC_ATTACK_T := 0.75
 ## Ground speed (m/s) at which the March clip plays at 1×.
@@ -30,7 +68,10 @@ const LEG_NAMES := ["LegRearL", "LegFrontL", "LegRearR", "LegFrontR"]
 
 static var _wild_scene: PackedScene
 static var _bear_scene: PackedScene
+static var _deer_scene: PackedScene
+static var deer_glb := true # false: the reference's procedural deer (tests of the generic animLegs gait)
 static var _orc_scenes := {}
+static var _rig_scenes := {}
 
 var kind := ""
 var wild := false
@@ -57,6 +98,14 @@ var orc_anim := "" # clip currently requested: Idle / March / Attack
 var _orc_atk_t := 0.0
 var _orc_last_atk := INF
 var _orc_last_pose := 0
+var rig := false # glTF humanoid with Idle/March/Attack (orcs, elves, dark elves)
+var civ_race := "" # civilisation kinds: orco / elfo / delfo / enano
+var civ_role := "" # gue / exp / arq / cha / esc / rey / mer
+var merchant := false
+var model_path := "" # glTF used ("" = procedural)
+var props := {} # prop name -> Node3D (staff, bow, shield, dagger, hat, pack, crown_glow)
+var civ_anim := "" # procedural civ bodies: Idle / March / Attack picked like the glTF clip
+var _orc_last_sw := 0.0
 
 
 ## Rider fit for the GLB bear. Not in the reference: MOUNT.oso.seat 1.05 was set for the sphere bear and
@@ -81,6 +130,12 @@ static func wildlife_source(k: String) -> Node3D:
 		if _bear_scene == null:
 			_bear_scene = load(BEAR)
 		scene = _bear_scene
+	elif k == "ciervo":
+		if not deer_glb:
+			return null
+		if _deer_scene == null and ResourceLoader.exists(DEER):
+			_deer_scene = load(DEER)
+		scene = _deer_scene
 	else:
 		if _wild_scene == null:
 			_wild_scene = load(WILDLIFE)
@@ -97,15 +152,29 @@ static func wildlife_source(k: String) -> Node3D:
 	return src
 
 
-## `noise_seed` varies the blood/scar noise between wolves (visual only).
-func setup(k: String, noise_seed := -1.0) -> void:
+## `noise_seed` varies the blood/scar noise between wolves (visual only). `as_merchant` gives a civ kind
+## the merchant look (same as kind "<race>_mer").
+func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 	kind = k
 	var def: Dictionary = Ref.mob(k)
+	var cp := civ_parse(k)
+	if not cp.is_empty():
+		civ_race = cp[0]
+		civ_role = "mer" if as_merchant else cp[1]
+		merchant = civ_role == "mer"
+		var MM = load("res://scripts/game/mob_models.gd")
+		base_col = Color(def.get("col", MM.CIV_OC[civ_race] if civ_role == "cha" else MM.CIV_COL[civ_race]))
+		if _setup_civ():
+			return
+		if merchant and not k.ends_with("_mer"):
+			kind = civ_race + "_mer"
+		_build_placeholder(def)
+		return
 	base_col = Color(def.get("col", "#ffffff"))
 	if ORC_SCENES.has(k) and _setup_orc(k):
 		return
-	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso":
-		prefix = k if k == "jabali" or k == "oso" else "lobo"
+	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso" or k == "ciervo":
+		prefix = k if k == "jabali" or k == "oso" or k == "ciervo" else "lobo"
 		var src := wildlife_source(prefix)
 		if src and _bind_wildlife(src):
 			wild = true
@@ -145,8 +214,123 @@ static func orc_scene(k: String) -> PackedScene:
 	return _orc_scenes[k]
 
 
+## [race, role] of a civilisation kind (mob_models.gd civ_parse), else [].
+static func civ_parse(k: String) -> Array:
+	return load("res://scripts/game/mob_models.gd").civ_parse(k)
+
+
+## glTF used for a civ race/role ("" = procedural civBody: dwarves).
+static func civ_model_path(race: String, role: String) -> String:
+	match race:
+		"orco":
+			return ORC_SCENES["orco_jefe" if role == "rey" or role == "gue" else "orco"] # warriors and the leader on the big orc (user: the best finished model)
+		"elfo", "delfo":
+			return ELF_SCENES["elf_archer" if role == "arq" else "elf"]
+	return ""
+
+
+static func rig_scene(path: String) -> PackedScene:
+	if not _rig_scenes.has(path):
+		_rig_scenes[path] = load(path) if path != "" and ResourceLoader.exists(path) else null
+	return _rig_scenes[path]
+
+
 func _setup_orc(k: String) -> bool:
-	var scene := orc_scene(k)
+	return _setup_rig(orc_scene(k), k == "orco_jefe", {})
+
+
+func _setup_civ() -> bool:
+	var path := civ_model_path(civ_race, civ_role)
+	if path == "":
+		return false
+	var tint := {}
+	if civ_race == "delfo":
+		tint = DARK_ELF_TINT.duplicate()
+	tint.merge(ROLE_TINT.get(civ_race + "_" + civ_role, {}), true)
+	if not _setup_rig(rig_scene(path), civ_race == "orco" and civ_role == "rey", tint):
+		return false
+	model_path = path
+	if civ_race == "orco":
+		orc = true
+	_attach_civ_props()
+	return true
+
+
+## Role props from civBody's builders, on bone attachments of the glTF skeleton (see CIV_PROPS).
+func _attach_civ_props() -> void:
+	var want: Array = CIV_PROPS.get(civ_role, [])
+	if model_path == ELF_SCENES.elf_archer:
+		want = [] # the archer model holds its own longbow
+	var skel := find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel == null:
+		return
+	if "hide" in want and sword != null:
+		sword.visible = false
+	var hide_mi: MeshInstance3D = null
+	for mi in skel.get_children():
+		if mi is MeshInstance3D and String(mi.name).ends_with("_Hide"):
+			hide_mi = mi
+	var top := 1.9
+	var back := -0.15
+	if hide_mi != null and hide_mi.mesh != null:
+		var bb := hide_mi.mesh.get_aabb()
+		top = bb.end.y
+		back = bb.position.z
+	var hi := skel.find_bone("Head")
+	var head_y := skel.get_bone_global_rest(hi).origin.y if hi >= 0 else top - 0.3
+	var hd := maxf(0.08, (top - head_y) / 2.16)
+	var which: Array = want.filter(func(x): return x != "hide")
+	if which.is_empty():
+		return
+	var MM = load("res://scripts/game/mob_models.gd")
+	var P: Dictionary = MM.civ_hand_props(civ_race, which, hd)
+	for m in P.mats:
+		mats.append(m)
+	var frames := {
+		"HandR": ["Hand.R", Basis(Vector3.RIGHT, -1.1), 0.07],
+		"HandL": ["Hand.L", Basis(Vector3.RIGHT, -0.25), 0.07],
+		"Head": ["Head", Basis(), 0.0],
+		"Chest": ["Chest", Basis(), 0.0],
+	}
+	for key in frames.keys():
+		if not P.has(key):
+			continue
+		var f: Array = frames[key]
+		var bi := skel.find_bone(f[0])
+		if bi < 0:
+			(P[key] as Node3D).free()
+			continue
+		var rest := skel.get_bone_global_rest(bi)
+		var at := rest.origin + rest.basis.y.normalized() * float(f[2])
+		if key == "Head":
+			at = Vector3(0, head_y, rest.origin.z)
+		elif key == "Chest":
+			at = Vector3(0, rest.origin.y + 0.22, back - 0.09)
+		var g: Node3D = P[key]
+		g.transform = rest.affine_inverse() * Transform3D(f[1], at)
+		_bone_attachment(skel, f[0]).add_child(g)
+		for c in g.find_children("*", "Node3D", true, false):
+			if c.name in ["Weapon", "Bow", "Shield", "Weapon2", "Hat", "Pack", "GlowCrown"]:
+				var pn := {"Weapon": "staff", "Bow": "bow", "Shield": "shield", "Weapon2": "dagger", "Hat": "hat", "Pack": "pack", "GlowCrown": "crown_glow"}
+				props[pn[String(c.name)]] = c
+	if P.extra.has("bow"):
+		set_meta("civ_bow", P.extra.bow)
+
+
+static func _bone_attachment(skel: Skeleton3D, bone: String) -> BoneAttachment3D:
+	for c in skel.get_children():
+		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_name == bone:
+			return c
+	var ba := BoneAttachment3D.new()
+	ba.name = bone.replace(".", "_")
+	ba.bone_name = bone
+	skel.add_child(ba)
+	return ba
+
+
+## glTF humanoid (orc / elf): AnimationPlayer + Skeleton3D, looped Idle/March, the hand-R weapon, own
+## material per surface (hit flash per creature), `tint` = {material name: [albedo, emission?, energy?]}.
+func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 	if scene == null:
 		return false
 	var root := scene.instantiate() as Node3D
@@ -156,12 +340,12 @@ func _setup_orc(k: String) -> bool:
 		if root:
 			root.free()
 		return false
-	root.name = "OrcModel"
+	root.name = "OrcModel" if tint.is_empty() and ORC_SCENES.values().has(scene.resource_path) else "RigModel"
 	for nm in ["Idle", "March"]:
 		if ap.has_animation(nm):
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
-	sword = attach_sword(skel, k == "orco_jefe")
-	# own materials per creature so the hit flash does not leak to the others
+	sword = attach_sword(skel, big_sword)
+	# own materials per creature so the hit flash does not leak to the others (and the dark-elf tint)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var inst := mi as MeshInstance3D
 		if inst.mesh == null:
@@ -169,12 +353,25 @@ func _setup_orc(k: String) -> bool:
 		for si in inst.mesh.get_surface_count():
 			var sm := inst.get_active_material(si)
 			if sm is StandardMaterial3D:
+				var nm := String(sm.resource_name)
 				var c := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				if tint.has(nm):
+					var tv: Array = tint[nm]
+					c.albedo_color = Color(tv[0])
+					if tv.size() > 1:
+						c.emission_enabled = true
+						c.emission = Color(tv[1])
+						c.emission_energy_multiplier = float(tv[2])
+					elif c.emission_enabled:
+						c.emission_enabled = false
+					c.set_meta("tint", nm)
+				c.resource_name = nm
 				inst.set_surface_override_material(si, c)
 				mats.append(c)
 	add_child(root)
 	anim_player = ap
-	orc = true
+	rig = true
+	orc = ORC_SCENES.values().has(scene.resource_path)
 	_play_orc("Idle", 0.0)
 	return true
 
@@ -238,15 +435,23 @@ static func attach_sword(skel: Skeleton3D, big := false) -> Node3D:
 ## generic melee just landed a hit; co-op clients: pose rising to 1) → Attack for ORC_ATTACK_T s,
 ## moving (speed > .4) → March scaled by speed, else Idle.
 func _anim_orc(o: Dictionary, sp: float, dt: float) -> void:
-	var atk := float(o.get("atk", 0.0))
-	var pose := int(o.get("pose", 0))
-	if atk > _orc_last_atk + 0.2 or (pose == 1 and _orc_last_pose != 1):
-		_orc_atk_t = ORC_ATTACK_T
-	_orc_last_atk = atk
-	_orc_last_pose = pose
-	var attacking := _orc_atk_t > 0
+	_attack_edge(o)
+	var attacking := _orc_atk_t > 0 or (civ_role == "arq" and bool(o.get("aim", false)))
 	_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
 	_play_orc(orc_anim_for(sp > 0.4, attacking), sp)
+
+
+## Starts an attack (ORC_ATTACK_T s) when mobs.gd's `atk` cooldown jumps back up, goblin_ai.gd's swing
+## `sw` jumps up (civ kinds), or the co-op pose rises to 1.
+func _attack_edge(o: Dictionary) -> void:
+	var atk := float(o.get("atk", 0.0))
+	var pose := int(o.get("pose", 0))
+	var sw := float(o.get("sw", 0.0))
+	if atk > _orc_last_atk + 0.2 or sw > _orc_last_sw + 0.2 or (pose == 1 and _orc_last_pose != 1):
+		_orc_atk_t = ORC_ATTACK_T
+	_orc_last_atk = atk
+	_orc_last_sw = sw
+	_orc_last_pose = pose
 
 
 func _play_orc(nm: String, sp: float) -> void:
@@ -294,7 +499,7 @@ func _bind_wildlife(src: Node3D) -> bool:
 			var c := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
 			# the fur colour lives in COLOR_0 (mundo.html wildlifeMesh); Godot's glTF import leaves it off,
 			# which drew the boar plain white. Values are linear, like three's vertexColors.
-			if prefix != "oso" and inst.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR:
+			if (prefix == "lobo" or prefix == "jabali") and inst.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR:
 				c.vertex_color_use_as_albedo = true
 			inst.material_override = c
 			mats.append(c)
@@ -396,7 +601,7 @@ func _build_placeholder(def: Dictionary) -> void:
 
 ## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
-	if orc:
+	if rig:
 		_anim_orc(o, sp, dt)
 		return
 	if not wild:
@@ -407,6 +612,8 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 			set_meta("mm_bound", true)
 			var want := {"lvl": int(o.get("lvl", 1)), "col": str(o.get("col", ""))}
 			var gob_change: bool = mob.has("gob") and ((int(opt.get("lvl", 1)) >= 15) != (int(want.lvl) >= 15))
+			if civ_race != "": # civBody also changes at lvl 30 (heavy warriors)
+				gob_change = gob_change or ((int(opt.get("lvl", 1)) >= 30) != (int(want.lvl) >= 30))
 			if gob_change or (kind == "golem" and str(opt.get("col", "")) != want.col):
 				_build_placeholder({"_opt": want})
 		var ex: Dictionary = get_meta("mm_extra", {})
@@ -415,9 +622,13 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		var do_legs := true
 		if ex.has("cl"):
 			(ex.cl as StandardMaterial3D).emission_energy_multiplier = 0.8 + float(o.get("flash", 0.0)) * 8
-		if mob.has("gob") and ex.has("aR"):
+		if (mob.has("gob") or ex.has("role")) and ex.has("aR"):
 			var sw: float = float(o.get("sw", 0.0))
-			var role: String = mob.gob
+			var role: String = mob.get("gob", ex.get("role", ""))
+			if ex.has("role"): # civBody: same clip names as the glTF humanoids (tests, tools)
+				_attack_edge(o)
+				civ_anim = orc_anim_for(sp > 0.4, _orc_atk_t > 0 or sw > 0 or (role == "arq" and bool(o.get("aim", false))))
+				_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
 			var wk := sin(t * (14.0 if sp > 3 else 7.0) + wob) * minf(0.7, sp * 0.12)
 			var aL: Node3D = ex.aL
 			var aR: Node3D = ex.aR
@@ -550,8 +761,17 @@ func set_flash(f: float, col: String) -> void:
 			continue
 		var sm := m as StandardMaterial3D
 		if f > 0:
+			if not sm.has_meta("em0"): # glTF materials with their own glow (elf skin, dark-elf eyes)
+				sm.set_meta("em0", [sm.emission_enabled, sm.emission, sm.emission_energy_multiplier])
 			sm.emission_enabled = true
 			sm.emission = Color(col) * f * 4.0
+			sm.emission_energy_multiplier = 1.0
+		elif sm.has_meta("em0"):
+			var e0: Array = sm.get_meta("em0")
+			sm.emission_enabled = e0[0]
+			sm.emission = e0[1]
+			sm.emission_energy_multiplier = e0[2]
+			sm.remove_meta("em0")
 		elif sm.emission_enabled:
 			sm.emission_enabled = false
 

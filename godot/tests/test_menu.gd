@@ -65,6 +65,7 @@ func run(h) -> void:
 	ui.w = w
 	ui.saved.list = []
 	structure_tests(h, ui)
+	look_tests(h, ui)
 	section_tests(h, ui, w)
 	ready_tests(h, ui, w)
 	create_tests(h, ui, w)
@@ -117,6 +118,48 @@ func structure_tests(h, ui) -> void:
 			"Sensibilidad del ratón", "Invertir eje Y", "Volumen general"]:
 		h.ok(labels.contains(t) or _button_texts(m.pages.opciones).has(t), "Opciones has '%s'" % t)
 	h.ok(labels.contains("Consola de administrador") and labels.contains("Esquivar"), "read-only key list")
+
+
+## Presentation contract (the look itself is not checkable headless): states and structure only.
+func look_tests(h, ui) -> void:
+	var m = ui.menu
+	h.ok(m.get_child(0).name == "backdrop_shade", "legibility gradient behind the menu layout")
+	h.ok(m.theme is Theme, "menu-wide Theme for fields, lists, sliders and toggles")
+	var keys = m.find_child("keys", true, false)
+	h.ok(keys != null and keys.get_child_count() == m.KEYS.size(), "controls table: one row per KEYS entry")
+	m.show_section("opciones")
+	h.ok(bool(m.nav.opciones.get_meta("sel")) and not bool(m.nav.crear.get_meta("sel")), "selected nav button = current section")
+	h.ok((m.nav.opciones.get_meta("sb") as StyleBoxFlat).border_width_left == 4, "selected nav button has the accent bar")
+	h.ok(m.panels.opciones.visible and not m.panels.inicio.visible, "section visibility switches at once (tween is cosmetic)")
+	m.show_section("inicio")
+	h.ok(not bool(m.nav.opciones.get_meta("sel")), "accent bar cleared on inicio")
+	m.room_box.visible = true
+	h.ok(m.find_child("room_card", true, false).visible, "room card follows room_box")
+	m.room_box.visible = false
+	h.ok(not m.find_child("room_card", true, false).visible, "…and hides with it")
+	var r := HBoxContainer.new() # what ui_root._row builds
+	var l := Label.new()
+	l.custom_minimum_size.x = 330
+	r.add_child(l)
+	var b := Button.new()
+	b.text = "Unirse"
+	r.add_child(b)
+	ui.lan_list.add_child(r)
+	h.eq(l.size_flags_horizontal, Control.SIZE_EXPAND_FILL, "room row name stretches (buttons aligned right)")
+	ui.lan_list.remove_child(r)
+	r.free()
+	ui.start.visible = true
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_DPAD_DOWN
+	pad.pressed = true
+	m._input(pad)
+	h.ok(m.pad_mode and m.play_btn.focus_mode == Control.FOCUS_ALL, "controller input makes the nav focusable")
+	h.ok(m.play_btn.has_focus(), "…and focuses Jugar (visible focus ring)")
+	m.play_btn.release_focus()
+	m.pad_mode = false
+	for k in m.nav:
+		m.nav[k].focus_mode = Control.FOCUS_NONE
+	ui.start.visible = false
 
 
 func section_tests(h, ui, w) -> void:

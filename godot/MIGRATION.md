@@ -6,14 +6,14 @@ their own files, which were reviewed against the reference and wired in by the i
 
 ## How to run
 
-Agents here only use `./godot-check` (headless):
+Agents here only use `godot --headless --path godot/` (headless):
 
 ```
-./godot-check --editor --import --quit              # import assets (GLB) / refresh caches
-./godot-check --quit-after 120                      # boot scenes/main.tscn headless for 120 frames
-./godot-check --script res://tests/compile_all.gd   # compile every script (exit 0 = all compile)
-./godot-check --script res://tests/run_all.gd       # all deterministic tests (exit 0 = all pass), ~2 min
-ONLY_TEST=tame ./godot-check --script res://tests/run_all.gd   # one test file by name substring
+godot --headless --path godot/ --editor --import --quit              # import assets (GLB) / refresh caches
+godot --headless --path godot/ --quit-after 120                      # boot scenes/main.tscn headless for 120 frames
+godot --headless --path godot/ --script res://tests/compile_all.gd   # compile every script (exit 0 = all compile)
+godot --headless --path godot/ --script res://tests/run_all.gd       # all deterministic tests (exit 0 = all pass), ~2 min
+ONLY_TEST=tame godot --headless --path godot/ --script res://tests/run_all.gd   # one test file by name substring
 node tools/extract_reference.mjs                    # regenerate data/reference_tables.json + parity_fixtures.json
 node tools/extract_world.mjs                        # regenerate data/world_fixture.json (runs the reference's world generation)
 ```
@@ -21,7 +21,7 @@ node tools/extract_world.mjs                        # regenerate data/world_fixt
 To play (GUI, run by the user):
 
 ```
-godot --path godot/        # o abre godot/project.godot en el editor y pulsa F5
+godot --path godot/
 ```
 
 Start card: name, "Jugar solo", "Crear sala cooperativa", room code (`IP:puerto`, default port 24680) +
@@ -70,12 +70,12 @@ the user has opened the game once (before the models/UI/effects landed): it boot
 (Compatibility), the world, wolf and boar render; at that time the other models were placeholders. Nothing
 after that has been seen on screen, and no full play session has been done.
 
-Last full run (2026-12-05): `timeout 900 ./godot-check --script res://tests/run_all.gd` → exit 0,
+Last full run (2026-12-05): `timeout 900 godot --headless --path godot/ --script res://tests/run_all.gd` → exit 0,
 `TOTAL passed 4317 failed 0`, `RESULT: PASS` (parity 1968, tame_ride 51, scene 50, worldgen 148, spells 262,
 wolf_look 65, camps 181, interact 146, crafting 52, building 126, inventory 127, save 108, weather 66,
-admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://tests/compile_all.gd` →
-`compiled 66 scripts, 0 failed`. `./godot-check --quit-after 600` → exit 0, no errors, no leaks.
-`./godot-check --editor --import --quit` → exit 0.
+admin 160, models 268, ui 132, net 200, fx 207). `godot --headless --path godot/ --script res://tests/compile_all.gd` →
+`compiled 66 scripts, 0 failed`. `godot --headless --path godot/ --quit-after 600` → exit 0, no errors, no leaks.
+`godot --headless --path godot/ --editor --import --quit` → exit 0.
 
 | System | (a) Files | (b) Tests that passed | (c) Gameplay verified / how | Remaining |
 |---|---|---|---|---|
@@ -105,8 +105,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
-| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | — |
-| Race territories (not in the original reference; mundo.html CIVS/RACE) | `civ_data.gd` (RACE, 24 race kinds appended to KINDS after `orco_jefe`), `civs.gd` (`_build_terr`: walls, gate, towers, houses, hall, tunnel, traps; `camp_kind`), `camps.gd` (race kinds + race messages), `combat.gd`/`mob_overlay.gd` (names), `mob_models.gd` (`_civ`) | `test_civs.gd` races: KINDS order, stats, names, model, coins, territories in `w.camps`, populate with race kinds + leader, alarm/gate/leader messages | Not seen. Models are the goblin model of the role, tinted and scaled (provisional, the look will change) | Race-specific models and buildings |
+| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -173,19 +172,31 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   Known: `_last_space` (double-tap) is a static var shared by all Worlds; double tap uses game time.
   Full run `TOTAL passed 4962 failed 0`, pushed to `godot/`.
 - 2026-12-05 Claude (razas/territorios session): skill tree from the browser version (`site/mundo.html` SK) ported:
-  `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with
-  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
+  `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with`n  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
   inventory tab «Habilidades» + key K. `rec` only draws `w.rnd` when it has ranks, so existing sequences are
   unchanged. New `tests/test_skills.gd` (49) in `run_all.gd`.
 - 2026-12-05 Claude (razas/territorios session): neutral markets and trade from the browser version: `civs.gd`
   generates, after worldgen and the castle (landmarks.gd), with its own `mulberry(31337)` like the browser, the 4 race
   territory sites (data only for now) and the 2 markets (Bazar de los Cuatro Caminos, Mercado del Paso), avoiding
   the castle too. Gold coins (`moneda`, installed at runtime by `scripts/data/civ_data.gd` so the generated JSON is
-  untouched): goblin/orc drops with their own RNG, chests, `/coins`. Buy at VAL, sell at 40 %. `test_civs.gd` (130).
+  untouched): goblin/orc drops with their own RNG, chests, `/coins`. Buy at VAL, sell at 40 %. `test_civ_markets.gd` (130; renamed from test_civs.gd in the v0.1.6 merge).
   `civs.generate` takes ~3 s on the loading worker thread.
-- 2026-12-05 Claude (razas/territorios session): race territories. The 4 territories (orcos, elfos, elfos oscuros,
-  enanos) are built by `civs.gd` as camps in `w.camps` (walls, gate, towers, houses, hall, tunnel, traps) so
-  `camps.gd`/`goblin_ai.gd`/`camp_visual.gd` run them unchanged; `camp_kind` swaps each goblin role for the race
-  kind. 24 race kinds appended at the end of KINDS (network index; 43 kinds now). Provisional model: goblin of the
-  role tinted/scaled by race. `test_models`/`test_orcs` KINDS size → 43. Full run `TOTAL passed 6190 failed 0`.
-  Added `.github/workflows/godot-export.yml`: exports Windows and Linux zips and publishes them as a release.
+- 2026-12-05 Claude (v0.1.6): auto-update (`scripts/boot/boot.gd` + `scenes/boot.tscn` main scene; `update_check.gd`
+  downloads the release asset `ArenaElemental-update-<engine>.pck` into `user://update`, boot.gd loads it on the
+  next start when it is newer and for the same engine, crash guard `user://update/booting` cleared by
+  `UpdateCheck.mark_boot_ok()`; `tests/test_autoupdate.gd`). Races/markets from `mundo_razas_wip.html` (helper
+  agents: `civs_gen.gd`, `markets.gd`, `ui_market.gd`, civ kinds in KINDS, elf/dark-elf/dwarf/orc visuals,
+  capitals Torre Oscura / Salón de la Colina / Aguja de las Sombras; the White City has no site yet; markets are
+  not drawn in the world yet; `tests/test_civs.gd`, `tests/test_civ_visuals.gd`). Orc and big-orc glTFs refreshed
+  from the user's latest models (big orc also used by race warriors). Deer GLB (`assets/ciervo-deer.glb`, same
+  pivots, `CreatureVisual.deer_glb`). Castle guardians «Caballero espectral» (`castle_guard.gd`, kind appended to
+  KINDS, look of the Oathless wraith in `mob_models.gd`, duel guard; `tests/test_castle_guard.gd`). No floating
+  names over landmarks. Sword on the mouse (`main.gd`: click light, hold ≥ .35 s heavy on release, right button
+  held = guard, middle = kick; staff keeps the reference mapping) + controls in the menu and a start tip. Main
+  menu redesign (helper agent, `main_menu.gd`). Teammate's skill tree merged from the repo. Not seen on screen.
+  Merge with the teammate's markets (repo commits c30b1c9..030a91d, done in parallel): the world's settlements AND
+  markets are generated by `civs_gen.gd` (same `mulberry(31337)` stream as the browser, settlements with their
+  inhabitants); the teammate's `civs.gd` provides everything else for the markets (safe zone, merchants, «Comercio»
+  inventory tab, coin drops, place names) and `market_visual.gd` draws them; `Civs.generate` is kept (and tested) but
+  not called in the game. The helper's market window (`ui_market.gd`) was dropped; `markets.gd` (its buy/sell helpers)
+  stays for its tests only — follow-up: one price table.

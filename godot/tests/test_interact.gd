@@ -393,7 +393,7 @@ func seeded_tests(h) -> void:
 		hit(w)
 		h.near(P.pos.x, nx.ex, 1e-4, "tunnel exit x (Vector3 is float32)")
 		h.near(P.pos.z, nx.ez, 1e-4, "tunnel exit z (Vector3 is float32)")
-		h.eq(w.last_msg(), "Sales por el %s: los goblins te pierden el rastro" % String(nx.n).to_lower(), "tunnel message")
+		h.eq(w.last_msg(), "Sales por el %s: tus perseguidores te pierden el rastro" % String(nx.n).to_lower(), "tunnel message")
 	else:
 		h.ok(false, "seeded world has >= 2 tunnels")
 	# --- seeded tree in the world arrays

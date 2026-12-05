@@ -63,7 +63,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24, "KINDS: las 17 de la referencia + orco, orco_jefe + 24 de las razas (test_civs.gd)")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1, "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
@@ -153,9 +153,16 @@ func sizes(h) -> void:
 
 
 func creature_anim(h) -> void:
-	# generic animLegs gait (ciervo)
+	# the deer GLB (assets/ciervo-deer.glb) with the wildlife pivots
+	var dg = CreatureVisual.new()
+	dg.setup("ciervo")
+	h.ok(dg.wild and dg.legs.size() == 4 and dg.head != null and dg.jaw != null, "ciervo: deer GLB bound (4 legs, head, jaw)")
+	dg.free()
+	# generic animLegs gait (the reference's procedural ciervo)
+	CreatureVisual.deer_glb = false
 	var cv = CreatureVisual.new()
 	cv.setup("ciervo")
+	CreatureVisual.deer_glb = true
 	h.ok(not cv.wild and cv.legs.size() == 4, "ciervo: procedural model bound (4 legs)")
 	h.ok(cv.find_child("Head", true, false) != null, "ciervo head part")
 	var o := _ent({"wob": 1.0})

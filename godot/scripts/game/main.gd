@@ -1,7 +1,7 @@
 ## Main scene glue: owns the headless World sim, maps keyboard/mouse to the reference controls,
 ## mirrors sim state into nodes (terrain, hero, creatures, loot), camera (updateCam) and HUD.
 ## Controls (from the reference's "entrada"): WASD/flechas mover · ratón mirar · clic atacar ·
-## clic derecho / F golpe potente · Espacio saltar (x3 volar) · Mayús correr · C esquivar · E usar/domar ·
+## clic derecho mantener guardia/parada (duel.gd) · F golpe potente · Espacio saltar (x3 volar) · Mayús correr · C esquivar · E usar/domar ·
 ## H montar/bajar · G volar · Z bajar (vuelo) · Esc soltar el ratón.
 extends Node3D
 
@@ -23,7 +23,7 @@ const UiRoot := preload("res://scripts/game/ui_root.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const FxRoot := preload("res://scripts/game/fx_root.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
-const Civs := preload("res://scripts/sim/civs.gd")
+const CivsGen := preload("res://scripts/world/civs_gen.gd")
 const Settings := preload("res://scripts/game/settings.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const MenuCamera := preload("res://scripts/game/menu_camera.gd")
@@ -63,6 +63,12 @@ var rain: CPUParticles3D
 var saves_enabled := DisplayServer.get_name() != "headless"
 var shake_a := 0.0
 var frames := 0
+## Sword on the mouse (duel.gd, Oathless-style; not in the reference): with a weapon in hand a left click is a
+## light attack and a left press held >= HEAVY_HOLD s is a heavy attack on release; holding the right button
+## raises the guard (parry just before a blow, block if held); middle button kicks. With the staff the
+## mouse keeps the reference's mapping (left attack, right heavy cast).
+const HEAVY_HOLD := 0.35
+var _lmb_down_ms := -1
 
 
 func _ready() -> void:
@@ -129,13 +135,14 @@ func finish_world(wait: bool) -> void:
 	props = WorldProps.new()
 	add_child(props)
 	props.build(world)
-	add_child(load("res://scripts/game/market_visual.gd").build(world)) # mercados neutrales (civs.gd)
+	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
 
 
 func _build_world() -> void:
 	_gen_world.generate()
 	Landmarks.place(_gen_world) # Castell de Sant Ferran: walls + cleared props, no rnd draws (worker thread)
-	Civs.generate(_gen_world) # territorios de las razas y mercados (generador propio, después del castillo)
+	CivsGen.generate(_gen_world) # race settlements + markets (own RNG, after the castle)
+	Landmarks.place_capitals(_gen_world) # civ capitals: walls + cleared props, no rnd draws
 
 
 func _build_terrain() -> void:
@@ -208,6 +215,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		var ms: Vector2 = Settings.mouse_scale(ui.settings) # Opciones → Controles: sensibilidad, invertir Y
 		P.yaw -= e.relative.x * 0.0023 * ms.x
 		P.pitch = JS.clampf_js(P.pitch + e.relative.y * 0.0023 * 0.9 * ms.y, -1.1, 1.25)
+	elif e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _lmb_down_ms >= 0:
+		var held := (Time.get_ticks_msec() - _lmb_down_ms) / 1000.0
+		_lmb_down_ms = -1
+		if not world.bm.on and sword_in_hand():
+			world.attack(held >= HEAVY_HOLD)
 	elif e is InputEventMouseButton and e.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -220,9 +232,12 @@ func _unhandled_input(e: InputEvent) -> void:
 				MOUSE_BUTTON_WHEEL_DOWN: Building.wheel(world, 1)
 			return
 		if e.button_index == MOUSE_BUTTON_LEFT:
-			world.attack(false)
-		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			world.attack(true)
+			if sword_in_hand():
+				_lmb_down_ms = Time.get_ticks_msec() # attack on release: click = light, hold = heavy
+			else:
+				world.attack(false)
+		elif e.button_index == MOUSE_BUTTON_RIGHT and not sword_in_hand():
+			world.attack(true) # staff: heavy cast (reference)
 		elif e.button_index == MOUSE_BUTTON_MIDDLE:
 			Duel.kick(world)
 	elif e is InputEventKey and e.pressed and not e.echo:
@@ -332,6 +347,11 @@ func _load_cam() -> void:
 
 
 ## swapHand (mundo.html ~1432): inventory_ops.gd swap_hand
+## A melee weapon (not the staff) in hand: the mouse fights with the sword (see HEAVY_HOLD).
+func sword_in_hand() -> bool:
+	return world != null and String(world.P.hand) != "baculo"
+
+
 func swap_hand() -> void:
 	load("res://scripts/sim/inventory_ops.gd").swap_hand(world)
 
@@ -351,8 +371,8 @@ func _read_keys() -> void:
 	world.input.run = Input.is_physical_key_pressed(KEY_SHIFT)
 	world.input.up = Input.is_physical_key_pressed(KEY_SPACE)
 	world.input.down = Input.is_physical_key_pressed(KEY_Z)
-	# duel (duel.gd, from Oathless): hold Ctrl or the mouse back button to guard/parry
-	world.input["guard"] = Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
+	# duel (duel.gd, from Oathless): hold the right mouse button (or Ctrl / the mouse back button) to guard/parry
+	world.input["guard"] = (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not world.bm.on and sword_in_hand()) or Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
 
 
 func _process(delta: float) -> void:

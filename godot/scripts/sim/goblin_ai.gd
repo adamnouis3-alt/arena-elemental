@@ -4,6 +4,11 @@
 ## goblin with it (and pins perched archers to their tower).
 ## Per-goblin runtime keys (absent from mk_mob, read with .get): sw, aim, hc, sk, lk, home, perch, king,
 ## summ, st_t (stT), sx, sz. Archer arrows / shaman orbs go through camps.gd gob_shoot.
+## Civilisations (WIP site/mundo_razas_wip.html gobAI ~1322-1344): the same AI drives the 24 race kinds
+## (MOB[k].gob = role, MOB[k].civ = race): CV=CIV[def.civ||'gob']; dark elves see as well at night, elves
+## see 25 % farther, shamans only heal their own race, the leader's slam/telegraph use CV.mc and its guard
+## is CV.k[gue|exp]. Factions: as in the WIP, every race only targets players and pets (targetFor), races
+## do not fight each other.
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -45,6 +50,8 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 	var def: Dictionary = Ref.mob(o.kind)
 	var gp: Vector3 = o.pos
 	var role: String = def.gob
+	var civ: String = String(def.get("civ", ""))
+	var CV: Dictionary = Ref.civ(civ)
 	var c = w.camps[o.camp] if o.get("camp") != null else null
 	var spd: float = def.spd
 	o.sw = maxf(0, float(o.get("sw", 0.0)) - dt * 2.2)
@@ -55,8 +62,8 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 	var tf: Array = Mobs.target_for(w, o)
 	var q = tf[0]
 	var d: float = tf[1]
-	var vis := vis_of(w, q, night) if q != null else 0.0
-	var sees: bool = q != null and d < base_sight(role, perch != null) * vis
+	var vis := vis_of(w, q, night and civ != "delfo") if q != null else 0.0
+	var sees: bool = q != null and d < base_sight(role, perch != null) * (1.25 if civ == "elfo" else 1.0) * vis
 	var tgt = null
 	if sees:
 		o.lk = {"x": q.pos.x, "z": q.pos.z}
@@ -76,7 +83,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 		o.hc = 7.0
 		var healed := false
 		for e in w.ents:
-			if e == o or e.gone or e.dead or not Ref.mob(e.kind).has("gob") or e.hp >= e.max:
+			if e == o or e.gone or e.dead or not Ref.mob(e.kind).has("gob") or Ref.civ_of(e.kind) != civ or e.hp >= e.max:
 				continue
 			if JS.hypot(e.pos.x - gp.x, e.pos.z - gp.z) < 11:
 				e.hp = minf(e.max, e.hp + e.max * 0.25)
@@ -173,14 +180,14 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 					if qd < R and q2.pos.y - Terrain.ground(q2.pos.x, q2.pos.z) < 3:
 						var qn := qd if qd else 1.0
 						Combat.hit_target(w, q2, o.dm * 1.5, (q2.pos.x - o.sx) / qn * 2.4, (q2.pos.z - o.sz) / qn * 2.4)
-				w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": "#9adf3a"})
+				w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": String(CV.mc)})
 			return [0.0, 0.0, 0.0, tgt]
 		if not o.get("summ", false) and o.hp < o.max * 0.5:
 			o.summ = true
-			Camps.bmsg(w, gp.x, gp.z, "¡El Rey goblin llama a su guardia!")
+			Camps.bmsg(w, gp.x, gp.z, "¡%s llama a su guardia!" % Combat.mob_name(o))
 			for i in 3:
 				var a: float = w.r() * 6.28
-				var g: Dictionary = Mobs.mk_mob(w, "gob_gue" if i else "gob_exp", gp.x + sin(a) * 4, gp.z + cos(a) * 4, null, {"lvl": int(o.lvl) - 6})
+				var g: Dictionary = Mobs.mk_mob(w, String(CV.k["gue" if i else "exp"]), gp.x + sin(a) * 4, gp.z + cos(a) * 4, null, {"lvl": int(o.lvl) - 6})
 				g.camp = o.camp
 				g.home = {"x": g.pos.x, "z": g.pos.z}
 				g.angry = 40.0
@@ -191,7 +198,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 			o.sx = Camps.r2(gp.x + dx / l * 2)
 			o.sz = Camps.r2(gp.z + dz / l * 2)
 			o.sw = 1.0
-			w.fx({"k": "tele", "x": o.sx, "z": o.sz, "r": 6, "d": 1, "c": "#7acf2a"})
+			w.fx({"k": "tele", "x": o.sx, "z": o.sz, "r": 6, "d": 1, "c": String(CV.mc)})
 			return [0.0, 0.0, 0.0, tgt]
 		if d > o.r + 1.2:
 			sp = spd

@@ -331,6 +331,8 @@ func run(h) -> void:
 	h.ok(ui.update_row.visible, "update notice shown")
 	h.ok(ui.update_label.text.begins_with("Nueva versión disponible: v0.2.0"), "notice text")
 	h.eq(ui.update_url, "https://example.invalid/r", "Descargar opens the release page")
+	h.ok(ui.update_popup != null and ui.update_popup.ok_button_text == "Descargar", "big update popup built (Descargar / Más tarde)")
+	h.ok(ui.update_popup.dialog_text.contains("v0.2.0"), "popup names the new version")
 	h.eq(ui.updater, null, "no network check in headless runs")
 
 	# ---- icons rasterise (texture exists; how it looks is not checked)

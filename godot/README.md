@@ -85,7 +85,7 @@ cd godot
 
 Cada uno es un solo archivo con todo dentro. La carpeta `build/` no se sube a git.
 
-**Automático en GitHub:** el flujo `.github/workflows/godot-export.yml` hace lo mismo en la nube. En GitHub, *Actions → Exportar Godot → Run workflow*, escribe la versión (por ejemplo `0.1.6`) y publica `ArenaElemental-godot-windows.zip` y `ArenaElemental-godot-linux.zip` en una release `godot-v<versión>`. También se lanza al subir una etiqueta `godot-v*`.
+**Automático en GitHub:** el flujo `.github/workflows/godot-export.yml` hace lo mismo en la nube. En GitHub, *Actions → Exportar Godot → Run workflow*, escribe la versión (por ejemplo `0.1.6`) y publica `ArenaElemental-godot-windows.zip` y `ArenaElemental-godot-linux.zip` en una release `godot-v<versión>`. También se lanza al subir una etiqueta `godot-v*`. Además publica `ArenaElemental-update-4.7.2.pck`: desde la 0.1.6 el juego lo descarga solo al arrancar y, tras «Reiniciar ahora», ya va con la versión nueva (sin volver a descargar el zip). Si cambia la versión de Godot hay que descargar el zip otra vez.
 
 ## Pruebas
 

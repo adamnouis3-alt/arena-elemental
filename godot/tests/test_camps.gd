@@ -120,7 +120,7 @@ func camp_tests(h) -> void:
 	Camps.raise_alarm(w, c, 200)
 	h.near(c.alarm, 100, 0, "alarm capped at 100")
 	h.eq(c.king_out, true, "alarm 100 lets the king out")
-	h.eq(w.last_msg(), "¡El Rey goblin sale de su fortaleza!", "alarm 100 message")
+	h.eq(w.last_msg(), "¡El rey goblin sale a combatir!", "alarm 100 message (civilisations WIP string)")
 	h.eq(w.msgs.size(), 3, "3 alarm messages total")
 	Camps.raise_alarm(w, c, 10)
 	h.eq(w.msgs.size(), 3, "no repeated messages at 100")
@@ -266,7 +266,7 @@ func camp_tests(h) -> void:
 		h.near(P.pos.x, nx.ex, 1e-4, "tunnel exits at the next tunnel x")
 		h.near(P.pos.z, nx.ez, 1e-4, "tunnel exits at the next tunnel z")
 		h.near(P.yaw, atan2(nx.ex - nx.x, nx.ez - nx.z) + PI, 1e-9, "tunnel exit yaw")
-		h.eq(w.last_msg(), "Sales por el %s: los goblins te pierden el rastro" % String(nx.n).to_lower(), "tunnel message")
+		h.eq(w.last_msg(), "Sales por el %s: tus perseguidores te pierden el rastro" % String(nx.n).to_lower(), "tunnel message")
 		h.near(c.alarm, 5, 0, "tunnel lowers camp alarm to 5")
 		h.near(some.angry, 0, 0, "tunnel calms camp goblins")
 		h.ok(some.lk == null, "tunnel clears last known position")
@@ -523,7 +523,7 @@ func ai_tests(h) -> void:
 	o.sk = 9.0
 	r = Gob.gob_ai(w, o, DT, 0.0, false)
 	h.eq(w.ents.size(), n_before + 3, "king summons 3 guards under 50 % hp")
-	h.eq(w.last_msg(), "¡El Rey goblin llama a su guardia!", "king summon message")
+	h.eq(w.last_msg(), "¡Rey goblin llama a su guardia!", "king summon message (WIP: mobName)")
 	var gk: Array = []
 	for e in w.ents.slice(n_before):
 		gk.append(e.kind)

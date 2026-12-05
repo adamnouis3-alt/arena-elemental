@@ -48,6 +48,9 @@ jobs:
           test -f godot/build/windows/ArenaElemental.exe
           test -f godot/build/linux/ArenaElemental.x86_64
           chmod +x godot/build/linux/ArenaElemental.x86_64
+          # paquete de actualización automática (update_check.gd lo descarga; boot.gd lo carga al iniciar)
+          $GODOT --headless --path godot --export-pack Linux "$GITHUB_WORKSPACE/ArenaElemental-update-${GODOT_VERSION}.pck"
+          test -f "ArenaElemental-update-${GODOT_VERSION}.pck"
           (cd godot/build/windows && zip -q -r "$GITHUB_WORKSPACE/ArenaElemental-godot-windows.zip" .)
           (cd godot/build/linux && zip -q -r "$GITHUB_WORKSPACE/ArenaElemental-godot-linux.zip" .)
           ls -lh ArenaElemental-godot-*.zip
@@ -56,7 +59,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ArenaElemental-godot
-          path: ArenaElemental-godot-*.zip
+          path: |
+            ArenaElemental-godot-*.zip
+            ArenaElemental-update-*.pck
 
       - name: Publicar la release
         env:
@@ -65,9 +70,9 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then TAG="$GITHUB_REF_NAME"; else TAG="godot-v${INPUT_VERSION}"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ArenaElemental-godot-*.zip --clobber
+            gh release upload "$TAG" ArenaElemental-godot-*.zip ArenaElemental-update-*.pck --clobber
           else
-            gh release create "$TAG" ArenaElemental-godot-*.zip --target "$GITHUB_SHA" --latest \
+            gh release create "$TAG" ArenaElemental-godot-*.zip ArenaElemental-update-*.pck --target "$GITHUB_SHA" --latest \
               --title "Arena Elemental Godot ${TAG#godot-v}" \
               --notes "Ejecutables de la versión Godot. Windows: descomprime y abre ArenaElemental.exe. Linux: descomprime y ejecuta ArenaElemental.x86_64."
           fi

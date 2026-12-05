@@ -4,8 +4,8 @@
 ## materials (one per material key: stone, brick, dressed, rubble, cap, render, joinery, plaster, floorIn,
 ## roof, void, paving) with DRAPE_SHADER (flat colour + the drape field of landmarks.gd added to each
 ## vertex's world y, so the castle follows the terrain; world_vertex_coords, so the shadow pass drapes
-## too; plain GLSL ES 3 for the Compatibility renderer), casts shadows, and adds a billboard sign
-## "Castillo de Sant Ferran" over the gate (letters ~3.8 m: readable from ~120 m).
+## too; plain GLSL ES 3 for the Compatibility renderer) and casts shadows. No floating name (removed on
+## the user's request): the HUD shows the place name when the player walks in.
 ## Model and collider outline: see assets/sant_ferran/LICENSE.md (contains OpenStreetMap data, ODbL).
 extends Node3D
 
@@ -49,7 +49,7 @@ void fragment() {
 var model: Node3D = null
 var drape_tex: ImageTexture = null
 var _shader: Shader = null
-var sign_label: Label3D = null
+var sign_label: Label3D = null # no floating names (user request): the HUD shows the place name on entering
 var mesh_count := 0
 var surface_count := 0
 var L: Dictionary = {}
@@ -58,6 +58,9 @@ var _mats := {}
 
 func build(rec: Dictionary) -> void:
 	L = rec
+	if rec.has("prof"):
+		_build_capital(rec)
+		return
 	name = "Landmark_" + String(rec.k)
 	if rec.has("drape"):
 		drape_tex = ImageTexture.create_from_image(Landmarks.drape_image(rec))
@@ -68,25 +71,6 @@ func build(rec: Dictionary) -> void:
 		model.transform = Landmarks.model_transform(rec)
 		add_child(model)
 		_restyle(model)
-	sign_label = Label3D.new()
-	sign_label.name = "Sign"
-	sign_label.text = String(rec.n)
-	sign_label.font_size = 96
-	sign_label.pixel_size = 0.04
-	sign_label.outline_size = 18
-	sign_label.modulate = Color("#f4e3b5")
-	sign_label.outline_modulate = Color(0.08, 0.06, 0.04, 0.9)
-	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign_label.double_sided = true
-	sign_label.visibility_range_end = 260.0
-	sign_label.visibility_range_end_margin = 20.0
-	sign_label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	var g: Vector3 = rec.gate
-	var p: Vector3 = rec.parade
-	# over the gate, a little towards the parade so the sign stands above the walls
-	var at := g.lerp(p, 0.15)
-	sign_label.position = Vector3(at.x, maxf(g.y, p.y) + 10.0, at.z)
-	add_child(sign_label)
 
 
 func _mat(key: String) -> ShaderMaterial:
@@ -131,3 +115,34 @@ func _restyle(n: Node) -> void:
 				mi.set_surface_override_material(s, _mat(key))
 	for c in n.get_children():
 		_restyle(c)
+
+
+## Capital of a civilisation (Landmarks.place_capitals): the renamed landmark glTF scaled/turned onto its
+## site (Landmarks.cap_transform), shadows on, the aguja (dark elves) re-tinted violet; a sign with the
+## Spanish name over the front edge, readable from far.
+func _build_capital(rec: Dictionary) -> void:
+	name = "Landmark_" + String(rec.k)
+	var ps := load(String(rec.model)) as PackedScene
+	if ps != null:
+		model = ps.instantiate() as Node3D
+	if model != null:
+		model.transform = Landmarks.cap_transform(rec)
+		add_child(model)
+		var tint := String(rec.get("tint", ""))
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			var inst := mi as MeshInstance3D
+			mesh_count += 1
+			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			if inst.mesh == null:
+				continue
+			for si in inst.mesh.get_surface_count():
+				surface_count += 1
+				var sm := inst.mesh.surface_get_material(si) as StandardMaterial3D
+				if tint != "" and sm != null:
+					var c := sm.duplicate() as StandardMaterial3D
+					if c.emission_enabled: # fire → violet glow
+						c.emission = Color("#b060ff")
+						c.albedo_color = Color("#b060ff")
+					else:
+						c.albedo_color = sm.albedo_color.lerp(Color(tint), 0.6)
+					inst.set_surface_override_material(si, c)

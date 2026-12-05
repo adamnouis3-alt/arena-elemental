@@ -153,7 +153,7 @@ func run(h) -> void:
 	h.eq(rey.rar, 6, "rey rarity 6 (único)")
 	h.eq(rey.angry, 60.0, "rey angry 60")
 	h.eq(rm, "Jefe invocado: " + String(Ref.mob("gob_rey").n), "rey message uses mobName")
-	h.eq(Adm.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey", "unknown boss")
+	h.eq(Adm.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano", "unknown boss")
 
 	# clear: removes wild mobs + tmp bosses, keeps pets and lair bosses; resets camps
 	var lair_boss: Dictionary = Mobs.mk_mob(w, "titan", 100, 100)
@@ -194,8 +194,8 @@ func run(h) -> void:
 	h.ok(P.pos.x == 12.5 and P.pos.z == -40.0, "coordinates")
 	Adm.run_cmd(w, "/tp 9999 -9999")
 	h.ok(P.pos.x == Terrain.HALF - 15 and P.pos.z == -Terrain.HALF + 15, "coordinates clamped to ±(HALF-15)")
-	h.eq(Adm.run_cmd(w, "/tp nowhere"), "Lugares: goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", "unknown place")
-	h.eq(Adm.run_cmd(w, "/tp 5"), "Lugares: goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", "one coordinate is not enough")
+	h.eq(Adm.run_cmd(w, "/tp nowhere"), "Lugares: goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", "unknown place")
+	h.eq(Adm.run_cmd(w, "/tp 5"), "Lugares: goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o coordenadas x z", "one coordinate is not enough")
 	var we = World.new()
 	h.ok(Adm.run_cmd(we, "/tp goblin_city").begins_with("Lugares:"), "no camps → error")
 	# tp while mounted dismounts

@@ -18,6 +18,7 @@ const Pets := preload("res://scripts/sim/pets.gd")
 const Interact := preload("res://scripts/sim/interact.gd")
 const Weather := preload("res://scripts/sim/weather.gd")
 const Orcs := preload("res://scripts/sim/orcs.gd") # orc warbands (not in the reference)
+const CastleGuard := preload("res://scripts/sim/castle_guard.gd") # castle guardians (not in the reference)
 const Coop := preload("res://scripts/net/coop.gd")
 
 const WORLD_SEED := 20261204
@@ -164,6 +165,7 @@ func sim(dt: float) -> void:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
 		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
+		CastleGuard.tick(self, dt) # castle guardians (castle_guard.gd), same checks
 		Combat.update_orbs(self, dt)
 		if _camps != null: # campVis + arrows run even with AI off, as in the reference
 			_camps.camp_vis(self, dt)

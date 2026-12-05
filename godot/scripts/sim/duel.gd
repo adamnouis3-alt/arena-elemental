@@ -88,7 +88,7 @@ const MOB_OPEN_AFTER_SWING := 0.3 # o.sw above this: still recovering from its o
 const WINDUP := 0.45
 const WIND_SLACK := 0.5
 
-const DUELISTS := ["gob_gue", "gob_rey", "orco"]
+const DUELISTS := ["gob_gue", "gob_rey", "orco", "caballero_espectral"]
 const NO_MELEE := ["ciervo", "espectro", "golem", "gob_arq", "gob_cha"]
 
 
