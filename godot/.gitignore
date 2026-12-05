@@ -3,3 +3,5 @@
 # Ejecutores de pruebas sueltos
 tests/run_*_only.gd
 *.tmp
+# Ejecutables exportados
+build/

@@ -67,6 +67,18 @@ godot/
 
 La lógica (`scripts/sim/`) no dibuja nada: los gráficos (`scripts/game/`) leen su estado cada fotograma. Así las pruebas pueden ejecutar el juego sin ventana.
 
+## Exportar el juego (ejecutables)
+
+`export_presets.cfg` trae dos perfiles, **Linux** y **Windows**. Hacen falta las plantillas de exportación de Godot 4.7.2 (en el editor: *Editor → Gestionar plantillas de exportación → Descargar*). Después:
+
+```bash
+cd godot
+./godot-check --export-release Linux build/linux/ArenaElemental.x86_64
+./godot-check --export-release Windows build/windows/ArenaElemental.exe
+```
+
+Cada uno es un solo archivo con todo dentro. La carpeta `build/` no se sube a git.
+
 ## Pruebas
 
 ```bash
