@@ -13,6 +13,7 @@ const Inv := preload("res://scripts/sim/inventory_ops.gd")
 const Crafting := preload("res://scripts/sim/crafting.gd")
 const Building := preload("res://scripts/sim/building.gd")
 const Skills := preload("res://scripts/sim/skills.gd")
+const Civs := preload("res://scripts/sim/civs.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
 
 const TXT := Color("#ece4f6")
@@ -118,8 +119,9 @@ static func tab(w) -> String:
 func update(w_) -> void:
 	w = w_
 	var P = w.P
+	Civs.check_trade(w) # el comercio se cierra al alejarte del mercader
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk)]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -164,8 +166,15 @@ func refresh_inv(w_) -> void:
 	for r in Crafting.recipes():
 		if Crafting.ok_r(w, r):
 			nok += 1
-	var counts := {"bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else "")}
-	for tb in TABS:
+	Civs.check_trade(w)
+	var tm = Civs.trade_m(w)
+	var tabs_now: Array = TABS.duplicate()
+	if tm != null:
+		tabs_now.append(["trade", "Comercio"])
+	elif t == "trade":
+		t = "bag"
+	var counts := {"trade": str(int(P.inv.get("moneda", 0))), "bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else "")}
+	for tb in tabs_now:
 		var on: bool = t == tb[0]
 		var b := Kit.button(tb[1] + ("  " + counts[tb[0]] if counts[tb[0]] != "" else ""),
 			Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.3) if on else Color(0, 0, 0, 0), Color(170 / 255.0, 120 / 255.0, 240 / 255.0, 0.45) if on else Color(0, 0, 0, 0),
@@ -187,9 +196,10 @@ func refresh_inv(w_) -> void:
 		"pets": _pets_tab()
 		"build": _build_tab()
 		"hab": _skills_tab()
+		"trade": _trade_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk)]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 
 
 func set_tab(id: String) -> void:
@@ -727,4 +737,45 @@ func _skills_tab() -> void:
 
 func _sk_up(k: String) -> void:
 	Skills.up(w, k)
+	refresh_inv(w)
+
+
+# ---------------- Comercio (civs.gd; mundo.html renderTrade) ----------------
+func _trade_tab() -> void:
+	var P = w.P
+	var m = Civs.trade_m(w)
+	if m == null:
+		return
+	var coins: int = int(P.inv.get("moneda", 0))
+	body.add_child(_sec(String(m.n), "%d monedas de oro" % coins))
+	var gr := GridContainer.new()
+	gr.columns = 3
+	gr.add_theme_constant_override("h_separation", 9)
+	gr.add_theme_constant_override("v_separation", 9)
+	for k in m.stock:
+		var p: int = Civs.price(k)
+		var b := _act_button("Comprar", "buy_" + k, _trade.bind(k, true))
+		b.disabled = coins < p
+		gr.add_child(_card(Kit.ico(k), Inv.rar(k), Ref.item_name(k), "Precio %d monedas" % p, [], coins >= p, b))
+	body.add_child(gr)
+	body.add_child(_sec("Vender"))
+	var sell: Array = Civs.sellable(w)
+	if sell.size():
+		var g2 := GridContainer.new()
+		g2.columns = 3
+		g2.add_theme_constant_override("h_separation", 9)
+		g2.add_theme_constant_override("v_separation", 9)
+		for k in sell:
+			var b := _act_button("Vender", "sell_" + k, _trade.bind(k, false))
+			g2.add_child(_card(Kit.ico(k), Inv.rar(k), Ref.item_name(k), "Tienes %d · te dan %d" % [int(P.inv[k]), Civs.sell_price(k)], [], false, b))
+		body.add_child(g2)
+	else:
+		body.add_child(Kit.label("No tienes nada que vender.", 13, Color("#7a6c94")))
+	var h := Kit.label("Las criaturas y los cofres dan monedas de oro. Los mercados son zona neutral: aquí nadie te ataca.", 12, Color("#8a7ca4"))
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(h)
+
+
+func _trade(k: String, buy: bool) -> void:
+	Civs.trade(w, k, buy)
 	refresh_inv(w)

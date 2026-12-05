@@ -23,6 +23,7 @@ const UiRoot := preload("res://scripts/game/ui_root.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const FxRoot := preload("res://scripts/game/fx_root.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
+const Civs := preload("res://scripts/sim/civs.gd")
 const Settings := preload("res://scripts/game/settings.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const MenuCamera := preload("res://scripts/game/menu_camera.gd")
@@ -128,11 +129,13 @@ func finish_world(wait: bool) -> void:
 	props = WorldProps.new()
 	add_child(props)
 	props.build(world)
+	add_child(load("res://scripts/game/market_visual.gd").build(world)) # mercados neutrales (civs.gd)
 
 
 func _build_world() -> void:
 	_gen_world.generate()
 	Landmarks.place(_gen_world) # Castell de Sant Ferran: walls + cleared props, no rnd draws (worker thread)
+	Civs.generate(_gen_world) # territorios de las razas y mercados (generador propio, después del castillo)
 
 
 func _build_terrain() -> void:

@@ -351,6 +351,9 @@ static func place_name(w) -> String:
 	var h := Terrain.ground(x, z)
 	if d < Terrain.PLAZA + 4:
 		return "Santuario de los Elementos"
+	var mk: String = load("res://scripts/sim/civs.gd").place_name(w, x, z) # mercados y territorios
+	if mk != "":
+		return mk
 	var lm := Landmarks.name_at(w, x, z)
 	if lm != "":
 		return lm
