@@ -224,6 +224,42 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+/*
+  =====================================================================
+  MUNDO ABIERTO · ÍNDICE DEL CÓDIGO  (guía completa en CLAUDE.md)
+  =====================================================================
+  Todo el juego vive en este único archivo: CSS arriba, HTML del HUD y
+  los paneles en medio y este <script type="module"> abajo. Cada parte
+  empieza con un comentario de cabecera del tipo
+  "---------- nombre ----------". Busca "---------- " para saltar entre
+  partes. Orden aproximado:
+
+   DATOS        EL (elementos), ITEMS, WPN (armas), STF (báculos), EQUIP
+   MUNDO        terreno (ruido, biome, H, ground) · motor (renderer, cámara,
+                bloom) · cielo · hierba · colisiones · santuario · ruinas ·
+                árboles/rocas/arbustos · partículas · luces de hechizos
+   PERSONAJES   mkHero (jugador), animHero, P (estado del jugador), gainXP
+   CRIATURAS    MOB (tabla de criaturas), KINDS (¡orden = índice de red!),
+                mobMesh (modelos), mkMob (crear con nivel y rareza)
+   NIVELES      RARS, rollRar, TIERS, zoneLvl, mobName, mobLabel
+   JEFES        LAIRS (guaridas) · aldea, Maestra Ilia, CHESTS (cofres)
+   HECHIZOS     ESS/FUSE/FEL, fuse, fusProc, statusTick (quemar, veneno…)
+   GOBLINS      CAMPS, TUNNELS, TRAPS, raiseAlarm, populateCamp,
+                updateCamps, campVis, useTunnel, gobAI (IA por rol)
+   ADMIN        runCmd (todos los comandos /…), openAdm, renderAdmB
+   COMBATE      hurt, kill, botín, SPELL (magia), ATK/meleeHit (armas)
+   PROGRESO     mascotas y monturas · construcción (PIECES) · findTarget,
+                interact, RECIPES, craft · QUESTS (misiones)
+   INTERFAZ     inventario (ICO, refreshInv) · entrada (teclado/táctil) ·
+                hud · cámara
+   SIMULACIÓN   updatePlayer · updateMobs · updateBoss · spawnTick
+   RED          online cooperativo con PeerJS: el anfitrión manda; onMsg
+                lista todos los tipos de mensaje
+   CICLO        día y noche · clima · guardado (localStorage) · bucle (sim)
+
+  window.MUNDO (al final) expone funciones para probar desde la consola.
+  =====================================================================
+*/
 
 const $=s=>document.querySelector(s);
 const EL={
@@ -1069,6 +1105,9 @@ function useTunnel(tn){const i=TUNNELS.indexOf(tn),nx=TUNNELS[(i+1)%TUNNELS.leng
  P.pos.set(nx.ex,groundAt(nx.ex,nx.ez,nx.y+2)+.05,nx.ez);P.vel.set(0,0,0);P.fly=false;P.yaw=Math.atan2(nx.ex-nx.x,nx.ez-nx.z)+Math.PI;
  burst(P.pos.clone().setY(P.pos.y+1),C('#6a5a48'),40,4,.4,.8,-6);msg(`Sales por el ${nx.n.toLowerCase()}: los goblins te pierden el rastro`);
  if(auth())for(const c of CAMPS){c.alarm=Math.min(c.alarm,5);for(const o of ents)if(o.camp===c.i){o.angry=0;o.lk=null}}}
+/* ---------- IA goblin: visibilidad, detección y comportamiento por rol ---------- */
+// gobAI(o,dt,t,night) devuelve [mx,mz,velocidad,objetivo]. Roles: gue guerrero, exp explorador/asesino,
+// arq arquero, cha chamán, esc escudero, rey rey goblin. Ver la tabla MOB para sus estadísticas.
 const visOf=(q,night)=>{let v=night?.6:1;if(q.local){v*=P.hs>7.5?1.25:P.hs<2.5?.7:1;if(P.fly)v*=1.2}if(blocked(q.pos.x,q.pos.z,2.4)&&!(q.local&&P.fly))v*=.45;return v};
 function gobAI(o,dt,t,night){const def=MOB[o.kind],gp=o.g.position,role=def.gob,c=o.camp!=null?CAMPS[o.camp]:null;
  o.sw=Math.max(0,(o.sw||0)-dt*2.2);o.aim=false;o.hc=(o.hc||0)-dt;o.sk=(o.sk||0)-dt;
