@@ -105,6 +105,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
+| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -174,3 +175,9 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with`n  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
   inventory tab «Habilidades» + key K. `rec` only draws `w.rnd` when it has ranks, so existing sequences are
   unchanged. New `tests/test_skills.gd` (49) in `run_all.gd`.
+- 2026-12-05 Claude (razas/territorios session): neutral markets and trade from the browser version: `civs.gd`
+  generates, after worldgen and the castle (landmarks.gd), with its own `mulberry(31337)` like the browser, the 4 race
+  territory sites (data only for now) and the 2 markets (Bazar de los Cuatro Caminos, Mercado del Paso), avoiding
+  the castle too. Gold coins (`moneda`, installed at runtime by `scripts/data/civ_data.gd` so the generated JSON is
+  untouched): goblin/orc drops with their own RNG, chests, `/coins`. Buy at VAL, sell at 40 %. `test_civs.gd` (130).
+  `civs.generate` takes ~3 s on the loading worker thread.

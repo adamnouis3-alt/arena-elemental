@@ -33,6 +33,7 @@ También desde la terminal: `godot --path godot/`
 | B | construir (1-6 o rueda: pieza, R girar, clic colocar, X o clic derecho quitar) |
 | I / Tab | inventario |
 | K | árbol de habilidades (1 punto por nivel) |
+| E (junto a un mercader) | comerciar con monedas de oro en los mercados neutrales |
 | º / F2 | consola de administrador (`/help`) |
 | Esc | pausa (guarda la partida) / cerrar panel |
 
