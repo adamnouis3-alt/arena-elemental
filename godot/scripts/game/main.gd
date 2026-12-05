@@ -1,0 +1,579 @@
+## Main scene glue: owns the headless World sim, maps keyboard/mouse to the reference controls,
+## mirrors sim state into nodes (terrain, hero, creatures, loot), camera (updateCam) and HUD.
+## Controls (from the reference's "entrada"): WASD/flechas mover · ratón mirar · clic atacar ·
+## clic derecho / F golpe potente · Espacio saltar (x3 volar) · Mayús correr · C esquivar · E usar/domar ·
+## H montar/bajar · G volar · Z bajar (vuelo) · Esc soltar el ratón.
+extends Node3D
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+const TerrainMesh := preload("res://scripts/world/terrain_mesh.gd")
+const World := preload("res://scripts/sim/world.gd")
+const Pets := preload("res://scripts/sim/pets.gd")
+const Interact := preload("res://scripts/sim/interact.gd")
+const Building := preload("res://scripts/sim/building.gd")
+const Weather := preload("res://scripts/sim/weather.gd")
+const SaveGame := preload("res://scripts/sim/save_game.gd")
+const BuildVisual := preload("res://scripts/game/build_visual.gd")
+const CreatureVisual := preload("res://scripts/game/creature_visual.gd")
+const HeroVisual := preload("res://scripts/game/hero_visual.gd")
+const Hud := preload("res://scripts/game/hud.gd")
+const UiRoot := preload("res://scripts/game/ui_root.gd")
+const Coop := preload("res://scripts/net/coop.gd")
+const FxRoot := preload("res://scripts/game/fx_root.gd")
+const MobOverlay := preload("res://scripts/game/mob_overlay.gd")
+const Protocol := preload("res://scripts/net/protocol.gd")
+const WorldProps := preload("res://scripts/game/world_props.gd")
+
+var world
+var cam: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var hero
+var hud
+var ui # ui_root.gd: HUD, inventory, quest dialog, admin console, start/pause card
+var terrain_node: MeshInstance3D
+var visuals := {} # ent id -> CreatureVisual
+var overlays := {} # ent id -> MobOverlay (hp bar, name/level label, rarity glow, pet label)
+var loot_nodes := {} # loot id -> MeshInstance3D
+var mount_vis = null
+var mount_vis_kind := ""
+var _terrain_task := -1
+var _terrain_mesh: ArrayMesh
+var _world_task := -1
+var _gen_world = null
+var _worldgen_script = null
+var props = null
+var piece_nodes := {} # piece id -> Node3D
+var coop # coop.gd (co-op over ENet), created with the generated world
+var fx = null # fx_root.gd: spells, particles, combat effects, camps, sky, water
+var remote_vis := {} # remote player id -> HeroVisual
+var ghost: MeshInstance3D
+var rain: CPUParticles3D
+## Saves read/write user://mundo-save-v2.json; off in headless runs so tests never touch the player's save.
+var saves_enabled := DisplayServer.get_name() != "headless"
+var shake_a := 0.0
+var frames := 0
+
+
+func _ready() -> void:
+	world = World.new()
+	var P = world.P
+	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
+	_build_env()
+	hero = HeroVisual.new()
+	add_child(hero)
+	ui = UiRoot.new()
+	add_child(ui)
+	ui.setup(self)
+	hud = ui.hud
+	cam = Camera3D.new()
+	cam.fov = 62
+	cam.far = 900
+	add_child(cam)
+	cam.make_current()
+	fx = FxRoot.new()
+	add_child(fx)
+	fx.setup(self)
+	# terrain is ~6 s of GDScript math: build it off the main thread
+	_terrain_task = WorkerThreadPool.add_task(_build_terrain)
+	# seeded world generation (worldgen.gd, ~6 s) also runs off the main thread; the sim waits for it
+	# (scripts are loaded and the World object is created here on the main thread: a GDScript loaded
+	# from a worker thread leaked one object at exit in 4.7.2 headless runs)
+	_worldgen_script = load("res://scripts/world/worldgen.gd")
+	_gen_world = World.new(World.WORLD_SEED, false)
+	_world_task = WorkerThreadPool.add_task(_build_world)
+	world.msg("Generando el mundo…")
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Installs the terrain mesh once the worker is done (or blocks for it when `wait` is true).
+func finish_terrain(wait: bool) -> void:
+	if _terrain_task < 0 or not (wait or WorkerThreadPool.is_task_completed(_terrain_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_terrain_task)
+	_terrain_task = -1
+	terrain_node = MeshInstance3D.new()
+	terrain_node.mesh = _terrain_mesh
+	add_child(terrain_node)
+
+
+## Swaps in the generated world once its worker is done (or blocks for it when `wait` is true).
+func finish_world(wait: bool) -> void:
+	if _world_task < 0 or not (wait or WorkerThreadPool.is_task_completed(_world_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_world_task)
+	_world_task = -1
+	world = _gen_world
+	_gen_world = null
+	var P = world.P
+	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
+	world.msg("Santuario de los Elementos")
+	if saves_enabled: # boot: loadGame(), then startGame() spawns the saved pets
+		SaveGame.load_game(world)
+		Interact.refresh_chests(world)
+		Pets.spawn_my_pets(world)
+	_load_cam()
+	coop = Coop.new(world)
+	add_child(coop.net) # net.gd polls itself while in the tree
+	props = WorldProps.new()
+	add_child(props)
+	props.build(world)
+
+
+func _build_world() -> void:
+	_gen_world.generate()
+
+
+func _build_terrain() -> void:
+	_terrain_mesh = TerrainMesh.build()
+
+
+func _build_env() -> void:
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky.sky_material = ProceduralSkyMaterial.new()
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH # reference: linear THREE.Fog(near, far)
+	env.fog_depth_curve = 1.0
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	add_child(we)
+	rain = CPUParticles3D.new() # rain/snow box around the player (updateWeather drops)
+	rain.amount = 1500
+	rain.lifetime = 1.2
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(30, 1, 30)
+	rain.direction = Vector3.DOWN
+	rain.spread = 0
+	rain.initial_velocity_min = 2
+	rain.initial_velocity_max = 4
+	var drop := QuadMesh.new()
+	drop.size = Vector2(0.03, 1.1)
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.vertex_color_use_as_albedo = true
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	drop.material = dm
+	rain.mesh = drop
+	rain.emitting = false
+	add_child(rain)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	add_child(sun)
+	var water := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(Terrain.S * 3, Terrain.S * 3)
+	water.mesh = pm
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color("#1a6a8c", 0.84)
+	wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wm.roughness = 0.06
+	wm.metallic = 0.35
+	water.material_override = wm
+	add_child(water)
+
+
+## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
+func _input(e: InputEvent) -> void:
+	if ui != null and world != null and ui.handle_input(e):
+		get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if world == null:
+		return
+	if world.ui_open or not world.playing:
+		return
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var P = world.P
+		P.yaw -= e.relative.x * 0.0023
+		P.pitch = JS.clampf_js(P.pitch + e.relative.y * 0.0023 * 0.9, -1.1, 1.25)
+	elif e is InputEventMouseButton and e.pressed:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if world.bm.on: # build mode: click place, right click remove, wheel piece
+			match e.button_index:
+				MOUSE_BUTTON_LEFT: Building.place_build(world)
+				MOUSE_BUTTON_RIGHT: Building.remove_build(world, _aim_build())
+				MOUSE_BUTTON_WHEEL_UP: Building.wheel(world, -1)
+				MOUSE_BUTTON_WHEEL_DOWN: Building.wheel(world, 1)
+			return
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			world.attack(false)
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			world.attack(true)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
+			match e.physical_keycode:
+				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: Building.select_piece(world, e.physical_keycode - KEY_1)
+				KEY_R: Building.rotate(world)
+				KEY_X: Building.remove_build(world, _aim_build())
+				KEY_B: Building.toggle_build(world)
+				KEY_SPACE: world.jump_press(Time.get_ticks_msec())
+				KEY_C: world.dash()
+				KEY_H: world.mount_press()
+				KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
+				KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			return
+		match e.physical_keycode:
+			KEY_B: Building.toggle_build(world)
+			KEY_SPACE: world.jump_press(Time.get_ticks_msec())
+			KEY_C: world.dash()
+			KEY_H: world.mount_press()
+			KEY_E: world.interact()
+			KEY_F: world.attack(true)
+			KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
+			KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			KEY_Q: _spells().set_el(world, world.P.el + 1)
+			KEY_X: swap_hand()
+			KEY_V: toggle_cam()
+			KEY_R: Interact.eat(world)
+			KEY_T: Interact.use_item(world, "pocion")
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: _spells().set_el(world, e.physical_keycode - KEY_1)
+
+
+## Remote co-op players: one HeroVisual per remote (coat colour PAL[hashS(id)]), animated from their `st`.
+func _sync_remotes() -> void:
+	var rs: Dictionary = coop.remotes if coop != null else {}
+	for id in rs:
+		var r: Dictionary = rs[id]
+		var v = remote_vis.get(id)
+		if v == null:
+			v = HeroVisual.new(r.color)
+			add_child(v)
+			remote_vis[id] = v
+		var f: int = int(r.flags)
+		var kinds: Array = Ref.t("KINDS")
+		var mk: int = int(r.mk)
+		var proxy := {"dead": 1.0 if f & Protocol.F_DEAD else 0.0, "hs": float(r.hs), "on_ground": bool(f & Protocol.F_GROUND),
+			"swim": bool(f & Protocol.F_SWIM), "fly": bool(f & Protocol.F_FLY), "climb": bool(f & Protocol.F_CLIMB),
+			"cast_t": 1.0 if f & Protocol.F_CAST else 0.0, "draw_t": 1.0 if r.dr else 0.0, "atk": null,
+			"mount": {"kind": kinds[mk]} if mk >= 0 and mk < kinds.size() else null,
+			"el": int(r.el) if int(r.el) >= 0 else 0, "hand": String(r.hd),
+			"eq": {"arma": r.wa if r.wa != null else "puno", "baculo": r.wb if r.wb != null else "aprendiz"}}
+		v.position = r.pos
+		v.rotation.y = float(r.face)
+		v.anim(proxy, world.T, 0.0)
+	for id in remote_vis.keys():
+		if not rs.has(id):
+			remote_vis[id].queue_free()
+			remote_vis.erase(id)
+
+
+func _aim_build():
+	return Building.aim_build(world, cam.global_position, -cam.global_transform.basis.z)
+
+
+## Mirrors built pieces into nodes and moves the build ghost.
+func _sync_build() -> void:
+	var ps: Dictionary = Building.pieces(world)
+	for id in ps:
+		if not piece_nodes.has(id):
+			var n := BuildVisual.make(ps[id])
+			add_child(n)
+			piece_nodes[id] = n
+	for id in piece_nodes.keys():
+		if not ps.has(id):
+			piece_nodes[id].queue_free()
+			piece_nodes.erase(id)
+	if ghost == null:
+		ghost = BuildVisual.make_ghost()
+		add_child(ghost)
+	if world.bm.on:
+		Building.update_target(world, _aim_build())
+	else:
+		world.bm.t = null
+	BuildVisual.update_ghost(ghost, world.bm.t, Building.ghost(world.bm.t))
+
+
+func _spells():
+	return load("res://scripts/sim/spells.gd")
+
+
+## toggleCam (mundo.html 1819): 3p ⇄ 1p, remembered like localStorage 'mundo-cam'
+const CAM_PATH := "user://mundo-cam.txt"
+
+
+func toggle_cam() -> void:
+	world.P.cam = "1p" if world.P.cam == "3p" else "3p"
+	if saves_enabled:
+		var f := FileAccess.open(CAM_PATH, FileAccess.WRITE)
+		if f:
+			f.store_string(world.P.cam)
+
+
+func _load_cam() -> void:
+	if saves_enabled and FileAccess.file_exists(CAM_PATH) and FileAccess.get_file_as_string(CAM_PATH).strip_edges() == "1p":
+		world.P.cam = "1p"
+
+
+## swapHand (mundo.html ~1432): inventory_ops.gd swap_hand
+func swap_hand() -> void:
+	load("res://scripts/sim/inventory_ops.gd").swap_hand(world)
+
+
+func _read_keys() -> void:
+	if ui.blocks_game(): # reference clears held keys while a panel is open / paused
+		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false}
+		return
+	var fw := 0.0
+	var st := 0.0
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): fw += 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): fw -= 1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): st += 1
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): st -= 1
+	world.input.fw = fw
+	world.input.st = st
+	world.input.run = Input.is_physical_key_pressed(KEY_SHIFT)
+	world.input.up = Input.is_physical_key_pressed(KEY_SPACE)
+	world.input.down = Input.is_physical_key_pressed(KEY_Z)
+
+
+func _process(delta: float) -> void:
+	frames += 1
+	var dt := minf(0.05, delta)
+	finish_terrain(false)
+	finish_world(false)
+	if not world.generated:
+		_update_sky()
+		_update_cam(dt)
+		ui.refresh(world, "Generando el mundo…", dt)
+		return
+	_read_keys()
+	world.sim(dt)
+	if frames % 20 == 0:
+		props.sync_removed(world)
+	if saves_enabled:
+		SaveGame.autosave_tick(world, dt, ui.started)
+	fx.update(world, dt, world.events)
+	shake_a = maxf(shake_a, fx.take_shake())
+	for ev in world.events:
+		if ev.k == "shake":
+			shake_a = maxf(shake_a, ev.a)
+	world.events.clear()
+	_sync_creatures(dt)
+	_sync_loot()
+	_sync_hero(dt)
+	_sync_build()
+	_sync_remotes()
+	_update_sky()
+	_update_cam(dt)
+	ui.refresh(world, _prompt(), dt)
+
+
+func _sync_creatures(dt: float) -> void:
+	var seen := {}
+	for o in world.ents:
+		seen[o.id] = true
+		var v = visuals.get(o.id)
+		if v == null:
+			v = CreatureVisual.new()
+			v.setup(o.kind)
+			add_child(v)
+			visuals[o.id] = v
+		v.visible = not o.ridden and not (o.boss and o.dead)
+		v.position = o.pos
+		v.rotation.y = o.rot_y
+		v.scale = Vector3.ONE * o.vscale
+		v.set_flash(o.flash, o.col)
+		v.anim(o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, dt)
+		# overlay is a sibling (models may rebuild their children); same transform as o.g
+		var ov = overlays.get(o.id)
+		if ov == null:
+			ov = MobOverlay.new()
+			ov.setup(o)
+			add_child(ov)
+			overlays[o.id] = ov
+		ov.visible = v.visible
+		ov.position = o.pos
+		ov.scale = Vector3.ONE * o.vscale
+		if ov.visible:
+			ov.update(o, world.P.pos, _pet_label(o) if o.tame else "")
+	for id in visuals.keys():
+		if not seen.has(id):
+			visuals[id].queue_free()
+			visuals.erase(id)
+			if overlays.has(id):
+				overlays[id].queue_free()
+				overlays.erase(id)
+
+
+## petLabel(o): "Tu lobo" / "Lobo de <name>" (co-op)
+func _pet_label(o: Dictionary) -> String:
+	if coop != null and Coop.is_online(world):
+		return coop.pet_label(o)
+	return "Tu " + String(Ref.mob(o.kind).n).to_lower()
+
+
+func _sync_loot() -> void:
+	var seen := {}
+	for l in world.loot:
+		seen[l.id] = true
+		var m = loot_nodes.get(l.id)
+		if m == null:
+			m = MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.22
+			sm.height = 0.44
+			sm.radial_segments = 4
+			sm.rings = 2
+			m.mesh = sm
+			var mat := StandardMaterial3D.new()
+			var c := Color(Ref.t("ITEMS")[l.item].c)
+			mat.albedo_color = c
+			mat.emission_enabled = true
+			mat.emission = c * 0.8
+			m.material_override = mat
+			add_child(m)
+			loot_nodes[l.id] = m
+		m.position = Vector3(l.x, l.y + sin(world.T * 3 + l.x) * 0.12, l.z)
+		m.rotation.y += 0.033
+	for id in loot_nodes.keys():
+		if not seen.has(id):
+			loot_nodes[id].queue_free()
+			loot_nodes.erase(id)
+
+
+func _sync_hero(dt: float) -> void:
+	var P = world.P
+	hero.position = P.pos
+	if P.swim:
+		hero.position.y -= 0.4
+	hero.rotation.y = P.vis_rot
+	if P.mount != null:
+		if mount_vis == null or mount_vis_kind != P.mount.kind:
+			if mount_vis:
+				mount_vis.queue_free()
+			mount_vis = CreatureVisual.new()
+			mount_vis.setup(P.mount.kind)
+			add_child(mount_vis)
+			mount_vis_kind = P.mount.kind
+		# mountVis: scale (sc||1)*1.3; seatRider: hero y += seat, translateZ(-back)
+		mount_vis.scale = Vector3.ONE * float(Ref.mob(P.mount.kind).get("sc", 1)) * 1.3
+		mount_vis.position = P.pos
+		mount_vis.rotation.y = P.vis_rot
+		var wob := {"wob": 0.0, "pose": 0}
+		mount_vis.anim(wob, P.hs if P.on_ground else 0.0, world.T, dt)
+		if not P.on_ground:
+			mount_vis.air_pose()
+		var M: Dictionary = CreatureVisual.mount_fit(P.mount.kind) # Ref.mount + GLB bear rider fit
+		hero.position.y += float(M.seat)
+		hero.position -= Vector3(sin(P.vis_rot), 0, cos(P.vis_rot)) * float(M.get("back", 0))
+	elif mount_vis:
+		mount_vis.queue_free()
+		mount_vis = null
+	hero.anim(P, world.T, dt)
+
+
+## updateSky + updateWeather's visual part (values from weather.gd sky()/info())
+func _update_sky() -> void:
+	var sk: Dictionary = Weather.sky(world)
+	var wx: Dictionary = world.get_meta("wx_out") if world.has_meta("wx_out") else Weather.info(world)
+	var sd: Vector3 = sk.sun_dir
+	sun.look_at_from_position(world.P.pos + sd * 110, world.P.pos, Vector3.UP if absf(sd.y) < 0.99 else Vector3.RIGHT)
+	sun.light_color = sk.sun_color
+	sun.light_energy = float(sk.sun_intensity) * float(wx.sun_mul) / 3.1 + 0.05
+	sun.shadow_enabled = sk.sun_shadow
+	env.ambient_light_energy = float(sk.hemi_intensity) * float(wx.hemi_mul) + float(wx.hemi_add)
+	var fog: Color = sk.fog_color
+	env.fog_light_color = fog.lerp(wx.fog_tint, float(wx.fog_tint_k))
+	env.fog_depth_begin = float(wx.fog_near)
+	env.fog_depth_end = float(wx.fog_far)
+	rain.emitting = wx.rain_visible or wx.snow_visible
+	rain.position = world.P.pos + Vector3(0, 18, 0)
+	if wx.snow_visible:
+		rain.gravity = Vector3(0, -2.6, 0)
+		rain.color = Color(1, 1, 1, float(wx.snow_opacity))
+	else:
+		rain.gravity = Vector3(0, -30, 0)
+		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
+
+
+## updateCam (third person; the first-person toggle V is not ported yet)
+func _update_cam(dt: float) -> void:
+	var P = world.P
+	var f := Vector3(sin(P.yaw), 0, cos(P.yaw))
+	var r := Vector3(-f.z, 0, f.x)
+	var cp := cos(P.pitch)
+	var spp := sin(P.pitch)
+	var jx := (randf() - 0.5) * shake_a * 0.25
+	var jy := (randf() - 0.5) * shake_a * 0.25
+	shake_a = maxf(0, shake_a - dt * 1.8)
+	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0)
+	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
+	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
+		cam.fov = JS.lerp_js(cam.fov, 74 + kick, 0.2)
+		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
+		hero.visible = false
+		if mount_vis:
+			mount_vis.visible = false
+		cam.position = eye + Vector3(jx, jy, 0)
+		cam.look_at(eye + Vector3(f.x * cp, -spp, f.z * cp), Vector3.UP)
+		return
+	hero.visible = true
+	if mount_vis:
+		mount_vis.visible = true
+	cam.fov = JS.lerp_js(cam.fov, 62 + kick, 0.15)
+	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0) - r * 0.55
+	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3)
+	var d := 0.5
+	while d <= dist:
+		var x := piv.x - f.x * d * cp
+		var y := piv.y + d * spp
+		var z := piv.z - f.z * d * cp
+		if y < Terrain.ground(x, z) + 0.35:
+			dist = maxf(0.6, d - 0.25)
+			break
+		d += 0.25
+	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
+	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
+	cam.position = cam_pos + Vector3(jx, jy, 0)
+	if cam.position.distance_to(look) > 0.01:
+		cam.look_at(look, Vector3.UP)
+
+
+## Interaction prompt (hud(): tame target, mount/dismount, flying, death)
+func _prompt() -> String:
+	var P = world.P
+	if P.dead > 0:
+		return "Has caído… reapareces en %d" % ceili(P.dead)
+	# hud(): findTarget() first (tame, NPC, forge, table, tunnel, chest, fire, resources, water)
+	if world.bm.on:
+		return ""
+	var pr := Interact.prompt_for(world)
+	if pr != "":
+		return pr
+	if P.mount != null:
+		return "[H] Bajar de tu " + String(Ref.mob(P.mount.kind).n).to_lower()
+	if not P.fly:
+		var np = Pets.near_pet(world)
+		if np != null:
+			return "[H] Montar a tu " + String(Ref.mob(np.kind).n).to_lower()
+	if P.fly:
+		return "Volando · [Espacio] subir [Z] bajar [Mayús] turbo · doble [Espacio] soltarte"
+	if P.food < 20 or P.water < 20:
+		return "Tienes hambre: [R] comer" if P.food < P.water else "Tienes sed: busca agua"
+	return ""
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and saves_enabled and world != null and world.generated:
+		SaveGame.save(world)
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and coop != null:
+		coop.leave_room()
+
+
+func _exit_tree() -> void:
+	if _terrain_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_terrain_task)
+	if _world_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_world_task)

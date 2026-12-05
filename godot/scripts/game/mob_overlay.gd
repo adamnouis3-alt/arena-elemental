@@ -1,0 +1,167 @@
+## Floating UI of one creature (mundo.html 726-733, 904-906, 963-966, 1487-1491, 2001-2002):
+##  - health bar (mkBarSprite/drawBar): 128×18 canvas, black .6 frame, fill o.col × hp/max; shown while
+##    (barT>0 or tame) and hp<max and not dead and not boss. Mobs: y = cy*2+.55, width 1.3; golems: y 3.15, width 1.7.
+##  - name label (mobLabel): "Nv L · name" (white, or rarity colour if rar>0) over "Rareza · tier" (rarity
+##    colour), black outline; non-boss mobs only, y = cy*2+.95; visible when not tame, not dead and < 28 m.
+##  - rarity glow (rar ≥ 3): additive glow sprite, rarity colour, opacity .32, size 2.4 at y = cy.
+##  - pet label (mkLabel(petLabel)): "Tu lobo" / "Lobo de Ana" on a dark plate, y = (sc ? cy : o.cy)*2+.85.
+## Canvas sprites become Sprite3D/Label3D (billboard, no depth test, drawn on top like renderOrder 10/11).
+extends Node3D
+
+const Ref := preload("res://scripts/data/ref_data.gd")
+const JS := preload("res://scripts/core/jsmath.gd")
+
+var bar: Sprite3D
+var bar_img: Image
+var bar_tex: ImageTexture
+var _bar_frac := -1.0
+var lbl1: Label3D
+var lbl2: Label3D
+var glow: Sprite3D
+var pet_lbl: Label3D
+var _lvl := -1
+var _rar := -1
+var _tame := false
+var _pet_text := ""
+var boss := false
+
+
+static func tier_of(l: int) -> String:
+	for t in Ref.t("TIERS"):
+		if l <= float(t[0]):
+			return String(t[1])
+	return ""
+
+
+## mobName(o)
+static func mob_name(o: Dictionary) -> String:
+	var d: Dictionary = Ref.mob(o.kind)
+	if d.is_empty():
+		return "Gólem"
+	if not d.has("gob"):
+		return d.n
+	var L: int = int(o.get("lvl", 1))
+	if d.gob == "gue":
+		return "Goblin campeón" if L >= 30 else ("Goblin veterano" if L >= 15 else "Goblin guerrero")
+	if d.gob == "exp":
+		return "Goblin asesino" if L >= 15 else "Goblin explorador"
+	return d.n
+
+
+func _label(size: int, outline: int) -> Label3D:
+	var l := Label3D.new()
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = false
+	l.pixel_size = 0.0058
+	l.font_size = size
+	l.outline_size = outline
+	l.outline_modulate = Color(0, 0, 0, 0.75)
+	l.render_priority = 11
+	l.outline_render_priority = 10
+	add_child(l)
+	return l
+
+
+func setup(o: Dictionary) -> void:
+	var def: Dictionary = Ref.mob(o.kind)
+	boss = bool(o.get("boss", false))
+	var golem: bool = o.kind == "golem"
+	var cy: float = float(o.get("cy", def.get("cy", 0.8))) if golem else float(def.get("cy", o.get("cy", 0.8)))
+	var y := 3.15 if golem else cy * 2 + 0.55
+	var wdt := 1.7 if golem else 1.3
+	bar_img = Image.create_empty(128, 18, false, Image.FORMAT_RGBA8)
+	bar_tex = ImageTexture.create_from_image(bar_img)
+	bar = Sprite3D.new()
+	bar.texture = bar_tex
+	bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	bar.no_depth_test = true
+	bar.render_priority = 10
+	bar.pixel_size = wdt / 128.0
+	bar.scale = Vector3(1, 0.22 / (18.0 * wdt / 128.0), 1)
+	bar.position.y = y
+	bar.visible = false
+	add_child(bar)
+	if golem or boss:
+		return
+	lbl1 = _label(34, 10)
+	lbl1.position.y = cy * 2 + 0.95 + 0.08
+	lbl2 = _label(25, 8)
+	lbl2.position.y = cy * 2 + 0.95 - 0.1
+	lbl1.visible = false
+	lbl2.visible = false
+	pet_lbl = _label(30, 8) # mkLabel draws a dark .5 plate; an outline stands in for it
+	pet_lbl.modulate = Color.WHITE
+	pet_lbl.position.y = (cy if def.has("sc") else float(o.get("cy", cy))) * 2 + 0.85
+	pet_lbl.visible = false
+	var rar: int = int(o.get("rar", 0))
+	if rar >= 3:
+		glow = Sprite3D.new()
+		var R: Dictionary = Ref.t("RARS")[rar]
+		glow.texture = _glow_tex()
+		glow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		glow.modulate = Color(String(R.c), 0.32)
+		glow.pixel_size = 2.4 / 64.0
+		glow.position.y = cy
+		glow.shaded = false
+		glow.transparent = true
+		glow.double_sided = true
+		glow.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+		add_child(glow)
+
+
+static var _glow: ImageTexture
+static func _glow_tex() -> ImageTexture:
+	if _glow == null:
+		var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+		for j in 64:
+			for i in 64:
+				var d := Vector2(i - 31.5, j - 31.5).length() / 32.0
+				var a := clampf(1.0 - d, 0.0, 1.0)
+				img.set_pixel(i, j, Color(1, 1, 1, a * a))
+		_glow = ImageTexture.create_from_image(img)
+	return _glow
+
+
+## drawBar(o)
+func _draw_bar(o: Dictionary) -> void:
+	var f: float = clampf(float(o.hp) / maxf(1.0, float(o.max)), 0.0, 1.0)
+	if absf(f - _bar_frac) < 0.002:
+		return
+	_bar_frac = f
+	bar_img.fill(Color(0, 0, 0, 0.6))
+	var wpx := int(124 * f)
+	if wpx > 0:
+		bar_img.fill_rect(Rect2i(2, 2, wpx, 14), Color(String(o.col)))
+	bar_tex.update(bar_img)
+
+
+## Per frame (animEnt part): bar/label visibility and contents. `pet_text` comes from petLabel (scene side).
+func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
+	var show_bar: bool = (float(o.get("bar_t", 0.0)) > 0 or o.tame) and o.hp < o.max and not o.dead and not boss
+	bar.visible = show_bar
+	if show_bar:
+		_draw_bar(o)
+	if lbl1 == null:
+		return
+	var lv: int = int(o.get("lvl", 1))
+	var rr: int = int(o.get("rar", 0))
+	if lv != _lvl or rr != _rar:
+		_lvl = lv
+		_rar = rr
+		var R: Dictionary = Ref.t("RARS")[rr]
+		lbl1.text = "Nv %d · %s" % [lv, mob_name(o)]
+		lbl1.modulate = Color(String(R.c)) if rr else Color("#f4efe6")
+		lbl2.text = "%s · %s" % [R.n, tier_of(lv)]
+		lbl2.modulate = Color(String(R.c))
+	var near := JS.hypot(o.pos.x - ppos.x, o.pos.z - ppos.z) < 28
+	var vis: bool = not o.tame and not o.dead and near
+	lbl1.visible = vis
+	lbl2.visible = vis
+	pet_lbl.visible = o.tame and pet_text != ""
+	if pet_lbl.visible:
+		var def: Dictionary = Ref.mob(o.kind)
+		pet_lbl.position.y = (float(def.cy) if def.has("sc") else float(o.get("cy", def.cy))) * 2 + 0.85
+	if pet_lbl.visible and pet_text != _pet_text:
+		_pet_text = pet_text
+		pet_lbl.text = pet_text

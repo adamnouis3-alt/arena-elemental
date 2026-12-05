@@ -1,0 +1,702 @@
+## Creatures: mkMob, zoneLvl, rollRar, updateMobs (wild + tamed branches), updateBoss, spawnTick
+## (mundo.html ~897-907, ~951-968, ~2027-2141). Entities are Dictionaries mirroring the JS objects;
+## `pos` replaces o.g.position and `rot_y` replaces o.g.rotation.y.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
+const Gob := preload("res://scripts/sim/goblin_ai.gd")
+
+
+## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
+static func roll_w(w, weights: Array) -> int:
+	var s := 0.0
+	for x in weights:
+		s += float(x)
+	var r: float = w.r() * s
+	for i in weights.size():
+		r -= float(weights[i])
+		if r < 0:
+			return i
+	return 0
+
+
+static func roll_rar(w) -> int:
+	return int(w.P.adm.rar) if w.P.adm.rar >= 0 else roll_w(w, Ref.t("RAR_W"))
+
+
+## function zoneLvl(x,z)
+static func zone_lvl(w, x: float, z: float) -> int:
+	var d := JS.hypot(x, z)
+	var l := 1.0 + maxf(0, d - 35) / 14.0
+	if Terrain.biome(x, z) != "pradera":
+		l += 3
+	l += maxf(0, Terrain.height(x, z) - 20) / 6.0
+	return int(JS.clampf_js(JS.js_round(l + (w.r() - 0.5) * 3), 1, 60))
+
+
+## The reference mob stat formula (verbatim expressions, also checked by tests/parity):
+## hp=Math.round(def.hp*(def.boss?1:(1+(L-1)*.11)*RR.hp)); dm=def.dmg*(def.boss?1:(1+(L-1)*.07)*RR.dmg);
+## xpv=Math.round(def.xp*(def.boss?1:(1+(L-1)*.15)*RR.xp))
+static func mob_stats(def: Dictionary, L: int, RR: Dictionary) -> Dictionary:
+	var boss: bool = def.has("boss") and def.boss
+	var hp := JS.js_round(float(def.hp) * (1.0 if boss else (1 + (L - 1) * 0.11) * float(RR.hp)))
+	var dm := float(def.dmg) * (1.0 if boss else (1 + (L - 1) * 0.07) * float(RR.dmg))
+	var xpv := JS.js_round(float(def.xp) * (1.0 if boss else (1 + (L - 1) * 0.15) * float(RR.xp)))
+	return {"hp": hp, "dm": dm, "xpv": xpv}
+
+
+## function mkMob(kind,x,z,id,opt={})
+static func mk_mob(w, kind: String, x: float, z: float, id = null, opt: Dictionary = {}) -> Dictionary:
+	var def: Dictionary = Ref.mob(kind)
+	var boss: bool = def.has("boss") and def.boss
+	var L: int
+	if boss:
+		L = int(def.get("lvl", 1))
+	elif opt.get("lvl", 0):
+		L = int(opt.lvl)
+	elif w.P.adm.ml:
+		L = int(w.P.adm.ml)
+	else:
+		L = zone_lvl(w, x, z)
+	var Rr: int = 0 if boss else (int(opt.rar) if opt.get("rar") != null else roll_rar(w))
+	var RR: Dictionary = Ref.t("RARS")[Rr]
+	var sc: float = float(def.get("sc", 1)) * float(RR.sc)
+	var y := Terrain.ground(x, z) + (1.0 if kind == "espectro" else 0.0)
+	var rot: float = w.r() * 6.28
+	var s := mob_stats(def, L, RR)
+	var o := {
+		"id": id if id != null else w.uid(), "kind": kind, "pos": Vector3(x, y, z), "rot_y": rot, "vscale": sc,
+		"col": def.col, "hp": s.hp, "max": s.hp, "dead": 0.0, "flash": 0.0, "kx": 0.0, "kz": 0.0, "vx": 0.0, "vz": 0.0,
+		"vy": 0.0, "y": 0.0, "slow": 0.0, "bar_t": 0.0, "wob": w.r() * 6, "cy": float(def.cy) * sc, "r": float(def.r) * sc,
+		"sc": sc, "atk": 1 + w.r(), "wt": 0.0, "wh": 0.0, "wmove": false, "angry": 0.0, "mv": 0.0, "face": rot, "pose": 0,
+		"pose_t": 0.0, "st": "walk", "lvl": L, "rar": Rr, "dm": s.dm, "xpv": s.xpv, "gob": def.has("gob"),
+		"tame": false, "owner": null, "ridden": false, "gone": false, "boss": boss, "camp": null, "perch": null,
+		"burn": null, "poi": 0, "poi_t": 0.0, "poi_d": 0.0, "b_acc": 0.0, "fade": 0.0,
+	}
+	if boss:
+		o.home = {"x": x, "z": z}
+		o.fight = false
+	w.ents.append(o)
+	return o
+
+
+static func remove_ent(w, o: Dictionary) -> void:
+	o.gone = true
+	w.ents.erase(o)
+
+
+## function targetFor(o)
+static func target_for(w, o: Dictionary) -> Array:
+	var best = null
+	var bd := 1e9
+	for q in w.targets():
+		if not q.alive or JS.hypot(q.pos.x, q.pos.z) < Terrain.PLAZA + 3 or w.near_fire(q.pos.x, q.pos.z, 6):
+			continue
+		var d := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
+		if d < bd:
+			bd = d
+			best = q
+	return [best, bd]
+
+
+static func owner_of(w, o: Dictionary):
+	var cn = load("res://scripts/net/coop.gd").of(w)
+	if cn:
+		return cn.owner_of(o)
+	if o.owner == "host":
+		var P = w.P
+		return {"pos": P.pos, "alive": P.dead <= 0, "lvl": P.lvl, "pb": P.bonus.pet, "local": true}
+	return null
+
+
+static func _is_pet_prey(e: Dictionary) -> bool:
+	var k: String = e.kind
+	if k == "lobo" or k == "espectro" or k == "arana" or k == "escorpion" or e.boss or e.angry > 0:
+		return true
+	return Ref.mob(k).has("gob")
+
+
+## function updateMobs(dt,t)
+static func update_mobs(w, dt: float, t: float) -> void:
+	var night: bool = w.is_night()
+	if w.P.adm.noai:
+		for o in w.ents:
+			if not o.gone and o.kind != "golem":
+				o.flash = maxf(0, o.flash - dt)
+				o.bar_t -= dt
+				o.mv = 0
+		return
+	for o in w.ents.duplicate():
+		if o.gone or o.kind == "golem":
+			continue
+		Combat.status_tick(w, o, dt)
+		if o.gone:
+			continue
+		if o.boss:
+			update_boss(w, o, dt, t)
+			continue
+		var def: Dictionary = Ref.mob(o.kind)
+		var gp: Vector3 = o.pos
+		var jawed: bool = o.kind == "lobo" or o.kind == "jabali"
+		o.atk -= dt
+		o.flash = maxf(0, o.flash - dt)
+		o.slow = maxf(0, o.slow - dt)
+		o.bar_t -= dt
+		o.angry = maxf(0, o.angry - dt)
+		if jawed and o.pose_t > 0:
+			o.pose_t = maxf(0, o.pose_t - dt)
+			if not o.pose_t:
+				o.pose = 0
+		var tgt = null
+		var mx := 0.0
+		var mz := 0.0
+		var sp := 0.0
+		var pet_face := false
+		var d := 0.0
+		if o.tame:
+			var ow = owner_of(w, o)
+			if ow == null:
+				remove_ent(w, o)
+				continue
+			if o.ridden:
+				o.pos = ow.pos
+				o.vx = 0.0; o.vz = 0.0; o.kx = 0.0; o.kz = 0.0
+				o.hp = minf(o.max, o.hp + 2 * dt)
+				continue
+			var dw := JS.hypot(ow.pos.x - gp.x, ow.pos.z - gp.z)
+			if dw > 45:
+				var a: float = w.r() * 6.28
+				gp = Vector3(ow.pos.x + sin(a) * 2, 0, ow.pos.z + cos(a) * 2)
+				gp.y = Terrain.ground(gp.x, gp.z)
+			var best = null
+			var bd := 22.0
+			if dw < 30:
+				for e in w.ents:
+					if e == o or e.tame or e.dead or e.gone or e.kind == "golem":
+						continue
+					if not _is_pet_prey(e):
+						continue
+					var ex: float = e.pos.x
+					var ez: float = e.pos.z
+					if JS.hypot(ex - ow.pos.x, ez - ow.pos.z) > 18:
+						continue
+					var dd := JS.hypot(ex - gp.x, ez - gp.z)
+					if dd < bd:
+						bd = dd
+						best = e
+			if best:
+				var dx: float = best.pos.x - gp.x
+				var dz: float = best.pos.z - gp.z
+				var l := JS.hypot(dx, dz)
+				if l == 0:
+					l = 1
+				var reach: float = o.r + best.r * 0.75 + 0.5
+				o.face = atan2(dx, dz)
+				pet_face = true
+				if l > reach:
+					sp = float(def.spd) * 1.2
+					mx = dx / l
+					mz = dz / l
+				if l < reach + 0.9 and o.atk <= 0:
+					o.atk = float(def.cd) * 0.8
+					if jawed:
+						o.pose = 1
+						o.pose_t = 0.36
+					var tdm: float = load("res://scripts/sim/pets.gd").pet_damage(o.kind, ow.lvl, ow.pb)
+					Combat.hurt(w, best, tdm, "", dx / l * 3, dz / l * 3)
+			else:
+				o.hp = minf(o.max, o.hp + 3 * dt)
+				if dw > 4:
+					var dx2: float = ow.pos.x - gp.x
+					var dz2: float = ow.pos.z - gp.z
+					sp = minf(float(def.spd) * 1.7, dw * 1.4)
+					mx = dx2 / dw
+					mz = dz2 / dw
+		else:
+			if o.kind == "espectro" and not night:
+				o.fade += dt
+				if o.fade > 1.5:
+					w.fx({"k": "die", "p": gp + Vector3(0, 1, 0), "c": o.col})
+					remove_ent(w, o)
+					continue
+			if def.has("gob"):
+				var res: Array = Gob.gob_ai(w, o, dt, t, night)
+				mx = res[0]
+				mz = res[1]
+				sp = res[2]
+				tgt = res[3]
+				o.pose = 1 if o.st == "slam" else (1 if o.get("sw", 0.0) > 0.05 else (2 if o.get("aim", false) else 0))
+				if not tgt and sp < 0.3:
+					pet_face = true
+			else:
+				var tf := target_for(w, o)
+				var q = tf[0]
+				d = tf[1]
+				var RNG := {"lobo": 36.0 if night else 24.0, "espectro": 40.0, "oso": 16.0 if night else 14.0, "arana": 28.0, "escorpion": 22.0}
+				if o.kind == "ciervo":
+					if q and (d < 16 or o.angry > 0) and d < 60:
+						var dx3: float = gp.x - q.pos.x
+						var dz3: float = gp.z - q.pos.z
+						var l3 := JS.hypot(dx3, dz3)
+						if l3 == 0:
+							l3 = 1
+						mx = dx3 / l3
+						mz = dz3 / l3
+						sp = float(def.spd)
+						o.wt = 0.0
+				elif q:
+					if d < RNG.get(o.kind, 0.0) or (o.angry > 0 and d < 70):
+						tgt = q
+				if o.kind == "ciervo" and sp > 0:
+					pass
+				elif tgt:
+					var dx4: float = tgt.pos.x - gp.x
+					var dz4: float = tgt.pos.z - gp.z
+					var l4 := JS.hypot(dx4, dz4)
+					if l4 == 0:
+						l4 = 1
+					o.face = atan2(dx4, dz4)
+					if o.kind == "espectro":
+						var want := 1.0 if d > 14 else (-1.0 if d < 8 else 0.0)
+						var sw := 0.6 * sin(t * 0.7 + o.wob)
+						mx = dx4 / l4 * want - dz4 / l4 * sw
+						mz = dz4 / l4 * want + dx4 / l4 * sw
+						sp = float(def.spd)
+						if o.atk <= 0 and d < 32:
+							o.atk = float(def.cd)
+							var from := Vector3(gp.x, gp.y + 1.6, gp.z)
+							var v: Vector3 = (Vector3(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z) - from).normalized() * 14
+							Combat.shoot_orb(w, from, v, "#b07aff", JS.js_round(o.dm if o.dm else 10.0))
+					else:
+						if d > o.r + 1:
+							sp = float(def.spd)
+						mx = dx4 / l4
+						mz = dz4 / l4
+						if d < o.r + 1.4 and o.atk <= 0 and absf(tgt.pos.y - gp.y) < 2.2:
+							o.atk = float(def.cd)
+							if jawed:
+								o.pose = 1
+								o.pose_t = 0.36
+							var hd: float = (o.dm if o.dm else float(def.dmg)) * (0.75 if o.poi else 1.0)
+							Combat.hit_target(w, tgt, hd, dx4 / l4, dz4 / l4)
+							o.kx -= dx4 / l4 * 2
+							o.kz -= dz4 / l4 * 2
+				else:
+					o.wt -= dt
+					if o.wt <= 0:
+						o.wt = 2 + w.r() * 4
+						o.wh = w.r() * 6.283
+						o.wmove = w.r() < 0.6
+					if o.wmove:
+						mx = sin(o.wh)
+						mz = cos(o.wh)
+						sp = 1.5 if o.kind == "espectro" else 1.7
+		if o.slow > 0:
+			sp *= 0.45
+		var k := minf(1, dt * 6)
+		o.vx = JS.lerp_js(o.vx, mx * sp, k)
+		o.vz = JS.lerp_js(o.vz, mz * sp, k)
+		var ox := gp.x
+		var oz := gp.z
+		gp.x += (o.vx + o.kx) * dt
+		gp.z += (o.vz + o.kz) * dt
+		var kd := exp(-4 * dt)
+		o.kx *= kd
+		o.kz *= kd
+		var dd2 := JS.hypot(gp.x, gp.z)
+		if not o.tame and dd2 < Terrain.PLAZA + 6:
+			gp.x *= (Terrain.PLAZA + 6) / dd2
+			gp.z *= (Terrain.PLAZA + 6) / dd2
+		if not o.tame:
+			for f in w.fires:
+				var fx_: float = gp.x - f.x
+				var fz: float = gp.z - f.z
+				var fd := JS.hypot(fx_, fz)
+				if fd < 5 and fd > 0.01:
+					gp.x = f.x + fx_ / fd * 5
+					gp.z = f.z + fz / fd * 5
+		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7)
+		p2 = w.cols.push_boxes_xz(p2.x, p2.y, o.r * 0.7, gp.y, 1.5)
+		gp.x = JS.clampf_js(p2.x, -Terrain.HALF + 12, Terrain.HALF - 12)
+		gp.z = JS.clampf_js(p2.y, -Terrain.HALF + 12, Terrain.HALF - 12)
+		if o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < -0.4:
+			gp.x = ox
+			gp.z = oz
+			o.wh += PI
+			o.vx *= -0.3
+			o.vz *= -0.3
+		o.vy -= 20 * dt
+		o.y = maxf(0, o.y + o.vy * dt)
+		if o.y == 0:
+			o.vy = 0.0
+		if o.kind == "espectro":
+			gp.y = JS.lerp_js(gp.y, maxf(Terrain.ground(gp.x, gp.z), 0) + 0.9 + sin(t * 2 + o.wob) * 0.25 + o.y, minf(1, dt * 3))
+		else:
+			gp.y = w.ground_at(gp.x, gp.z, gp.y) + o.y
+		if o.perch != null:
+			gp = Vector3(o.perch.x, o.perch.y, o.perch.z)
+			o.vx = 0.0; o.vz = 0.0; o.kx = 0.0; o.kz = 0.0
+		o.pos = gp
+		o.mv = JS.hypot(o.vx, o.vz)
+		if tgt or pet_face:
+			o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * 8)
+		elif o.mv > 0.3:
+			o.rot_y += JS.wrap_a(atan2(o.vx, o.vz) - o.rot_y) * minf(1, dt * 5)
+
+
+## function updateGolems(dt,t): practice golems stand still, take knockback, face the player, respawn after 14 s
+static func update_golems(w, dt: float, _t: float) -> void:
+	var P = w.P
+	for o in w.ents:
+		if o.kind != "golem":
+			continue
+		if o.dead:
+			o.dead -= dt
+			if o.dead <= 0:
+				o.dead = 0.0
+				o.hp = o.max
+				o.y = 0.0
+				o.pos = Vector3(o.home.x, Terrain.ground(o.home.x, o.home.z), o.home.z)
+				w.fx({"k": "burst", "p": o.pos + Vector3(0, o.cy, 0), "c": o.col})
+			continue
+		var gp: Vector3 = o.pos
+		gp.x += o.kx * dt
+		gp.z += o.kz * dt
+		var kd := exp(-4 * dt)
+		o.kx *= kd
+		o.kz *= kd
+		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, 0.8)
+		gp.x = p2.x
+		gp.z = p2.y
+		o.vy -= 20 * dt
+		o.y = maxf(0, o.y + o.vy * dt)
+		if o.y == 0:
+			o.vy = 0.0
+		gp.y = Terrain.ground(gp.x, gp.z) + o.y
+		o.pos = gp
+		var dx: float = P.pos.x - gp.x
+		var dz: float = P.pos.z - gp.z
+		if JS.hypot(dx, dz) < 18:
+			o.rot_y += JS.wrap_a(atan2(dx, dz) - o.rot_y) * minf(1, dt * (1.0 if o.slow > 0 else 3.0))
+		Combat.status_tick(w, o, dt)
+		o.flash = maxf(0, o.flash - dt)
+		o.slow = maxf(0, o.slow - dt)
+		o.bar_t -= dt
+
+
+## function updateBoss(o,dt,t) — Lobo Alfa, Titán de Magma, Wyvern de Tormenta
+static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
+	var def: Dictionary = Ref.mob(o.kind)
+	var gp: Vector3 = o.pos
+	var H0: Dictionary = o.home
+	o.flash = maxf(0, o.flash - dt)
+	o.slow = maxf(0, o.slow - dt)
+	if o.dead:
+		o.dead -= dt
+		if o.dead <= 0:
+			o.dead = 0.0
+			o.max = float(def.hp)
+			o.hp = o.max
+			o.pos = Vector3(H0.x, Terrain.ground(H0.x, H0.z), H0.z)
+			o.st = "walk"
+			o.pose = 0
+		return
+	o.atk -= dt
+	o.ccd = o.get("ccd", 0.0) - dt
+	var tgt = null
+	var bd := 1e9
+	for q in w.targets():
+		if not q.alive or JS.hypot(q.pos.x - H0.x, q.pos.z - H0.z) > 40:
+			continue
+		var dq := JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z)
+		if dq < bd:
+			bd = dq
+			tgt = q
+	if tgt and not o.fight:
+		o.fight = true
+		o.max = JS.js_round(float(def.hp) * (1 + 0.6 * (w.plist().size() - 1)))
+		o.hp = o.max
+		w.fx({"k": "roar", "n": def.n, "x": gp.x, "z": gp.z})
+		o.atk = 1.5
+		o.howls = 0
+		o.st = "walk"
+	var mx := 0.0
+	var mz := 0.0
+	var sp := 0.0
+	var enr: bool = o.hp < o.max * 0.5
+	if not tgt:
+		if o.fight:
+			o.fight = false
+			o.st = "walk"
+			o.pose = 0
+		var dx0: float = H0.x - gp.x
+		var dz0: float = H0.z - gp.z
+		var l0 := JS.hypot(dx0, dz0)
+		if l0 > 2:
+			mx = dx0 / l0
+			mz = dz0 / l0
+			sp = float(def.spd)
+			o.face = atan2(dx0, dz0)
+		o.hp = minf(o.max, o.hp + o.max * 0.08 * dt)
+	else:
+		var dx: float = tgt.pos.x - gp.x
+		var dz: float = tgt.pos.z - gp.z
+		var l := JS.hypot(dx, dz)
+		if l == 0:
+			l = 1
+		var d := bd
+		if o.kind == "wyvern":
+			o.dcd = o.get("dcd", 4.0) - dt
+			if o.st == "aim":
+				o.st_t -= dt
+				o.pose = 1
+				o.fh = 18.0
+				o.face = atan2(o.sx - gp.x, o.sz - gp.z)
+				if o.st_t <= 0:
+					o.st = "dive"
+					o.st_t = 1.1
+					o.pose = 2
+			elif o.st == "dive":
+				o.st_t -= dt
+				o.fh = 0.0
+				var ex: float = o.sx - gp.x
+				var ez: float = o.sz - gp.z
+				var el := JS.hypot(ex, ez)
+				o.face = atan2(ex, ez)
+				if el > 1:
+					mx = ex / el
+					mz = ez / el
+					sp = minf(34, el * 6)
+				if (el < 2 and o.y < 3) or o.st_t <= 0:
+					o.st = "walk"
+					o.pose = 0
+					o.dcd = 6.0 if enr else 9.0
+					o.atk = 1.5
+					var R := 5.0
+					for q in w.targets():
+						if not q.alive:
+							continue
+						var qd := JS.hypot(q.pos.x - o.sx, q.pos.z - o.sz)
+						if qd < R and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 4:
+							var qn := qd if qd else 1.0
+							Combat.hit_target(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5)
+					w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": "#ffe14a"})
+			else:
+				o.fh = 14 + sin(t * 0.7) * 3
+				o.ca = o.get("ca", 0.0) + dt * (0.75 if enr else 0.55)
+				o.face = atan2(dx, dz)
+				var cx: float = tgt.pos.x + sin(o.ca) * 16
+				var cz: float = tgt.pos.z + cos(o.ca) * 16
+				var ex2: float = cx - gp.x
+				var ez2: float = cz - gp.z
+				var el2 := JS.hypot(ex2, ez2)
+				if el2 > 1:
+					mx = ex2 / el2
+					mz = ez2 / el2
+					sp = minf(float(def.spd) * (1.3 if enr else 1.0), el2 * 2)
+				if o.dcd <= 0 and d < 34:
+					o.st = "aim"
+					o.st_t = 0.9 if enr else 1.3
+					o.sx = snappedf(tgt.pos.x, 0.01)
+					o.sz = snappedf(tgt.pos.z, 0.01)
+					w.fx({"k": "tele", "x": o.sx, "z": o.sz, "r": 5, "d": o.st_t + 0.5, "c": "#ffe14a"})
+				elif o.atk <= 0 and d < 46:
+					o.atk = 1.8 if enr else 2.6
+					o.pose = 1
+					o.pose_t = 0.4
+					_fan(w, Vector3(gp.x, gp.y + 2.6, gp.z), tgt, 5 if enr else 3, 0.15, 22, "#ffe14a", 16)
+		elif o.kind == "titan":
+			if o.st == "slam":
+				o.st_t -= dt
+				o.pose = 1
+				if o.st_t <= 0:
+					o.st = "walk"
+					o.pose = 0
+					o.atk = 1.6 if enr else 2.4
+					var R2 := 9.0
+					for q in w.targets():
+						if not q.alive:
+							continue
+						var qd2 := JS.hypot(q.pos.x - o.sx, q.pos.z - o.sz)
+						if qd2 < R2 and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 3:
+							var qn2 := qd2 if qd2 else 1.0
+							Combat.hit_target(w, q, 34 if enr else 28, (q.pos.x - o.sx) / qn2 * 2.2, (q.pos.z - o.sz) / qn2 * 2.2)
+					w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R2, "c": "#ff6a2b"})
+			else:
+				o.face = atan2(dx, dz)
+				if d < 9 and o.atk <= 0:
+					o.st = "slam"
+					o.st_t = 0.8 if enr else 1.1
+					o.sx = snappedf(gp.x + dx / l * 2.5, 0.01)
+					o.sz = snappedf(gp.z + dz / l * 2.5, 0.01)
+					w.fx({"k": "tele", "x": o.sx, "z": o.sz, "r": 9, "d": o.st_t, "c": "#ff3a1a"})
+				elif d < 44 and o.atk <= 0:
+					o.atk = 2.2 if enr else 3.2
+					o.pose = 1
+					o.pose_t = 0.45
+					_fan(w, Vector3(gp.x, gp.y + o.cy + 1.4, gp.z), tgt, 5 if enr else 3, 0.17, 18, "#ff6a2b", 14)
+				if d > 6:
+					sp = float(def.spd) * (1.3 if enr else 1.0)
+					mx = dx / l
+					mz = dz / l
+		else:
+			if o.get("howls", 0) < 2 and o.hp < o.max * (0.33 if o.get("howls", 0) else 0.66):
+				o.howls = o.get("howls", 0) + 1
+				w.fx({"k": "howl", "x": gp.x, "z": gp.z})
+				for i in 1 + o.howls:
+					var a: float = w.r() * 6.28
+					var wolf := mk_mob(w, "lobo", gp.x + sin(a) * 6, gp.z + cos(a) * 6)
+					wolf.angry = 40.0
+			if o.st == "wind":
+				o.st_t -= dt
+				o.pose = 1
+				o.face = atan2(dx, dz)
+				if o.st_t <= 0:
+					o.st = "charge"
+					o.st_t = 0.75
+					o.cdx = dx / l
+					o.cdz = dz / l
+					o.hit_s = {}
+					o.pose = 0
+			elif o.st == "charge":
+				o.st_t -= dt
+				mx = o.cdx
+				mz = o.cdz
+				sp = 27
+				o.face = atan2(mx, mz)
+				for q in w.targets():
+					if not q.alive or o.hit_s.has(q.id):
+						continue
+					if JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < o.r + 1.2 and absf(q.pos.y - gp.y) < 3:
+						o.hit_s[q.id] = true
+						Combat.hit_target(w, q, 26 if enr else 22, o.cdx * 2.5, o.cdz * 2.5)
+				if o.st_t <= 0:
+					o.st = "walk"
+					o.atk = 0.8
+			else:
+				o.face = atan2(dx, dz)
+				if d < o.r + 2.2 and o.atk <= 0:
+					o.atk = 0.9 if enr else 1.2
+					Combat.hit_target(w, tgt, 20 if enr else 16, dx / l, dz / l)
+				elif d > 7 and d < 32 and o.ccd <= 0 and o.atk <= 0:
+					o.st = "wind"
+					o.st_t = 0.6
+					o.ccd = 3.0 if enr else 4.5
+					w.fx({"k": "tele", "x": gp.x + dx / l * 8, "z": gp.z + dz / l * 8, "r": 2.6, "d": 0.6, "c": "#8ee8ff"})
+				if d > o.r + 1.5:
+					sp = float(def.spd) * (1.25 if enr else 1.0)
+					mx = dx / l
+					mz = dz / l
+	if o.pose_t > 0:
+		o.pose_t -= dt
+		if o.pose_t <= 0:
+			o.pose = 0
+	if o.slow > 0 and o.st != "charge":
+		sp *= 0.6
+	var k := minf(1, dt * (12.0 if o.st == "charge" else 5.0))
+	o.vx = JS.lerp_js(o.vx, mx * sp, k)
+	o.vz = JS.lerp_js(o.vz, mz * sp, k)
+	var ox := gp.x
+	var oz := gp.z
+	gp.x += (o.vx + o.kx) * dt
+	gp.z += (o.vz + o.kz) * dt
+	var kd := exp(-4 * dt)
+	o.kx *= kd
+	o.kz *= kd
+	var LR := 52.0 if o.kind == "wyvern" else 34.0
+	var lx: float = gp.x - H0.x
+	var lz: float = gp.z - H0.z
+	var ll := JS.hypot(lx, lz)
+	if ll > LR:
+		gp.x = H0.x + lx / ll * LR
+		gp.z = H0.z + lz / ll * LR
+	if o.kind == "wyvern":
+		if not tgt:
+			o.fh = 14.0 if o.fight else maxf(0, 8.0 if JS.hypot(H0.x - gp.x, H0.z - gp.z) > 4 else 0.0)
+			o.st = "walk"
+			o.pose = 0
+		o.y = JS.lerp_js(o.y, o.get("fh", 0.0), minf(1, dt * (3.5 if o.st == "dive" else 1.5)))
+		gp.y = maxf(Terrain.ground(gp.x, gp.z), 0) + o.y
+	else:
+		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, 1.2)
+		gp.x = p2.x
+		gp.z = p2.y
+		if Terrain.ground(gp.x, gp.z) < -0.4:
+			gp.x = ox
+			gp.z = oz
+		o.vy -= 20 * dt
+		o.y = maxf(0, o.y + o.vy * dt)
+		if o.y == 0:
+			o.vy = 0.0
+		gp.y = Terrain.ground(gp.x, gp.z) + o.y
+	o.pos = gp
+	o.mv = JS.hypot(o.vx, o.vz)
+	o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * (10.0 if o.st == "charge" else 4.0))
+
+
+## Fan of n orbs aimed at tgt (shared by wyvern and titan volleys).
+static func _fan(w, from: Vector3, tgt, n: int, step: float, speed: float, c: String, dmg: float) -> void:
+	var to: Vector3 = (Vector3(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z) - from).normalized()
+	for i in n:
+		var a := (i - (n - 1) / 2.0) * step
+		var ca := cos(a)
+		var sa := sin(a)
+		var v := Vector3(to.x * ca + to.z * sa, to.y, -to.x * sa + to.z * ca) * speed
+		Combat.shoot_orb(w, from, v, c, dmg)
+
+
+## function spawnTick()
+static func spawn_tick(w) -> void:
+	if w.P.adm.noai:
+		return
+	var night: bool = w.is_night()
+	var ps: Array = w.plist()
+	var mobs: Array = []
+	for o in w.ents:
+		if not Ref.mob(o.kind).is_empty() and not o.tame and not o.boss and o.camp == null:
+			mobs.append(o)
+	for o in mobs:
+		var far := true
+		for q in ps:
+			if JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z) <= 140:
+				far = false
+		if far:
+			remove_ent(w, o)
+	if mobs.size() >= (14 if night else 9) + (ps.size() - 1) * 4:
+		return
+	var q = ps[int(w.r() * ps.size())]
+	for tries in 12:
+		var a: float = w.r() * 6.283
+		var d: float = 45 + w.r() * 40
+		var x: float = q.pos.x + sin(a) * d
+		var z: float = q.pos.z + cos(a) * d
+		if absf(x) > Terrain.HALF - 20 or absf(z) > Terrain.HALF - 20 or JS.hypot(x, z) < Terrain.PLAZA + 30 or w.near_fire(x, z, 25):
+			continue
+		if Terrain.ground(x, z) < 0.5 or Terrain.slope_at(x, z) > 0.7:
+			continue
+		var r: float = w.r()
+		var bi := Terrain.biome(x, z)
+		var kind: String
+		if bi != "desierto" and not night and w.r() < 0.13:
+			var L: int = int(w.P.adm.ml) if w.P.adm.ml else zone_lvl(w, x, z)
+			var team: Array = ["gob_exp", "gob_gue" if w.r() < 0.5 else "gob_arq"]
+			if w.r() < 0.4:
+				team.append("gob_gue")
+			for i in team.size():
+				mk_mob(w, team[i], x + i * 1.4, z + i * 0.8, null, {"lvl": L})
+			return
+		if night and r < 0.4:
+			kind = "espectro" if r < 0.25 else "arana"
+		elif bi == "desierto":
+			kind = "escorpion" if r < 0.75 else "jabali"
+		elif bi == "tundra":
+			kind = "lobo" if r < 0.45 else ("oso" if r < 0.7 else "ciervo")
+		else:
+			kind = "lobo" if r < 0.4 else ("jabali" if r < 0.7 else ("ciervo" if r < 0.93 else "oso"))
+		var n := 2 if ((kind == "lobo" or kind == "ciervo") and w.r() < 0.5) else 1
+		for i in n:
+			mk_mob(w, kind, x + i * 1.6, z + i)
+		return

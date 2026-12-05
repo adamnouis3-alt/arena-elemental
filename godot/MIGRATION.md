@@ -1,0 +1,167 @@
+# Arena Elemental Open World → Godot 4.7.2 (GDScript, Compatibility renderer)
+
+Native port of `reference/mundo.html` (commit in `reference/commit.txt`). The browser game is not wrapped
+or embedded. One implementer (Claude) integrates in this folder; helper agents (Claude subagents) each wrote
+their own files, which were reviewed against the reference and wired in by the implementer (see change log).
+
+## How to run
+
+Agents here only use `./godot-check` (headless):
+
+```
+./godot-check --editor --import --quit              # import assets (GLB) / refresh caches
+./godot-check --quit-after 120                      # boot scenes/main.tscn headless for 120 frames
+./godot-check --script res://tests/compile_all.gd   # compile every script (exit 0 = all compile)
+./godot-check --script res://tests/run_all.gd       # all deterministic tests (exit 0 = all pass), ~2 min
+ONLY_TEST=tame ./godot-check --script res://tests/run_all.gd   # one test file by name substring
+node tools/extract_reference.mjs                    # regenerate data/reference_tables.json + parity_fixtures.json
+node tools/extract_world.mjs                        # regenerate data/world_fixture.json (runs the reference's world generation)
+```
+
+To play (GUI, run by the user):
+
+```
+godot --path godot/        # o abre godot/project.godot en el editor y pulsa F5
+```
+
+Start card: name, "Jugar solo", "Crear sala cooperativa", room code (`IP:puerto`, default port 24680) +
+"Unirse a una sala". "Cargando el mundo…" lasts ~6 s (terrain mesh and seeded world built on worker threads).
+Controls (reference): WASD/flechas mover · ratón mirar · clic atacar · clic derecho o F golpe potente ·
+Espacio saltar (tres veces: volar) · Mayús correr · C esquivar · E usar/recoger/domar/hablar · H montar/bajar ·
+G volar · Z bajar en vuelo · 1-6 elemento · Q siguiente elemento · X arma/báculo · R comer · T poción ·
+V primera/tercera persona · B construir (1-6/rueda pieza, R girar, clic colocar, X/clic derecho quitar) ·
+I/Tab inventario · º/F2 consola admin · Esc pausa (guarda) / cerrar panel.
+Saves: `user://mundo-save-v2.json` (autosave every 5 s, on pause and on window close); camera mode in
+`user://mundo-cam.txt`. Saves are disabled in headless runs so tests never touch the player's save.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `reference/` | read-only source of truth (`mundo.html`, `browser-architecture.md`) |
+| `tools/extract_reference.mjs` | node: evaluates the reference's own table literals/functions (verbatim slices) → `data/reference_tables.json`, `data/parity_fixtures.json` |
+| `tools/extract_world.mjs` | node: runs the reference's top-level script (THREE/DOM stubbed), instruments `rnd` → `data/world_fixture.json` (179,189 draws, 2665 collision circles, every generated object) |
+| `scripts/core/jsmath.gd` | JS-exact helpers: clamp/lerp/smooth/wrapA, `Math.imul`, `Math.round`, mulberry32 |
+| `scripts/data/ref_data.gd` | loads `data/reference_tables.json` (MOB, TAME, MOUNT, WPN, STF, ITEMS, EQUIP, RARS, ATK, FB, QUESTS, RECIPES, PIECES, USE…) |
+| `scripts/world/` | `terrain.gd` (H/ground/biome), `terrain_mesh.gd`, `collision.gd` (circles/boxes/surfaces), `worldgen.gd` (seeded world) |
+| `scripts/sim/world.gd` | headless sim root: state, `sim(dt)` in reference order, actions |
+| `scripts/sim/player_state.gd`, `player_sim.gd` | `P`, updatePlayer, jump/fly/dash/climb/swim, survival, damage/death/respawn |
+| `scripts/sim/mobs.gd`, `combat.gd`, `pets.gd` | creatures/bosses/golems/spawning; hurt/kill/melee/orbs/loot/XP/quests; taming/pets/mounts |
+| `scripts/sim/spells.gd` | SPELL/cast for the 6 elements, aiming, setEl |
+| `scripts/sim/camps.gd`, `goblin_ai.gd` | goblin camps, alarm, gates, traps, tunnels, arrows; gobAI by role |
+| `scripts/sim/interact.gd`, `crafting.gd`, `inventory_ops.gd` | findTarget/interact/gathering/resTick/chests/fires/NPC; RECIPES/craft/fuse; items/equipment/eat |
+| `scripts/sim/building.gd` | PIECES, build mode, placement/removal, collision, serialize |
+| `scripts/sim/save_game.gd`, `weather.gd`, `admin.gd` | save/load (mundo-save-v2 fields), day/night + weather, runCmd console |
+| `scripts/net/net.gd`, `protocol.gd`, `coop.gd` | co-op: ENet transport, every reference message type, host-authoritative glue |
+| `scripts/game/main.gd` + `scenes/main.tscn` | scene glue: input, camera (3p/1p), sky, sync of sim → nodes, saves, co-op |
+| `scripts/game/creature_visual.gd`, `mob_models.gd` | GLB wolf/boar/alfa (reference pivots, animLegs); mobMesh port for every other kind |
+| `scripts/game/wolf_look.gd`, `assets/shaders/wolf_fur*` | "Arctic Blood Wolf" look (not in the reference, user request): white fur shader, blood, scars, fur shells |
+| `scripts/game/hero_visual.gd`, `hero_model.gd` | mkHero/animHero port (body, coat, cape, hair, every weapon/staff, all poses) |
+| `scripts/game/world_props.gd`, `camp_visual.gd`, `build_visual.gd` | static world (trees/rocks/bushes/cacti/plaza/ruins/village/lairs/flowers/grass/ore sparkles), camps, built pieces + ghost |
+| `scripts/game/fx_root.gd`, `fx_*.gd` | particles, spell visuals, combat effects, orbs/arrows, sky shader, stars, clouds, water |
+| `scripts/game/ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | HUD, inventory/crafting/pets/building tabs, quest dialog, admin console, start/pause card, co-op room line |
+| `tests/` | `run_all.gd` runner, `harness.gd`, `compile_all.gd`, `bench_terrain.gd`, and one `test_*.gd` per system (listed in `run_all.gd`) |
+
+## Status per system
+
+Column (c): **headless-verified** = a headless test drove the logic and asserted results against values or
+strings from the reference. Headless runs cannot verify rendering, shaders, input feel or visuals. On screen,
+the user has opened the game once (before the models/UI/effects landed): it boots on an RTX 5060 Ti
+(Compatibility), the world, wolf and boar render; at that time the other models were placeholders. Nothing
+after that has been seen on screen, and no full play session has been done.
+
+Last full run (2026-12-05): `timeout 900 ./godot-check --script res://tests/run_all.gd` → exit 0,
+`TOTAL passed 4317 failed 0`, `RESULT: PASS` (parity 1968, tame_ride 51, scene 50, worldgen 148, spells 262,
+wolf_look 65, camps 181, interact 146, crafting 52, building 126, inventory 127, save 108, weather 66,
+admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://tests/compile_all.gd` →
+`compiled 66 scripts, 0 failed`. `./godot-check --quit-after 600` → exit 0, no errors, no leaks.
+`./godot-check --editor --import --quit` → exit 0.
+
+| System | (a) Files | (b) Tests that passed | (c) Gameplay verified / how | Remaining |
+|---|---|---|---|---|
+| Project boot | `project.godot`, `scenes/main.tscn`, `main.gd` | import + `--quit-after` clean; `test_scene.gd` instantiates the scene | User launched it once on a GPU: boots, renders (early build) | Look at the current build |
+| Terrain height / biomes | `terrain.gd`, `jsmath.gd` | `test_parity.gd`: 73 samples + noise, max \|ΔH\| 1e-14 | Values exact; seen once on screen (early build) | — |
+| Terrain mesh / colours | `terrain_mesh.gd` | `test_scene.gd`: 257² vertices, vertex y = H | Seen once. Central-difference normals; detail-noise shader not ported; culling disabled | Detail shader |
+| World generation | `worldgen.gd`, `extract_world.mjs` | `test_worldgen.gd` (148) vs the reference's own output incl. the `rnd` stream position after generation | Data exact | — |
+| Player movement / survival | `player_state.gd`, `player_sim.gd` | `test_tame_ride.gd` (mounted speeds, jump); parity of MHP/MMP/xpNeed/lvMul/maxPets | Walking/climb/swim/fly/dash/drain not asserted by a dedicated test | Movement tests; touch controls not ported |
+| Camera | `main.gd` (updateCam 3p + 1p, V) | `test_scene.gd`: 1p eye 1.62, hero hidden, back to 3p | Not seen | — |
+| Melee combat | `combat.gd` | `test_parity.gd` melee params (60 rows); `test_tame_ride.gd` kills | Hit logic verified; slash visuals in `fx_root` (not seen) | — |
+| Spells / magic / fusion | `spells.gd`, `crafting.gd` (fuse), `fx_spells.gd` | `test_spells.gd` (262); `test_fx.gd` spell visuals spawn/free; `test_crafting.gd` fusion | Not seen. Fusion aura (`fx_root.gd`, `test_fx2.gd`) | — |
+| Creature stats / AI | `mobs.gd` | `test_parity.gd` 378 stat rows; AI exercised in `test_tame_ride.gd` | Deer flee, espectro orbs, wander not asserted | Dedicated AI tests |
+| Bosses / golems | `mobs.gd`, `worldgen.gd` | `test_worldgen.gd` lairs/golems; admin `/spawn` boss in `test_admin.gd` | Boss AI not asserted | Boss AI tests |
+| Goblins / camps | `camps.gd`, `goblin_ai.gd`, `camp_visual.gd` | `test_camps.gd` (181); `test_fx.gd` stakes/door/torches/traps | Not seen. Not asserted: perched archers, shaman orbs, hurt → alarm +8 | — |
+| Taming / pets / mounts | `pets.gd` | `test_parity.gd` thresholds; `test_tame_ride.gd` full loop lobo + jabalí; `test_net.gd` co-op taming/riding | Loop verified; riding feel not seen | — |
+| Wolf/boar models | `creature_visual.gd`, `wolf_look.gd`, `assets/shaders/wolf_fur*.gdshader*`, `assets/open-world-wildlife.glb` | `test_scene.gd`: both kinds bind GLB pivots (4 legs in reference order RearL/FrontL/RearR/FrontR, head, jaw child of head, torso, tail); bite opens jaw; legs swing. `test_wolf_look.gd` (65): wolf reskinned (8 parts + 8 fur shells), eyes/teeth/nose/tongue ids, wolf-space UVs, wounds = 1 − hp/max, hit flash, shared meshes / per-wolf materials | Wolf rendered offscreen on the GPU (Compatibility, RTX 5060 Ti) from 6 angles and checked by eye: white fur, blood on chest/muzzle/paws, X scars on shoulders, claw rakes on haunches, snout gash. Not played | **Deviation by request**: the reference paints the wolf with the GLB vertex colours; here it is the Arctic Blood Wolf (user's reference card). Euler order of head (x+y) may differ slightly from three.js XYZ |
+| Lobo Alfa model | `creature_visual.gd` (`_alfa_extras`) | `test_wolf_look.gd`: 2.6× body group, 5 ice spines, glow, glowing eyes, body tilts to .22 on attack, jaw/legs animate | Rendered offscreen once | Reference builds the alfa from primitives; here it is the GLB wolf at the same 2.6× with icy fur (deviation) |
+| Other creature models | `mob_models.gd`, `creature_visual.gd` | `test_models.gd` (268): every KINDS entry builds with its pivots/parts/sizes, animations move pivots | Not seen (headless) | Visual check |
+| Hero model / animation | `hero_model.gd`, `hero_visual.gd` | `test_models.gd`: every weapon/staff, all poses move limbs | Not seen. Cape back-face lighting unverified | Visual check |
+| Gathering / eating / chests / fires | `interact.gd`, `inventory_ops.gd` | `test_interact.gd` (146): trees/rocks/ores/bushes/cacti/water/chests/fires/tunnels, respawn 180/240/120 s | Not played | — |
+| Crafting / forge / arcane table | `crafting.gd` | `test_crafting.gd` (52) | Not played | — |
+| Building | `building.gd`, `build_visual.gd` | `test_building.gd` (126); `test_scene.gd` piece node + ghost | Not seen. Wood/stone canvas textures → flat colours | — |
+| Inventory / gear | `inventory_ops.gd`, `ui_inv.gd` | `test_inventory.gd` (127); `test_ui.gd` equip through the panel | Not seen | — |
+| Quests / NPC | `combat.gd` (quests), `interact.gd` (NPC), `ui_root.gd` (dialog) | `test_interact.gd` accept/progress/turn-in; `test_ui.gd` dialog | Maestra Ilia has her own model (`mage_model.gd`, `test_fx2.gd`); not seen | — |
+| Saves | `save_game.gd`, `main.gd` | `test_save.gd` (108): round trip of every field + load clamps | Not tried with a real save on disk | — |
+| Day / night / weather / sky | `weather.gd`, `fx_sky.gd`, `main.gd` | `test_weather.gd` (66); `test_fx.gd` sky/water installed | Not seen; shaders never compiled by a GPU here | Visual check |
+| HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
+| Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
+| Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
+| Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
+
+## Decisions
+
+- **Determinism / RNG**: one `World.rnd` stream (seed 20261204), as in the reference. World generation replays
+  all 179,189 top-level draws (including visual-only ones), so after generation the stream is at the browser's
+  position (asserted). During play the reference also spends `rnd` on particles, which the port does not, so
+  gameplay sequences cannot match the browser; tests assert rules and values. The visual layer never draws
+  from `w.rnd` (asserted in `test_fx.gd`); weather uses its own RNG (the reference uses `Math.random`).
+- **Entities** are Dictionaries mirroring the JS objects; ids are counters (`e1`…) for deterministic tests.
+- **Threading**: terrain mesh and world generation run on `WorkerThreadPool`; scripts and the `World` object are
+  created on the main thread (a GDScript loaded from a worker leaked one object at exit in 4.7.2 headless).
+- **Co-op transport**: PeerJS/WebRTC is replaced by Godot `ENetMultiplayerPeer`, host-authoritative, with the
+  reference's message set and payloads (`var_to_bytes` Dictionaries; `st`/`ents` unreliable-ordered on channel 1,
+  the rest reliable on channel 0). Room code = host `IP:puerto` (default 24680), max 4 players. No relay/NAT
+  traversal: Internet play needs port forwarding or a VPN/LAN. Proposed by Claude; the user asked to keep
+  migrating without objecting, so it was implemented — easy to swap (only `net.gd` knows ENet).
+- **Wolf look**: by user request the wolf uses the "Arctic Blood Wolf" look instead of the GLB vertex colours.
+
+## Change log
+
+- 2026-12-05 Claude: took over from the stopped Qwen4 and Opus runs. Fixed `terrain.gd` (did not
+  compile: `hash()` clashes with the GDScript built-in → `hash_ij`). Extended `tools/extract_reference.mjs`
+  (FB, maxPets/MMP/lvMul, meleeHit params, pet damage, taming thresholds; mulberry fixtures as exact u32
+  because Godot's JSON parser is not bit-exact). Added project, sim, scene, visuals and tests listed above.
+- 2026-12-05 Claude: world generation (`worldgen.gd`, `tools/extract_world.mjs`, `test_worldgen.gd`), golems,
+  threaded generation in the scene + `world_props.gd`, keys 1-6/Q/X. Helper agent (Claude subagent) wrote
+  `spells.gd` + `test_spells.gd`; reviewed and wired into `run_all.gd` here.
+- 2026-12-05 Claude: helper agent (Claude subagent) wrote `camps.gd`, `goblin_ai.gd` (replacing the placeholder)
+  and `test_camps.gd`; wired into `world.gd` (`arrows`, `camp_vis`, `update_arrows` every frame) and `run_all.gd`
+  here. Kept reference quirk: the king's guards spawn at king level −6 (`{lvl:o.lvl-6}`, mundo.html 1201).
+- 2026-12-05 Claude (wolf session): Arctic Blood Wolf look for `lobo` (`wolf_look.gd`, `assets/shaders/wolf_fur.gdshaderinc`,
+  `wolf_fur.gdshader`, `wolf_fur_shell.gdshader`), Lobo Alfa on the GLB wolf (`creature_visual.gd`), `tests/test_wolf_look.gd`
+  (added to `run_all.gd`). Full run: `TOTAL passed 2716 failed 0`, `RESULT: PASS`.
+- 2026-12-05 Claude: second integration round. Helper agents (Claude subagents) wrote, each in its own files:
+  `interact.gd`/`crafting.gd` (+tests), `building.gd`/`inventory_ops.gd` (+tests), `save_game.gd`/`weather.gd`/
+  `admin.gd` (+tests), `mob_models.gd`/`hero_model.gd`/`hero_visual.gd` (+`test_models.gd`), `ui_root.gd`/`hud.gd`/
+  `ui_inv.gd`/`ui_kit.gd` (+`test_ui.gd`), `fx_*.gd`/`camp_visual.gd`/`world_props.gd` (+`test_fx.gd`),
+  `net/*.gd` (+`test_net.gd`). Integrated here: all sim hooks (world/combat/mobs/pets/camps/spells/save/admin
+  co-op guards), `main.gd` wiring (UI, effects, saves, weather lighting/fog/rain, build mode input + ghost,
+  co-op room + remote heroes, first-person camera V), `build_visual.gd`, start-card co-op controls. Polish:
+  one item-use implementation (interact.gd delegates to inventory_ops.gd), water shader int literals → floats
+  (Godot shaders reject `vec2(1, 0)`), co-op test made level-up-proof. Full run `TOTAL passed 4317 failed 0`.
+- 2026-12-05 Claude (bear session): `oso` now uses its own GLB, `assets/oso-bear.glb` (user request, built in
+  Blender from the user's concept card: pale grey shaggy bear, crimson claw scars, snarl; same pivot names as the
+  wildlife GLB, baked fur albedo + normal). `creature_visual.gd`: loads the bear GLB for `oso`, one duplicated
+  material per mesh surface (flash stays per bear), jaw rests in a snarl, `BEAR_RIDE` + `mount_fit()` (seat 1.65,
+  back .25: the GLB bear is ~0.6 m taller than the reference's sphere bear). Small edits in files of the main
+  session: `main.gd` (2 lines read `CreatureVisual.mount_fit` instead of `Ref.mount` for the rider seat) and
+  `hero_model.gd` (leg spread 1.0 when riding `oso`). New `tests/test_bear.gd` (26), added to `run_all.gd`.
+  Full run `TOTAL passed 4353 failed 0`; 600-frame boot clean; spawn → tame → ride checked headless. Not seen
+  in a window.
+- 2026-12-05 Claude: user report "the boar appears white, no colour" + "enemy health bars didn't appear".
+  Boar: the wildlife GLB keeps the fur colour in COLOR_0 (mundo.html wildlifeMesh) and Godot's glTF import
+  leaves `vertex_color_use_as_albedo` off → `creature_visual.gd` turns it on for the wildlife GLB (values are
+  linear, like three's vertexColors; bear GLB untouched). New check in `test_models.gd` (boar_colour).
+  Health bars: `mob_overlay.gd` landed after the user's last run; bars show only for 5 s after a hit and below
+  full HP, as in the reference. Integrated the visual-polish helper (`mage_model.gd`, wind, ACES/glow/grade,
+  aura, hit/fusion/chain bursts; `test_fx2.gd` 95 added to `run_all.gd`). First copy pushed to the shared repo
+  as `godot/` (portable `godot-check`, README in Spanish). Neither fix seen on screen yet.

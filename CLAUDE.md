@@ -4,6 +4,7 @@ Esta guía es para cualquier persona o IA (Claude Code, Codex, Cursor…) que va
 
 ## Lo esencial
 
+- **Versión principal: Godot.** El juego se desarrolla ahora en `godot/` (Godot 4.7.2, GDScript, renderizador Compatibility). Su guía está en [godot/README.md](godot/README.md) y el estado sistema por sistema en [godot/MIGRATION.md](godot/MIGRATION.md). Pruebas: `cd godot && ./godot-check --script res://tests/run_all.gd`. El resto de esta guía describe `site/mundo.html`, la versión de navegador de la que se hizo la migración; sirve de referencia, pero los cambios nuevos van a `godot/`.
 - **Juego principal:** `site/mundo.html`. Es un solo archivo de unas 2.250 líneas con todo dentro: CSS, el HTML del HUD y los paneles, y un `<script type="module">` con toda la lógica.
 - **Juego antiguo:** `site/index.html` y `site/arena3d.js` son la arena 1 contra 1. No se tocan al trabajar en el mundo abierto. Lo único que los une es el botón «Mundo abierto» del menú de la arena.
 - **Sin compilación ni npm.** Three.js 0.164.1 y PeerJS 1.5.4 se cargan desde unpkg con un `importmap`. No añadas herramientas de build.

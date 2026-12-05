@@ -1,0 +1,348 @@
+## Co-op wire protocol: the reference's PeerJS message set (mundo.html 2143-2237, onMsg 2186-2215, plus the
+## send/bcast/sendTo call sites spread through the code) as plain Dictionaries. Payload shapes and key names
+## are the reference's: vectors travel as [x,y,z] arrays rounded like `r3` (+v.toFixed(2)), booleans as 1/0
+## where the reference sends numbers. On the wire a message is `var_to_bytes(Dictionary)` (no Objects:
+## `bytes_to_var` refuses them), so it is a Variant, not JSON text.
+##
+## Encoders build what the reference sends; decoders (decode_*) turn received payloads into the port's
+## types (Vector3, bool, int) with the same validation/clamping the reference applies in onMsg.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+
+## Every `t` handled by onMsg (mundo.html 2186-2215). There is no chat message in the reference.
+const TYPES := ["hello", "welcome", "join", "leave", "st", "cast", "mel", "mh", "ents", "dmg", "orb", "arw",
+	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full"]
+## Sent 12×/s (st, mundo.html 2313 netT=1/12) and 10×/s (ents, entT=.1): newest-wins, so unreliable/ordered.
+const UNRELIABLE := ["st", "ents"]
+## stMsg flag bits (mundo.html stMsg `a:`)
+const F_GROUND := 1
+const F_SWIM := 2
+const F_FLY := 4
+const F_CLIMB := 8
+const F_CAST := 16
+const F_DEAD := 32
+const F_MOUNT := 64
+
+
+# ---------------- number helpers ----------------
+## +v.toFixed(n): toFixed rounds the exact binary value (1.005 → 1.00, 2.345 → 2.35, 1.45 → 1.4) and exact
+## ties go to the larger magnitude (0.125 → 0.13). The exact a*10^n is p+err (Dekker two-product), so the
+## decision `frac >= .5` is made on the exact value; the result n/10^n is what JS parses back.
+static func fx(v: float, n: int = 2) -> float:
+	if v != v or is_inf(v):
+		return v
+	var a := absf(v)
+	var k := pow(10.0, n)
+	var p := a * k
+	if p >= 4503599627370496.0: # 2^52: already an integer
+		return v
+	var err := _two_prod_err(a, k, p)
+	var f := floorf(p)
+	var d: float = (p - f) - 0.5
+	var up: bool = d > 0 or (d == 0 and err >= 0)
+	var r: float = (f + (1.0 if up else 0.0)) / k
+	return -r if v < 0 else r
+
+
+static func _two_prod_err(a: float, b: float, p: float) -> float:
+	var c := 134217729.0 * a
+	var ah := c - (c - a)
+	var al := a - ah
+	var c2 := 134217729.0 * b
+	var bh := c2 - (c2 - b)
+	var bl := b - bh
+	return ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+
+## r3=v=>[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]
+static func r3(v: Vector3) -> Array:
+	return [fx(v.x), fx(v.y), fx(v.z)]
+
+
+## new THREE.Vector3().fromArray(a)
+static func v3(a) -> Vector3:
+	if a is Array and a.size() >= 3:
+		return Vector3(num(a[0]), num(a[1]), num(a[2]))
+	if a is Vector3:
+		return a
+	return Vector3.ZERO
+
+
+## JS `+x||d` for numbers that arrive as int or float (or garbage)
+static func num(x, d: float = 0.0) -> float:
+	if x is int or x is float:
+		var f := float(x)
+		return f if f == f and f != 0.0 else d
+	return d
+
+
+## JS `x|0`
+static func ival(x, d: int = 0) -> int:
+	if x is int:
+		return x
+	if x is float and x == x:
+		return JS.to_int32(x)
+	return d
+
+
+static func truthy(x) -> bool:
+	if x is bool:
+		return x
+	if x is int or x is float:
+		return x != 0
+	if x is String:
+		return x != ""
+	return x != null
+
+
+static func kind_index(kind: String) -> int:
+	return (Ref.t("KINDS") as Array).find(kind)
+
+
+static func kind_at(i: int) -> String:
+	var K: Array = Ref.t("KINDS")
+	return K[i] if i >= 0 and i < K.size() else ""
+
+
+# ---------------- framing ----------------
+static func pack(m: Dictionary) -> PackedByteArray:
+	return var_to_bytes(m)
+
+
+## Returns {} for anything that is not a Dictionary with a String `t` (onMsg: `if(!m||!m.t)return`).
+static func unpack(b: PackedByteArray) -> Dictionary:
+	if b.size() < 4:
+		return {}
+	var v = bytes_to_var(b)
+	if v is Dictionary and v.get("t") is String and v.t != "":
+		return v
+	return {}
+
+
+static func is_unreliable(m: Dictionary) -> bool:
+	return UNRELIABLE.has(m.get("t", ""))
+
+
+# ---------------- session ----------------
+## c.send({t:'hello',name:myName()})
+static func hello(name: String) -> Dictionary:
+	return {"t": "hello", "name": name}
+
+
+## sendTo(from,{t:'welcome',code,host:{name,pos:r3(P.pos)},players,world:worldState(),loot})
+static func welcome(code: String, host_name: String, host_pos: Vector3, players: Array, world: Dictionary, loot: Array) -> Dictionary:
+	return {"t": "welcome", "code": code, "host": {"name": host_name, "pos": r3(host_pos)}, "players": players, "world": world, "loot": loot}
+
+
+## worldState=()=>({builds:[...pieces.values()].map(pieceData),dep:{tree:[...],rock:[...],bush:[...]},dayT})
+static func world_state(w) -> Dictionary:
+	var B = load("res://scripts/sim/building.gd")
+	var builds: Array = []
+	for q in B.pieces(w).values():
+		builds.append(B.piece_data(q))
+	var dep: Dictionary = load("res://scripts/sim/interact.gd")._dep(w)
+	var d := {}
+	for k in ["tree", "rock", "bush"]:
+		var ks: Array = []
+		for i in dep.get(k, {}).keys():
+			ks.append(int(i))
+		d[k] = ks
+	return {"builds": builds, "dep": d, "dayT": w.day_t}
+
+
+## loot:[...loot.values()].map(l=>({id,item,n,p:[l.x,l.y,l.z]}))
+static func loot_list(w) -> Array:
+	var a: Array = []
+	for l in w.loot:
+		a.append({"id": l.id, "item": l.item, "n": l.n, "p": [l.x, l.y, l.z]})
+	return a
+
+
+static func join(id: String, name: String) -> Dictionary:
+	return {"t": "join", "id": id, "name": name}
+
+
+static func leave(id: String) -> Dictionary:
+	return {"t": "leave", "id": id}
+
+
+static func full() -> Dictionary:
+	return {"t": "full"}
+
+
+# ---------------- player state ----------------
+## function stMsg() (mundo.html ~2165)
+static func st(P, name: String, is_host: bool) -> Dictionary:
+	var a := (F_GROUND if P.on_ground else 0) | (F_SWIM if P.swim else 0) | (F_FLY if P.fly else 0) | (F_CLIMB if P.climb else 0) \
+		| (F_CAST if P.cast_t > 0 else 0) | (F_DEAD if P.dead > 0 else 0) | (F_MOUNT if P.mount != null else 0)
+	var m := {"t": "st", "n": name, "p": r3(P.pos), "f": fx(P.face, 2), "v": fx(P.hs, 1), "a": a, "el": int(P.el),
+		"hp": int(JS.js_round(P.hp)), "lv": int(P.lvl), "pb": int(P.bonus.pet),
+		"mk": kind_index(P.mount.kind) if P.mount != null else -1,
+		"wa": P.eq.arma if P.eq.arma else "", "wb": P.eq.baculo if P.eq.baculo else "",
+		"hd": 1 if P.hand == "baculo" else 0, "dr": 1 if P.draw_t > 0 else 0}
+	if is_host:
+		m.id = "host"
+	return m
+
+
+# ---------------- creature snapshot ----------------
+## function entsMsg(): {t:'ents',d:+dayT.toFixed(4),e:[[id,KINDS.indexOf(kind),x,y,z,rotY,round(hp),max,dead?1:0,
+##   owner||0,ridden?1:0,pose||0,lvl||1,rar||0]...],al:CAMPS.map(c=>Math.round(c.alarm))}
+static func ents(w) -> Dictionary:
+	var e: Array = []
+	for o in w.ents:
+		e.append(ent_row(o))
+	var al: Array = []
+	for c in w.camps:
+		al.append(int(JS.js_round(float(c.get("alarm", 0.0)))))
+	return {"t": "ents", "d": fx(w.day_t, 4), "e": e, "al": al}
+
+
+static func ent_row(o: Dictionary) -> Array:
+	var p: Vector3 = o.pos
+	var own = o.get("owner")
+	return [o.id, kind_index(o.kind), fx(p.x), fx(p.y), fx(p.z), fx(float(o.rot_y)), int(JS.js_round(float(o.hp))), o.max,
+		1 if truthy(o.get("dead", 0)) else 0, own if truthy(own) else 0, 1 if truthy(o.get("ridden", false)) else 0,
+		int(o.get("pose", 0)) if o.get("pose") else 0, int(o.lvl) if o.get("lvl") else 1, int(o.rar) if o.get("rar") else 0]
+
+
+## Destructures one row like applyEnts: [id,k,x,y,z,ry,hp,max,dd,own,rid,pose,lv,ra]. {} if malformed.
+static func decode_ent_row(row) -> Dictionary:
+	if not (row is Array) or row.size() < 14 or not (row[0] is String):
+		return {}
+	return {"id": row[0], "k": ival(row[1], -1), "x": num(row[2]), "y": num(row[3]), "z": num(row[4]), "ry": num(row[5]),
+		"hp": num(row[6]), "max": num(row[7]), "dead": truthy(row[8]), "own": row[9] if row[9] is String and row[9] != "" else "",
+		"rid": truthy(row[10]), "pose": ival(row[11]), "lv": ival(row[12], 1) if ival(row[12]) else 1, "ra": clampi(ival(row[13]), 0, 6)}
+
+
+# ---------------- combat ----------------
+## send({t:'cast',e,big,o:r3(o2),d:r3(d2),T:r3(T),b:r3(P.pos),mu:+mu.toFixed(3)})
+static func cast(e: String, big: bool, o: Vector3, d: Vector3, T: Vector3, b: Vector3, mu: float) -> Dictionary:
+	return {"t": "cast", "e": e, "big": big, "o": r3(o), "d": r3(d), "T": r3(T), "b": r3(b), "mu": fx(mu, 3)}
+
+
+## send({t:'mel',w:id,big:big?1:0,sd:P.atk.side})
+static func mel(wid: String, big: bool, sd: int) -> Dictionary:
+	return {"t": "mel", "w": wid, "big": 1 if big else 0, "sd": sd}
+
+
+## updateAtk: m={t:'mh',p:r3(o),f:+P.face.toFixed(3),w:A.id,big:A.big?1:0,mu:+lvMul().toFixed(3),sd:A.side,k:A.hits.length}
+##   if(A.q)m.q=A.q; if(fu){m.fe=fu.e;m.fr=fu.r;m.fl=fu.lv}
+## `m` is the port's melee-hit dictionary (combat.gd update_atk: p Vector3, q Vector3|null, big bool...).
+static func mh(m: Dictionary) -> Dictionary:
+	var o := {"t": "mh", "p": r3(m.p), "f": fx(float(m.f), 3), "w": m.w, "big": 1 if truthy(m.big) else 0,
+		"mu": fx(float(m.get("mu", 1.0)), 3), "sd": int(m.get("sd", 1)), "k": int(m.get("k", 0))}
+	if m.get("q") != null:
+		o.q = r3(m.q)
+	if m.has("fe"):
+		o.fe = m.fe
+		o.fr = m.fr
+		o.fl = m.fl
+	return o
+
+
+## case 'mh': if(!WPN[m.w]||!Array.isArray(m.p))return; mu=clamp(+m.mu||1,1,13); FEL[fe] else delete fe;
+##   fr=clamp(fr|0,0,5); fl=clamp(fl|0,1,5); q only if array. Returns the port's melee_hit dict or {}.
+static func decode_mh(m: Dictionary) -> Dictionary:
+	if not (m.get("w") is String) or Ref.wpn(m.w).is_empty() or not (m.get("p") is Array) or m.p.size() < 3:
+		return {}
+	var o := {"p": v3(m.p), "f": num(m.get("f")), "w": m.w, "big": truthy(m.get("big")),
+		"mu": clampf(num(m.get("mu"), 1.0), 1.0, 13.0), "sd": ival(m.get("sd"), 1) if ival(m.get("sd")) else 1, "q": null}
+	if m.get("q") is Array and m.q.size() >= 3:
+		o.q = v3(m.q)
+	if m.get("fe") is String and (Ref.t("FEL") as Dictionary).has(m.fe):
+		o.fe = m.fe
+		o.fr = clampi(ival(m.get("fr")), 0, 5)
+		o.fl = clampi(ival(m.get("fl")), 1, 5)
+	return o
+
+
+## hitPlayer → sendTo(q.id,{t:'dmg',d,kx:+(kx*6).toFixed(2),kz:+(kz*6).toFixed(2)}) — kx/kz as given to hitPlayer
+static func dmg(d: float, kx: float, kz: float) -> Dictionary:
+	return {"t": "dmg", "d": d, "kx": fx(kx * 6), "kz": fx(kz * 6)}
+
+
+## bcast({t:'orb',o:r3(from),v:r3(v),c,dm})
+static func orb(o: Vector3, v: Vector3, c: String, dm: float) -> Dictionary:
+	return {"t": "orb", "o": r3(o), "v": r3(v), "c": c, "dm": dm}
+
+
+## bcast({t:'arw',o:r3(from),v:r3(v),dm})
+static func arw(o: Vector3, v: Vector3, dm: float) -> Dictionary:
+	return {"t": "arw", "o": r3(o), "v": r3(v), "dm": dm}
+
+
+## bfx(m): bcast({t:'bfx',...m}) — m = {k:'tele'|'boom'|'howl'|'roar'|'win'|'msg', x,z,r,d,c,n,sh}
+static func bfx(m: Dictionary) -> Dictionary:
+	var o := {}
+	for k in m:
+		var v = m[k]
+		if v is Vector3:
+			v = r3(v)
+		o[k] = v
+	o.t = "bfx"
+	return o
+
+
+## bcast({t:'xp',n,k,p:[+c.x.toFixed(1),+c.z.toFixed(1)]})
+static func xp(n: int, k: String, c: Vector3) -> Dictionary:
+	return {"t": "xp", "n": n, "k": k, "p": [fx(c.x, 1), fx(c.z, 1)]}
+
+
+## bcast({t:'die',p:r3(c),c:o.col})
+static func die(p: Vector3, c: String) -> Dictionary:
+	return {"t": "die", "p": r3(p), "c": c}
+
+
+# ---------------- pets ----------------
+static func tame(id: String) -> Dictionary:
+	return {"t": "tame", "id": id}
+
+
+static func tamed(id: String, k: String) -> Dictionary:
+	return {"t": "tamed", "id": id, "k": k}
+
+
+## send({t:'pets',list:P.pets}) — list of {id,kind}
+static func pets(list: Array) -> Dictionary:
+	var a: Array = []
+	for p in list:
+		a.append({"id": p.id, "kind": p.kind})
+	return {"t": "pets", "list": a}
+
+
+static func petdie(id: String, k: String) -> Dictionary:
+	return {"t": "petdie", "id": id, "k": k}
+
+
+## mount: send({t:'ride',id,on:1}); dismount: send({t:'ride',id,on:0,p:[+x.toFixed(2),0,+z.toFixed(2)]})
+static func ride(id: String, on: bool, x: float = 0.0, z: float = 0.0) -> Dictionary:
+	if on:
+		return {"t": "ride", "id": id, "on": 1}
+	return {"t": "ride", "id": id, "on": 0, "p": [fx(x), 0, fx(z)]}
+
+
+# ---------------- loot / building / resources ----------------
+## dropLoot: send({t:'loot',id,item,n,p:[+c.x.toFixed(2),+y.toFixed(2),+c.z.toFixed(2)]})
+static func loot(id: String, item: String, n: int, p: Vector3) -> Dictionary:
+	return {"t": "loot", "id": id, "item": item, "n": n, "p": r3(p)}
+
+
+static func pick(id: String) -> Dictionary:
+	return {"t": "pick", "id": id}
+
+
+## send({t:'build',p}) — p = pieceData
+static func build(p: Dictionary) -> Dictionary:
+	return {"t": "build", "p": p}
+
+
+static func unbuild(id: String) -> Dictionary:
+	return {"t": "unbuild", "id": id}
+
+
+## deplete(kind,i,share): send({t:'harv',k:kind,i})
+static func harv(k: String, i: int) -> Dictionary:
+	return {"t": "harv", "k": k, "i": i}

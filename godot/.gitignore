@@ -1,0 +1,5 @@
+# Caché de Godot (se regenera al abrir el proyecto)
+.godot/
+# Ejecutores de pruebas sueltos
+tests/run_*_only.gd
+*.tmp

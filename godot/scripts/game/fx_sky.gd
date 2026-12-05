@@ -1,0 +1,205 @@
+## Sky extras of updateSky (mundo.html ~351-389, ~2241-2253): the reference sky shader (gradient, sunset
+## glow, sun disk, moon disk) as a Godot sky shader, 1600 stars (Points that follow the camera, opacity
+## 1-day*1.6), 46 cloud sprites drifting on x, the bluish moon light, and an animated water surface
+## (reference water: 0x1a6a8c, opacity .84, roughness .06, metalness .35 + scrolling normal map; here
+## the normal map is procedural noise in a shader). Star/cloud layouts are the reference's exact ones
+## (fx_replay.gd). No PMREM env map. The renderer/post chain ("motor", mundo.html 328-345) is mapped to
+## the Environment by apply_post(): ACES tone mapping, exposure 1, glow ≈ UnrealBloomPass(strength .45,
+## radius .5, threshold .88), and the grade pass as adjustments (saturation 1.12-uWet*.35, contrast 1.05,
+## tint (1.02,1,.97) as a 1D colour-correction ramp). Not mappable: the vignette (1-dot(d,d)*.55), the
+## exact UnrealBloom kernel, and the grade's order (Godot applies adjustments after tone mapping too, but
+## its contrast/saturation formulas are its own).
+extends Node3D
+
+const Weather := preload("res://scripts/sim/weather.gd")
+const Replay := preload("res://scripts/game/fx_replay.gd")
+const K := preload("res://scripts/game/fx_kit.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+const SKY_SHADER := """
+shader_type sky;
+uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
+uniform float day = 1.0;
+void sky() {
+	vec3 d = normalize(EYEDIR);
+	float h = d.y;
+	float t = smoothstep(-0.05, 0.55, h);
+	vec3 c = mix(mix(vec3(0.03, 0.05, 0.1), vec3(0.72, 0.84, 0.95), day), mix(vec3(0.004, 0.008, 0.025), vec3(0.16, 0.38, 0.8), day), t);
+	float s = max(dot(d, sun_dir), 0.0);
+	float sh = 1.0 - smoothstep(0.0, 0.45, abs(sun_dir.y));
+	c += vec3(1.0, 0.42, 0.18) * pow(s, 5.0) * sh * 0.9 * (1.0 - t * 0.6);
+	c += vec3(1.0, 0.85, 0.6) * (pow(s, 1200.0) * 30.0 + pow(s, 60.0) * 0.35) * smoothstep(-0.08, 0.02, sun_dir.y);
+	float m = max(dot(d, -sun_dir), 0.0);
+	c += vec3(0.85, 0.9, 1.0) * (pow(m, 2500.0) * 12.0 + pow(m, 80.0) * 0.08) * (1.0 - day);
+	c = mix(c, c * 0.55, smoothstep(0.0, -0.25, h));
+	COLOR = c;
+}
+"""
+
+const WATER_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
+uniform vec4 water_col : source_color = vec4(0.102, 0.416, 0.549, 0.84);
+uniform float t = 0.0;
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wp.xz * 0.35 + vec2(t * 0.42, t * 0.25);
+	float e = 0.15;
+	float h0 = vn(p) + 0.5 * vn(p * 2.3 + 7.0);
+	float hx = vn(p + vec2(e, 0.0)) + 0.5 * vn((p + vec2(e, 0.0)) * 2.3 + 7.0);
+	float hz = vn(p + vec2(0.0, e)) + 0.5 * vn((p + vec2(0.0, e)) * 2.3 + 7.0);
+	vec3 n = normalize(vec3((h0 - hx) * 0.55 * 4.0, 1.0, (h0 - hz) * 0.55 * 4.0));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ALBEDO = water_col.rgb;
+	ALPHA = water_col.a;
+	ROUGHNESS = 0.06;
+	METALLIC = 0.35;
+}
+"""
+
+var sky_mat: ShaderMaterial
+var stars: MeshInstance3D
+var star_mat: StandardMaterial3D
+var clouds: Node3D
+var cloud_mats: Array = []
+var moon: DirectionalLight3D
+var water_mat: ShaderMaterial
+var water_node: MeshInstance3D = null
+var _wt := 0.0
+var _env: Environment = null
+const BLOOM_STRENGTH := 0.45
+const BLOOM_RADIUS := 0.5
+const BLOOM_THRESHOLD := 0.88
+const GRADE_SAT := 1.12
+const GRADE_SAT_WET := 0.35
+const GRADE_CONTRAST := 1.05
+const GRADE_TINT := Color(1.02, 1.0, 0.97)
+
+
+## renderer.toneMapping=ACESFilmicToneMapping; toneMappingExposure=1; bloom pass; grade pass.
+static func apply_post(env: Environment, wet: float = 0.0) -> void:
+	if env == null:
+		return
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.glow_enabled = true
+	env.glow_intensity = BLOOM_STRENGTH
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = BLOOM_THRESHOLD
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	# radius .5: UnrealBloom mixes its 5 mips with weights lerp(f, 1.2-f, radius) = .6 each; use the
+	# first five Godot glow levels evenly
+	for i in 7:
+		env.set_glow_level(i, 1.0 if i < 5 else 0.0)
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = GRADE_CONTRAST
+	env.adjustment_saturation = GRADE_SAT - wet * GRADE_SAT_WET
+	if env.adjustment_color_correction == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0))
+		g.set_color(1, Color(minf(1.0, GRADE_TINT.r), GRADE_TINT.g, GRADE_TINT.b))
+		var gt := GradientTexture1D.new()
+		gt.gradient = g
+		gt.width = 256
+		env.adjustment_color_correction = gt
+
+
+## grade.uniforms.uWet.value = w (updateWeather ~2269)
+func set_wet(wet: float) -> void:
+	if _env != null:
+		_env.adjustment_saturation = GRADE_SAT - wet * GRADE_SAT_WET
+
+
+func setup(main) -> void:
+	var L: Dictionary = Replay.get_layout(load("res://scripts/sim/world.gd").WORLD_SEED)
+	# estrellas
+	var am := ArrayMesh.new()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = L.stars
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
+	star_mat = StandardMaterial3D.new()
+	star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	star_mat.use_point_size = true
+	star_mat.point_size = 1.6
+	star_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	star_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	star_mat.disable_fog = true
+	stars = MeshInstance3D.new()
+	stars.mesh = am
+	stars.material_override = star_mat
+	stars.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stars.extra_cull_margin = 2000
+	add_child(stars)
+	# nubes
+	clouds = Node3D.new()
+	add_child(clouds)
+	for c in L.clouds:
+		var m := K.glow_material(Color.WHITE, 0.3, false)
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+		cloud_mats.append(m)
+		var s: Vector2 = c.s
+		K.sprite(clouds, m, c.p, s.x, s.y)
+	# luna
+	moon = DirectionalLight3D.new()
+	moon.light_color = Color("#8aa0ff")
+	moon.light_energy = 0.0
+	moon.shadow_enabled = false
+	add_child(moon)
+	if main != null and "env" in main and main.env != null:
+		_env = main.env
+		apply_post(_env)
+	# cielo del juego de referencia
+	if main != null and "env" in main and main.env != null and main.env.sky != null:
+		sky_mat = ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = SKY_SHADER
+		sky_mat.shader = sh
+		main.env.sky.sky_material = sky_mat
+	# agua
+	water_mat = ShaderMaterial.new()
+	var ws := Shader.new()
+	ws.code = WATER_SHADER
+	water_mat.shader = ws
+	if main != null:
+		for ch in main.get_children():
+			if ch is MeshInstance3D and ch.mesh is PlaneMesh and (ch.mesh as PlaneMesh).size.x >= Terrain.S * 2:
+				water_node = ch
+				ch.material_override = water_mat
+				break
+
+
+func update(w, dt: float, cam_pos: Vector3) -> void:
+	var sk: Dictionary = Weather.sky(w)
+	var day: float = sk.day
+	if sky_mat != null:
+		sky_mat.set_shader_parameter("sun_dir", sk.sun_dir)
+		sky_mat.set_shader_parameter("day", day)
+	stars.position = cam_pos
+	star_mat.albedo_color = Color(1, 1, 1, float(sk.stars_opacity))
+	stars.visible = float(sk.stars_opacity) > 0.001
+	clouds.position = Vector3(cam_pos.x * 0.9, 0, cam_pos.z * 0.9)
+	var cc: Color = sk.cloud_color
+	var co: float = sk.cloud_opacity
+	var i := 0
+	for c in clouds.get_children():
+		c.position.x += dt * (1 + i % 3)
+		if c.position.x > 450:
+			c.position.x -= 900
+		cloud_mats[i].albedo_color = Color(cc.r, cc.g, cc.b, co)
+		i += 1
+	var sd: Vector3 = sk.sun_dir
+	moon.look_at_from_position(w.P.pos - sd * 110, w.P.pos, Vector3.UP if absf(sd.y) < 0.99 else Vector3.RIGHT)
+	moon.light_energy = float(sk.moon_intensity) / 3.1
+	if _env != null:
+		set_wet(float(w.get_meta("wx").w) if w.has_meta("wx") else 0.0) # read only: never creates weather state
+	_wt += dt
+	water_mat.set_shader_parameter("t", _wt)
+	if water_node != null:
+		water_node.position = Vector3(cam_pos.x, 0, cam_pos.z)

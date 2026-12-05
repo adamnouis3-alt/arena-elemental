@@ -1,0 +1,111 @@
+## Player state `P` (mundo.html ~713-724) and its derived formulas.
+extends RefCounted
+
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+var pos := Vector3(0, Terrain.PLAZA_Y, 8)
+var vel := Vector3.ZERO
+var yaw := PI
+var pitch := 0.18
+var face := PI
+var on_ground := true
+var swim := false
+var climb := false
+var fly := false
+var jumps := 0
+var coyote := 0.0
+var dash_t := 0.0
+var dash_cd := 0.0
+var hs := 0.0
+var hp := 100.0
+var mp := 100.0
+var st := 100.0
+var food := 100.0
+var water := 100.0
+var el := 1
+var cd := {}
+var cast_t := 0.0
+var face_t := 0.0
+var run := false
+var dead := 0.0
+var hurt_t := 0.0
+var elix_t := 0.0
+var gather_cd := 0.0
+var spawn = null
+var inv := {}
+var lvl := 1
+var xp := 0
+var pets: Array = [] # [{id, kind}]
+var bonus := {"hp": 0, "pet": 0, "fly": 0}
+var mount = null # {id, kind}
+var eq := {"arma": "katana", "baculo": "aprendiz", "armadura": null, "botas": null}
+var hand := "arma"
+## camera mode: "3p" or "1p" (toggleCam, key V)
+var cam := "3p"
+var atk = null
+var atk_cd := 0.0
+var draw_t := 0.0
+var combo := 0
+var q := {"i": 0, "n": 0, "done": false, "c": null}
+var chest := {}
+var fus := {}
+var adm := {"god": false, "dm": 1.0, "ml": 0, "rar": -1, "free": false, "noai": false}
+var fly_tip := false
+var vis_rot := PI # hero.g.rotation.y (smoothed facing)
+
+
+func _init() -> void:
+	for k in Ref.t("KEYS"):
+		cd[k] = 0.0
+	for k in Ref.t("ITEMS"):
+		inv[k] = 0
+
+
+## const MHP=()=>100+(P.lvl-1)*8+P.bonus.hp
+func mhp() -> float:
+	return 100.0 + (lvl - 1) * 8 + bonus.hp
+
+
+## MMP=()=>100+(P.lvl-1)*5
+func mmp() -> float:
+	return 100.0 + (lvl - 1) * 5
+
+
+## const xpNeed=l=>50+l*l*15
+static func xp_need(l: int) -> int:
+	return 50 + l * l * 15
+
+
+## maxPets=()=>Math.min(4,1+Math.floor(P.lvl/5)+P.bonus.pet)
+func max_pets() -> int:
+	return mini(4, 1 + int(floor(lvl / 5.0)) + int(bonus.pet))
+
+
+## wMul=()=>STF[P.eq.baculo]?STF[P.eq.baculo].mul:1
+func w_mul() -> float:
+	var stf: Dictionary = Ref.t("STF")
+	return float(stf[eq.baculo].mul) if eq.baculo != null and stf.has(eq.baculo) else 1.0
+
+
+## armorK=()=>armhierro?.3:armcuero?.15:0
+func armor_k() -> float:
+	return 0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else 0.0)
+
+
+func spd_mul() -> float:
+	return 1.15 if eq.botas != null else 1.0
+
+
+## lvMul=()=>1+(P.lvl-1)*.06
+func lv_mul() -> float:
+	return 1.0 + (lvl - 1) * 0.06
+
+
+func p_mul() -> float:
+	return lv_mul() * w_mul()
+
+
+## heldW=()=>P.eq.arma&&WPN[P.eq.arma]?P.eq.arma:'puno'
+func held_w() -> String:
+	return eq.arma if eq.arma != null and Ref.t("WPN").has(eq.arma) else "puno"

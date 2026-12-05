@@ -1,0 +1,199 @@
+## Headless game simulation root (the reference's global state + `sim(dt)`, mundo.html ~2305-2317).
+## No nodes, no rendering: scenes read this state and push input into it; tests drive it directly.
+## Systems live in separate scripts that take this world as first argument:
+##   player_sim.gd (updatePlayer, jump, dash, fly), mobs.gd (mkMob, updateMobs, updateBoss, spawnTick),
+##   combat.gd (hurt, kill, melee, loot, orbs, XP, quests), pets.gd (taming, pets, mounts),
+##   spells.gd (magic), camps.gd + goblin_ai.gd (goblin camps, alarm, traps, tunnels, arrows).
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+const Collision := preload("res://scripts/world/collision.gd")
+const PlayerState := preload("res://scripts/sim/player_state.gd")
+const PlayerSim := preload("res://scripts/sim/player_sim.gd")
+const Mobs := preload("res://scripts/sim/mobs.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
+const Pets := preload("res://scripts/sim/pets.gd")
+const Interact := preload("res://scripts/sim/interact.gd")
+const Weather := preload("res://scripts/sim/weather.gd")
+const Coop := preload("res://scripts/net/coop.gd")
+
+const WORLD_SEED := 20261204
+
+var rnd # JS.Mulberry — the reference's single `rnd` stream
+var P # PlayerState
+var cols # Collision
+var ents: Array = [] # creature dictionaries (see mobs.gd mk_mob)
+var loot: Array = [] # {id,item,n,x,y,z,t}
+var orbs: Array = [] # enemy projectiles {pos,vel,c,dmg,t}
+var fires: Array = [] # {x,y,z}
+var bm := {"on": false, "sel": 0, "rot": 0, "t": null} # build mode (building.gd)
+var pieces := {} # built pieces id -> q (building.gd)
+var arrows: Array = [] # goblin arrows (camps.gd gob_shoot / update_arrows)
+# seeded world (worldgen.gd)
+var flower_count := 0
+var ruins: Array = []
+var golem_spots: Array = []
+var trees: Array = []
+var cacti: Array = []
+var rocks: Array = []
+var bushes: Array = []
+var lairs: Array = []
+var village = null
+var chests: Array = []
+var camps: Array = []
+var tunnels: Array = []
+var traps: Array = []
+var generated := false
+var day_t := 0.3
+var T := 0.0
+var spawn_t := 2.0
+var playing := true
+var ui_open := false
+## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
+var spawning := true
+## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
+var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false}
+var msgs: Array = [] # player-facing Spanish messages, newest last
+var events: Array = [] # visual-effect requests for the scene layer: {k:..., ...}
+var stats := {"kills": {}, "tamed": 0}
+var _uid := 0
+var _camps = load("res://scripts/sim/camps.gd") if ResourceLoader.exists("res://scripts/sim/camps.gd") else null
+var _spells = load("res://scripts/sim/spells.gd") if ResourceLoader.exists("res://scripts/sim/spells.gd") else null
+
+
+## gen=false skips the seeded world (fast unit tests); the scene always generates it.
+func _init(seed: int = WORLD_SEED, gen: bool = false) -> void:
+	rnd = JS.mulberry(seed)
+	P = PlayerState.new()
+	cols = Collision.new()
+	if gen:
+		generate()
+
+
+func generate() -> void:
+	load("res://scripts/world/worldgen.gd").generate(self)
+	generated = true
+
+
+func r() -> float:
+	return rnd.next()
+
+
+func uid() -> String:
+	_uid += 1
+	return "e%d" % _uid
+
+
+func msg(s: String) -> void:
+	msgs.append(s)
+	if msgs.size() > 64:
+		msgs.pop_front()
+
+
+func fx(ev: Dictionary) -> void:
+	events.append(ev)
+	if events.size() > 256:
+		events.pop_front()
+
+
+func last_msg() -> String:
+	return msgs[-1] if msgs.size() else ""
+
+
+## const isNight=()=>Math.sin((dayT-.25)*Math.PI*2)<-.06
+func is_night() -> bool:
+	return sin((day_t - 0.25) * TAU) < -0.06
+
+
+func ground(x: float, z: float) -> float:
+	return Terrain.ground(x, z)
+
+
+func ground_at(x: float, z: float, y: float) -> float:
+	return cols.ground_at(x, z, y)
+
+
+func near_fire(x: float, z: float, r_: float) -> bool:
+	for f in fires:
+		if JS.hypot(f.x - x, f.z - z) < r_:
+			return true
+	return false
+
+
+## plist(): the local player plus co-op remotes (coop.gd) when in a room.
+func plist() -> Array:
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0, "local": true}]
+	var cn = Coop.of(self)
+	if cn:
+		a.append_array(cn.plist_remotes())
+	return a
+
+
+func targets() -> Array:
+	var a := plist()
+	for o in ents:
+		if o.tame and not o.ridden and not o.gone:
+			a.append({"id": o.id, "pos": o.pos, "alive": true, "pet": o})
+	return a
+
+
+func find_ent(id: String):
+	for o in ents:
+		if o.id == id:
+			return o
+	return null
+
+
+## One simulation step (sim(dt) without the rendering/network parts).
+func sim(dt: float) -> void:
+	if playing:
+		T += dt
+		PlayerSim.update_player(self, dt, T)
+		var host := Coop.auth(self) # co-op clients mirror the host's creatures (coop.gd update_proxies)
+		if host:
+			Mobs.update_golems(self, dt, T)
+			Mobs.update_mobs(self, dt, T)
+		if host and _camps != null and not P.adm.noai:
+			_camps.update_camps(self, dt)
+		if host and spawning and not P.adm.noai:
+			spawn_t -= dt
+			if spawn_t <= 0:
+				spawn_t = 1.5
+				Mobs.spawn_tick(self)
+		Combat.update_orbs(self, dt)
+		if _camps != null: # campVis + arrows run even with AI off, as in the reference
+			_camps.camp_vis(self, dt)
+			_camps.update_arrows(self, dt)
+		if _spells != null:
+			_spells.update(self, dt)
+		Combat.update_loot(self, dt, T)
+		Interact.update(self, dt) # resTick once per second (mundo.html 2312)
+	var cn = Coop.of(self)
+	if cn:
+		cn.tick(dt) # net send/apply; before main.gd clears `events`
+	Weather.update(self, dt) # updateWeather (own RNG, never w.rnd), runs while paused too
+	# updateSky: dayT=(dayT+dt/DAY)%1 (time runs at 20 % while not playing)
+	day_t = fmod(day_t + (dt if playing else dt * 0.2) / float(Ref.t("DAY")), 1.0)
+
+
+# ---- actions (keyboard / touch bindings call these) ----
+func attack(big: bool) -> void:
+	Combat.attack(self, big)
+
+
+func interact() -> void:
+	Pets.interact(self)
+
+
+func mount_press() -> void:
+	Pets.mount_press(self)
+
+
+func jump_press(now_ms: float = -1.0) -> void:
+	PlayerSim.jump_press(self, now_ms)
+
+
+func dash() -> void:
+	PlayerSim.dash(self)

@@ -1,0 +1,167 @@
+## Inventory icons: the reference's ICO SVG shapes (mundo.html 1688-1718, generated verbatim from the
+## reference) + ISH item→shape map (1719-1721), rasterised with Image.load_svg_from_string; plus small
+## Control/StyleBox helpers shared by the ui_* scripts.
+extends RefCounted
+
+const Ref := preload("res://scripts/data/ref_data.gd")
+
+const ICO := {
+	"log": '<rect x="4" y="10" width="22" height="12" rx="6" fill="$c"/><ellipse cx="25" cy="16" rx="3.5" ry="6" fill="#e8c890"/><ellipse cx="25" cy="16" rx="1.6" ry="3" fill="none" stroke="#a87a4a" stroke-width="1"/><path d="M8 14h12M9 18h10" stroke="#0005" stroke-width="1.4"/>',
+	"rock": '<path d="M4 25l5-11 7-6 9 3 3 14z" fill="$c"/><path d="M9 14l7 3 9-6M16 17v8" stroke="#0004" fill="none" stroke-width="1.4"/><path d="M10 13l6-4" stroke="#fff4" stroke-width="1.4"/>',
+	"berry": '<path d="M16 8c2-4 6-5 9-4-1 3-4 5-9 4z" fill="#5aa04a"/><circle cx="11" cy="19" r="5.5" fill="$c"/><circle cx="21" cy="20" r="5.5" fill="$c"/><circle cx="16" cy="13" r="5" fill="$c"/><circle cx="14.5" cy="11.5" r="1.4" fill="#fff8"/><circle cx="9.5" cy="17.5" r="1.4" fill="#fff8"/>',
+	"meat": '<path d="M9 22c-5-6 1-16 10-16 7 0 10 5 8 11-2 6-11 9-15 6z" fill="$c"/><path d="M13 11c3-2 7-2 9 0" stroke="#fff5" stroke-width="1.6" fill="none"/><path d="M11 21l-5 5" stroke="#f0e6d8" stroke-width="3.2" stroke-linecap="round"/><circle cx="5" cy="25.5" r="2.2" fill="#f0e6d8"/><circle cx="6.5" cy="27.5" r="2.2" fill="#f0e6d8"/>',
+	"gem": '<path d="M16 3l10 10-10 16L6 13z" fill="$c"/><path d="M6 13h20M16 3l-4 10 4 16 4-16z" stroke="#fff7" fill="none" stroke-width="1"/><path d="M16 3l10 10H16z" fill="#fff3"/>',
+	"flask": '<rect x="12.5" y="2" width="7" height="3.5" rx="1" fill="#a87a4a"/><path d="M13.5 5h5v7l6.5 11a4 4 0 0 1-3.5 6h-11a4 4 0 0 1-3.5-6l6.5-11z" fill="#ffffff1c" stroke="#e8e0f0" stroke-width="1.3"/><path d="M9.5 19h13l2 3.5a3 3 0 0 1-2.6 4.5H10.1a3 3 0 0 1-2.6-4.5z" fill="$c"/><circle cx="13" cy="23" r="1.3" fill="#fff9"/>',
+	"orb": '<circle cx="16" cy="17" r="10" fill="$c"/><circle cx="16" cy="17" r="6" fill="#ffd08a"/><path d="M16 6c3 4 1 6 0 8-2-3-3-5 0-8z" fill="#ffe8b0"/><circle cx="12.5" cy="13.5" r="2" fill="#fff9"/>',
+	"fang": '<path d="M9 5c7 0 14 1 14 3.5C22 17 18 24 13.5 28 12 20 9 13 9 5z" fill="$c"/><path d="M11 8c1 6 2.5 11 3 16" stroke="#0003" stroke-width="1.4" fill="none"/>',
+	"hide": '<path d="M8 5l4 3h8l4-3 2.5 7-3 4 3 10-6.5-2h-8L5.5 26l3-10-3-4z" fill="$c"/><path d="M12 12c3 2 5 2 8 0M11 19c3 2 7 2 10 0" stroke="#0003" fill="none" stroke-width="1.3"/>',
+	"ingot": '<path d="M3 23l5.5-10h15L29 23z" fill="$c"/><path d="M8.5 13h15l-2 3.5h-11z" fill="#fff5"/><path d="M3 23h26v3H3z" fill="#0003"/>',
+	"spool": '<rect x="8" y="5" width="16" height="3" rx="1" fill="#7a5a3a"/><rect x="8" y="24" width="16" height="3" rx="1" fill="#7a5a3a"/><rect x="10" y="8" width="12" height="16" fill="$c"/><path d="M10 11h12M10 14h12M10 17h12M10 20h12" stroke="#0002"/><path d="M22 16c4 2 5 6 3 10" stroke="$c" fill="none" stroke-width="1.2"/>',
+	"shell": '<path d="M5 22c0-9 5-15 11-15s11 6 11 15z" fill="$c"/><path d="M9.5 22c0-6 3-11 6.5-11s6.5 5 6.5 11M16 7v15" stroke="#0004" fill="none" stroke-width="1.3"/><path d="M4 22h24v3H4z" fill="#0003"/>',
+	"feather": '<path d="M26 3C15 5 8 13 7 24l3.5-1.5C13 14 18 9 26 3z" fill="$c"/><path d="M26 3c-1 9-6 15-15.5 19.5" fill="#fff3"/><path d="M5 29L25 4" stroke="#fffa" stroke-width="1.2"/>',
+	"staff": '<path d="M7 29L21 11" stroke="#8a6040" stroke-width="2.8" stroke-linecap="round"/><path d="M19 9.5l4.5 3.5" stroke="#c9a24a" stroke-width="2"/><circle cx="23.5" cy="7.5" r="5" fill="$c"/><circle cx="22" cy="6" r="1.8" fill="#fffa"/>',
+	"sword": '<path d="M24.5 3.5H28.5V7.5L15 21l-4-4z" fill="$c"/><path d="M26 6L14 18" stroke="#fff6" stroke-width="1"/><path d="M8 16l8 8" stroke="#c9a24a" stroke-width="2.6" stroke-linecap="round"/><path d="M11.5 20.5L5.5 26.5" stroke="#5a3a2a" stroke-width="3" stroke-linecap="round"/><circle cx="4.5" cy="27.5" r="2" fill="#c9a24a"/>',
+	"katana": '<path d="M28.5 3C25 10 19 16 13 20l-2-2C17 13 23 7.5 28.5 3z" fill="$c"/><path d="M27 5C23 10 18 14.5 12.5 18.5" stroke="#fff7" stroke-width=".9" fill="none"/><ellipse cx="11.5" cy="20.5" rx="3" ry="1.4" transform="rotate(45 11.5 20.5)" fill="#2a2a30" stroke="#c9a24a" stroke-width=".8"/><path d="M10 22L4.5 27.5" stroke="#1a1a22" stroke-width="3.2" stroke-linecap="round"/><path d="M9 23l-1 1M7 25l-1 1" stroke="#e8e0f0" stroke-width="1"/>',
+	"dagger": '<path d="M17 4h3v3l-6.5 6.5-3-3z" fill="$c"/><path d="M8.5 9.5l5.5 5.5" stroke="#c9a24a" stroke-width="2" stroke-linecap="round"/><path d="M11 12.5L6 17.5" stroke="#5a3a2a" stroke-width="2.6" stroke-linecap="round"/><path d="M27 15h-3v3l6.5 6.5" fill="none"/><path d="M25 14h3v3l-6.5 6.5-3-3z" fill="$c"/><path d="M16.5 19.5l5.5 5.5" stroke="#c9a24a" stroke-width="2" stroke-linecap="round"/><path d="M19 22.5l-5 5" stroke="#5a3a2a" stroke-width="2.6" stroke-linecap="round"/>',
+	"great": '<path d="M23 2h7v7L15.5 23.5l-7-7z" fill="$c"/><path d="M27 5L13 19" stroke="#fff6" stroke-width="1.2"/><path d="M6 15l11 11" stroke="#c9a24a" stroke-width="3" stroke-linecap="round"/><path d="M11 21L4.5 27.5" stroke="#3a2a2a" stroke-width="3.4" stroke-linecap="round"/>',
+	"spear": '<path d="M5 27L21 11" stroke="#8a6040" stroke-width="2.6" stroke-linecap="round"/><path d="M29 3l-3 10-3.5-3.5-3.5-3.5z" fill="$c"/><path d="M19.5 10.5l2 2" stroke="#c9a24a" stroke-width="2.4"/>',
+	"axe": '<path d="M7 29L22 7" stroke="#6a4a2a" stroke-width="2.8" stroke-linecap="round"/><path d="M17 5c5-4 11-3 13 2-4 1-6 5-6 10-4-2-6.5-7-7-12z" fill="$c"/><path d="M28 8c-3 1-4.5 4-5 7" stroke="#fff6" stroke-width="1.1" fill="none"/>',
+	"armor": '<path d="M10 4l6 3.5L22 4l6.5 4.5-3 5.5v14H9.5V14l-3-5.5z" fill="$c"/><path d="M16 7.5V28M9.5 16h13M9.5 22h13" stroke="#0004" stroke-width="1.3"/><path d="M10 4l6 3.5L22 4" stroke="#fff5" stroke-width="1.2" fill="none"/>',
+	"boots": '<path d="M9 3h9v15l8.5 4.5V28H7z" fill="$c"/><path d="M7 25h19.5" stroke="#0004" stroke-width="2.2"/><path d="M9 8h9M9 12h9" stroke="#0003" stroke-width="1.3"/>',
+	"heart": '<path d="M16 27C6 20 3 15 5 10c2-4.5 8-5 11 0 3-5 9-4.5 11 0 2 5-1 10-11 17z" fill="$c"/>',
+	"drop": '<path d="M16 4c5 7 9 12 9 17a9 9 0 0 1-18 0c0-5 4-10 9-17z" fill="$c"/>',
+	"paw": '<circle cx="16" cy="21" r="6.5" fill="$c"/><circle cx="7.5" cy="13" r="3" fill="$c"/><circle cx="12.5" cy="7.5" r="3" fill="$c"/><circle cx="19.5" cy="7.5" r="3" fill="$c"/><circle cx="24.5" cy="13" r="3" fill="$c"/>',
+	"fire": '<path d="M6 29.5l20-3.5M6 26l20 3.5" stroke="#7a5030" stroke-width="2.4"/><path d="M16 3c2 6 9 9 9 16a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 2 4 3 5 1-4 2-6 2-10z" fill="$c"/><path d="M16 14c2 3 4 5 4 8a4 4 0 0 1-8 0c0-3 2-5 4-8z" fill="#ffe08a"/>',
+	"plank": '<rect x="4" y="6" width="24" height="5.5" rx="1" fill="$c"/><rect x="4" y="13.5" width="24" height="5.5" rx="1" fill="$c"/><rect x="4" y="21" width="24" height="5.5" rx="1" fill="$c"/><path d="M8 8.8h2M21 16.2h2M13 23.8h2" stroke="#0005" stroke-width="2"/>',
+	"anvil": '<path d="M4 9h21c0 3 2 4.5 4 4.5v2H21l-2 4h3V25H10v-5.5h3l-2-4H7C5 15.5 3.5 12 4 9z" fill="$c"/><path d="M4 9h21" stroke="#fff5" stroke-width="1.4"/>',
+	"scroll": '<rect x="7" y="6" width="18" height="20" rx="2" fill="#e8dcc0"/><rect x="5" y="4" width="22" height="4" rx="2" fill="#c8b890"/><rect x="5" y="24" width="22" height="4" rx="2" fill="#c8b890"/><path d="M10 11h12M10 14h12M10 17h8" stroke="#8a7a5a" stroke-width="1.2"/><circle cx="21" cy="21" r="4.5" fill="$c"/><circle cx="21" cy="21" r="1.7" fill="#fff9"/>',
+	"spark": '<path d="M16 3l3 9 9 4-9 4-3 9-3-9-9-4 9-4z" fill="$c"/><circle cx="16" cy="16" r="3" fill="#fff9"/>',
+}
+const ISH := {"madera": "log", "piedra": "rock", "bayas": "berry", "carne": "meat", "asado": "meat", "cristal": "gem", "pocion": "flask", "elixir": "flask", "granpocion": "flask", "nucleo": "orb", "colmillo": "fang", "cuero": "hide", "hierro": "ingot", "oro": "ingot", "seda": "spool", "quitina": "shell", "pluma": "feather", "aprendiz": "staff", "baston": "staff", "cetro": "staff", "astral": "staff", "katana": "katana", "carmesi": "katana", "daga": "dagger", "espada": "sword", "lanza": "spear", "hacha": "axe", "escarcha": "axe", "mandoble": "great", "vacio": "great", "armcuero": "armor", "armhierro": "armor", "botas": "boots", "chispa": "spark", "veneno": "drop", "fhielo": "gem", "nrayo": "orb", "oscura": "orb", "h_fuego": "scroll", "h_rayo": "scroll", "h_veneno": "scroll", "h_hielo": "scroll", "h_oscuro": "scroll"}
+
+## rarity colours: .r1/.r2/.r3 borders and .rt0-.rt3 text (mundo.html CSS ~145-150)
+const RT := [Color("#c8c0d4"), Color("#7ab0ff"), Color("#c08aff"), Color("#ffb050")]
+const RB := [Color("#3a2c55"), Color("#3e6aa8"), Color("#8a4ad8"), Color("#e0902a")]
+
+static var _tex := {}
+static var _hex := RegEx.create_from_string("(fill|stroke)=\"#([0-9a-fA-F]{4}|[0-9a-fA-F]{8})\"")
+
+
+## #rgba / #rrggbbaa → #rrggbb + *-opacity (the SVG rasteriser does not read alpha in hex colours)
+static func _alpha_hex(svg: String) -> String:
+	var out := svg
+	for m in _hex.search_all(svg):
+		var h: String = m.get_string(2)
+		var c := Color("#" + h)
+		var rep := "%s=\"#%s\" %s-opacity=\"%.3f\"" % [m.get_string(1), c.to_html(false), m.get_string(1), c.a]
+		out = out.replace(m.get_string(0), rep)
+	return out
+
+
+## const icoS=(s,c)=>`<svg viewBox="0 0 32 32">${ICO[s].replaceAll('$c',c)}</svg>`
+static func ico_s(shape: String, col: String, px: int = 64) -> Texture2D:
+	var key := "%s|%s|%d" % [shape, col, px]
+	if _tex.has(key):
+		return _tex[key]
+	var body: String = String(ICO.get(shape, ICO.gem)).replace("$c", col)
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" viewBox=\"0 0 32 32\">" + _alpha_hex(body) + "</svg>"
+	var img := Image.new()
+	var tex: Texture2D = null
+	if img.load_svg_from_string(svg, px / 32.0) == OK:
+		tex = ImageTexture.create_from_image(img)
+	_tex[key] = tex
+	return tex
+
+
+## const ico=k=>icoS(ISH[k]||'gem',(ITEMS[k]||{}).c||'#aaa')
+static func ico(k: String, px: int = 64) -> Texture2D:
+	var it = Ref.t("ITEMS").get(k)
+	return ico_s(String(ISH.get(k, "gem")), String(it.c) if it != null else "#aaa", px)
+
+
+# ---------------- Control helpers ----------------
+static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, bw: int = 1, pad: int = 8) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw if border.a > 0 else 0)
+	s.set_corner_radius_all(radius)
+	s.set_content_margin_all(pad)
+	return s
+
+
+static func label(text: String, size: int = 15, col: Color = Color("#f1ece4"), bold: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	if bold:
+		l.add_theme_constant_override("outline_size", 1)
+		l.add_theme_color_override("font_outline_color", col)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+static func button(text: String, bg: Color = Color("#2a2e38"), border: Color = Color("#363a46"), fg: Color = Color("#f1ece4"), size: int = 14, min_h: int = 36) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size.y = min_h
+	b.add_theme_font_size_override("font_size", size)
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_disabled_color", fg * Color(1, 1, 1, 0.45))
+	b.add_theme_stylebox_override("normal", box(bg, border, 10, 1, 6))
+	b.add_theme_stylebox_override("hover", box(bg.lightened(0.12), border.lightened(0.2), 10, 1, 6))
+	b.add_theme_stylebox_override("pressed", box(bg.darkened(0.1), border, 10, 1, 6))
+	b.add_theme_stylebox_override("disabled", box(bg * Color(1, 1, 1, 0.45), border * Color(1, 1, 1, 0.45), 10, 1, 6))
+	return b
+
+
+static func icon_rect(tex: Texture2D, px: int) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = tex
+	t.custom_minimum_size = Vector2(px, px)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+## A coloured bar like .bar > i (track + fill); value 0..1 via set_bar().
+static func bar(h: int, fill: Color, w: int = 0) -> ProgressBar:
+	var pb := ProgressBar.new()
+	pb.show_percentage = false
+	pb.max_value = 1.0
+	pb.step = 0.0
+	pb.custom_minimum_size = Vector2(w, h)
+	pb.add_theme_stylebox_override("background", box(Color(0, 0, 0, 0.45), Color(1, 1, 1, 0.12), 6, 1, 0))
+	pb.add_theme_stylebox_override("fill", box(fill, Color(0, 0, 0, 0), 6, 0, 0))
+	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pb
+
+
+static var _trash: Array = []
+
+
+## Removes the children now (so lookups see the new content at once) and frees them on flush():
+## a panel rebuilt from a button's own `pressed` handler must not free that button mid-signal.
+static func clear(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		_trash.append(c)
+
+
+## Frees the nodes removed by clear(); ui_root calls it once per frame and when it is deleted.
+static func flush() -> void:
+	for c in _trash:
+		if is_instance_valid(c):
+			c.free()
+	_trash.clear()
+
+
+## Drops the rasterised icon cache (tests call it so no texture outlives the run).
+static func clear_cache() -> void:
+	_tex.clear()

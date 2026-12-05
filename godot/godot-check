@@ -1,0 +1,10 @@
+#!/bin/sh
+# Ejecuta Godot 4.7.2 sin ventana (headless) sobre este proyecto. Uso: ./godot-check --script res://tests/run_all.gd
+# Busca el ejecutable en $GODOT, luego en el PATH (godot, godot4).
+DIR=$(cd "$(dirname "$0")" && pwd)
+BIN=${GODOT:-$(command -v godot || command -v godot4)}
+if [ -z "$BIN" ]; then
+	echo "No encuentro Godot. Instala Godot 4.7.2 y pon GODOT=/ruta/al/ejecutable" >&2
+	exit 127
+fi
+exec "$BIN" --headless --path "$DIR" "$@"

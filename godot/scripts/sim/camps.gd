@@ -1,0 +1,288 @@
+## Goblin camps, alarm, reinforcements, gate, spike traps, tunnels and goblin arrows
+## (mundo.html ~1061-1066 gobShoot/shootArrow, ~1147-1175 campN/raiseAlarm/populateCamp/depopCamp/
+## updateCamps/campVis/useTunnel). Camp dictionaries are built by scripts/world/worldgen.gd _build_camp
+## (keys: i, lvl, n, R, ga, alarm, seen, pop, cd, rt, king_out, gate, found, towers, gcols, cleared,
+## gy, gate_pos, hall, fire, x, z, h). This file adds the runtime keys `spot` (detection level set by
+## gobAI this frame) and keeps `gate` (0 open .. 1 shut) and `alarm` (0..100) for the scene to draw.
+## Visual parts of campVis (door mesh, torch colour/scale, fire particles, `found` from the camera) are
+## not simulated here; trap spikes expose `t` (> 0 = spikes up) for the scene.
+## Co-op is out of scope: auth()/host() are treated as true and bfx(...) is local only.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+## The reference runs the gate/trap part (campVis) every frame even with /ai off, while updateCamps
+## is skipped by `if(!P.adm.noai)`. world.gd currently only calls update_camps (and only with AI on),
+## so update_camps also runs camp_vis + update_arrows. If world.gd starts calling camp_vis(w, dt)
+## and update_arrows(w, dt) on its own, set this to false.
+const RUN_VIS_IN_UPDATE := false
+
+const REINF := ["gob_gue", "gob_exp", "gob_arq", "gob_esc"]
+const COMP_SMALL := ["gob_gue", "gob_gue", "gob_gue", "gob_esc", "gob_esc", "gob_cha", "gob_exp", "gob_exp", "gob_arq"]
+const COMP_BIG := ["gob_gue", "gob_gue", "gob_gue", "gob_gue", "gob_esc", "gob_esc", "gob_esc", "gob_cha", "gob_cha",
+	"gob_exp", "gob_exp", "gob_exp", "gob_arq", "gob_arq"]
+
+
+static func _mobs():
+	return load("res://scripts/sim/mobs.gd")
+
+
+static func _combat():
+	return load("res://scripts/sim/combat.gd")
+
+
+static func _psim():
+	return load("res://scripts/sim/player_sim.gd")
+
+
+## bfx({k:'msg',x,z,n,sh}) → bossFx: shown only when the local player is within 90 m of (x,z).
+static func bmsg(w, x: float, z: float, n: String, sh: float = 0.0) -> void:
+	if JS.hypot(w.P.pos.x - x, w.P.pos.z - z) < 90:
+		w.msg(n)
+		if sh:
+			w.fx({"k": "shake", "a": sh})
+	var cn = load("res://scripts/net/coop.gd").of(w)
+	if cn:
+		cn.send_bfx({"k": "msg", "x": x, "z": z, "n": n, "sh": sh})
+
+
+## r3 component: +v.toFixed(2)
+static func r2(v: float) -> float:
+	return JS.js_round(v * 100.0) / 100.0
+
+
+static func r3(v: Vector3) -> Vector3:
+	return Vector3(r2(v.x), r2(v.y), r2(v.z))
+
+
+## const campN=c=>ents.reduce((n,o)=>n+(o.camp===c.i&&!o.gone?1:0),0)
+static func camp_n(w, c: Dictionary) -> int:
+	var n := 0
+	for o in w.ents:
+		if o.get("camp") != null and int(o.camp) == int(c.i) and not o.gone:
+			n += 1
+	return n
+
+
+## function raiseAlarm(c,amt)
+static func raise_alarm(w, c, amt: float) -> void:
+	if c == null or not c.pop:
+		return
+	var was: float = c.alarm
+	c.alarm = minf(100, was + amt)
+	c.seen = 0.0
+	if was < 1 and c.alarm >= 1:
+		bmsg(w, c.x, c.z, "¡Te han descubierto! Suena la alarma en el %s" % String(c.n).to_lower(), 0.3)
+	if was < 40 and c.alarm >= 40:
+		bmsg(w, c.x, c.z, "¡Cierran las puertas del campamento!")
+	if was < 100 and c.alarm >= 100 and not c.king_out:
+		c.king_out = true
+		bmsg(w, c.x, c.z, "¡El Rey goblin sale de su fortaleza!", 0.6)
+
+
+## mk inside populateCamp: {lvl:opt.lvl||L(),rar:opt.rar} — L() draws rnd before mkMob does.
+static func _camp_mk(w, c: Dictionary, kind: String, x: float, z: float, lvl: int = 0, rar = null, perch = null) -> Dictionary:
+	var L := lvl
+	if not L:
+		L = maxi(1, int(c.lvl) + int(w.r() * 7) - 3)
+	var o: Dictionary = _mobs().mk_mob(w, kind, x, z, null, {"lvl": L, "rar": rar})
+	o.camp = c.i
+	o.home = {"x": x, "z": z}
+	if perch != null:
+		o.perch = perch
+	return o
+
+
+## function populateCamp(c)
+static func populate_camp(w, c: Dictionary) -> void:
+	c.pop = true
+	c.alarm = 0.0
+	c.king_out = false
+	c.cleared = false
+	for p in c.towers:
+		_camp_mk(w, c, "gob_arq", p.x, p.z, 0, null, p)
+	var comp: Array = COMP_BIG if c.lvl > 15 else COMP_SMALL
+	for k in comp:
+		var x: float = c.x
+		var z: float = c.z
+		for t in 25:
+			var a: float = w.r() * 6.283
+			var r: float = 4 + w.r() * (float(c.R) - 7)
+			x = c.x + sin(a) * r
+			z = c.z + cos(a) * r
+			if not w.cols.blocked(x, z, 0.9):
+				break
+		_camp_mk(w, c, k, x, z)
+	var kg := _camp_mk(w, c, "gob_rey", c.hall.x, c.hall.z, int(c.lvl) + 12, 6)
+	kg.king = true
+
+
+## function depopCamp(c)
+static func depop_camp(w, c: Dictionary) -> void:
+	for o in w.ents.duplicate():
+		if o.get("camp") != null and int(o.camp) == int(c.i):
+			_mobs().remove_ent(w, o)
+	c.pop = false
+	c.alarm = 0.0
+	c.king_out = false
+
+
+## function updateCamps(dt) (+ campVis sim part and goblin arrows, see RUN_VIS_IN_UPDATE)
+static func update_camps(w, dt: float) -> void:
+	var ps: Array = w.plist()
+	for c in w.camps:
+		var near := INF
+		for q in ps:
+			near = minf(near, JS.hypot(q.pos.x - c.x, q.pos.z - c.z))
+		c.cd = maxf(0, c.cd - dt)
+		if not c.pop:
+			if near < 130 and c.cd <= 0:
+				populate_camp(w, c)
+			continue
+		if near > 175:
+			depop_camp(w, c)
+			continue
+		var n := camp_n(w, c)
+		if n == 0:
+			if not c.cleared:
+				c.cleared = true
+				bmsg(w, c.x, c.z, "¡%s arrasado!" % c.n, 0.4)
+				_combat().award_xp(w, 150 + int(c.lvl) * 25, Vector3(c.x, c.h, c.z), "campamento")
+			c.pop = false
+			c.cd = 240.0
+			c.alarm = 0.0
+			continue
+		var spot: float = c.get("spot", 0.0)
+		if spot:
+			raise_alarm(w, c, dt * 8 * spot)
+			c.spot = 0.0
+		c.seen += dt
+		if c.seen > 3:
+			c.alarm = maxf(0, c.alarm - dt * (2.5 if c.alarm >= 100 else 6.0))
+		if c.alarm <= 0 and c.king_out:
+			c.king_out = false
+		if c.alarm >= 60:
+			c.rt -= dt
+			if c.rt <= 0 and n < (22 if c.lvl > 15 else 16):
+				c.rt = 9.0
+				for i in 2:
+					var k: String = REINF[int(w.r() * 4)]
+					var x: float = c.hall.x + (w.r() - 0.5) * 3
+					var z: float = c.hall.z + (w.r() - 0.5) * 3
+					var L := maxi(1, int(c.lvl) + int(w.r() * 5) - 2)
+					var o: Dictionary = _mobs().mk_mob(w, k, x, z, null, {"lvl": L})
+					o.camp = c.i
+					o.home = {"x": o.pos.x, "z": o.pos.z}
+					o.angry = 20.0
+	if RUN_VIS_IN_UPDATE:
+		camp_vis(w, dt)
+		update_arrows(w, dt)
+
+
+## campVis(dt,t) — simulation part only: gate value + gate colliders, spike traps.
+static func camp_vis(w, dt: float) -> void:
+	for c in w.camps:
+		var shut := 1.0 if c.alarm >= 40 else 0.0
+		c.gate += (shut - c.gate) * minf(1, dt * (2.2 if shut else 0.8))
+		for o in c.gcols:
+			o.off = c.gate < 0.6
+	var P = w.P
+	for tp in w.traps:
+		tp.cd = maxf(0, tp.cd - dt)
+		tp.t = maxf(0, tp.t - dt)
+		if tp.cd <= 0 and P.dead <= 0 and not P.fly and JS.hypot(P.pos.x - tp.x, P.pos.z - tp.z) < 0.95 and P.pos.y - tp.y < 0.6:
+			tp.cd = 3.0
+			tp.t = 1.2
+			_psim().damage_player(w, 12 + float(tp.lvl) * 0.9, 0, 0)
+			P.vel.x *= 0.2
+			P.vel.z *= 0.2
+			w.msg("¡Trampa de pinchos!")
+			w.fx({"k": "burst", "p": Vector3(tp.x, tp.y + 0.4, tp.z), "c": "#c8302a"})
+
+
+## Tunnel exit the player can use (findTarget: `hypot(tn.ex-P.x, tn.ez-P.z) < 2.6`), or null.
+## In the reference this check comes after tame/npc/forja/arcana and before chests.
+static func find_tunnel(w):
+	for tn in w.tunnels:
+		if JS.hypot(tn.ex - w.P.pos.x, tn.ez - w.P.pos.z) < 2.6:
+			return tn
+	return null
+
+
+## function useTunnel(tn)
+static func use_tunnel(w, tn: Dictionary) -> void:
+	var i: int = w.tunnels.find(tn)
+	if w.tunnels.is_empty():
+		return
+	var nx: Dictionary = w.tunnels[(i + 1) % w.tunnels.size()]
+	if nx == tn:
+		return
+	var P = w.P
+	if P.mount != null:
+		load("res://scripts/sim/pets.gd").dismount(w)
+	P.pos = Vector3(nx.ex, w.ground_at(nx.ex, nx.ez, nx.y + 2) + 0.05, nx.ez)
+	P.vel = Vector3.ZERO
+	P.fly = false
+	P.yaw = atan2(nx.ex - nx.x, nx.ez - nx.z) + PI
+	w.fx({"k": "burst", "p": P.pos + Vector3(0, 1, 0), "c": "#6a5a48"})
+	w.msg("Sales por el %s: los goblins te pierden el rastro" % String(nx.n).to_lower())
+	for c in w.camps:
+		c.alarm = minf(c.alarm, 5)
+		for o in w.ents:
+			if o.get("camp") != null and int(o.camp) == int(c.i):
+				o.angry = 0.0
+				o.lk = null
+
+
+# ---------------- goblin projectiles (gobShoot / shootArrow) ----------------
+## Arrows have gravity, a .9 m hit radius, stop on colliders and only hit players (plist), so they do
+## not fit combat.gd's orbs; they live in `w.arrows` if world.gd declares it, else in a meta list.
+static func arrows(w) -> Array:
+	if "arrows" in w:
+		return w.arrows
+	if not w.has_meta("gob_arrows"):
+		w.set_meta("gob_arrows", [])
+	return w.get_meta("gob_arrows")
+
+
+## function gobShoot(o,tgt,kind): 'arw' → arrow, anything else → orange orb (combat.gd orbs)
+static func gob_shoot(w, o: Dictionary, tgt: Dictionary, kind: String) -> void:
+	var gp: Vector3 = o.pos
+	var sc: float = o.get("sc", 1.0)
+	if not sc:
+		sc = 1.0
+	var from := Vector3(gp.x, gp.y + 1.25 * sc, gp.z)
+	var d := JS.hypot(tgt.pos.x - gp.x, tgt.pos.z - gp.z)
+	var dm := JS.js_round(o.dm)
+	if kind == "arw":
+		var tt := d / 30.0
+		var v: Vector3 = (Vector3(tgt.pos.x, tgt.pos.y + 1, tgt.pos.z) - from) / maxf(tt, 0.05)
+		v.y += 3 * tt
+		arrows(w).append({"pos": r3(from), "vel": r3(v), "dmg": dm, "t": 0.0})
+	else:
+		var v2: Vector3 = (Vector3(tgt.pos.x, tgt.pos.y + 1.1, tgt.pos.z) - from).normalized() * 16
+		_combat().shoot_orb(w, r3(from), r3(v2), "#ff7a2a", dm)
+
+
+## shootArrow fx update
+static func update_arrows(w, dt: float) -> void:
+	var list := arrows(w)
+	for ar in list.duplicate():
+		ar.t += dt
+		ar.vel.y -= 6 * dt
+		ar.pos += ar.vel * dt
+		var hit := false
+		for q in w.plist():
+			if not q.alive:
+				continue
+			if Vector3(q.pos.x, q.pos.y + 1.1, q.pos.z).distance_to(ar.pos) < 0.9:
+				if load("res://scripts/net/coop.gd").auth(w):
+					_combat().hit_player(w, q, ar.dmg, ar.vel.x / 30, ar.vel.z / 30)
+				w.fx({"k": "burst", "p": ar.pos, "c": "#c8a878"})
+				hit = true
+				break
+		var g := Terrain.ground(ar.pos.x, ar.pos.z)
+		if hit or not (ar.pos.y > g and not (w.cols.blocked(ar.pos.x, ar.pos.z, 0.05) and ar.pos.y < g + 3.3) and ar.t < 3):
+			list.erase(ar)

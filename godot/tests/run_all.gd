@@ -1,0 +1,68 @@
+## Headless test runner:  ./godot-check --script res://tests/run_all.gd
+## Exit code 0 only if every test file reports zero failures.
+extends SceneTree
+
+const FILES := [
+	"res://tests/test_parity.gd",
+	"res://tests/test_tame_ride.gd",
+	"res://tests/test_scene.gd",
+	"res://tests/test_worldgen.gd",
+	"res://tests/test_spells.gd",
+	"res://tests/test_wolf_look.gd",
+	"res://tests/test_bear.gd",
+	"res://tests/test_camps.gd",
+	"res://tests/test_interact.gd",
+	"res://tests/test_crafting.gd",
+	"res://tests/test_building.gd",
+	"res://tests/test_inventory.gd",
+	"res://tests/test_save.gd",
+	"res://tests/test_weather.gd",
+	"res://tests/test_admin.gd",
+	"res://tests/test_models.gd",
+	"res://tests/test_ui.gd",
+	"res://tests/test_net.gd",
+	"res://tests/test_fx.gd",
+	"res://tests/test_fx2.gd",
+]
+
+
+var _ran := false
+
+
+## Tests run on the first frame so the scene tree is live (nodes added to root get _ready()).
+func _process(_delta: float) -> bool:
+	if not _ran:
+		_ran = true
+		_run_all()
+	return false
+
+
+func _run_all() -> void:
+	var H := preload("res://tests/harness.gd")
+	var total_p := 0
+	var total_f := 0
+	var only := OS.get_environment("ONLY_TEST")
+	for path in FILES:
+		if only != "" and not path.contains(only):
+			continue
+		var script = load(path)
+		if script == null:
+			printerr("cannot load ", path)
+			total_f += 1
+			continue
+		var h = H.new(path.get_file())
+		h.tree = self
+		var t0 := Time.get_ticks_msec()
+		var inst = script.new() if script.can_instantiate() else null
+		if inst == null:
+			h.ok(false, "script failed to compile: " + path)
+		else:
+			inst.run(h)
+			# A GDScript runtime error aborts run() silently; require the end marker.
+			h.ok(h.finished, "test body ran to completion (no runtime error)")
+		print("%-28s passed %4d  failed %3d  (%d ms)" % [path.get_file(), h.passed, h.failed, Time.get_ticks_msec() - t0])
+		total_p += h.passed
+		total_f += h.failed
+	print("TOTAL passed %d failed %d" % [total_p, total_f])
+	print("RESULT: " + ("PASS" if total_f == 0 else "FAIL"))
+	quit(0 if total_f == 0 else 1)

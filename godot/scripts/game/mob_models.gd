@@ -1,0 +1,978 @@
+## Procedural creature models: port of mobMesh(kind,opt) (mundo.html 782-907) and of the practice golem
+## built in the golem loop (mundo.html 729-745), plus the three.js geometry builders they need.
+##
+## build(kind, opt) returns a Node3D (the reference's `g`) whose metadata mirror mobMesh's return value:
+##   "mats"  Array[StandardMaterial3D]  materials driven by the hit flash (reference `mats`)
+##   "legs"  Array[Node3D]              leg pivots in reference order (animLegs)
+##   "extra" Dictionary                 pivots/materials used by animEnt: tail, body, aL, aR, core, torso,
+##                                       head, wL, wR, pL, pR, bow, cl (espectro cloth material),
+##                                       ghost (goblin asesino), golem_mat
+## Pivots are also named in the tree (Leg0.., Tail, Body, ArmL, ArmR, Core, Torso, Head, WingL, WingR,
+## PincerL, PincerR, Bow, HandL, HandR, Weapon) so tests and tools can find them.
+## opt: {lvl:int (goblin variants), col:String (golem element colour)}.
+##
+## Geometry follows three.js exactly (same vertex layout for cylinders/cones/spheres/tori/octahedra/
+## planes/shapes, Y-up right-handed), emitted with Godot's clockwise front faces. `flatShading:true`
+## materials (every mobMesh M()) get flat normals baked into the mesh, since Godot materials have no
+## flat-shading switch. Capsules use Godot's CapsuleMesh (radius r, height len+2r) — tessellation
+## differs slightly from three's LatheGeometry capsule. Sprites (glowTex) are additive billboard quads
+## with the same radial gradient. Every node uses Euler order XYZ like three.js.
+extends RefCounted
+
+static var _cache := {}
+static var _glow_tex: GradientTexture2D
+
+var root: Node3D
+var mats: Array = []
+var legs: Array = []
+var extra := {}
+
+
+# =====================================================================================================
+# geometry (three.js conventions)
+# =====================================================================================================
+
+## Emits an ArrayMesh from three.js-ordered (counter-clockwise) triangles. `flat` bakes face normals.
+static func commit(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt32Array, flat: bool,
+		col := PackedColorArray(), xf := Basis.IDENTITY) -> ArrayMesh:
+	if xf != Basis.IDENTITY:
+		for i in v.size():
+			v[i] = xf * v[i]
+			if i < n.size():
+				n[i] = (xf * n[i]).normalized()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	if flat:
+		var fv := PackedVector3Array()
+		var fn := PackedVector3Array()
+		var fc := PackedColorArray()
+		for i in range(0, idx.size(), 3):
+			var a := idx[i]
+			var b := idx[i + 1]
+			var c := idx[i + 2]
+			var nn := (v[b] - v[a]).cross(v[c] - v[a])
+			if nn.length_squared() < 1e-24:
+				continue
+			nn = nn.normalized()
+			for k in [a, c, b]:
+				fv.append(v[k])
+				fn.append(nn)
+				if not col.is_empty():
+					fc.append(col[k])
+		arr[Mesh.ARRAY_VERTEX] = fv
+		arr[Mesh.ARRAY_NORMAL] = fn
+		if not col.is_empty():
+			arr[Mesh.ARRAY_COLOR] = fc
+	else:
+		var ri := PackedInt32Array()
+		ri.resize(idx.size())
+		for i in range(0, idx.size(), 3):
+			ri[i] = idx[i]
+			ri[i + 1] = idx[i + 2]
+			ri[i + 2] = idx[i + 1]
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = n
+		arr[Mesh.ARRAY_INDEX] = ri
+		if not col.is_empty():
+			arr[Mesh.ARRAY_COLOR] = col
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
+static func _cached(key: String) -> Mesh:
+	return _cache.get(key)
+
+
+static func _store(key: String, m: Mesh) -> Mesh:
+	_cache[key] = m
+	return m
+
+
+## THREE.CylinderGeometry(rt, rb, h, seg, hseg, open, thetaStart, thetaLength); ConeGeometry = rt 0.
+static func cyl(rt: float, rb: float, h: float, seg: int, open := false, ts := 0.0, tl := TAU, flat := true, hseg := 1) -> Mesh:
+	var key := "cyl%s" % [[rt, rb, h, seg, open, ts, tl, flat, hseg]]
+	if _cache.has(key):
+		return _cache[key]
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var slope := (rb - rt) / h
+	var grid: Array = []
+	for y in hseg + 1:
+		var row: Array = []
+		var vv := float(y) / hseg
+		var rad := vv * (rb - rt) + rt
+		for x in seg + 1:
+			var th := float(x) / seg * tl + ts
+			row.append(v.size())
+			v.append(Vector3(rad * sin(th), -vv * h + h / 2.0, rad * cos(th)))
+			n.append(Vector3(sin(th), slope, cos(th)).normalized())
+		grid.append(row)
+	for x in seg:
+		for y in hseg:
+			var a: int = grid[y][x]
+			var b: int = grid[y + 1][x]
+			var c: int = grid[y + 1][x + 1]
+			var d: int = grid[y][x + 1]
+			if rt > 0 or y != 0:
+				idx.append_array([a, b, d])
+			if rb > 0 or y != hseg - 1:
+				idx.append_array([b, c, d])
+	if not open:
+		for top in [true, false]:
+			var r := rt if top else rb
+			if r <= 0:
+				continue
+			var sgn := 1.0 if top else -1.0
+			var c0 := v.size()
+			for x in range(1, seg + 1):
+				v.append(Vector3(0, h / 2.0 * sgn, 0))
+				n.append(Vector3(0, sgn, 0))
+			var e0 := v.size()
+			for x in seg + 1:
+				var th := float(x) / seg * tl + ts
+				v.append(Vector3(r * sin(th), h / 2.0 * sgn, r * cos(th)))
+				n.append(Vector3(0, sgn, 0))
+			for x in seg:
+				var c := c0 + x
+				var i := e0 + x
+				if top:
+					idx.append_array([i, i + 1, c])
+				else:
+					idx.append_array([i + 1, i, c])
+	return _store(key, commit(v, n, idx, flat))
+
+
+static func cone(r: float, h: float, seg: int, open := false, flat := true) -> Mesh:
+	return cyl(0.0, r, h, seg, open, 0.0, TAU, flat)
+
+
+## THREE.SphereGeometry(r, ws, hs, phiStart, phiLength, thetaStart, thetaLength)
+static func sphere(r: float, ws: int, hs: int, ps := 0.0, pl := TAU, ts := 0.0, tl := PI, flat := true) -> Mesh:
+	var key := "sph%s" % [[r, ws, hs, ps, pl, ts, tl, flat]]
+	if _cache.has(key):
+		return _cache[key]
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var te := minf(ts + tl, PI)
+	var grid: Array = []
+	for iy in hs + 1:
+		var row: Array = []
+		var vv := float(iy) / hs
+		for ix in ws + 1:
+			var u := float(ix) / ws
+			var p := Vector3(-r * cos(ps + u * pl) * sin(ts + vv * tl), r * cos(ts + vv * tl), r * sin(ps + u * pl) * sin(ts + vv * tl))
+			row.append(v.size())
+			v.append(p)
+			n.append(p.normalized() if p.length_squared() > 0 else Vector3.UP)
+		grid.append(row)
+	for iy in hs:
+		for ix in ws:
+			var a: int = grid[iy][ix + 1]
+			var b: int = grid[iy][ix]
+			var c: int = grid[iy + 1][ix]
+			var d: int = grid[iy + 1][ix + 1]
+			if iy != 0 or ts > 0:
+				idx.append_array([a, b, d])
+			if iy != hs - 1 or te < PI:
+				idx.append_array([b, c, d])
+	return _store(key, commit(v, n, idx, flat))
+
+
+## THREE.TorusGeometry(R, tube, radialSegments, tubularSegments, arc) — ring in the XY plane.
+static func torus(rr: float, tube: float, rs: int, ts: int, arc := TAU, flat := true) -> Mesh:
+	var key := "tor%s" % [[rr, tube, rs, ts, arc, flat]]
+	if _cache.has(key):
+		return _cache[key]
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for j in rs + 1:
+		for i in ts + 1:
+			var u := float(i) / ts * arc
+			var w := float(j) / rs * TAU
+			var p := Vector3((rr + tube * cos(w)) * cos(u), (rr + tube * cos(w)) * sin(u), tube * sin(w))
+			v.append(p)
+			n.append((p - Vector3(rr * cos(u), rr * sin(u), 0)).normalized())
+	for j in range(1, rs + 1):
+		for i in range(1, ts + 1):
+			var a := (ts + 1) * j + i - 1
+			var b := (ts + 1) * (j - 1) + i - 1
+			var c := (ts + 1) * (j - 1) + i
+			var d := (ts + 1) * j + i
+			idx.append_array([a, b, d, b, c, d])
+	return _store(key, commit(v, n, idx, flat))
+
+
+## THREE.OctahedronGeometry(r) (always flat in three.js: non-indexed polyhedron)
+static func octa(r: float) -> Mesh:
+	var key := "oct%s" % r
+	if _cache.has(key):
+		return _cache[key]
+	var p := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
+	var v := PackedVector3Array()
+	for q in p:
+		v.append(q * r)
+	var idx := PackedInt32Array([0, 2, 4, 0, 4, 3, 0, 3, 5, 0, 5, 2, 1, 2, 5, 1, 5, 3, 1, 3, 4, 1, 4, 2])
+	return _store(key, commit(v, PackedVector3Array(), idx, true))
+
+
+static func box(w: float, h: float, d: float) -> Mesh:
+	var key := "box%s" % [[w, h, d]]
+	if _cache.has(key):
+		return _cache[key]
+	var b := BoxMesh.new()
+	b.size = Vector3(w, h, d)
+	return _store(key, b)
+
+
+## THREE.CapsuleGeometry(r, len, capSegments, radialSegments) → Godot CapsuleMesh (height = len + 2r).
+static func capsule(r: float, l: float, capseg: int, radseg: int, flat := true) -> Mesh:
+	var key := "cap%s" % [[r, l, capseg, radseg, flat]]
+	if _cache.has(key):
+		return _cache[key]
+	var c := CapsuleMesh.new()
+	c.radius = r
+	c.height = l + 2 * r
+	c.radial_segments = radseg
+	c.rings = capseg
+	if not flat:
+		return _store(key, c)
+	# flat normals: keep Godot's winding, orient each face normal like its vertex normals
+	var a := c.get_mesh_arrays()
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var fv := PackedVector3Array()
+	var fn := PackedVector3Array()
+	for i in range(0, idx.size(), 3):
+		var i0 := idx[i]
+		var i1 := idx[i + 1]
+		var i2 := idx[i + 2]
+		var f := (v[i1] - v[i0]).cross(v[i2] - v[i0])
+		if f.length_squared() < 1e-24:
+			continue
+		f = f.normalized()
+		if f.dot(nn[i0] + nn[i1] + nn[i2]) < 0:
+			f = -f
+		for k in [i0, i1, i2]:
+			fv.append(v[k])
+			fn.append(f)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = fv
+	arr[Mesh.ARRAY_NORMAL] = fn
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _store(key, m)
+
+
+## THREE.PlaneGeometry(w, h, ws, hs) raw data (vertices row by row from the top, normal +Z), so callers
+## can deform it (hero cape). Returns [v, n, idx].
+static func plane_data(w: float, h: float, ws := 1, hs := 1) -> Array:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for iy in hs + 1:
+		var y := iy * h / hs - h / 2.0
+		for ix in ws + 1:
+			v.append(Vector3(ix * w / ws - w / 2.0, -y, 0))
+			n.append(Vector3(0, 0, 1))
+	for iy in hs:
+		for ix in ws:
+			var a := ix + (ws + 1) * iy
+			var b := ix + (ws + 1) * (iy + 1)
+			var c := ix + 1 + (ws + 1) * (iy + 1)
+			var d := ix + 1 + (ws + 1) * iy
+			idx.append_array([a, b, d, b, c, d])
+	return [v, n, idx]
+
+
+static func plane(w: float, h: float, ws := 1, hs := 1, flat := true) -> Mesh:
+	var key := "pln%s" % [[w, h, ws, hs, flat]]
+	if _cache.has(key):
+		return _cache[key]
+	var d := plane_data(w, h, ws, hs)
+	return _store(key, commit(d[0], d[1], d[2], flat))
+
+
+## Points of a three.js Shape built with moveTo/lineTo/quadraticCurveTo; `pts` items are [x,y] (line)
+## or [cx,cy,x,y] (quadratic, curveSegments divisions). Consecutive duplicates removed, closed implicitly.
+static func shape_points(pts: Array, divisions := 10) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var cur := Vector2(pts[0][0], pts[0][1])
+	out.append(cur)
+	for i in range(1, pts.size()):
+		var p: Array = pts[i]
+		if p.size() == 4:
+			var c := Vector2(p[0], p[1])
+			var e := Vector2(p[2], p[3])
+			for k in range(1, divisions + 1):
+				var t := float(k) / divisions
+				var q := cur * (1 - t) * (1 - t) + c * 2 * (1 - t) * t + e * t * t
+				if not q.is_equal_approx(out[out.size() - 1]):
+					out.append(q)
+			cur = e
+		else:
+			cur = Vector2(p[0], p[1])
+			if not cur.is_equal_approx(out[out.size() - 1]):
+				out.append(cur)
+	if out.size() > 1 and out[out.size() - 1].is_equal_approx(out[0]):
+		out.remove_at(out.size() - 1)
+	# three.js reverses clockwise outlines; keep them counter-clockwise
+	var area := 0.0
+	for i in out.size():
+		var a := out[i]
+		var b := out[(i + 1) % out.size()]
+		area += a.x * b.y - b.x * a.y
+	if area < 0:
+		out.reverse()
+	return out
+
+
+static func _tris_ccw(pts: PackedVector2Array) -> PackedInt32Array:
+	var tri := Geometry2D.triangulate_polygon(pts)
+	for i in range(0, tri.size(), 3):
+		var a := pts[tri[i]]
+		var b := pts[tri[i + 1]]
+		var c := pts[tri[i + 2]]
+		if (b - a).cross(c - a) < 0:
+			var t := tri[i + 1]
+			tri[i + 1] = tri[i + 2]
+			tri[i + 2] = t
+	return tri
+
+
+## THREE.ShapeGeometry (flat polygon in XY, normal +Z), optionally transformed (e.g. rotateX).
+static func shape_mesh(key: String, pts: PackedVector2Array, xf := Basis.IDENTITY) -> Mesh:
+	if _cache.has(key):
+		return _cache[key]
+	var v := PackedVector3Array()
+	for p in pts:
+		v.append(Vector3(p.x, p.y, 0))
+	return _store(key, commit(v, PackedVector3Array(), _tris_ccw(pts), true, PackedColorArray(), xf))
+
+
+## THREE.ExtrudeGeometry(shape,{depth:d, bevelEnabled, bevelThickness:d*.4, bevelSize:d*.35,
+## bevelSegments:1}) then translate(0,0,-d/2): caps at z = d/2±.4d with the plain outline and the
+## outline grown by .35d (per-vertex miter) at z = ±d/2.
+static func extrude(key: String, pts: PackedVector2Array, d: float) -> Mesh:
+	if _cache.has(key):
+		return _cache[key]
+	var cnt := pts.size()
+	var grown := PackedVector2Array()
+	for i in cnt:
+		var p0 := pts[(i - 1 + cnt) % cnt]
+		var p1 := pts[i]
+		var p2 := pts[(i + 1) % cnt]
+		var e0 := (p1 - p0).normalized()
+		var e1 := (p2 - p1).normalized()
+		var n0 := Vector2(e0.y, -e0.x)
+		var n1 := Vector2(e1.y, -e1.x)
+		var m := (n0 + n1)
+		var s := m.length()
+		m = n1 if s < 1e-6 else m / s
+		# three.js getBevelVec caps the miter at sqrt(2)·bevelSize on sharp corners
+		var k := minf(1.0 / maxf(1e-3, m.dot(n1)), sqrt(2.0))
+		grown.append(p1 + m * d * 0.35 * k)
+	var zs := [d * 0.9, d * 0.5, -d * 0.5, -d * 0.9]
+	var rings := [pts, grown, grown, pts]
+	var v := PackedVector3Array()
+	for r in 4:
+		var ring: PackedVector2Array = rings[r]
+		for p in ring:
+			v.append(Vector3(p.x, p.y, zs[r]))
+	var idx := PackedInt32Array()
+	var tri := _tris_ccw(pts)
+	for i in range(0, tri.size(), 3):
+		idx.append_array([tri[i], tri[i + 1], tri[i + 2]]) # front cap (+Z)
+		var o := 3 * cnt
+		idx.append_array([o + tri[i], o + tri[i + 2], o + tri[i + 1]]) # back cap
+	for r in 3:
+		for i in cnt:
+			var j := (i + 1) % cnt
+			var a := r * cnt + i
+			var b := r * cnt + j
+			var c := (r + 1) * cnt + j
+			var e := (r + 1) * cnt + i
+			idx.append_array([a, e, b, b, e, c])
+	return _store(key, commit(v, PackedVector3Array(), idx, true))
+
+
+# =====================================================================================================
+# materials
+# =====================================================================================================
+
+## three.js hex colour (sRGB) → Color
+static func hexc(h: int) -> Color:
+	return Color.hex((h << 8) | 0xff)
+
+
+## MeshStandardMaterial
+static func std(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+
+## MeshBasicMaterial with a LINEAR colour (may exceed 1, e.g. new THREE.Color(3,.5,.3)): unshaded,
+## stored sRGB-encoded without clamping so values > 1 still feed glow/bloom.
+static func basic_lin(lin: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(lin.r, lin.g, lin.b).linear_to_srgb()
+	return m
+
+
+## MeshBasicMaterial with an sRGB hex colour
+static func basic_hex(h: int) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = hexc(h)
+	return m
+
+
+## glowTex (mundo.html 348): 64² radial gradient, alpha 1 → .45 at .3 → 0.
+static func glow_tex() -> GradientTexture2D:
+	if _glow_tex == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.3, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0)])
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.gradient = g
+		_glow_tex.width = 64
+		_glow_tex.height = 64
+		_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+		_glow_tex.fill_from = Vector2(0.5, 0.5)
+		_glow_tex.fill_to = Vector2(1.0, 0.5)
+	return _glow_tex
+
+
+## THREE.Sprite(SpriteMaterial{map:glowTex,color,opacity,AdditiveBlending,depthWrite:false}) scaled `s`.
+static func glow_sprite(c: Color, opacity: float, s: float, pos: Vector3, parent: Node3D, nm := "Glow") -> MeshInstance3D:
+	var gm := StandardMaterial3D.new()
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	gm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	gm.albedo_texture = glow_tex()
+	gm.albedo_color = Color(c.r, c.g, c.b, opacity)
+	var q := QuadMesh.new()
+	q.size = Vector2(s, s)
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = q
+	mi.material_override = gm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+# =====================================================================================================
+# builder helpers (mobMesh's M/add/leg/cap/sph)
+# =====================================================================================================
+
+## M=c=>MeshStandardMaterial({color:c,roughness:.85,flatShading:true}), pushed to mats
+func M(h: int) -> StandardMaterial3D:
+	var m := std(hexc(h), 0.85)
+	mats.append(m)
+	return m
+
+
+func node(nm: String, pos: Vector3, parent: Node3D, rot := Vector3.ZERO) -> Node3D:
+	var n := Node3D.new()
+	n.name = nm
+	n.rotation_order = EULER_ORDER_XYZ
+	n.position = pos
+	n.rotation = rot
+	parent.add_child(n)
+	return n
+
+
+func add(mesh: Mesh, m: Material, pos: Vector3, parent: Node3D = null, rot := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
+	var o := MeshInstance3D.new()
+	o.rotation_order = EULER_ORDER_XYZ
+	o.mesh = mesh
+	o.material_override = m
+	o.position = pos
+	o.rotation = rot
+	o.scale = scl
+	(parent if parent else root).add_child(o)
+	return o
+
+
+## leg(px,py,pz,w,h,m,p): pivot at the hip with Capsule(w*.55, max(.01,h-w)) hanging h/2 below
+func leg(px: float, py: float, pz: float, w: float, h: float, m: Material, p: Node3D = null) -> Node3D:
+	var L := node("Leg%d" % legs.size(), Vector3(px, py, pz), p if p else root)
+	add(capsule(w * 0.55, maxf(0.01, h - w), 3, 7), m, Vector3(0, -h / 2, 0), L)
+	legs.append(L)
+	return L
+
+
+## cap(r,l,m,px,py,pz,rx=PI/2,p): Capsule(r,l,4,10) rotated rx
+func cap(r: float, l: float, m: Material, pos: Vector3, rx := PI / 2, p: Node3D = null) -> MeshInstance3D:
+	return add(capsule(r, l, 4, 10), m, pos, p, Vector3(rx, 0, 0))
+
+
+## sph(r,m,px,py,pz,sx,sy,sz,p): Sphere(r,14,10) scaled
+func sph(r: float, m: Material, pos: Vector3, scl := Vector3.ONE, p: Node3D = null) -> MeshInstance3D:
+	return add(sphere(r, 14, 10), m, pos, p, Vector3.ZERO, scl)
+
+
+func _finish(kind: String, opt: Dictionary) -> Node3D:
+	root.set_meta("kind", kind)
+	root.set_meta("opt", opt)
+	root.set_meta("mats", mats)
+	root.set_meta("legs", legs)
+	root.set_meta("extra", extra)
+	return root
+
+
+## Number of geometry parts (MeshInstance3D minus glow sprites) under `n`.
+static func part_count(n: Node) -> int:
+	var c := 0
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if not String(mi.name).begins_with("Glow"):
+			c += 1
+	return c
+
+
+# =====================================================================================================
+# models
+# =====================================================================================================
+
+static func build(kind: String, opt := {}) -> Node3D:
+	var b = load("res://scripts/game/mob_models.gd").new()
+	return b._build(kind, opt)
+
+
+func _build(kind: String, opt: Dictionary) -> Node3D:
+	root = Node3D.new()
+	root.name = kind
+	root.rotation_order = EULER_ORDER_XYZ
+	var mob: Dictionary = load("res://scripts/data/ref_data.gd").mob(kind)
+	if kind == "golem":
+		_golem(str(opt.get("col", "#3a9bff")))
+	elif kind == "lobo":
+		extra.tail = _wolf(root, M(0x6e7074), M(0x3e3f42), Color(3, 0.5, 0.3))
+	elif kind == "alfa":
+		_alfa()
+	elif kind == "titan":
+		_titan()
+	elif kind == "jabali":
+		_jabali()
+	elif kind == "ciervo":
+		_ciervo()
+	elif kind == "oso":
+		_oso()
+	elif kind == "arana":
+		_arana()
+	elif kind == "escorpion":
+		_escorpion()
+	elif mob.has("gob"):
+		_goblin(str(mob.gob), int(opt.get("lvl", 1)))
+	elif kind == "wyvern":
+		_wyvern()
+	else:
+		_espectro()
+	return _finish(kind, opt)
+
+
+## Practice golem (mundo.html 729-745): gGeo boxes, element core + eyes (MeshBasic EL colour ×2.5).
+func _golem(col: String) -> void:
+	var mat := std(hexc(0x8d877d), 0.95)
+	mats.append(mat)
+	extra.golem_mat = mat
+	add(box(0.38, 0.82, 0.4), mat, Vector3(-0.3, 0.41, 0))
+	add(box(0.38, 0.82, 0.4), mat, Vector3(0.3, 0.41, 0))
+	add(box(1.15, 1.25, 0.78), mat, Vector3(0, 1.45, 0))
+	add(box(0.64, 0.55, 0.62), mat, Vector3(0, 2.38, 0))
+	# arm geometry is BoxGeometry(.34,1.05,.34).translate(0,-.45,0); the mesh itself is the pivot
+	for s in [-1, 1]:
+		var A := node("ArmL" if s < 0 else "ArmR", Vector3(s * 0.78, 1.95, 0), root)
+		add(box(0.34, 1.05, 0.34), mat, Vector3(0, -0.45, 0), A)
+		extra["aL" if s < 0 else "aR"] = A
+	var cm := basic_lin(Color(col).srgb_to_linear() * 2.5)
+	var core := add(octa(0.22), cm, Vector3(0, 1.5, 0.42))
+	core.name = "Core"
+	extra.core = core
+	for ex in [-0.15, 0.15]:
+		add(box(0.12, 0.06, 0.04), cm, Vector3(ex, 2.42, 0.32))
+
+
+## wolf(p,fur,dark,eyeC) helper of mobMesh (procedural lobo / alfa); returns the tail.
+func _wolf(p: Node3D, fur: Material, dark: Material, eye_c: Color) -> MeshInstance3D:
+	var eye := basic_lin(eye_c)
+	cap(0.26, 0.62, fur, Vector3(0, 0.8, -0.05), PI / 2, p)
+	sph(0.33, fur, Vector3(0, 0.86, 0.36), Vector3(1, 1, 1.1), p)
+	sph(0.22, fur, Vector3(0, 1.02, 0.74), Vector3(1, 0.95, 1.15), p)
+	cap(0.09, 0.16, dark, Vector3(0, 0.95, 1.0), PI / 2, p)
+	for s in [-1, 1]:
+		add(cone(0.07, 0.2, 6), dark, Vector3(s * 0.11, 1.24, 0.7), p)
+		add(sphere(0.03, 6, 5), eye, Vector3(s * 0.09, 1.06, 0.93), p)
+	var tail := cap(0.07, 0.45, dark, Vector3(0, 0.9, -0.72), 2.2, p)
+	tail.name = "Tail"
+	for sx in [-0.17, 0.17]:
+		for sz in [-0.4, 0.38]:
+			leg(sx, 0.56, sz, 0.12, 0.56, dark, p)
+	return tail
+
+
+func _alfa() -> void:
+	var b := node("Body", Vector3.ZERO, root)
+	b.scale = Vector3.ONE * 2.6
+	extra.body = b
+	extra.tail = _wolf(b, M(0xdde6ee), M(0x6a7c90), Color(1, 2.6, 3.6))
+	var ice := std(hexc(0x9ef0ff), 0.1)
+	ice.emission_enabled = true
+	ice.emission = hexc(0x35b8e0)
+	ice.emission_energy_multiplier = 1.2
+	for i in 5:
+		add(cone(0.07, 0.34, 5), ice, Vector3(0, 1.1 - i * 0.03, 0.32 - i * 0.17), b, Vector3(-0.5, 0, 0))
+	glow_sprite(hexc(0x8ee8ff), 0.35, 2.2, Vector3(0, 1, 0.9), b)
+
+
+func _titan() -> void:
+	var b := node("Body", Vector3.ZERO, root)
+	b.scale = Vector3.ONE * 3.1
+	extra.body = b
+	var rock := M(0x463c38)
+	var lava := basic_lin(Color(3.2, 1.2, 0.3))
+	leg(-0.3, 0.82, 0, 0.38, 0.82, rock, b)
+	leg(0.3, 0.82, 0, 0.38, 0.82, rock, b)
+	add(box(1.15, 1.25, 0.78), rock, Vector3(0, 1.45, 0), b)
+	add(box(0.64, 0.55, 0.62), rock, Vector3(0, 2.38, 0), b)
+	for x in [-0.8, 0.8]:
+		var A := node("ArmL" if x < 0 else "ArmR", Vector3(x, 1.95, 0), b)
+		add(box(0.36, 1.1, 0.36), rock, Vector3(0, -0.5, 0), A)
+		add(box(0.48, 0.42, 0.48), rock, Vector3(0, -1.08, 0), A)
+		extra["aL" if x < 0 else "aR"] = A
+	var core := add(octa(0.28), lava, Vector3(0, 1.5, 0.42), b)
+	core.name = "Core"
+	extra.core = core
+	for ex in [-0.15, 0.15]:
+		add(box(0.12, 0.06, 0.04), lava, Vector3(ex, 2.42, 0.32), b)
+	for xy in [[-0.3, 1.2], [0.32, 1.7], [0.1, 1.05], [-0.2, 1.85]]:
+		add(box(0.04, 0.35, 0.02), lava, Vector3(xy[0], xy[1], 0.4), b)
+	for s in [-1, 1]:
+		add(cone(0.14, 0.45, 5), rock, Vector3(s * 0.62, 2.3, 0), b, Vector3(0, 0, -s * 0.4))
+	glow_sprite(hexc(0xff6a2b), 0.5, 2.4, Vector3(0, 1.5, 0.55), b)
+
+
+func _jabali() -> void:
+	var hide := M(0x5a3a26)
+	var dark := M(0x3a2618)
+	var snout := M(0x8a5a48)
+	var tusk := M(0xeae2cf)
+	var eye := basic_hex(0x110a06)
+	sph(0.42, hide, Vector3(0, 0.68, 0), Vector3(0.9, 0.85, 1.4))
+	add(box(0.1, 0.14, 0.85), dark, Vector3(0, 1.04, 0))
+	sph(0.27, hide, Vector3(0, 0.66, 0.66), Vector3(1, 0.95, 1.1))
+	cap(0.12, 0.08, snout, Vector3(0, 0.58, 0.95))
+	for s in [-1, 1]:
+		add(cone(0.035, 0.18, 5), tusk, Vector3(s * 0.12, 0.56, 1.04), null, Vector3(-1.1, 0, 0))
+		add(sphere(0.03, 6, 5), eye, Vector3(s * 0.13, 0.74, 0.86))
+	for sx in [-0.22, 0.22]:
+		for sz in [-0.35, 0.35]:
+			leg(sx, 0.38, sz, 0.15, 0.38, dark)
+
+
+func _ciervo() -> void:
+	var fur := M(0x9a6a3e)
+	var pale := M(0xe8d8c0)
+	var dark := M(0x3a2818)
+	var eye := basic_hex(0x080604)
+	var ant := M(0xd8c8a0)
+	cap(0.26, 0.75, fur, Vector3(0, 1.15, 0))
+	sph(0.2, pale, Vector3(0, 1.1, -0.55))
+	var nk := cap(0.12, 0.4, fur, Vector3(0, 1.45, 0.48), -0.5)
+	nk.rotation.x = 0.6
+	var hd := sph(0.17, fur, Vector3(0, 1.75, 0.62), Vector3(0.9, 0.9, 1.4))
+	hd.name = "Head"
+	sph(0.07, dark, Vector3(0, 1.72, 0.84))
+	for s in [-1, 1]:
+		add(sphere(0.03, 6, 5), eye, Vector3(s * 0.1, 1.8, 0.72))
+		add(cone(0.05, 0.18, 5), fur, Vector3(s * 0.12, 1.9, 0.56), null, Vector3(0, 0, -s * 0.9))
+		add(cyl(0.02, 0.03, 0.55, 5), ant, Vector3(s * 0.15, 2.1, 0.55), null, Vector3(0, 0, -s * 0.45))
+		for k in [0, 1]:
+			add(cyl(0.015, 0.02, 0.22, 4), ant, Vector3(s * (0.22 + k * 0.06), 2.15 + k * 0.14, 0.55 + (0.05 if k else -0.05)),
+				null, Vector3(0.6 if k else -0.6, 0, -s * 0.2))
+	for sx in [-0.16, 0.16]:
+		for sz in [-0.4, 0.4]:
+			leg(sx, 0.95, sz, 0.1, 0.95, dark)
+
+
+func _oso() -> void:
+	var fur := M(0x5a3a24)
+	var dark := M(0x2e1e12)
+	var snout := M(0x8a6a4a)
+	var eye := basic_hex(0x050302)
+	sph(0.62, fur, Vector3(0, 1.15, -0.1), Vector3(1, 0.9, 1.45))
+	sph(0.5, fur, Vector3(0, 1.25, 0.55), Vector3(1.05, 1, 1))
+	var hd := sph(0.34, fur, Vector3(0, 1.38, 1.05))
+	hd.name = "Head"
+	cap(0.14, 0.1, snout, Vector3(0, 1.28, 1.36))
+	sph(0.06, dark, Vector3(0, 1.32, 1.48))
+	for s in [-1, 1]:
+		sph(0.1, fur, Vector3(s * 0.22, 1.68, 1.0))
+		add(sphere(0.035, 6, 5), eye, Vector3(s * 0.13, 1.45, 1.3))
+	for sx in [-0.32, 0.32]:
+		for sz in [-0.55, 0.6]:
+			leg(sx, 0.72, sz, 0.26, 0.72, dark)
+
+
+func _arana() -> void:
+	var ch := M(0x2a1830)
+	var ab := M(0x4a1e5a)
+	var mk := basic_lin(Color(2.4, 0.4, 0.4))
+	sph(0.5, ab, Vector3(0, 0.75, -0.55), Vector3(1, 0.85, 1.2))
+	sph(0.3, ch, Vector3(0, 0.6, 0.2), Vector3(1, 0.8, 1.1))
+	add(sphere(0.12, 8, 6), mk, Vector3(0, 1.1, -0.6), null, Vector3.ZERO, Vector3(1, 0.4, 1.4))
+	for s in [-1, 1]:
+		for k in [0, 1]:
+			add(sphere(0.04, 6, 5), mk, Vector3(s * (0.07 + k * 0.07), 0.72, 0.48 - k * 0.03))
+	for i in 8:
+		var s := -1 if i < 4 else 1
+		var k := i % 4
+		var L := node("Leg%d" % legs.size(), Vector3(s * 0.25, 0.65, 0.32 - k * 0.2), root, Vector3(0, s * (-0.5 + k * 0.35), 0))
+		add(cyl(0.035, 0.045, 0.75, 5), ch, Vector3(s * 0.3, 0.2, 0), L, Vector3(0, 0, s * -1.0))
+		add(cyl(0.025, 0.035, 0.9, 5), ch, Vector3(s * 0.78, -0.2, 0), L, Vector3(0, 0, s * 0.45))
+		legs.append(L)
+
+
+func _escorpion() -> void:
+	var sh := M(0xb07828)
+	var dk := M(0x6a4418)
+	var st := std(hexc(0x2a1a0a), 0.85)
+	st.roughness = 1.0 # MeshStandardMaterial default roughness
+	st.emission_enabled = true
+	st.emission = hexc(0x6a2000)
+	st.emission_energy_multiplier = 1.0
+	mats.append(st)
+	sph(0.45, sh, Vector3(0, 0.5, 0), Vector3(1, 0.5, 1.4))
+	sph(0.25, sh, Vector3(0, 0.5, 0.6), Vector3(1.1, 0.55, 0.9))
+	var tail := node("Tail", Vector3(0, 0.55, -0.55), root)
+	var p: Node3D = tail
+	for i in 5:
+		var sg := node("TailSeg%d" % i, Vector3(0, 0.26 if i else 0.0, -0.02 if i else 0.0), p, Vector3(-0.55 if i else -0.9, 0, 0))
+		sph(0.14 - i * 0.012, dk if i % 2 else sh, Vector3(0, 0.13, 0), Vector3(1, 1.1, 1), sg)
+		p = sg
+	add(cone(0.07, 0.3, 6), st, Vector3(0, 0.32, 0.1), p, Vector3(1.2, 0, 0))
+	extra.tail = tail
+	for s in [-1, 1]:
+		var A := node("PincerL" if s < 0 else "PincerR", Vector3(s * 0.28, 0.5, 0.75), root, Vector3(0, s * 0.35, 0))
+		cap(0.07, 0.35, sh, Vector3(0, 0, 0.2), PI / 2, A)
+		var cl := node("Claw", Vector3(0, 0, 0.5), A)
+		sph(0.15, sh, Vector3(0, 0, 0.1), Vector3(0.9, 0.6, 1.3), cl)
+		add(cone(0.05, 0.3, 5), dk, Vector3(s * 0.08, 0, 0.33), cl, Vector3(PI / 2, 0, 0))
+		extra["pL" if s < 0 else "pR"] = A
+	for i in 6:
+		var s := -1 if i < 3 else 1
+		var k := i % 3
+		var L := node("Leg%d" % legs.size(), Vector3(s * 0.3, 0.45, 0.25 - k * 0.28), root)
+		add(cyl(0.025, 0.035, 0.7, 5), dk, Vector3(s * 0.25, -0.15, 0), L, Vector3(0, 0, s * -0.9))
+		legs.append(L)
+
+
+## Goblins by role (gue, exp, arq, cha, esc, rey); vet = gue lvl>=15 or rey, ase = exp lvl>=15.
+func _goblin(role: String, L: int) -> void:
+	var vet := (role == "gue" and L >= 15) or role == "rey"
+	var ase := role == "exp" and L >= 15
+	var skin := M(0x5a6a2e if role == "rey" else (0x6a7048 if role == "cha" else 0x6b7a3c))
+	var dsk := M(0x4a5628)
+	var lea := M(0x3a2a1e)
+	var rag := M(0x3a2a4a if role == "cha" else (0x1e1a22 if ase else 0x5a2a22))
+	var met := M(0x5c5c64)
+	var bone := M(0xd8ccb0)
+	var wood := M(0x5a3e26)
+	var eye := basic_lin(Color(1.2, 2.6, 0.6) if role == "cha" else Color(2.6, 2, 0.4))
+	for s in [-1, 1]:
+		var Lg := leg(s * 0.13, 0.62, 0, 0.1, 0.62, dsk)
+		add(box(0.15, 0.18, 0.24), lea, Vector3(0, -0.6, 0.04), Lg)
+	add(box(0.42, 0.2, 0.27), lea, Vector3(0, 0.66, 0))
+	add(box(0.24, 0.34, 0.03), rag, Vector3(0, 0.46, 0.15))
+	add(box(0.2, 0.3, 0.03), rag, Vector3(0, 0.48, -0.15))
+	sph(0.065, bone, Vector3(0, 0.68, 0.155), Vector3(1, 1, 0.8))
+	var T := node("Torso", Vector3(0, 0.74, 0), root, Vector3(0.25, 0, 0))
+	extra.torso = T
+	sph(0.25, skin, Vector3(0, 0.3, 0), Vector3(1.12, 1.3, 0.85), T)
+	add(box(0.07, 0.62, 0.34), lea, Vector3(0, 0.3, 0), T, Vector3(0, 0, 0.65))
+	add(box(0.5, 0.1, 0.36), lea, Vector3(0, 0.08, 0), T)
+	for s in [-1, 1]:
+		sph(0.13, met if (role == "esc" or vet) else lea, Vector3(s * 0.27, 0.52, 0), Vector3(1.1, 0.75, 1), T)
+		if vet or role == "esc":
+			for k in (3 if vet else 2):
+				add(cone(0.04, 0.22, 5), bone, Vector3(s * (0.3 + k * 0.04), 0.62, -0.06 + k * 0.06), T, Vector3(0, 0, -s * 0.5))
+	if role == "arq":
+		cap(0.08, 0.5, lea, Vector3(0.12, 0.4, -0.2), 0.2, T)
+		for k in 4:
+			add(cyl(0.01, 0.01, 0.5, 4), wood, Vector3(0.08 + k * 0.03, 0.78, -0.24), T, Vector3(0, 0, 0.15))
+	if role == "cha":
+		add(cone(0.42, 0.9, 8, true), rag, Vector3(0, 0.15, 0), T)
+		rag.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for k in 4:
+			sph(0.04, bone, Vector3(-0.18 + k * 0.12, 0.5, 0.2), Vector3.ONE, T)
+	var Hd := node("Head", Vector3(0, 0.68, 0.06), T)
+	extra.head = Hd
+	sph(0.2, skin, Vector3.ZERO, Vector3(1, 0.95, 1.05), Hd)
+	sph(0.13, skin, Vector3(0, -0.09, 0.08), Vector3(1.1, 0.7, 1), Hd)
+	add(cone(0.045, 0.16, 6), dsk, Vector3(0, -0.01, 0.22), Hd, Vector3(PI / 2, 0, 0))
+	for s in [-1, 1]:
+		add(cone(0.075, 0.46, 5), skin, Vector3(s * 0.27, 0.05, -0.02), Hd, Vector3(-0.25, 0, -s * (PI / 2 - 0.4)))
+		add(sphere(0.036, 6, 5), eye, Vector3(s * 0.075, 0.03, 0.17), Hd)
+		add(box(0.1, 0.025, 0.04), dsk, Vector3(s * 0.08, 0.08, 0.17), Hd, Vector3(0, 0, s * 0.35))
+		add(cone(0.018, 0.07, 4), bone, Vector3(s * 0.05, -0.11, 0.17), Hd)
+	if role == "gue" or role == "rey":
+		for k in 5:
+			add(cone(0.045, 0.2, 4), lea, Vector3(0, 0.17 + sin(k) * 0.01, 0.1 - k * 0.07), Hd, Vector3(-0.4, 0, 0))
+	if role == "cha":
+		add(cone(0.27, 0.42, 8), rag, Vector3(0, 0.16, -0.04), Hd, Vector3(-0.25, 0, 0))
+		sph(0.09, bone, Vector3(0, 0.12, 0.16), Vector3(1, 0.9, 0.8), Hd)
+		for s in [-1, 1]:
+			add(cone(0.04, 0.3, 5), bone, Vector3(s * 0.16, 0.3, 0), Hd, Vector3(0, 0, -s * 0.5))
+	if role == "esc" or (vet and role != "rey"):
+		sph(0.21, met, Vector3(0, 0.07, -0.01), Vector3(1.02, 0.75, 1.08), Hd)
+	if ase:
+		add(box(0.3, 0.08, 0.05), rag, Vector3(0, -0.06, 0.17), Hd)
+	if role == "rey":
+		var gold := M(0xe0b030)
+		gold.metallic = 0.8
+		gold.roughness = 0.3
+		add(cyl(0.2, 0.21, 0.1, 10, true), gold, Vector3(0, 0.17, 0), Hd)
+		gold.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for k in 6:
+			var a := k / 6.0 * 6.283
+			add(cone(0.04, 0.16, 4), gold, Vector3(sin(a) * 0.19, 0.28, cos(a) * 0.19), Hd)
+		var cm := M(0x6a1010)
+		cm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		add(plane(0.8, 1.1, 1, 3), cm, Vector3(0, -0.05, -0.26), T, Vector3(0.15, 0, 0))
+	var hands := []
+	for s in [-1, 1]:
+		var A := node("ArmL" if s < 0 else "ArmR", Vector3(s * 0.32, 0.5, 0), T)
+		add(capsule(0.065, 0.34, 3, 6), skin, Vector3(0, -0.24, 0), A)
+		add(cyl(0.08, 0.075, 0.14, 6), lea, Vector3(0, -0.36, 0), A)
+		sph(0.07, skin, Vector3(0, -0.5, 0.01), Vector3.ONE, A)
+		hands.append(node("HandL" if s < 0 else "HandR", Vector3(0, -0.5, 0.02), A))
+		extra["aL" if s < 0 else "aR"] = A
+	var hL: Node3D = hands[0]
+	var hR: Node3D = hands[1]
+	var W := node("Weapon", Vector3.ZERO, hR, Vector3(PI / 2, 0, 0))
+	if role == "gue":
+		if vet:
+			_gob_blade(W, lea, met, 0.62, 0.11)
+		else:
+			_gob_blade(W, lea, met, 0.5, 0.07)
+	elif role == "exp":
+		_gob_blade(W, lea, met, 0.3, 0.05)
+		var W2 := node("Weapon2", Vector3.ZERO, hL, Vector3(PI / 2, 0, 0))
+		add(box(0.04, 0.3, 0.016), met, Vector3(0, 0.22, 0), W2)
+		add(box(0.05, 0.12, 0.05), lea, Vector3.ZERO, W2)
+	elif role == "esc":
+		add(cyl(0.03, 0.03, 0.5, 5), wood, Vector3(0, 0.18, 0), W)
+		add(box(0.22, 0.18, 0.03), met, Vector3(0.07, 0.4, 0), W)
+		var shn := node("Shield", Vector3(0, 0.02, 0.12), hL)
+		add(cyl(0.32, 0.32, 0.05, 14), wood, Vector3.ZERO, shn, Vector3(PI / 2, 0, 0))
+		add(torus(0.32, 0.025, 5, 16), met, Vector3(0, 0, 0.02), shn)
+		add(sphere(0.07, 8, 6), met, Vector3(0, 0, 0.05), shn)
+		sph(0.06, bone, Vector3(0, 0.15, 0.05), Vector3(1, 1, 0.6), shn)
+	elif role == "arq":
+		var bw := node("Bow", Vector3(0, 0, 0.04), hL, Vector3(0, PI / 2, 0))
+		var arc := add(torus(0.48, 0.02, 4, 18, PI * 1.15), wood, Vector3(-0.2, 0, 0), bw, Vector3(0, 0, PI / 2 - PI * 1.15 / 2))
+		arc.name = "BowArc"
+		add(cyl(0.004, 0.004, 0.9, 3), M(0xd8d0c0), Vector3(0.18, 0, 0), bw)
+		extra.bow = bw
+	elif role == "cha":
+		add(cyl(0.03, 0.035, 1.5, 6), wood, Vector3(0, 0.35, 0), W)
+		sph(0.1, bone, Vector3(0, 1.12, 0.02), Vector3(1, 0.9, 1.1), W)
+		for s in [-1, 1]:
+			add(cone(0.03, 0.24, 5), bone, Vector3(s * 0.1, 1.18, 0), W, Vector3(0, 0, -s * 0.6))
+		glow_sprite(hexc(0x9aff4a), 0.8, 0.5, Vector3(0, 1.3, 0), W)
+	elif role == "rey":
+		add(cyl(0.04, 0.04, 0.6, 6), wood, Vector3(0, 0.1, 0), W)
+		add(box(0.32, 0.75, 0.04), met, Vector3(0.08, 0.75, 0), W)
+		add(box(0.06, 0.75, 0.05), M(0x8a2a1a), Vector3(0.22, 0.75, 0), W)
+	if ase:
+		extra.ghost = true
+		for m in mats:
+			(m as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+
+## blade(len,w,m=met) of the goblin builder
+func _gob_blade(W: Node3D, lea: Material, met: Material, ln: float, w: float) -> void:
+	add(box(0.05, 0.16, 0.05), lea, Vector3.ZERO, W)
+	add(box(0.16, 0.035, 0.05), met, Vector3(0, 0.09, 0), W)
+	add(box(w, ln, 0.018), met, Vector3(0, 0.1 + ln / 2, 0), W)
+	add(cone(w * 0.7, 0.12, 4), met, Vector3(0, 0.1 + ln + 0.05, 0), W, Vector3.ZERO, Vector3(1, 1, 0.3))
+
+
+func _wyvern() -> void:
+	var b := node("Body", Vector3.ZERO, root)
+	b.scale = Vector3.ONE * 2.2
+	extra.body = b
+	var sc := M(0x3a5a7a)
+	var bel := M(0x9ab8c8)
+	var mem := std(hexc(0x4a7aa0), 0.6)
+	mem.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mem.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mem.albedo_color.a = 0.92
+	var eye := basic_lin(Color(3, 2.6, 0.6))
+	var zap := basic_lin(Color(2.2, 2, 0.6))
+	mats.append(mem)
+	sph(0.5, sc, Vector3(0, 1.1, 0), Vector3(0.85, 0.8, 1.5), b)
+	sph(0.36, bel, Vector3(0, 0.95, 0.15), Vector3(0.9, 0.7, 1.3), b)
+	cap(0.17, 0.6, sc, Vector3(0, 1.5, 0.85), -0.7, b)
+	sph(0.26, sc, Vector3(0, 1.85, 1.25), Vector3(0.85, 0.75, 1.4), b)
+	cap(0.12, 0.25, sc, Vector3(0, 1.78, 1.55), PI / 2, b)
+	for s in [-1, 1]:
+		add(sphere(0.05, 6, 5), eye, Vector3(s * 0.15, 1.92, 1.42), b)
+		add(cone(0.05, 0.4, 6), bel, Vector3(s * 0.13, 2.05, 1.0), b, Vector3(-1.1, 0, 0))
+	for i in 5:
+		add(cone(0.08, 0.25, 4), zap, Vector3(0, 1.45 - i * 0.06, 0.55 - i * 0.35), b, Vector3(-0.3, 0, 0))
+	var tl := cap(0.15, 1.4, sc, Vector3(0, 1.0, -1.35), 1.75, b)
+	tl.name = "Tail"
+	add(cone(0.2, 0.4, 4), zap, Vector3(0, 0.85, -2.15), b, Vector3(-1.6, 0, 0))
+	for s in [-1, 1]:
+		var W := node("WingL" if s < 0 else "WingR", Vector3(s * 0.35, 1.35, 0.25), b)
+		var pts := PackedVector2Array([Vector2(0, 0), Vector2(s * 2.6, 0.5), Vector2(s * 3.2, -0.2), Vector2(s * 2.2, -0.9),
+			Vector2(s * 1.4, -0.6), Vector2(s * 0.8, -1.1), Vector2(0, -0.7)])
+		var area := 0.0
+		for i in pts.size():
+			area += pts[i].x * pts[(i + 1) % pts.size()].y - pts[(i + 1) % pts.size()].x * pts[i].y
+		if area < 0:
+			pts.reverse()
+		# mg.rotateX(-PI/2)
+		add(shape_mesh("wing%d" % s, pts, Basis(Vector3.RIGHT, -PI / 2)), mem, Vector3.ZERO, W)
+		add(capsule(0.05, 2.4, 4, 10), sc, Vector3(s * 1.4, 0.02, -0.2), W, Vector3(0, s * 0.18, PI / 2))
+		extra["wL" if s < 0 else "wR"] = W
+	for s in [-1, 1]:
+		leg(s * 0.28, 0.75, -0.1, 0.14, 0.7, sc, b)
+	glow_sprite(hexc(0x9ad8ff), 0.35, 3, Vector3(0, 1.2, 0), b)
+
+
+## Final `else` of mobMesh: the espectro (also any unknown kind).
+func _espectro() -> void:
+	var cl := std(hexc(0x221433), 0.6)
+	cl.emission_enabled = true
+	cl.emission = hexc(0x2a0a48)
+	cl.emission_energy_multiplier = 0.8
+	cl.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cl.albedo_color.a = 0.88
+	cl.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var robe := add(cone(0.6, 1.7, 9, true), cl, Vector3(0, 0.85, 0))
+	robe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add(sphere(0.32, 10, 8), cl, Vector3(0, 1.82, 0))
+	var eye := basic_lin(Color(2.2, 1.2, 3.4))
+	for s in [-1, 1]:
+		add(sphere(0.05, 6, 5), eye, Vector3(s * 0.1, 1.84, 0.27))
+	for s in [-1, 1]:
+		var a := add(cone(0.12, 0.8, 6, true), cl, Vector3(s * 0.48, 1.25, 0.1), null, Vector3(0, 0, s * 0.7))
+		a.name = "Leg%d" % legs.size()
+		legs.append(a)
+	glow_sprite(hexc(0xa070ff), 0.55, 3, Vector3(0, 1.3, 0), root)
+	extra.cl = cl

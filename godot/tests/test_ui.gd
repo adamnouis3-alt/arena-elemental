@@ -1,0 +1,306 @@
+## 2D interface (ui_root.gd + hud.gd + ui_inv.gd): texts and click/key routing, headless.
+## Layout, colours, icons and fonts are NOT verifiable here (dummy renderer): only node state and strings.
+extends RefCounted
+
+const World := preload("res://scripts/sim/world.gd")
+const UiRoot := preload("res://scripts/game/ui_root.gd")
+const Hud := preload("res://scripts/game/hud.gd")
+const Kit := preload("res://scripts/game/ui_kit.gd")
+const Interact := preload("res://scripts/sim/interact.gd")
+const Building := preload("res://scripts/sim/building.gd")
+const Mobs := preload("res://scripts/sim/mobs.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+
+const DT := 0.016
+
+
+func key(k: int, echo := false) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.pressed = true
+	e.echo = echo
+	return e
+
+
+func btn(ui, nm: String) -> Button:
+	return ui.find_child(nm, true, false) as Button
+
+
+func run(h) -> void:
+	var w = World.new()
+	w.spawning = false
+	var P = w.P
+	var ui = UiRoot.new()
+	h.tree.root.add_child(ui)
+	ui.setup(null, false)
+	ui.w = w
+	ui.refresh(w, "", DT)
+	var hud = ui.hud
+
+	# ---- bars / level / name
+	P.hp = 50.0
+	P.food = 30.0
+	ui.refresh(w, "", DT)
+	h.near(hud.bars.hp.value, 0.5, 1e-9, "vida bar = hp/MHP")
+	h.near(hud.bars.fd.value, 0.3, 1e-9, "comida bar = food/100")
+	h.eq(hud.lvl_label.text, "Nv 1", "#plv 'Nv 1'")
+	h.eq(hud.pname.text, "Explorador", "#pname default 'Explorador'")
+	h.eq(hud.bars.keys(), ["hp", "mp", "st", "fd", "wt", "xp"], "six bars in reference order")
+
+	# ---- clock
+	w.day_t = 0.5
+	h.eq(Hud.clock_text(w), "12:00 ☀", "clock noon")
+	w.day_t = 0.0
+	h.eq(Hud.clock_text(w), "00:00 ☾", "clock midnight is night")
+	w.day_t = 0.3
+	h.eq(Hud.clock_text(w), "07:11 ☀", "clock dayT .3 → 07:11 (JS float floor)")
+	ui.refresh(w, "", DT)
+	h.eq(hud.clock.text, "07:11 ☀", "#clock label")
+	h.eq(hud.clock_place.text, "Santuario de los Elementos", "#clock small = placeName at spawn")
+
+	# ---- placeName
+	w.village = {"x": 300.0, "z": 300.0}
+	P.pos = Vector3(305, 0, 300)
+	h.eq(Hud.place_name(w), "Aldea de Ilia", "placeName village < 20 m")
+	w.camps = [{"i": 0, "x": 330.0, "z": 300.0, "R": 14.0, "n": "Campamento goblin", "lvl": 8, "alarm": 0.0}]
+	P.pos = Vector3(325, 0, 300)
+	h.eq(Hud.place_name(w), "Campamento goblin · nivel 8", "placeName camp '<n> · nivel <lvl>'")
+	w.fires = [{"x": 330.0, "y": 0.0, "z": 305.0}]
+	h.eq(Hud.place_name(w), "Campamento", "placeName fire < 12 m wins over camp")
+	w.fires = []
+	var msgs0: int = w.msgs.size()
+	ui.refresh(w, "", DT)
+	h.eq(w.last_msg(), "Campamento goblin · nivel 8", "place change → msg(placeName)")
+	h.ok(w.msgs.size() > msgs0, "place change message added")
+
+	# ---- alarm bar
+	h.eq(Hud.alarm_info(w), null, "no alarm bar at alarm 0")
+	w.camps[0].alarm = 50.0
+	ui.refresh(w, "", DT)
+	h.eq(Hud.alarm_info(w).text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "alarm ≥40 text")
+	h.ok(hud.alarm_box.visible, "#alarm shown")
+	h.eq(hud.alarm_name.text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "#alarmn label")
+	h.near(hud.alarm_bar.value, 0.5, 1e-9, "alarm bar width = alarm %")
+	w.camps[0].alarm = 100.0
+	h.eq(Hud.alarm_info(w).text, "⚠ Alarma · Campamento goblin (Nv 8) · ¡el rey ha salido!", "alarm 100 text")
+	h.eq(Hud.alarm_info(w).hot, true, "alarm ≥60 → .hot")
+	w.camps[0].alarm = 20.0
+	h.eq(Hud.alarm_info(w).text, "⚠ Alarma · Campamento goblin (Nv 8)", "alarm <40 no suffix")
+	P.pos = Vector3(330 + 85, 0, 300)
+	h.eq(Hud.alarm_info(w), null, "camp ≥80 m away → no alarm bar")
+	ui.refresh(w, "", DT)
+	h.ok(not hud.alarm_box.visible, "#alarm hidden")
+
+	# ---- boss bar
+	w.camps = []
+	w.village = null
+	P.pos = Vector3(0, 2.35, 8)
+	var alfa = Mobs.mk_mob(w, "alfa", 0.0, 30.0)
+	ui.refresh(w, "", DT)
+	h.eq(Hud.boss_info(w).text, "Lobo Alfa", "boss within 34 m shows MOB name")
+	h.ok(hud.boss_box.visible, "#boss shown")
+	alfa.hp = alfa.max / 2.0
+	ui.refresh(w, "", DT)
+	h.near(hud.boss_bar.value, 0.5, 1e-9, "boss bar = hp/max")
+	alfa.pos = Vector3(0, 0, 8 + 45)
+	alfa.hp = alfa.max
+	h.eq(Hud.boss_info(w), null, "boss 45 m away at full hp → hidden")
+	alfa.hp = alfa.max - 1
+	h.eq(Hud.boss_info(w).text, "Lobo Alfa", "boss < 50 m and hurt → shown")
+	w.ents.clear()
+	var rey = Mobs.mk_mob(w, "gob_rey", 0.0, 20.0, null, {"lvl": 30, "rar": 6})
+	h.eq(Hud.boss_info(w), null, "calm king at full hp → hidden")
+	rey.angry = 5.0
+	h.eq(Hud.boss_info(w).text, "Rey goblin · Nv 30 · " + String(Ref.t("RARS")[6].n), "angry king: '<name> · Nv L · <rareza>'")
+	w.ents.clear()
+
+	# ---- hurt vignette, prompt, message, resources, quest tracker
+	P.hp = 100.0
+	P.hurt_t = 0.5
+	h.near(Hud.hurt_alpha(P, 0.0), 0.8, 1e-9, "hurt opacity = hurtT*1.6")
+	P.hurt_t = 0.0
+	P.hp = 10.0
+	h.near(Hud.hurt_alpha(P, 0.0), 0.3, 1e-9, "low hp pulse base .3")
+	P.hp = 100.0
+	ui.refresh(w, "[E] Talar árbol", DT)
+	h.ok(hud.prompt_panel.visible, "#prompt shown")
+	h.eq(hud.prompt_label.text, "[E] Talar árbol", "#prompt text")
+	ui.refresh(w, "", DT)
+	h.ok(not hud.prompt_panel.visible, "#prompt hidden when empty")
+	w.msg("Hola")
+	ui.refresh(w, "", DT)
+	h.eq(hud.msg_label.text, "Hola", "#msg text")
+	h.near(hud.msg_label.modulate.a, 1.0, 1e-9, "#msg opacity 1")
+	ui.refresh(w, "", 2.5)
+	ui.refresh(w, "", 0.7)
+	h.near(hud.msg_label.modulate.a, 0.0, 1e-9, "#msg faded after 2.4 s + .6 s")
+	P.inv.madera = 3
+	P.inv.piedra = 2
+	h.eq(Hud.res_text(P), "Madera 3  Piedra 2", "renderRes: owned items with counts in ITEMS order")
+	h.eq(Hud.qt_text(w), "Primeros pasos\nRecoge 10 de madera talando árboles.\n0/10", "#qt text")
+
+	# ---- hotbar / spell line
+	P.hand = "arma"
+	ui.refresh(w, "", DT)
+	h.eq(hud.spell_label.text, "⚔ Katana", "#spell weapon title")
+	h.eq(hud.spell_small.text, "· Tajo horizontal veloz · potente: corte con embestida · X: báculo (magia)", "#spell weapon sub")
+	h.near(hud.hot_box.modulate.a, 0.4, 1e-6, "#hot opacity .4 without staff in hand")
+	P.hand = "baculo"
+	P.el = 1
+	ui.refresh(w, "", DT)
+	h.eq(hud.spell_label.text, "Dragón de fuego", "#spell staff: EL[e].s")
+	h.eq(hud.spell_small.text, "· clic: 18 maná · potente: 42 maná · X: arma", "#spell staff sub")
+	h.eq(hud._sel_slot(), 1, "slot 2 (fuego) marked on")
+	P.hand = "arma"
+
+	# ---- build bar
+	Building.toggle_build(w)
+	ui.refresh(w, "", DT)
+	h.ok(hud.build_panel.visible, "#build shown in build mode")
+	var bt: String = hud.build_text(w)
+	h.ok(bt.contains("1 Hoguera (5 madera, 3 piedra)"), "renderBuild row 1")
+	h.ok(bt.contains(Building.HINT_KEYS), "renderBuild key hints")
+	Building.toggle_build(w)
+	ui.refresh(w, "", DT)
+	h.ok(not hud.build_panel.visible, "#build hidden after B")
+
+	# ---- inventory: open with I, equip, unequip, craft, close with Esc
+	h.eq(ui.handle_input(key(KEY_I)), true, "I consumed")
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "inv", "meta ui = inv")
+	h.eq(w.ui_open, true, "w.ui_open while inventory open")
+	h.ok(ui.inv.visible, "#inv visible")
+	h.eq(ui.mouse_free, true, "mouse released while a panel is open")
+	h.ok(ui.blocks_game(), "game input blocked while panel open")
+	h.ok(btn(ui, "tab_bag").text.begins_with("Mochila"), "Mochila tab")
+	h.eq(btn(ui, "tab_build").text, "Construcción", "Construcción tab without count")
+	P.inv.espada = 1
+	ui.refresh(w, "", DT)
+	var cell := btn(ui, "cell_espada")
+	h.ok(cell != null, "bag cell for espada")
+	cell.pressed.emit()
+	h.eq(ui.inv.sel, "espada", "click selects the item")
+	h.ok(ui.inv.detail_text.contains("Espada larga"), "detail title")
+	h.ok(ui.inv.detail_text.contains("Daño 27") and ui.inv.detail_text.contains("Alcance 2.9 m") and ui.inv.detail_text.contains("1.8 golpes/s") and ui.inv.detail_text.contains("Estamina 8"), "weapon chips (WPN espada)")
+	h.ok(ui.inv.detail_text.contains("Ahora llevas: Katana"), "'Ahora llevas' line")
+	var use := btn(ui, "use_espada")
+	h.ok(use != null and use.text == "Equipar", "Equipar button")
+	use.pressed.emit()
+	h.eq(P.eq.arma, "espada", "Equipar → P.eq.arma")
+	h.eq(int(P.inv.espada), 0, "espada left the bag")
+	h.eq(int(P.inv.katana), 1, "old katana back to the bag")
+	h.eq(w.last_msg(), "Equipado: Espada larga", "equip message")
+	var dlab := ui.find_child("v_Daño", true, false) as Label
+	h.eq(dlab.text, "27", "stats row Daño follows the weapon")
+	btn(ui, "uneq_arma").pressed.emit()
+	h.eq(P.eq.arma, null, "Quitar → slot empty")
+	h.eq(int(P.inv.espada), 1, "unequipped item back in the bag")
+	h.eq((ui.find_child("eqs_arma", true, false).find_child("name", true, false) as Label).text, "Puños", "empty weapon slot shows Puños")
+	btn(ui, "fil_mat").pressed.emit()
+	h.eq(ui.inv.fil, "mat", "filter Materiales")
+	h.ok(btn(ui, "cell_madera") != null and btn(ui, "cell_espada") == null, "filter keeps only materials")
+	btn(ui, "tab_craft").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "craft", "tab Fabricar")
+	h.eq(btn(ui, "craft_0").disabled, true, "poción recipe disabled without materials")
+	P.inv.bayas = 3
+	P.inv.cristal = 1
+	ui.refresh(w, "", DT)
+	h.eq(btn(ui, "tab_craft").text, "Fabricar  2", "Fabricar tab count: poción + elixir craftable (okR)")
+	h.eq(btn(ui, "craft_0").disabled, false, "poción recipe enabled")
+	btn(ui, "craft_0").pressed.emit()
+	h.eq(int(P.inv.pocion), 1, "Fabricar → +1 poción")
+	h.eq(int(P.inv.bayas), 0, "materials paid")
+	btn(ui, "tab_pets").pressed.emit()
+	h.eq(btn(ui, "tab_pets").text, "Mascotas  0/1", "Mascotas tab count")
+	btn(ui, "tab_bag").pressed.emit()
+	h.eq(ui.handle_input(key(KEY_W)), true, "other keys swallowed while inventory open")
+	h.eq(ui.handle_input(key(KEY_ESCAPE)), true, "Esc consumed")
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "", "Esc closes inventory")
+	h.eq(w.ui_open, false, "w.ui_open false after close")
+	h.ok(not ui.inv.visible, "#inv hidden")
+	h.eq(ui.mouse_free, false, "mouse recaptured after close")
+	ui.handle_input(key(KEY_TAB))
+	h.eq(Interact.ui(w), "inv", "Tab opens inventory")
+	ui.handle_input(key(KEY_TAB, true))
+	h.eq(Interact.ui(w), "inv", "repeat Tab does not close")
+	ui.handle_input(key(KEY_I))
+	h.eq(Interact.ui(w), "", "I closes inventory")
+
+	# ---- quest dialog
+	Interact.open_quest(w)
+	ui.refresh(w, "", DT)
+	h.ok(ui.quest.visible, "#quest visible after interact.open_quest")
+	var qt: String = ui.quest_text()
+	h.ok(qt.contains("«Bienvenida, aprendiz."), "greeting for the first quest")
+	h.ok(qt.contains("Primeros pasos") and qt.contains("Progreso: 0/10"), "quest title + progress")
+	h.ok(qt.contains("Recompensa: 60 XP · 2 poción de vida"), "reward line")
+	h.ok(qt.contains("Misión 1 de 13"), "footer")
+	h.ok(not ui.q_done.visible, "Entregar hidden while not done")
+	ui.handle_input(key(KEY_E))
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "", "E closes the quest window")
+	P.q.n = 10
+	P.q.done = true
+	Interact.open_quest(w)
+	ui.refresh(w, "", DT)
+	h.ok(ui.q_done.visible, "Entregar shown when done")
+	h.ok(ui.quest_text().contains("¡Lo has conseguido!"), "done greeting")
+	ui.q_done.pressed.emit()
+	ui.refresh(w, "", DT)
+	h.eq(int(P.q.i), 1, "turn in → next quest")
+	h.ok(ui.quest_text().contains("Un fuego para el campamento"), "window re-opened on the next quest")
+	btn(ui, "qclose").pressed.emit()
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "", "Cerrar closes")
+
+	# ---- admin console
+	h.eq(ui.handle_input(key(KEY_QUOTELEFT)), true, "º/` opens the console")
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "adm", "meta ui = adm")
+	h.ok(ui.adm.visible and w.ui_open, "#adm visible, ui_open")
+	h.ok(ui.adm_log_text().contains("Escribe /help para ver todos los comandos"), "first-open hint in the log")
+	h.eq(ui.handle_input(key(KEY_I)), false, "typing keys go to the input field")
+	h.eq(Interact.ui(w), "adm", "I does not close the console")
+	ui.adm_input.text_submitted.emit("/god")
+	h.eq(P.adm.god, true, "/god via the input field")
+	h.ok(ui.adm_log_text().contains("> /god") and ui.adm_log_text().contains("Invulnerabilidad activada"), "command echo + output in the log")
+	h.eq(ui.adm_input.text, "", "input cleared after Enter")
+	h.eq(btn(ui, "cmd_god").text, "Invulnerable: sí", "renderAdmB god button")
+	P.hp = 5.0
+	btn(ui, "cmd_heal").pressed.emit()
+	h.eq(P.hp, P.mhp(), "Curar button runs /heal")
+	ui.submit_cmd("level 5")
+	h.eq(int(P.lvl), 5, "/level 5")
+	h.eq(btn(ui, "cmd_dmg_2").text, "Daño ×1", "dmg button label")
+	ui.handle_input(key(KEY_F2))
+	ui.refresh(w, "", DT)
+	h.eq(Interact.ui(w), "", "F2 closes the console")
+	ui.handle_input(key(KEY_F2))
+	h.eq(Interact.ui(w), "adm", "F2 opens the console")
+	ui.handle_input(key(KEY_ESCAPE))
+	h.eq(Interact.ui(w), "", "Esc closes the console")
+
+	# ---- pause / start card
+	h.eq(ui.handle_input(key(KEY_ESCAPE)), true, "Esc with no panel → pause")
+	ui.refresh(w, "", DT)
+	h.eq(w.playing, false, "paused: playing=false")
+	h.ok(ui.start.visible, "#start shown")
+	h.eq(ui.play_btn.text, "Continuar", "play button says Continuar")
+	h.eq(ui.mouse_free, true, "mouse free on the start card")
+	h.eq(ui.handle_input(key(KEY_I)), true, "keys swallowed while paused")
+	h.eq(Interact.ui(w), "", "I does nothing while paused")
+	ui.play_btn.pressed.emit()
+	ui.refresh(w, "", DT)
+	h.eq(w.playing, true, "Continuar resumes")
+	h.ok(not ui.start.visible, "#start hidden")
+
+	# ---- icons rasterise (texture exists; how it looks is not checked)
+	h.ok(Kit.ico("katana") != null, "SVG icon rasterised (katana)")
+	h.ok(Kit.ico_s("sword", "#ffffff1c") != null, "SVG icon with #rrggbbaa colour")
+
+	ui.get_parent().remove_child(ui)
+	ui.free()
+	Kit.clear_cache()
+	h.finished = true

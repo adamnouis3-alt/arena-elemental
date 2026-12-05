@@ -1,0 +1,251 @@
+## Saves: port of the reference's "guardado" section (mundo.html ~2275-2300).
+## The reference keeps one JSON object in localStorage['mundo-save-v2']; here it is the file
+## user://mundo-save-v2.json with the same field set:
+##   pos [x,y,z] (2 decimals), yaw, inv, hp (≥30), mp, food, water, spawn, dayT (4 decimals), builds,
+##   lvl, xp, pets [{id,kind}], bonus {hp,pet,fly}, eq, q {i,n,done,c}, chest {i: epoch ms}, hand, kit:1, fus.
+## Not saved (as in the reference): felled trees / mined rocks / picked bushes (only sent to co-op
+## clients by worldState), camps, mobs, weather, loot.
+## Triggers in the reference: setInterval 5 s once the game has started (autosave_tick), pause(),
+## beforeunload. load() runs once at boot, before the game starts; spawnMyPets runs at startGame.
+## Builds are delegated to scripts/sim/building.gd when it exists (see _building_*); otherwise the
+## previously saved builds are carried over unchanged, like the reference's `old.builds`.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+const PATH := "user://mundo-save-v2.json"
+const AUTOSAVE_EVERY := 5.0 # setInterval(()=>{if(started)save()},5000)
+const BUILDING := "res://scripts/sim/building.gd"
+
+
+static func _fx(v: float, n: int) -> float:
+	# +v.toFixed(n)
+	var m := pow(10.0, n)
+	return JS.js_round(v * m) / m
+
+
+static func _num(v) -> bool:
+	# Number.isFinite(v): only real numbers
+	return (typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT) and is_finite(float(v))
+
+
+static func _i(v) -> int:
+	# v|0 (non-numbers → 0)
+	if typeof(v) == TYPE_INT:
+		return v
+	if typeof(v) == TYPE_FLOAT and is_finite(v):
+		return int(v)
+	if typeof(v) == TYPE_BOOL:
+		return 1 if v else 0
+	return 0
+
+
+static func _read(path: String):
+	if not FileAccess.file_exists(path):
+		return null
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return null
+	var s = JSON.parse_string(f.get_as_text())
+	return s
+
+
+## Date.now(); honours w meta "now_ms" (same override as interact.gd) so tests can fix the clock.
+static func now_ms(w = null) -> float:
+	if w != null and w.has_meta("now_ms"):
+		return float(w.get_meta("now_ms"))
+	return Time.get_unix_time_from_system() * 1000.0
+
+
+# ---- building.gd (owned by another helper; optional) ----
+static func _building():
+	if not ResourceLoader.exists(BUILDING):
+		return null
+	var s = load(BUILDING)
+	if s == null:
+		return null
+	return s
+
+
+static func _building_serialize(w):
+	var B = _building()
+	if B == null:
+		return null
+	for m in ["serialize", "save_data", "pieces_data"]:
+		if B.has_method(m):
+			return B.call(m, w)
+	return null
+
+
+static func _building_deserialize(w, builds: Array) -> bool:
+	var B = _building()
+	if B == null:
+		return false
+	if B.has_method("deserialize"):
+		B.deserialize(w, builds)
+		return true
+	if B.has_method("add_piece"):
+		for p in builds:
+			B.add_piece(w, p)
+		return true
+	return false
+
+
+## function save()
+static func save(w, path: String = PATH) -> bool:
+	var P = w.P
+	var old = _read(path)
+	if typeof(old) != TYPE_DICTIONARY:
+		old = {}
+	var fus := {}
+	for k in P.fus:
+		fus[k] = P.fus[k]
+	var s := {
+		"pos": [_fx(P.pos.x, 2), _fx(P.pos.y, 2), _fx(P.pos.z, 2)],
+		"yaw": _fx(P.yaw, 2),
+		"inv": P.inv,
+		"hp": maxf(30.0, JS.js_round(P.hp)),
+		"mp": JS.js_round(P.mp),
+		"food": JS.js_round(P.food),
+		"water": JS.js_round(P.water),
+		"spawn": old.get("spawn"),
+		"dayT": _fx(w.day_t, 4),
+		"builds": old.get("builds") if old.get("builds") != null else [],
+		"lvl": P.lvl, "xp": P.xp, "pets": P.pets, "bonus": P.bonus, "eq": P.eq, "q": P.q,
+		"chest": P.chest, "hand": P.hand, "kit": 1, "fus": fus,
+	}
+	# if(!worldFromHost&&net.role!=='client'){s.builds=...;s.spawn=P.spawn}
+	if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w):
+		var b = _building_serialize(w)
+		if b != null:
+			s.builds = b
+		s.spawn = P.spawn
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(s))
+	f.close()
+	return true
+
+
+## (function load(){...})() — returns true when a save was applied.
+## Ends like the reference's boot: P.pos.y=groundAt(P.pos.x,P.pos.z,P.pos.y+1) (always).
+static func load_game(w, path: String = PATH) -> bool:
+	var P = w.P
+	var s = _read(path)
+	var ok := typeof(s) == TYPE_DICTIONARY
+	if ok:
+		_apply(w, s)
+	P.pos.y = w.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
+	return ok
+
+
+static func _apply(w, s: Dictionary) -> void:
+	var P = w.P
+	var EQUIP: Dictionary = Ref.t("EQUIP")
+	var STF: Dictionary = Ref.t("STF")
+	var FEL: Dictionary = Ref.t("FEL")
+	var TAME: Dictionary = Ref.t("TAME")
+	var half := Terrain.HALF
+	if typeof(s.get("builds")) == TYPE_ARRAY:
+		_building_deserialize(w, s.builds)
+	var pos = s.get("pos")
+	if typeof(pos) == TYPE_ARRAY and pos.size() >= 3 and _num(pos[0]) and _num(pos[2]) \
+			and absf(pos[0]) < half - 10 and absf(pos[2]) < half - 10:
+		P.pos = Vector3(float(pos[0]), float(pos[1]) if _num(pos[1]) else 0.0, float(pos[2]))
+	var yaw: float = float(s.yaw) if _num(s.get("yaw")) else 0.0
+	P.yaw = yaw
+	P.face = yaw
+	P.vis_rot = yaw
+	if typeof(s.get("inv")) == TYPE_DICTIONARY:
+		for k in P.inv:
+			P.inv[k] = maxi(0, _i(s.inv.get(k)))
+	if _num(s.get("lvl")):
+		P.lvl = clampi(_i(s.lvl), 1, 200)
+	if _num(s.get("xp")):
+		P.xp = maxi(0, _i(s.xp))
+	if typeof(s.get("bonus")) == TYPE_DICTIONARY:
+		P.bonus = {"hp": maxi(0, _i(s.bonus.get("hp"))), "pet": maxi(0, _i(s.bonus.get("pet"))), "fly": maxi(0, _i(s.bonus.get("fly")))}
+	if typeof(s.get("eq")) == TYPE_DICTIONARY:
+		var e: Dictionary = s.eq.duplicate()
+		var ea = e.get("arma")
+		if typeof(ea) == TYPE_STRING and STF.has(ea):
+			if not e.get("baculo"):
+				e.baculo = ea
+			else:
+				P.inv[ea] = int(P.inv.get(ea, 0)) + 1
+			e.arma = null
+		for k in P.eq:
+			var v = e.get(k)
+			P.eq[k] = v if (typeof(v) == TYPE_STRING and v != "" and EQUIP.has(v) and EQUIP[v].s == k) else null
+		if not s.get("kit"):
+			if P.eq.arma == null:
+				P.eq.arma = "katana"
+			else:
+				P.inv.katana += 1
+			if P.eq.baculo == null:
+				P.eq.baculo = "aprendiz"
+			else:
+				P.inv.aprendiz += 1
+	if s.get("hand") == "baculo" or s.get("hand") == "arma":
+		P.hand = s.hand
+	if typeof(s.get("fus")) == TYPE_DICTIONARY:
+		for k in s.fus:
+			var q = s.fus[k]
+			if EQUIP.has(k) and typeof(q) == TYPE_DICTIONARY and FEL.has(str(q.get("e"))):
+				P.fus[k] = {"e": q.e, "r": clampi(_i(q.get("r")), 0, 5), "lv": clampi(_i(q.get("lv")), 1, 5)}
+	var sq = s.get("q")
+	if typeof(sq) == TYPE_DICTIONARY and _num(sq.get("i")):
+		var c = sq.get("c")
+		var cc = null
+		if typeof(c) == TYPE_DICTIONARY and c.get("rew") and c.get("type") == "kill":
+			cc = c.duplicate(true)
+			# JSON numbers come back as floats; the quest code expects ints
+			cc.n = _i(cc.get("n"))
+			cc.xp = _i(cc.get("xp"))
+			if typeof(cc.rew) == TYPE_DICTIONARY:
+				for k in cc.rew:
+					cc.rew[k] = _i(cc.rew[k])
+		P.q = {"i": clampi(_i(sq.i), 0, Ref.t("QUESTS").size()), "n": maxi(0, _i(sq.get("n"))), "done": bool(sq.get("done")), "c": cc}
+	if typeof(s.get("chest")) == TYPE_DICTIONARY:
+		var now := now_ms(w)
+		for k in s.chest:
+			var v = s.chest[k]
+			if _num(v) and float(v) > now:
+				# JS object keys are strings; chest indices are ints in the port
+				P.chest[int(k) if String(k).is_valid_int() else k] = float(v)
+	if typeof(s.get("pets")) == TYPE_ARRAY:
+		var a: Array = []
+		for p in s.pets:
+			if typeof(p) == TYPE_DICTIONARY and TAME.has(str(p.get("kind"))) and typeof(p.get("id")) == TYPE_STRING:
+				a.append({"id": p.id, "kind": p.kind})
+			if a.size() >= 4:
+				break
+		P.pets = a
+	for k in ["hp", "mp", "food", "water"]:
+		if _num(s.get(k)):
+			var hi: float = P.mhp() if k == "hp" else (P.mmp() if k == "mp" else 100.0)
+			P.set(k, clampf(float(s[k]), 30.0 if k == "hp" else 0.0, hi))
+	if typeof(s.get("spawn")) == TYPE_ARRAY:
+		var sp: Array = []
+		for v in s.spawn:
+			sp.append(float(v) if _num(v) else v)
+		P.spawn = sp
+	if _num(s.get("dayT")):
+		w.day_t = float(s.dayT)
+
+
+## setInterval(()=>{if(started)save()},5000): call every frame with the real frame time.
+## Returns true when it saved. The timer lives in w meta "save_t".
+static func autosave_tick(w, dt: float, started: bool = true, path: String = PATH) -> bool:
+	var t: float = float(w.get_meta("save_t", 0.0)) + dt
+	if t >= AUTOSAVE_EVERY:
+		t -= AUTOSAVE_EVERY
+		w.set_meta("save_t", t)
+		if started:
+			return save(w, path)
+		return false
+	w.set_meta("save_t", t)
+	return false
