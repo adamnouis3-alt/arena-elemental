@@ -1,6 +1,6 @@
 # Arena Elemental
 
-> 🎮 **Ahora trabajamos en la versión Godot, en la carpeta [`godot/`](godot/).** Es el mismo mundo abierto pasado a Godot 4.7.2. Cómo abrirlo, jugar y jugar juntos: [godot/README.md](godot/README.md). La versión de navegador (`site/`) se queda como está y Vercel la sigue publicando, pero los cambios nuevos van a `godot/`.
+> 🎮 **Ahora trabajamos en la versión Godot, en la carpeta [`godot/`](godot/).** Es el mismo mundo abierto pasado a Godot 4.7.2. Para jugar sin instalar nada, descarga el ejecutable de Windows o Linux en [Releases](https://github.com/adamnouis3-alt/arena-elemental/releases/latest). Cómo abrirlo en Godot y jugar juntos: [godot/README.md](godot/README.md). La versión de navegador (`site/`) se queda como está y Vercel la sigue publicando, pero los cambios nuevos van a `godot/`.
 
 Juego de navegador en 3D hecho con [Three.js](https://threejs.org/). No hace falta instalar nada: es HTML y JavaScript y se juega desde el navegador.
 

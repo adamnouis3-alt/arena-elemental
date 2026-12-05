@@ -4,6 +4,10 @@
 
 ## Cómo jugar
 
+**Sin instalar nada:** descarga el zip de Windows o Linux de la última versión en [Releases](https://github.com/adamnouis3-alt/arena-elemental/releases/latest), descomprímelo y ábrelo.
+
+**Desde el código:**
+
 1. Instala **Godot 4.7.2** (versión estándar, no la .NET): https://godotengine.org/download
 2. Clona el repositorio: `git clone https://github.com/adamnouis3-alt/arena-elemental.git`
 3. Abre Godot → **Importar** → elige `godot/project.godot` → **Importar y editar**. La primera vez tarda un poco porque importa los modelos.
