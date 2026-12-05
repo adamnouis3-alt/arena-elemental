@@ -275,15 +275,21 @@ static func stats(P) -> Array:
 ## renderHot(): selected element slot, staff-in-hand flag and the spell/weapon line.
 static func hot_info(w, touch: bool = false) -> Dictionary:
 	var P = w.P
-	var e: String = Ref.t("KEYS")[P.el]
+	var Magic = load("res://scripts/data/magic_data.gd")
+	var Sp = load("res://scripts/sim/spells.gd")
+	var e: String = Magic.elem(P.el)
 	var mag: bool = P.hand == "baculo" and P.eq.baculo != null and Ref.t("STF").has(P.eq.baculo)
 	var k := "Arma/Báculo" if touch else "X"
 	var title: String
 	var sub: String
 	if mag:
-		var sp: Dictionary = Ref.t("SP")[e]
-		title = Ref.t("EL")[e].s
-		sub = "· clic: %d maná · potente: %d maná · %s: arma" % [int(sp.mp[0]), int(sp.mp[1]), k]
+		title = String(Magic.EL[e].n)
+		if P.chan != null: # cargando: nombre y segundos que faltan
+			title = "Cargando %s… %.1f s" % [Magic.spell_name(P.chan.e, P.chan.tier), maxf(0, float(P.chan.dur) - float(P.chan.t))]
+		elif P.shield != null:
+			title += " · %s %d" % [Magic.spell_name(P.shield.e, Magic.ESCUDO), int(ceil(float(P.shield.hp)))]
+		sub = "· clic: %s %d · clic dcho: %s %d · R: %s %d · F: %s %d · %s: arma" % [Magic.spell_name(e, 0), Sp.cost_of(P, 0),
+			Magic.spell_name(e, 1), Sp.cost_of(P, 1), Magic.spell_name(e, 2), Sp.cost_of(P, 2), Magic.spell_name(e, 3), Sp.cost_of(P, 3), k]
 	else:
 		var id: String = P.held_w()
 		title = "⚔ " + ("Puños" if id == "puno" else Ref.item_name(id))

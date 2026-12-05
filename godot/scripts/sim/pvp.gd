@@ -6,8 +6,8 @@
 ##     each hit frame of a swing counts, like against creatures. Called from coop.send_melee_hit, which
 ##     combat.gd update_atk calls for every local hit frame (so combat.gd needs no hook).
 ##   - spells: the caster's own live effects (spells.gd active(w), entries without `_remote`) are tested
-##     against remote players every co-op tick with each shape's hit test (scan_spells), once per effect
-##     and player (the tornado every .22 s).
+##     against remote players every co-op tick (scan_spells): projectiles by their path, area hits through
+##     the list each effect keeps of its own blasts (f._bl), once per effect and player unless repeated.
 ## Route: client → host {t:'pvp',to,...}; the host applies it to itself or forwards {t:'pvp',id,...} to the
 ## target client; the host's own hits go straight to the target. The target runs player_sim.damage_player,
 ## so armour, god mode, dodge i-frames (dash_t) and anything else damage_player checks apply there.
@@ -19,6 +19,7 @@ extends RefCounted
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Protocol := preload("res://scripts/net/protocol.gd")
+const Magic := preload("res://scripts/data/magic_data.gd")
 
 ## Player hit volume as a creature-like target: centre pos.y+CY, radius R (meleeHit uses e.r*.7).
 const PLAYER_R := 0.5
@@ -155,83 +156,35 @@ static func scan_spells(w) -> int:
 			f._pvp = {}
 		var hit: Dictionary = f._pvp
 		var lv := float(f.get("lv", 1.0))
-		var big := bool(f.get("big", false))
 		var e: String = String(f.get("e", ""))
-		match String(f.get("k", "")):
-			"fuego":
-				var hp: Vector3 = f.get("hp", f.get("pos", Vector3.ZERO))
-				var prev: Vector3 = f.get("_pp", hp)
-				f._pp = hp
-				for t in targets:
-					if not hit.has(t.id) and _seg_dist(center(t.pos), prev, hp) < PLAYER_R + 0.6 * float(f.get("sc", 1.0)):
-						hit[t.id] = true
-						# the fireball bursts on creatures/ground only; a player it passes through takes the burst's
-						# full damage and push (explode(): 26/55, push 8/14) once
-						var fd: Vector3 = f.get("dir", Vector3.ZERO)
-						var pk := 14.0 if big else 8.0
-						hit_remote(w, t.id, t.pos, JS.js_round((55.0 if big else 26.0) * lv), fd.x * pk, fd.z * pk, e)
-						n += 1
-			"agua":
-				var pos: Vector3 = f.pos
-				var d2: Vector3 = f.d2
-				var sc := float(f.get("sc", 1.0))
-				for t in targets:
-					if hit.has(t.id):
-						continue
-					var v: Vector3 = center(t.pos) - pos
-					var fw := v.x * d2.x + v.z * d2.z
-					var l := absf(v.x * d2.z - v.z * d2.x)
-					if fw > -1.5 and fw < 1.8 * sc and l < 3.6 * sc and v.y < 4 * sc:
-						hit[t.id] = true
-						var kb := 20.0 if big else 13.0
-						hit_remote(w, t.id, t.pos, JS.js_round((42.0 if big else 22.0) * lv), d2.x * kb, d2.z * kb, e)
-						n += 1
-			"tierra":
-				for it in f.get("items", []):
-					if not it.get("up", false) or it.get("_pvp", false):
-						continue
-					it._pvp = true
-					var p := Vector3(it.x, w.ground(it.x, it.z) + 1.3, it.z)
-					for t in targets:
-						if not hit.has(t.id) and _area(w, t, p, 1.9 * float(it.s), (40.0 if big else 24.0) * lv, 3, e):
-							hit[t.id] = true
-							n += 1
-			"aire":
-				var pos2: Vector3 = f.pos
-				var sc2 := float(f.get("sc", 1.0))
-				var tt := float(f.get("t", 0.0))
-				for t in targets:
-					if tt < float(hit.get(t.id, -1.0)):
-						continue
-					var v2 := center(t.pos)
-					var dx := pos2.x - v2.x
-					var dz := pos2.z - v2.z
-					var d := JS.hypot(dx, dz)
-					if d < 3 * sc2 and v2.y - pos2.y < 5 * sc2:
-						hit[t.id] = tt + 0.22
-						var dd := d if d else 1.0
-						hit_remote(w, t.id, t.pos, JS.js_round((8.0 if big else 5.0) * lv), dx / dd * 4, dz / dd * 4, e)
-						n += 1
-			"rayo":
-				if f.get("done", false) and not f.get("_pvp_done", false):
-					f._pvp_done = true
-					var s: Vector3 = f.s
-					for t in targets:
-						if _area(w, t, s + Vector3(0, 1.5, 0), 3.4 if big else 3.6, (30.0 if big else 34.0) * lv, 6, e):
-							n += 1
-			"hielo":
-				if f.get("stuck", 0.0) or hit.size():
+		# proyectiles (bola, dragón de fuego): solo estallan contra criaturas o el suelo; un jugador al que
+		# atraviesan recibe una vez el daño y el empuje de la explosión
+		var k := String(f.get("k", ""))
+		if k == "bola" or k == "fuego":
+			var hp: Vector3 = f.get("hp", f.get("pos", Vector3.ZERO))
+			var prev: Vector3 = f.get("_pp", hp)
+			f._pp = hp
+			var rad: float = (0.6 * float(f.get("sc", 1.0))) if k == "fuego" else 0.45
+			for t in targets:
+				if not hit.has(t.id) and _seg_dist(center(t.pos), prev, hp) < PLAYER_R + rad:
+					hit[t.id] = true
+					var fd: Vector3 = f.get("dir", Vector3.ZERO) if k == "fuego" else (f.vel as Vector3).normalized()
+					var pk: float = float(f.get("push", 4.0))
+					var dm: float = float(f.get("dmg", Magic.BOLA_DMG))
+					hit_remote(w, t.id, t.pos, JS.js_round(dm * lv), fd.x * pk, fd.z * pk, e)
+					n += 1
+		# golpes de área que el efecto ya hizo (spells.gd _blast → f._bl), con la geometría y la caída de hurtArea:
+		# los de una sola vez golpean a cada jugador una vez por efecto; los repetidos (rep), cada vez
+		var bl: Array = f.get("_bl", [])
+		for j in range(int(f.get("_bli", 0)), bl.size()):
+			var b: Dictionary = bl[j]
+			for t in targets:
+				if not b.rep and hit.has(t.id):
 					continue
-				var pos3: Vector3 = f.pos
-				var prev3: Vector3 = f.get("_pp", pos3)
-				f._pp = pos3
-				for t in targets:
-					if _seg_dist(center(t.pos), prev3, pos3) < PLAYER_R + 0.15:
-						hit[t.id] = true
-						var vel: Vector3 = f.vel
-						hit_remote(w, t.id, t.pos, JS.js_round((15.0 if big else 13.0) * lv), vel.x * 0.08, vel.z * 0.08, e)
-						n += 1
-						break
+				if _area(w, t, b.c, float(b.r), float(b.d), float(b.p), e):
+					hit[t.id] = true
+					n += 1
+		f._bli = bl.size()
 	return n
 
 

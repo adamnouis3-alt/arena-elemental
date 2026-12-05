@@ -96,6 +96,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 			if P.atk != null:
 				atk_mul = 0.4 if (P.atk.w == "mandoble" or P.atk.w == "hacha") else 0.75
 			speed = (10.0 if want_run else 5.4) * P.spd_mul() * atk_mul * Duel.move_mul(P)
+			if P.chan != null: # cargando un hechizo (spells.gd): media velocidad
+				speed *= 0.5
 		P.climb = false
 		if wl > 0.1 and P.on_ground and not P.swim:
 			var nx: float = P.pos.x + dx * 0.6
@@ -122,7 +124,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	if want_run and not P.climb:
 		P.st = maxf(0, P.st - (6.0 if P.mount != null else 16.0) * dt)
 	elif not P.climb and P.dash_t <= 0 and not P.grd: # no regen behind a raised guard (duel.gd)
-		P.st = minf(100, P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
+		P.st = minf(P.mst(), P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
 	var pos: Vector3 = P.pos + vel * dt
 	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38)
 	p2 = w.cols.push_boxes_xz(p2.x, p2.y, 0.38, pos.y, 1.8)
@@ -281,6 +283,14 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> String:
 	var P = w.P
 	if P.dead > 0 or P.dash_t > 0 or P.adm.god or load("res://scripts/sim/civs.gd").in_safe(w, P.pos.x, P.pos.z): # mercado: zona neutral
 		return ""
+	var Sp = load("res://scripts/sim/spells.gd") # escudo elemental: absorbe antes que nada
+	if P.shield != null:
+		if P.shield.e == "tierra": # muro de piedra: no te empujan
+			kx = 0
+			kz = 0
+		d = Sp.absorb(w, d)
+		if d <= 0:
+			return ""
 	var g: Dictionary = Duel.guard_hit(w, d, kx, kz)
 	var res: String = g.res
 	if res == "parry" or res == "perfect":
@@ -293,6 +303,7 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> String:
 		P.vel.z += kz * float(g.k)
 		P.hurt_t = 0.2
 		w.fx({"k": "shake", "a": 0.2})
+		Sp.interrupt(w) # un golpe corta la carga del hechizo
 		if P.hp <= 0:
 			die(w)
 		return res
@@ -304,6 +315,7 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> String:
 		P.on_ground = false
 	P.hurt_t = 0.6
 	w.fx({"k": "shake", "a": 0.4})
+	Sp.interrupt(w)
 	if P.hp <= 0:
 		die(w)
 	return res

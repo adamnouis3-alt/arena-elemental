@@ -172,6 +172,8 @@ static func attack(w, big: bool) -> void:
 		if ResourceLoader.exists("res://scripts/sim/spells.gd"):
 			load("res://scripts/sim/spells.gd").cast(w, big)
 	else:
+		if w.P.shield != null: # atacar te saca de la Barrera de sombra (spells.gd)
+			w.P.shield.hid = false
 		melee(w, big)
 
 
@@ -227,7 +229,7 @@ static func update_atk(w, dt: float) -> void:
 	while A.hits.size() and A.p >= float(A.hits[0]):
 		A.hits.pop_front()
 		# a riposte (duel.gd) hits harder: folded into mu, which also travels to the co-op host
-		var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
+		var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * load("res://scripts/sim/attributes.gd").melee_mul(P) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
 		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q}
 		var fu = P.fus.get(A.id)
 		if fu:

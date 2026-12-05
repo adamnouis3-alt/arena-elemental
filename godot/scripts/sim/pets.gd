@@ -46,7 +46,7 @@ static func find_tame_target(w):
 	var best = null
 	var bd := 9.0
 	for o in w.ents:
-		if Ref.tame(o.kind).is_empty() or o.tame or o.gone or o.hp > o.max * TAME_HP_FRAC:
+		if Ref.tame(o.kind).is_empty() or o.tame or o.gone or o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %
 			continue
 		var d := JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z)
 		if d < TAME_DIST and d < bd:
@@ -105,6 +105,8 @@ static func tame_ent(w, o: Dictionary, owner: String) -> void:
 	o.ridden = false
 	o.angry = 0.0
 	o.max = float(Ref.tame(o.kind).hp)
+	if owner == Coop.my_net_id(w) and w.P.cls == "domador": # mascotas del domador: +25 % de vida
+		o.max *= 1.0 + load("res://scripts/sim/attributes.gd").BONUS
 	o.hp = o.max
 	o.col = "#6aff8a"
 	var def: Dictionary = Ref.mob(o.kind)
