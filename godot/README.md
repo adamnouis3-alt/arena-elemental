@@ -85,6 +85,8 @@ cd godot
 
 Cada uno es un solo archivo con todo dentro. La carpeta `build/` no se sube a git.
 
+**Automático en GitHub:** el flujo `.github/workflows/godot-export.yml` hace lo mismo en la nube. En GitHub, *Actions → Exportar Godot → Run workflow*, escribe la versión (por ejemplo `0.1.6`) y publica `ArenaElemental-godot-windows.zip` y `ArenaElemental-godot-linux.zip` en una release `godot-v<versión>`. También se lanza al subir una etiqueta `godot-v*`.
+
 ## Pruebas
 
 ```bash

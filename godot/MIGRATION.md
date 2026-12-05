@@ -105,7 +105,8 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
-| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
+| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | — |
+| Race territories (not in the original reference; mundo.html CIVS/RACE) | `civ_data.gd` (RACE, 24 race kinds appended to KINDS after `orco_jefe`), `civs.gd` (`_build_terr`: walls, gate, towers, houses, hall, tunnel, traps; `camp_kind`), `camps.gd` (race kinds + race messages), `combat.gd`/`mob_overlay.gd` (names), `mob_models.gd` (`_civ`) | `test_civs.gd` races: KINDS order, stats, names, model, coins, territories in `w.camps`, populate with race kinds + leader, alarm/gate/leader messages | Not seen. Models are the goblin model of the role, tinted and scaled (provisional, the look will change) | Race-specific models and buildings |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -172,7 +173,8 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   Known: `_last_space` (double-tap) is a static var shared by all Worlds; double tap uses game time.
   Full run `TOTAL passed 4962 failed 0`, pushed to `godot/`.
 - 2026-12-05 Claude (razas/territorios session): skill tree from the browser version (`site/mundo.html` SK) ported:
-  `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with`n  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
+  `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with
+  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
   inventory tab «Habilidades» + key K. `rec` only draws `w.rnd` when it has ranks, so existing sequences are
   unchanged. New `tests/test_skills.gd` (49) in `run_all.gd`.
 - 2026-12-05 Claude (razas/territorios session): neutral markets and trade from the browser version: `civs.gd`
@@ -181,3 +183,9 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   the castle too. Gold coins (`moneda`, installed at runtime by `scripts/data/civ_data.gd` so the generated JSON is
   untouched): goblin/orc drops with their own RNG, chests, `/coins`. Buy at VAL, sell at 40 %. `test_civs.gd` (130).
   `civs.generate` takes ~3 s on the loading worker thread.
+- 2026-12-05 Claude (razas/territorios session): race territories. The 4 territories (orcos, elfos, elfos oscuros,
+  enanos) are built by `civs.gd` as camps in `w.camps` (walls, gate, towers, houses, hall, tunnel, traps) so
+  `camps.gd`/`goblin_ai.gd`/`camp_visual.gd` run them unchanged; `camp_kind` swaps each goblin role for the race
+  kind. 24 race kinds appended at the end of KINDS (network index; 43 kinds now). Provisional model: goblin of the
+  role tinted/scaled by race. `test_models`/`test_orcs` KINDS size → 43. Full run `TOTAL passed 6190 failed 0`.
+  Added `.github/workflows/godot-export.yml`: exports Windows and Linux zips and publishes them as a release.
