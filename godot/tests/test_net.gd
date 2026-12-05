@@ -23,12 +23,30 @@ var _coops: Array = []
 
 
 func run(h) -> void:
+	ip_tests(h)
 	protocol_tests(h)
 	enet_tests(h)
 	for c in _coops:
 		c.shutdown()
 	_coops.clear()
 	h.finished = true
+
+
+## Room-code address: the user's room showed Docker's 172.17.0.1 instead of the Wi-Fi 192.168.1.34.
+func ip_tests(h) -> void:
+	var docker_first := [
+		{"name": "lo", "addresses": ["127.0.0.1", "::1"]},
+		{"name": "docker0", "addresses": ["172.17.0.1"]},
+		{"name": "wlp5s0", "addresses": ["fe80::1", "192.168.1.34"]},
+	]
+	h.eq(Net.pick_ip(docker_first), "192.168.1.34", "room IP skips docker0, picks the Wi-Fi LAN address")
+	h.eq(Net.pick_ip([{"name": "br-12ab", "addresses": ["172.18.0.1"]}, {"name": "veth9", "addresses": ["10.0.0.5"]},
+		{"name": "enp3s0", "addresses": ["10.1.2.3"]}]), "10.1.2.3", "bridge/veth skipped, ethernet 10.x used")
+	h.eq(Net.pick_ip([{"name": "tailscale0", "addresses": ["100.101.102.103"]}, {"name": "eth0", "addresses": ["192.168.0.9"]}]),
+		"192.168.0.9", "LAN preferred over Tailscale")
+	h.eq(Net.pick_ip([{"name": "tailscale0", "addresses": ["100.101.102.103"]}, {"name": "eth0", "addresses": ["81.2.3.4"]}]),
+		"100.101.102.103", "Tailscale preferred over other addresses")
+	h.eq(Net.pick_ip([{"name": "lo", "addresses": ["127.0.0.1"]}]), "127.0.0.1", "only loopback → 127.0.0.1")
 
 
 # ---------------------------------------------------------------- protocol

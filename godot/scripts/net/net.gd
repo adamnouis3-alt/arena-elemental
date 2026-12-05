@@ -220,10 +220,40 @@ func send_to(id: String, m: Dictionary) -> void:
 
 
 func _guess_ip() -> String:
-	for a in IP.get_local_addresses():
-		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
-			return a
-	return "127.0.0.1"
+	return pick_ip(IP.get_local_interfaces())
+
+
+## Picks the address to show in the room code from IP.get_local_interfaces() entries
+## ({name, addresses}). Skips virtual interfaces (Docker's 172.17.0.1 was shown before, unreachable for
+## friends), then prefers a home LAN address (192.168/10/172.16-31), then Tailscale/ZeroTier, then any.
+const VIRTUAL_IF := ["lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "cni", "flannel", "podman"]
+static func pick_ip(ifaces: Array) -> String:
+	var best := ""
+	var best_rank := 99
+	for it in ifaces:
+		var nm := String(it.get("name", "")).to_lower()
+		var virtual := false
+		for v in VIRTUAL_IF:
+			if nm.begins_with(v):
+				virtual = true
+		if virtual:
+			continue
+		for a in it.get("addresses", []):
+			var ip := String(a)
+			if ip.count(".") != 3 or ip.begins_with("127.") or ip.begins_with("169.254."):
+				continue
+			var p := ip.split(".")
+			var o1 := int(p[0])
+			var o2 := int(p[1])
+			var rank := 3
+			if ip.begins_with("192.168.") or o1 == 10 or (o1 == 172 and o2 >= 16 and o2 <= 31):
+				rank = 0
+			elif (o1 == 100 and o2 >= 64 and o2 <= 127) or nm.begins_with("tailscale") or nm.begins_with("zt"):
+				rank = 1
+			if rank < best_rank:
+				best_rank = rank
+				best = ip
+	return best if best != "" else "127.0.0.1"
 
 
 # ---------------- SceneMultiplayer callbacks ----------------
