@@ -229,8 +229,10 @@ static func decode_ent_row(row) -> Dictionary:
 
 # ---------------- combat ----------------
 ## send({t:'cast',e,big,o:r3(o2),d:r3(d2),T:r3(T),b:r3(P.pos),mu:+mu.toFixed(3)})
-static func cast(e: String, big: bool, o: Vector3, d: Vector3, T: Vector3, b: Vector3, mu: float) -> Dictionary:
-	return {"t": "cast", "e": e, "big": big, "o": r3(o), "d": r3(d), "T": r3(T), "b": r3(b), "mu": fx(mu, 3)}
+## `big`: bool (antiguo: normal/potente) o el tipo de hechizo 0-2 (magic_data.gd); `tr` lleva el tipo.
+static func cast(e: String, big, o: Vector3, d: Vector3, T: Vector3, b: Vector3, mu: float) -> Dictionary:
+	var tier_n: int = (1 if big else 0) if big is bool else clampi(int(big), 0, 2)
+	return {"t": "cast", "e": e, "big": tier_n > 0, "tr": tier_n, "o": r3(o), "d": r3(d), "T": r3(T), "b": r3(b), "mu": fx(mu, 3)}
 
 
 ## send({t:'mel',w:id,big:big?1:0,sd:P.atk.side})
@@ -387,4 +389,5 @@ static func decode_pvp(m: Dictionary) -> Dictionary:
 	var e = m.get("e", "")
 	return {"d": minf(d, PVP_MAX_D), "kx": clampf(num(m.get("kx")), -PVP_MAX_K, PVP_MAX_K),
 		"kz": clampf(num(m.get("kz")), -PVP_MAX_K, PVP_MAX_K), "to": to if to is String else "",
-		"id": id if id is String else "", "e": e if e is String and (Ref.t("EL") as Dictionary).has(e) else ""}
+		"id": id if id is String else "", "e": e if e is String and ((Ref.t("EL") as Dictionary).has(e)
+			or (load("res://scripts/data/magic_data.gd").EL as Dictionary).has(e)) else ""}
