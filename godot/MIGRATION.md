@@ -104,6 +104,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Day / night / weather / sky | `weather.gd`, `fx_sky.gd`, `main.gd` | `test_weather.gd` (66); `test_fx.gd` sky/water installed | Not seen; shaders never compiled by a GPU here | Visual check |
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
+| Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -169,3 +170,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   `run_all.gd`; one fix in `player_sim.gd` (first-person facing follows the camera yaw, mundo.html 1990).
   Known: `_last_space` (double-tap) is a static var shared by all Worlds; double tap uses game time.
   Full run `TOTAL passed 4962 failed 0`, pushed to `godot/`.
+- 2026-12-05 Claude (razas/territorios session): skill tree from the browser version (`site/mundo.html` SK) ported:
+  `scripts/sim/skills.gd` (3 branches × 5 skills, ranks 0-5, 1 point per level, free reset), effects read with`n  `P.skv(k)`, `P.sk` saved as `sk` (sanitized, reset if it spends more points than levels), `/skills max|reset`,
+  inventory tab «Habilidades» + key K. `rec` only draws `w.rnd` when it has ranks, so existing sequences are
+  unchanged. New `tests/test_skills.gd` (49) in `run_all.gd`.

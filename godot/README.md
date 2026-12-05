@@ -32,6 +32,7 @@ También desde la terminal: `godot --path godot/`
 | V | primera o tercera persona |
 | B | construir (1-6 o rueda: pieza, R girar, clic colocar, X o clic derecho quitar) |
 | I / Tab | inventario |
+| K | árbol de habilidades (1 punto por nivel) |
 | º / F2 | consola de administrador (`/help`) |
 | Esc | pausa (guarda la partida) / cerrar panel |
 
