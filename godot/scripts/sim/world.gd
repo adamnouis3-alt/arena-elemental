@@ -17,6 +17,7 @@ const Combat := preload("res://scripts/sim/combat.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Interact := preload("res://scripts/sim/interact.gd")
 const Weather := preload("res://scripts/sim/weather.gd")
+const Orcs := preload("res://scripts/sim/orcs.gd") # orc warbands (not in the reference)
 const Coop := preload("res://scripts/net/coop.gd")
 
 const WORLD_SEED := 20261204
@@ -54,7 +55,7 @@ var ui_open := false
 ## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
 var spawning := true
 ## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
-var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false}
+var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false}
 var msgs: Array = [] # player-facing Spanish messages, newest last
 var events: Array = [] # visual-effect requests for the scene layer: {k:..., ...}
 var stats := {"kills": {}, "tamed": 0}
@@ -162,6 +163,7 @@ func sim(dt: float) -> void:
 			if spawn_t <= 0:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
+		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
 		Combat.update_orbs(self, dt)
 		if _camps != null: # campVis + arrows run even with AI off, as in the reference
 			_camps.camp_vis(self, dt)

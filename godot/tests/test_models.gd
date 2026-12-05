@@ -63,8 +63,10 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17, "KINDS has 17 entries")
+	h.eq(kinds.size(), 17 + 2, "KINDS has the reference's 17 entries + orco, orco_jefe")
 	for k in kinds:
+		if not EXPECT.has(k):
+			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
 		var m: Node3D = MM.build(k)
 		var e: Array = EXPECT[k]
 		h.eq(MM.part_count(m), int(e[0]), "%s: mesh parts" % k)

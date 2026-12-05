@@ -20,6 +20,10 @@ static func _pets():
 	return load("res://scripts/sim/pets.gd")
 
 
+static func _duel():
+	return load("res://scripts/sim/duel.gd")
+
+
 static func g_center(o: Dictionary) -> Vector3:
 	return Vector3(o.pos.x, o.pos.y + o.cy, o.pos.z)
 
@@ -33,7 +37,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		kx *= 0.1
 		kz *= 0.1
 		lift = 0
-	if o.kind == "gob_esc" and (kx or kz):
+	if o.kind == "gob_esc" and (kx or kz) and float(o.get("gbrk", 0.0)) <= 0: # gbrk: shield knocked aside (duel.gd)
 		var f: float = o.rot_y
 		var l := JS.hypot(kx, kz)
 		if (kx * sin(f) + kz * cos(f)) / l < -0.35:
@@ -173,6 +177,8 @@ static func melee(w, big: bool) -> void:
 	var P = w.P
 	if not w.playing or w.ui_open or w.bm.on or P.swim or P.dead > 0 or P.atk != null or P.atk_cd > 0:
 		return
+	if P.stun > 0 or P.kick_t > 0: # duel.gd: reeling from a guard break / kicking
+		return
 	var id: String = P.held_w()
 	var W: Dictionary = Ref.wpn(id)
 	var cost: float = float(W.st) * (3.0 if big else 1.0)
@@ -190,6 +196,10 @@ static func melee(w, big: bool) -> void:
 		dash_q = Vector3(snappedf(P.pos.x, 0.01), snappedf(P.pos.y, 0.01), snappedf(P.pos.z, 0.01))
 	P.atk = {"w": W.t, "id": id, "t": 0.0, "dur": float(sp.d), "hits": sp.h.duplicate(), "big": big, "side": 1 if P.combo else -1, "q": dash_q, "p": 0.0}
 	P.atk_cd = float(W.cd) * (1.6 if big else 1.0)
+	if P.grd: # swinging lowers the guard (a guard that stopped nothing is a whiff)
+		_duel().end_guard(w)
+	if P.rip_t > 0:
+		_duel().apply_riposte(w)
 	if big and (W.t == "katana" or W.t == "lanza"):
 		var s := 26.0 if W.t == "katana" else 20.0
 		P.vel.x = sin(P.face) * s
@@ -213,7 +223,9 @@ static func update_atk(w, dt: float) -> void:
 	A.p = A.t / A.dur
 	while A.hits.size() and A.p >= float(A.hits[0]):
 		A.hits.pop_front()
-		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(P.lv_mul(), 0.001), "sd": A.side, "q": A.q}
+		# a riposte (duel.gd) hits harder: folded into mu, which also travels to the co-op host
+		var mu: float = P.lv_mul() * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
+		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q}
 		var fu = P.fus.get(A.id)
 		if fu:
 			m.fe = fu.e
@@ -302,7 +314,10 @@ static func melee_hit(w, m: Dictionary) -> void:
 		var l := JS.hypot(dx, dz)
 		if l == 0:
 			l = 1
-		hurt(w, e, dmg, W.get("el", ""), dx / l * push, dz / l * push, lift)
+		var sk: Dictionary = _duel().player_strike(w, e, m) # sword-mob guard, posture, stunned bonus
+		var dm2: float = dmg * float(sk.d)
+		var pk: float = push * float(sk.k)
+		hurt(w, e, dm2, W.get("el", ""), dx / l * pk, dz / l * pk, lift)
 		if m.has("fe") and Ref.t("FEL").has(m.fe):
 			fus_proc(w, e, dmg, m)
 
@@ -370,20 +385,22 @@ static func status_tick(w, o: Dictionary, dt: float) -> void:
 
 
 # ---------------- players / pets as targets ----------------
-static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float) -> void:
+## Returns damage_player's guard outcome for the local player ("hit", "parry", "perfect", "block", "break" or
+## ""); "" for remote players (their client resolves its own guard) and pets.
+static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float) -> String:
 	if q.local:
-		_psim().damage_player(w, d, kx * 6, kz * 6)
-	else:
-		var cn = Coop.of(w)
-		if cn:
-			cn.send_dmg(q.id, d, kx, kz)
+		return _psim().damage_player(w, d, kx * 6, kz * 6)
+	var cn = Coop.of(w)
+	if cn:
+		cn.send_dmg(q.id, d, kx, kz)
+	return ""
 
 
-static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float) -> void:
+static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float) -> String:
 	if q.has("pet"):
 		_pets().pet_hurt(w, q.pet, d)
-	else:
-		hit_player(w, q, d, kx, kz)
+		return ""
+	return hit_player(w, q, d, kx, kz)
 
 
 # ---------------- enemy orbs ----------------

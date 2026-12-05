@@ -468,6 +468,7 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	bars.hp.value = P.hp / P.mhp()
 	bars.mp.value = P.mp / P.mmp()
 	bars.st.value = P.st / 100.0
+	bars.st.modulate = Color("#ffd23a") if P.grd else (Color("#ff6a4a") if P.stun > 0 else Color.WHITE) # guard / stunned
 	bars.fd.value = P.food / 100.0
 	bars.wt.value = P.water / 100.0
 	bars.xp.value = float(P.xp) / P.xp_need(P.lvl)

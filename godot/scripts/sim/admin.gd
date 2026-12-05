@@ -17,14 +17,15 @@ const C_OK := "#9ae8a8"
 const C_ERR := "#ff8a8a"
 
 const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-200)", "/give katana 3 · obtener objetos", "/giveall · todos los objetos", "/spell unlockall · todos los hechizos y esencias",
-	"/spawn goblin 50 · crear criaturas (goblin, guerrero, arquero, chaman, escudero, explorador, lobo, oso…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
+	"/spawn goblin 50 · crear criaturas (goblin, guerrero, arquero, chaman, escudero, explorador, lobo, oso, orco, jefe…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
 	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o x z)", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
 	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
-const KALIAS := {"goblin": "*", "guerrero": "gob_gue", "arquero": "gob_arq", "chaman": "gob_cha", "escudero": "gob_esc", "explorador": "gob_exp", "asesino": "gob_exp", "rey": "gob_rey", "arana": "arana", "escorpion": "escorpion", "lobo": "lobo", "oso": "oso", "jabali": "jabali", "ciervo": "ciervo", "espectro": "espectro"}
+const KALIAS := {"goblin": "*", "guerrero": "gob_gue", "arquero": "gob_arq", "chaman": "gob_cha", "escudero": "gob_esc", "explorador": "gob_exp", "asesino": "gob_exp", "rey": "gob_rey", "arana": "arana", "escorpion": "escorpion", "lobo": "lobo", "oso": "oso", "jabali": "jabali", "ciervo": "ciervo", "espectro": "espectro",
+	"orco": "orco", "orcos": "orco", "orco_jefe": "orco_jefe", "jefe": "orco_jefe", "jefe_orco": "orco_jefe"} # orcs: not in the reference (scripts/sim/orcs.gd)
 const RALIAS := {"comun": 0, "common": 0, "pococomun": 1, "poco_comun": 1, "uncommon": 1, "raro": 2, "rare": 2, "epico": 3, "epic": 3, "legendario": 4, "legendary": 4, "mitico": 5, "mythical": 5, "mythic": 5, "unico": 6, "unique": 6}
 const BOSS_ALIAS := {"dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey"}
 # NFD + strip combining marks, for the Latin letters that can appear in Spanish input

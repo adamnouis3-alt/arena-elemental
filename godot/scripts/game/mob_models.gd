@@ -575,6 +575,8 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 		_arana()
 	elif kind == "escorpion":
 		_escorpion()
+	elif kind == "orco" or kind == "orco_jefe":
+		_orco(kind == "orco_jefe")
 	elif mob.has("gob"):
 		_goblin(str(mob.gob), int(opt.get("lvl", 1)))
 	elif kind == "wyvern":
@@ -901,6 +903,74 @@ func _goblin(role: String, L: int) -> void:
 		extra.ghost = true
 		for m in mats:
 			(m as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+
+## Orco / Orco jefe (not in the reference). Fallback only: creature_visual.gd uses the user's glTF models
+## (assets/orc/) and builds this only when they cannot be loaded. A ~1.7 m (jefe ~1.9 m) hunched
+## humanoid in leather and iron, two leg pivots, arm pivots aL/aR (ArmL/ArmR), Torso, Head and a
+## notched sword on HandR (Weapon/Sword); the jefe adds pauldrons, a helmet crest and a tower shield.
+func _orco(jefe: bool) -> void:
+	var k := 1.12 if jefe else 1.0
+	var skin := M(0x55603e if jefe else 0x6b7458)
+	var dsk := M(0x3e472c)
+	var lea := M(0x3a2418)
+	var cloth := M(0x4a1c1a if jefe else 0x2a2226)
+	var iron := M(0x3c4248)
+	iron.metallic = 0.6
+	iron.roughness = 0.5
+	var steel := M(0x8c9694)
+	steel.metallic = 0.8
+	steel.roughness = 0.35
+	var tusk := M(0xd8c8a0)
+	var eye := basic_lin(Color(2.6, 1.4, 0.3))
+	for s in [-1, 1]:
+		var Lg := leg(s * 0.14 * k, 0.8 * k, 0, 0.16 * k, 0.8 * k, dsk)
+		add(box(0.18 * k, 0.14 * k, 0.3 * k), lea, Vector3(0, -0.78 * k, 0.05 * k), Lg)
+	add(box(0.5 * k, 0.24 * k, 0.32 * k), lea, Vector3(0, 0.86 * k, 0))
+	add(box(0.3 * k, 0.4 * k, 0.03), cloth, Vector3(0, 0.62 * k, 0.17 * k))
+	var T := node("Torso", Vector3(0, 0.95 * k, 0), root, Vector3(0.3, 0, 0))
+	extra.torso = T
+	sph(0.3 * k, skin, Vector3(0, 0.32 * k, 0), Vector3(1.25, 1.25, 0.9), T)
+	add(box(0.62 * k, 0.36 * k, 0.42 * k), iron if jefe else lea, Vector3(0, 0.3 * k, 0), T)
+	add(box(0.08 * k, 0.7 * k, 0.44 * k), lea, Vector3(0, 0.32 * k, 0), T, Vector3(0, 0, 0.7))
+	for s in [-1, 1]:
+		sph(0.15 * k, iron if jefe else lea, Vector3(s * 0.36 * k, 0.56 * k, 0), Vector3(1.2, 0.8, 1.1), T)
+		if jefe:
+			for j in 3:
+				add(cone(0.04, 0.2, 5), steel, Vector3(s * (0.36 + j * 0.05) * k, 0.68 * k, -0.06 + j * 0.06), T, Vector3(0, 0, -s * 0.5))
+	var Hd := node("Head", Vector3(0, 0.74 * k, 0.12 * k), T, Vector3(-0.3, 0, 0))
+	extra.head = Hd
+	sph(0.2 * k, skin, Vector3.ZERO, Vector3(1.05, 0.95, 1.05), Hd)
+	sph(0.15 * k, skin, Vector3(0, -0.1 * k, 0.07 * k), Vector3(1.15, 0.75, 1), Hd)
+	add(box(0.3 * k, 0.05 * k, 0.08 * k), dsk, Vector3(0, 0.07 * k, 0.16 * k), Hd)
+	for s in [-1, 1]:
+		add(cone(0.06, 0.24, 5), skin, Vector3(s * 0.21 * k, 0.04 * k, -0.02), Hd, Vector3(-0.2, 0, -s * (PI / 2 - 0.5)))
+		add(sphere(0.03, 6, 5), eye, Vector3(s * 0.075 * k, 0.03 * k, 0.18 * k), Hd)
+		add(cone(0.025, 0.1, 4), tusk, Vector3(s * 0.07 * k, -0.1 * k, 0.2 * k), Hd)
+	if jefe:
+		sph(0.22 * k, iron, Vector3(0, 0.06 * k, -0.01), Vector3(1.02, 0.7, 1.08), Hd)
+		for j in 5:
+			add(cone(0.035, 0.18, 4), cloth, Vector3(0, 0.2 * k, 0.12 - j * 0.07), Hd, Vector3(-0.4, 0, 0))
+	var hands := []
+	for s in [-1, 1]:
+		var A := node("ArmL" if s < 0 else "ArmR", Vector3(s * 0.42 * k, 0.52 * k, 0), T)
+		add(capsule(0.08 * k, 0.4 * k, 3, 6), skin, Vector3(0, -0.28 * k, 0), A)
+		add(cyl(0.1 * k, 0.09 * k, 0.16 * k, 6), iron if jefe else lea, Vector3(0, -0.42 * k, 0), A)
+		sph(0.08 * k, skin, Vector3(0, -0.58 * k, 0.01), Vector3.ONE, A)
+		hands.append(node("HandL" if s < 0 else "HandR", Vector3(0, -0.58 * k, 0.03), A))
+		extra["aL" if s < 0 else "aR"] = A
+	var W := node("Weapon", Vector3.ZERO, hands[1], Vector3(PI / 2, 0, 0))
+	var sw := node("Sword", Vector3.ZERO, W)
+	add(cyl(0.035, 0.035, 0.22, 6), lea, Vector3.ZERO, sw)
+	add(box(0.24, 0.05, 0.06), iron, Vector3(0, 0.13, 0), sw)
+	var ln := 0.85 if jefe else 0.7
+	add(box(0.12 if jefe else 0.09, ln, 0.02), steel, Vector3(0, 0.15 + ln / 2, 0), sw)
+	add(box(0.04, ln * 0.5, 0.022), iron, Vector3(0.05, 0.15 + ln * 0.35, 0), sw) # notched back edge
+	extra.sword = sw
+	if jefe:
+		var shn := node("Shield", Vector3(0, 0.0, 0.14), hands[0])
+		add(box(0.55, 0.85, 0.05), iron, Vector3.ZERO, shn)
+		add(box(0.08, 0.85, 0.06), cloth, Vector3(0, 0, 0.01), shn)
 
 
 ## blade(len,w,m=met) of the goblin builder

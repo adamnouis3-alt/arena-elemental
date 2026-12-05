@@ -24,6 +24,8 @@ const K := preload("res://scripts/game/fx_kit.gd")
 const Replay := preload("res://scripts/game/fx_replay.gd")
 const TerrainMesh := preload("res://scripts/world/terrain_mesh.gd")
 const MageModel := preload("res://scripts/game/mage_model.gd")
+const Landmarks := preload("res://scripts/world/landmarks.gd")
+const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 
 var trees_mm: Array[MultiMesh] = [] # [trunks, pines, rounds]
 var tree_slot: Array = [] # tree index -> [mm_index_in_kind]
@@ -46,6 +48,7 @@ var flower_count := 0
 var sparkle_count := 0
 var village_built := false
 var lair_obelisks := 0
+var landmarks: Array = [] # landmark_visual.gd nodes (Castell de Sant Ferran)
 ## Grass (instanced blades): off in headless runs (it needs the GPU and a terrain texture).
 var grass_enabled := DisplayServer.get_name() != "headless"
 var grass_mi: MultiMeshInstance3D = null
@@ -126,6 +129,21 @@ func build(w) -> void:
 	_sparkles(w)
 	_lairs(w)
 	_village(w)
+	_landmarks(w)
+
+
+## Landmarks placed by landmarks.gd (Landmarks.place(w) runs after worldgen, before build()).
+func _landmarks(w) -> void:
+	for L in Landmarks.list(w):
+		var lv = LandmarkVisual.new()
+		add_child(lv)
+		lv.build(L)
+		landmarks.append(lv)
+
+
+## Resources removed during generation (lairs, village, camps, landmarks) are not drawn.
+static func _hidden(o: Dictionary) -> bool:
+	return bool(o.get("removed", false))
 
 
 func _plaza() -> void:
@@ -279,7 +297,8 @@ func _cacti(w) -> void:
 	var mm := _mm(cg, _mat(Color("#4f8a3a"), 0.7), w.cacti.size(), false)
 	for i in w.cacti.size():
 		var c: Dictionary = w.cacti[i]
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, c.rot).scaled(Vector3.ONE * c.s), Vector3(c.x, c.h - 0.2, c.z)))
+		var cs: float = 0.0 if _hidden(c) else c.s
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, c.rot).scaled(Vector3.ONE * cs), Vector3(c.x, c.h - 0.2, c.z)))
 
 
 func _rocks(w) -> void:
@@ -288,7 +307,7 @@ func _rocks(w) -> void:
 	for i in w.rocks.size():
 		var q: Dictionary = w.rocks[i]
 		var r: Vector3 = q.rot
-		var bs := Basis.from_euler(r, EULER_ORDER_XYZ).scaled(q.scl)
+		var bs := Basis.from_euler(r, EULER_ORDER_XYZ).scaled(Vector3.ZERO if _hidden(q) else q.scl)
 		mm.set_instance_transform(i, Transform3D(bs, Vector3(q.x, q.h + q.s * 0.1, q.z)))
 		var c: Color
 		if q.ore == "oro":
@@ -309,10 +328,11 @@ func _bushes(w) -> void:
 	var mbe := _mm(_ball(0.11, 6, 5), berry, w.bushes.size() * 5, false)
 	for i in w.bushes.size():
 		var b: Dictionary = w.bushes[i]
-		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
+		var hide := _hidden(b)
+		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3.ZERO if hide else Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
 		mb.set_instance_color(i, b.c)
 		for k in 5:
-			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis(), b.berries[k]))
+			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis().scaled(Vector3.ZERO) if hide else Basis(), b.berries[k]))
 
 
 ## Chests stay PLACEHOLDER boxes (lid state belongs to the chest logic). Camps/tunnels/traps: camp_visual.gd.

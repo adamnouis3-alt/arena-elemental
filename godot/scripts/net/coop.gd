@@ -20,6 +20,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Protocol := preload("res://scripts/net/protocol.gd")
 const NetScript := preload("res://scripts/net/net.gd")
+const Pvp := preload("res://scripts/sim/pvp.gd")
 
 ## const PAL=['#2a5aa8',...] — remote hero colour = PAL[hashS(id)%PAL.length]
 const PAL := ["#2a5aa8", "#7a2a9a", "#2a8a5a", "#b8862a", "#2a8a9a", "#9a2a6a"]
@@ -35,6 +36,9 @@ var ent_t := 0.0
 var pending_tame = null # {id, food, n}
 var net_msg := "" # the reference's #netmsg line
 var welcomed := false
+## Friendly damage (pvp.gd, not in the reference). Host: set before host_room() (start-card toggle, default
+## off). Client: taken from the welcome's `ff` (missing → off), reset when joining/leaving.
+var friendly_fire := false
 var _pieces := {}
 var _dep := {}
 var _loot := {}
@@ -154,10 +158,13 @@ func pet_label(o: Dictionary) -> String:
 func room_hud() -> String:
 	match role():
 		"host":
-			return "Sala %s · %d/4 jugadores" % [net.code, 1 + net.conns.size()]
+			return "Sala %s · %d/4 jugadores" % [net.code, 1 + net.conns.size()] + (FF_HUD if friendly_fire else "")
 		"client":
-			return "Sala %s · %d jugadores" % [net.code, 1 + remotes.size()]
+			return "Sala %s · %d jugadores" % [net.code, 1 + remotes.size()] + (FF_HUD if friendly_fire else "")
 	return ""
+
+
+const FF_HUD := " · daño entre amigos"
 
 
 static func hash_s(s: String) -> int:
@@ -181,6 +188,8 @@ func host_room(port: int = NetScript.DEFAULT_PORT, bind_ip: String = "*", advert
 		return err
 	net_msg = ""
 	_reset_known()
+	if friendly_fire:
+		w.msg("Daño entre amigos activado")
 	w.msg("Sala creada: " + net.code + " · compártelo")
 	return OK
 
@@ -192,6 +201,7 @@ func join_room(address: String) -> Error:
 		return ERR_INVALID_PARAMETER
 	net_msg = "Conectando…"
 	welcomed = false
+	friendly_fire = false # the host's setting arrives with the welcome
 	return net.join(address)
 
 
@@ -293,6 +303,7 @@ func tick(dt: float) -> void:
 	update_remotes(dt)
 	if role() == "client":
 		update_proxies(dt)
+	Pvp.scan_spells(w) # friendly damage: own spells vs remote players (no-op when off)
 	sync_diffs()
 
 
@@ -390,8 +401,10 @@ func _forward_projectiles() -> void:
 
 # ---------------- outgoing requests (called from sim hooks) ----------------
 ## updateAtk: meleeHit(m,true); send(m)
+## Also the friendly-damage hook: the same hit frame is tested against remote players (pvp.gd, no-op when off).
 func send_melee_hit(m: Dictionary) -> void:
 	send(Protocol.mh(m))
+	Pvp.try_hit_players(w, m)
 
 
 ## melee(): send({t:'mel',...})
@@ -463,6 +476,7 @@ func _on_closed() -> void:
 
 func _client_cleanup() -> void:
 	welcomed = false
+	friendly_fire = false
 	for id in remotes.keys():
 		del_remote(id)
 	var Mobs = load("res://scripts/sim/mobs.gd")
@@ -498,7 +512,7 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			for r in remotes.values():
 				if r.id != from:
 					players.append({"id": r.id, "name": r.name})
-			send_to(from, Protocol.welcome(net.code, name, w.P.pos, players, Protocol.world_state(w), Protocol.loot_list(w)))
+			send_to(from, Protocol.welcome(net.code, name, w.P.pos, players, Protocol.world_state(w), Protocol.loot_list(w), friendly_fire))
 			bcast(Protocol.join(from, nm), from)
 		"welcome":
 			apply_welcome(m)
@@ -530,8 +544,12 @@ func _on_msg(m: Dictionary, from: String) -> void:
 				_relay(m, from)
 		"cast":
 			var S = load("res://scripts/sim/spells.gd")
+			var n0: int = S.active(w).size()
 			S.spawn_spell(w, String(m.get("e", "")), Protocol.v3(m.get("o")), Protocol.v3(m.get("d")), Protocol.v3(m.get("T")),
 				Protocol.truthy(m.get("big")), Protocol.v3(m.get("b")), Protocol.num(m.get("mu"), 1.0))
+			var L: Array = S.active(w)
+			for k in range(n0, L.size()):
+				L[k]._remote = true # not ours: friendly damage is detected by the caster's game (pvp.gd)
 			var rr = remotes.get(from if H else String(m.get("id", "")))
 			if rr != null:
 				rr.flags |= Protocol.F_CAST
@@ -639,6 +657,8 @@ func _on_msg(m: Dictionary, from: String) -> void:
 				bcast(m, from)
 		"full":
 			net_msg = "La sala está llena (máximo 4 jugadores)."
+		"pvp":
+			Pvp.on_msg(w, m, from)
 
 
 ## if(H)bcast({...m,id:from},from)
@@ -802,9 +822,12 @@ func apply_welcome(m: Dictionary) -> void:
 	w.P.pos = Vector3(x, w.ground_at(x, z, hp.y + 1), z)
 	w.P.vel = Vector3.ZERO
 	w.P.fly = false
+	friendly_fire = Protocol.welcome_ff(m)
 	net_msg = ""
 	welcomed = true
 	_reset_known()
+	if friendly_fire:
+		w.msg("En esta sala está activado el daño entre amigos")
 	w.msg("Te has unido a la sala " + net.code)
 	# startGame → spawnMyPets(): a client asks the host to spawn its saved pets
 	if w.P.pets.size():

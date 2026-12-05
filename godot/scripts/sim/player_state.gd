@@ -53,6 +53,18 @@ var fus := {}
 var adm := {"god": false, "dm": 1.0, "ml": 0, "rar": -1, "free": false, "noai": false}
 var fly_tip := false
 var vis_rot := PI # hero.g.rotation.y (smoothed facing)
+## Oathless-style duel state (duel.gd; not in the reference)
+var grd := false # guard raised
+var grd_t := 0.0 # seconds since the guard went up (parry window, then block)
+var grd_ok := false # this guard stopped a blow (no whiff penalty)
+var grd_prev := false # guard key held on the previous tick (press edge)
+var grd_buf := 0.0 # buffered guard press
+var grd_lock := 0.0 # lockout after a whiffed parry
+var stun := 0.0 # reeling after a guard break: no moving, attacking, guarding or kicking
+var rip_t := 0.0 # riposte window after a parry
+var kick_t := 0.0 # time left of the current kick
+var kick_done := true # the current kick already landed (or missed)
+var kick_cd := 0.0
 
 
 func _init() -> void:

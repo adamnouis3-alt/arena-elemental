@@ -7,13 +7,14 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
+const Duel := preload("res://scripts/sim/duel.gd")
 
 static var _last_space := -1e9
 
 
 ## wishDir(): [forward, strafe] from input
 static func wish_dir(w) -> Array:
-	if not w.playing or w.ui_open:
+	if not w.playing or w.ui_open or w.P.stun > 0: # stun: guard broken (duel.gd)
 		return [0.0, 0.0]
 	return [float(w.input.fw), float(w.input.st)]
 
@@ -31,6 +32,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	P.cast_t -= dt
 	if P.dead > 0:
 		P.atk = null
+		Duel.reset_player(P)
 		P.dead -= dt
 		P.hs = 0
 		if P.dead <= 0:
@@ -93,7 +95,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			var atk_mul := 1.0
 			if P.atk != null:
 				atk_mul = 0.4 if (P.atk.w == "mandoble" or P.atk.w == "hacha") else 0.75
-			speed = (10.0 if want_run else 5.4) * P.spd_mul() * atk_mul
+			speed = (10.0 if want_run else 5.4) * P.spd_mul() * atk_mul * Duel.move_mul(P)
 		P.climb = false
 		if wl > 0.1 and P.on_ground and not P.swim:
 			var nx: float = P.pos.x + dx * 0.6
@@ -119,7 +121,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.y = maxf(vel.y, 0)
 	if want_run and not P.climb:
 		P.st = maxf(0, P.st - (6.0 if P.mount != null else 16.0) * dt)
-	elif not P.climb and P.dash_t <= 0:
+	elif not P.climb and P.dash_t <= 0 and not P.grd: # no regen behind a raised guard (duel.gd)
 		P.st = minf(100, P.st + (22.0 if P.on_ground else 10.0) * dt)
 	var pos: Vector3 = P.pos + vel * dt
 	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38)
@@ -180,6 +182,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	elif P.fly:
 		P.face = P.yaw
 	P.vis_rot += JS.wrap_a(P.face - P.vis_rot) * minf(1, dt * (7.0 if P.mount != null else 12.0))
+	Duel.tick_player(w, dt)
 	Combat.update_atk(w, dt)
 
 
@@ -272,10 +275,27 @@ static func dash(w) -> void:
 
 
 ## function damagePlayer(d,kx=0,kz=0)
-static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> void:
+## Returns the guard outcome (duel.gd): "" (ignored), "hit", "parry", "perfect", "block" or "break".
+## Runs on co-op clients too (coop.gd "dmg"), so a client's own guard works there.
+static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> String:
 	var P = w.P
 	if P.dead > 0 or P.dash_t > 0 or P.adm.god:
-		return
+		return ""
+	var g: Dictionary = Duel.guard_hit(w, d, kx, kz)
+	var res: String = g.res
+	if res == "parry" or res == "perfect":
+		P.vel.x += kx * float(g.k)
+		P.vel.z += kz * float(g.k)
+		return res
+	if res == "block":
+		P.hp = maxf(0, P.hp - d * float(g.d) * (1 - P.armor_k()))
+		P.vel.x += kx * float(g.k)
+		P.vel.z += kz * float(g.k)
+		P.hurt_t = 0.2
+		w.fx({"k": "shake", "a": 0.2})
+		if P.hp <= 0:
+			die(w)
+		return res
 	P.hp = maxf(0, P.hp - d * (1 - P.armor_k()))
 	P.vel.x += kx
 	P.vel.z += kz
@@ -286,6 +306,7 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0) -> void:
 	w.fx({"k": "shake", "a": 0.4})
 	if P.hp <= 0:
 		die(w)
+	return res
 
 
 static func die(w) -> void:

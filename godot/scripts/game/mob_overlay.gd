@@ -5,6 +5,9 @@
 ##    colour), black outline; non-boss mobs only, y = cy*2+.95; visible when not tame, not dead and < 28 m.
 ##  - rarity glow (rar ≥ 3): additive glow sprite, rarity colour, opacity .32, size 2.4 at y = cy.
 ##  - pet label (mkLabel(petLabel)): "Tu lobo" / "Lobo de Ana" on a dark plate, y = (sc ? cy : o.cy)*2+.85.
+##  - duel.gd (not in the reference): yellow posture bar just under the health bar (o.posture / 100; full and
+##    orange while posture-broken, o.pbrk), and a red "!" over the head while a melee blow winds up (o.wind),
+##    growing and turning white in the perfect-parry instant.
 ## Canvas sprites become Sprite3D/Label3D (billboard, no depth test, drawn on top like renderOrder 10/11).
 extends Node3D
 
@@ -24,6 +27,12 @@ var _rar := -1
 var _tame := false
 var _pet_text := ""
 var boss := false
+var post: Sprite3D
+var post_img: Image
+var post_tex: ImageTexture
+var _post_frac := -1.0
+var _post_brk := false
+var warn: Label3D
 
 
 static func tier_of(l: int) -> String:
@@ -84,6 +93,23 @@ func setup(o: Dictionary) -> void:
 	add_child(bar)
 	if golem or boss:
 		return
+	post_img = Image.create_empty(128, 10, false, Image.FORMAT_RGBA8)
+	post_tex = ImageTexture.create_from_image(post_img)
+	post = Sprite3D.new()
+	post.texture = post_tex
+	post.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	post.no_depth_test = true
+	post.render_priority = 10
+	post.pixel_size = wdt / 128.0
+	post.scale = Vector3(1, 0.11 / (10.0 * wdt / 128.0), 1)
+	post.position.y = y - 0.19
+	post.visible = false
+	add_child(post)
+	warn = _label(64, 14)
+	warn.text = "!"
+	warn.modulate = Color("#ff4a3a")
+	warn.position.y = cy * 2 + 1.4
+	warn.visible = false
 	lbl1 = _label(34, 10)
 	lbl1.position.y = cy * 2 + 0.95 + 0.08
 	lbl2 = _label(25, 8)
@@ -136,12 +162,39 @@ func _draw_bar(o: Dictionary) -> void:
 	bar_tex.update(bar_img)
 
 
+## Posture bar (duel.gd): yellow fill o.posture/POSTURE_MAX; full orange while posture-broken.
+func _draw_post(o: Dictionary) -> void:
+	var brk: bool = float(o.get("pbrk", 0.0)) > 0
+	var f: float = 1.0 if brk else clampf(float(o.get("posture", 0.0)) / 100.0, 0.0, 1.0)
+	if absf(f - _post_frac) < 0.004 and brk == _post_brk:
+		return
+	_post_frac = f
+	_post_brk = brk
+	post_img.fill(Color(0, 0, 0, 0.6))
+	var wpx := int(124 * f)
+	if wpx > 0:
+		post_img.fill_rect(Rect2i(2, 2, wpx, 6), Color("#ff8a2a") if brk else Color("#ffd23a"))
+	post_tex.update(post_img)
+
+
 ## Per frame (animEnt part): bar/label visibility and contents. `pet_text` comes from petLabel (scene side).
 func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
 	var show_bar: bool = (float(o.get("bar_t", 0.0)) > 0 or o.tame) and o.hp < o.max and not o.dead and not boss
 	bar.visible = show_bar
 	if show_bar:
 		_draw_bar(o)
+	if post != null:
+		var show_post: bool = not o.dead and not o.tame and (float(o.get("posture", 0.0)) > 0.5 or float(o.get("pbrk", 0.0)) > 0)
+		post.visible = show_post
+		if show_post:
+			_draw_post(o)
+	if warn != null:
+		var wd: float = float(o.get("wind", 0.0))
+		warn.visible = wd > 0 and not o.dead and not o.tame
+		if warn.visible:
+			var k := clampf(1.0 - wd / 0.45, 0.0, 1.0)
+			warn.scale = Vector3.ONE * (0.8 + 0.7 * k)
+			warn.modulate = Color("#fff6d0") if wd <= 0.09 else Color("#ff4a3a")
 	if lbl1 == null:
 		return
 	var lv: int = int(o.get("lvl", 1))

@@ -51,7 +51,7 @@ var _time := 0.0
 var rng := RandomNumberGenerator.new()
 ## Counters for tests (what was spawned from events).
 var stats := {"floaters": 0, "slashes": 0, "shockwaves": 0, "levelups": 0, "pickups": 0, "tele": 0,
-	"hit_bursts": 0, "fus_bursts": 0, "chains": 0, "aura_emits": 0}
+	"hit_bursts": 0, "fus_bursts": 0, "chains": 0, "aura_emits": 0, "duel": 0}
 ## Hero visual (hero_visual.gd: .model is hero_model.gd) for the fusion aura; resolved from main.hero
 ## when null. Tests may set it directly.
 var hero_vis = null
@@ -355,6 +355,39 @@ func _event(w, ev: Dictionary) -> void:
 			_chain(ev.a, ev.b, String(ev.c))
 		"block":
 			parts.burst(ev.p, K.hdr("#ffe8a0", 2), 14, 4, 0.2, 0.3)
+		# ---- duel.gd (Oathless-style guard/kick; not in the reference) ----
+		"parry":
+			if bool(ev.get("perfect", false)):
+				parts.burst(ev.p, K.hdr("#fff6c8", 3.0), 34, 7, 0.22, 0.35)
+				parts.burst(ev.p, K.hdr("#8ee8ff", 2.2), 12, 3, 0.3, 0.45)
+				flash(ev.p, Color("#fff0c0"), 18, 0.25)
+				add_shake(0.18)
+			else:
+				parts.burst(ev.p, K.hdr("#ffd88a", 2.2), 18, 5, 0.2, 0.3)
+				flash(ev.p, Color("#ffd88a"), 8, 0.18)
+			stats.duel += 1
+		"gbreak":
+			parts.burst(ev.p, K.hdr("#ff8a3a", 2.4), 30, 6, 0.25, 0.45, -8)
+			parts.burst(ev.p, Color("#9a938a"), 10, 3, 0.3, 0.5, -10)
+			add_shake(0.35)
+			stats.duel += 1
+		"kick":
+			if bool(ev.get("hit", false)):
+				parts.burst(ev.p, Color("#b8a888"), 18, 4, 0.35, 0.45, -8)
+				parts.burst(ev.p, K.hdr("#ffffff", 1.6), 8, 5, 0.18, 0.2)
+				add_shake(0.2)
+			else:
+				parts.burst(ev.p, Color("#b8a888"), 6, 2, 0.3, 0.35, -6)
+			stats.duel += 1
+		"stun":
+			parts.burst(ev.p, K.hdr("#ffe14a", 2.2), 24, 3, 0.25, 0.7, 2)
+			shockwave(ev.p, "#ffe14a", 2.2, 0.4)
+			stats.duel += 1
+		"wind":
+			# a melee creature winds up (duel.gd telegraph): red ring under it until the blow + a glint
+			_tele(ev.x, ev.z, ev.r, ev.d, "#ff4a3a")
+			parts.burst(ev.p, K.hdr("#ff6a4a", 2.4), 6, 1.2, 0.25, 0.3)
+			stats.duel += 1
 		"die":
 			var c := String(ev.c)
 			parts.burst(ev.p, Color("#9a938a"), 50, 8, 0.5, 1, -14)

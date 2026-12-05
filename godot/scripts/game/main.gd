@@ -22,6 +22,9 @@ const Hud := preload("res://scripts/game/hud.gd")
 const UiRoot := preload("res://scripts/game/ui_root.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const FxRoot := preload("res://scripts/game/fx_root.gd")
+const Settings := preload("res://scripts/game/settings.gd")
+const Duel := preload("res://scripts/sim/duel.gd")
+const MenuCamera := preload("res://scripts/game/menu_camera.gd")
 const MobOverlay := preload("res://scripts/game/mob_overlay.gd")
 const Protocol := preload("res://scripts/net/protocol.gd")
 const WorldProps := preload("res://scripts/game/world_props.gd")
@@ -35,6 +38,9 @@ var hud
 var ui # ui_root.gd: HUD, inventory, quest dialog, admin console, start/pause card
 var terrain_node: MeshInstance3D
 var visuals := {} # ent id -> CreatureVisual
+var menu_t := 0.0 # start card: slow 3D orbit over the world behind the menu (menu_camera.gd)
+var menu_blend := 0.0
+var menu_look := Vector3.ZERO
 var overlays := {} # ent id -> MobOverlay (hp bar, name/level label, rarity glow, pet label)
 var loot_nodes := {} # loot id -> MeshInstance3D
 var mount_vis = null
@@ -194,8 +200,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var P = world.P
-		P.yaw -= e.relative.x * 0.0023
-		P.pitch = JS.clampf_js(P.pitch + e.relative.y * 0.0023 * 0.9, -1.1, 1.25)
+		var ms: Vector2 = Settings.mouse_scale(ui.settings) # Opciones → Controles: sensibilidad, invertir Y
+		P.yaw -= e.relative.x * 0.0023 * ms.x
+		P.pitch = JS.clampf_js(P.pitch + e.relative.y * 0.0023 * 0.9 * ms.y, -1.1, 1.25)
 	elif e is InputEventMouseButton and e.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -211,6 +218,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			world.attack(false)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			world.attack(true)
+		elif e.button_index == MOUSE_BUTTON_MIDDLE:
+			Duel.kick(world)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
 			match e.physical_keycode:
@@ -231,6 +240,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_H: world.mount_press()
 			KEY_E: world.interact()
 			KEY_F: world.attack(true)
+			KEY_ALT: Duel.kick(world)
 			KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
 			KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			KEY_Q: _spells().set_el(world, world.P.el + 1)
@@ -323,7 +333,7 @@ func swap_hand() -> void:
 
 func _read_keys() -> void:
 	if ui.blocks_game(): # reference clears held keys while a panel is open / paused
-		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false}
+		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false}
 		return
 	var fw := 0.0
 	var st := 0.0
@@ -336,6 +346,8 @@ func _read_keys() -> void:
 	world.input.run = Input.is_physical_key_pressed(KEY_SHIFT)
 	world.input.up = Input.is_physical_key_pressed(KEY_SPACE)
 	world.input.down = Input.is_physical_key_pressed(KEY_Z)
+	# duel (duel.gd, from Oathless): hold Ctrl or the mouse back button to guard/parry
+	world.input["guard"] = Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
 
 
 func _process(delta: float) -> void:
@@ -482,12 +494,13 @@ func _update_sky() -> void:
 	sun.look_at_from_position(world.P.pos + sd * 110, world.P.pos, Vector3.UP if absf(sd.y) < 0.99 else Vector3.RIGHT)
 	sun.light_color = sk.sun_color
 	sun.light_energy = float(sk.sun_intensity) * float(wx.sun_mul) / 3.1 + 0.05
-	sun.shadow_enabled = sk.sun_shadow
+	sun.shadow_enabled = sk.sun_shadow and int(ui.settings.shadows) > 0 # Opciones: sombras desactivadas
 	env.ambient_light_energy = float(sk.hemi_intensity) * float(wx.hemi_mul) + float(wx.hemi_add)
 	var fog: Color = sk.fog_color
 	env.fog_light_color = fog.lerp(wx.fog_tint, float(wx.fog_tint_k))
-	env.fog_depth_begin = float(wx.fog_near)
-	env.fog_depth_end = float(wx.fog_far)
+	var vd := float(ui.settings.view_dist) # Opciones: distancia de visión
+	env.fog_depth_begin = float(wx.fog_near) * vd
+	env.fog_depth_end = float(wx.fog_far) * vd
 	rain.emitting = wx.rain_visible or wx.snow_visible
 	rain.position = world.P.pos + Vector3(0, 18, 0)
 	if wx.snow_visible:
@@ -500,6 +513,21 @@ func _update_sky() -> void:
 
 ## updateCam (third person; the first-person toggle V is not ported yet)
 func _update_cam(dt: float) -> void:
+	if ui != null and ui.start.visible and world.generated:
+		if menu_blend == 0.0: # card just appeared: start from where the camera is looking
+			menu_look = cam.position - cam.global_transform.basis.z * 10.0
+		menu_t += dt
+		menu_blend += dt
+		var mf: Dictionary = MenuCamera.menu_frame(cam.position, menu_look, world.P.pos, menu_t, menu_blend, Terrain.ground)
+		var mpos: Vector3 = mf.pos
+		menu_look = mf.look
+		cam.fov = float(mf.fov)
+		hero.visible = true
+		cam.position = mpos
+		if mpos.distance_to(menu_look) > 0.01:
+			cam.look_at(menu_look, Vector3.UP)
+		return
+	menu_blend = 0.0
 	var P = world.P
 	var f := Vector3(sin(P.yaw), 0, cos(P.yaw))
 	var r := Vector3(-f.z, 0, f.x)
@@ -511,7 +539,7 @@ func _update_cam(dt: float) -> void:
 	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0)
 	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
-		cam.fov = JS.lerp_js(cam.fov, 74 + kick, 0.2)
+		cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + 12.0 + kick, 0.2)
 		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
 		hero.visible = false
 		if mount_vis:
@@ -522,7 +550,7 @@ func _update_cam(dt: float) -> void:
 	hero.visible = true
 	if mount_vis:
 		mount_vis.visible = true
-	cam.fov = JS.lerp_js(cam.fov, 62 + kick, 0.15)
+	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick, 0.15)
 	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0) - r * 0.55
 	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3)
 	var d := 0.5

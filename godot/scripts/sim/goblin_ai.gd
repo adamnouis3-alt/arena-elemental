@@ -217,6 +217,8 @@ static func _melee(w, o: Dictionary, def: Dictionary, tgt: Dictionary, d: float,
 	if d < o.r + 1.35 and o.atk <= 0 and dy < 2.2:
 		o.atk = float(def.cd) * (1.4 if o.slow > 0 else 1.0)
 		o.sw = 1.0
-		load("res://scripts/sim/combat.gd").hit_target(w, tgt, o.dm * (0.75 if o.poi else 1.0), dx / l, dz / l)
+		var res: String = load("res://scripts/sim/combat.gd").hit_target(w, tgt, o.dm * (0.75 if o.poi else 1.0), dx / l, dz / l)
 		o.kx -= dx / l * 1.5
 		o.kz -= dz / l * 1.5
+		# parried / perfectly parried by the local player: staggered, posture (duel.gd)
+		load("res://scripts/sim/duel.gd").after_mob_hit(w, o, res, dx / l, dz / l)

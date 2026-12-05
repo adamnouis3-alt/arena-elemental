@@ -8,10 +8,13 @@
 ##   _process: ui.refresh(world, _prompt(), dt)   (instead of hud.refresh)
 ## Window state lives in the World: w.ui_open + meta "ui" ("" | "inv" | "quest" | "adm"), as interact.gd
 ## does for open_inv/open_quest, so a panel opened by the sim (E on Ilia / forja / mesa arcana) shows here.
-## Not ported: co-op controls on the start card (name/code inputs, Crear sala, Unirse), "Volver a la
-## arena" link, touch buttons.
+## The start card is now a full-screen main menu (main_menu.gd, not in the reference) built inside `start`;
+## settings (gráficos/controles/sonido) live in `settings` (settings.gd, user://ajustes.cfg).
+## Not ported: "Volver a la arena" link, touch buttons.
 extends CanvasLayer
 
+const MainMenu := preload("res://scripts/game/main_menu.gd")
+const Settings := preload("res://scripts/game/settings.gd")
 const UpdateCheck := preload("res://scripts/game/update_check.gd")
 const LanDiscovery := preload("res://scripts/net/lan_discovery.gd")
 const SavedRooms := preload("res://scripts/net/saved_rooms.gd")
@@ -28,6 +31,7 @@ const START_LI := [
 	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Mayús[/b][/color] correr · [color=#ffe08a][b]C[/b][/color] impulso · [color=#ffe08a][b]Espacio[/b][/color] saltar: dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color])",
 	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir · [color=#ffe08a][b]Z[/b][/color] bajar · [color=#ffe08a][b]Mayús[/b][/color] turbo · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
 	"Clic izquierdo: atacar · clic derecho o [color=#ffe08a][b]F[/b][/color]: ataque potente · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
+	"[b]Duelo:[/b] mantén [color=#ffe08a][b]Ctrl[/b][/color] (o el botón lateral del ratón) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (-70 % de daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear.",
 	"[b]La magia solo funciona con el báculo en la mano.[/b] Con él: [color=#ffe08a][b]1[/b][/color]–[color=#ffe08a][b]6[/b][/color], [color=#ffe08a][b]Q[/b][/color] o rueda cambian el elemento. Cada arma (katana, dagas, espada, lanza, hacha, mandoble) tiene sus propios golpes. Fabrica más en la forja.",
 	"[color=#ffe08a][b]E[/b][/color] talar, picar, recoger, beber y usar la hoguera · [color=#ffe08a][b]R[/b][/color] comer · [color=#ffe08a][b]T[/b][/color] poción · [color=#ffe08a][b]I[/b][/color] mochila · [color=#ffe08a][b]B[/b][/color] construir",
 	"Vigila el hambre y la sed. Los lobos atacan, los jabalíes se defienden y de noche salen espectros. Junto a una hoguera estás a salvo.",
@@ -57,12 +61,13 @@ var adm_log: RichTextLabel
 var adm_input: LineEdit
 var adm_btns: HFlowContainer
 var start: ColorRect
+var menu: Control # main_menu.gd (fills `start`)
 var play_btn: Button
 var name_input: LineEdit
 var load_label: Label
-var coop_row: Control # "Crear sala cooperativa" + code input + "Unirse a una sala" (hidden after start)
+var coop_row: Control # menu buttons "Crear sala" + "Unirse a una partida" (hidden after start)
 var code_input: LineEdit
-var join_box: VBoxContainer # join menu
+var join_box: VBoxContainer # join menu (the menu's "unirse" section)
 var lan_list: VBoxContainer
 var saved_list: VBoxContainer
 var room_name_input: LineEdit
@@ -71,7 +76,8 @@ var saved = SavedRooms.new()
 var _lan_key := ""
 var _saved_key := ""
 var _join_name := ""
-var update_row: HBoxContainer # "Nueva versión disponible" + Descargar (update_check.gd)
+var emblem: Control
+var update_row: Control # "Nueva versión disponible" + Descargar banner (update_check.gd)
 var update_label: Label
 var update_url := ""
 var version_label: Label
@@ -79,6 +85,13 @@ var updater: Node
 var net_label: Label
 var room_label: Label
 var _joining := false
+## "Daño entre amigos" on the Crear sala screen (default off); copied to coop.friendly_fire when hosting.
+var friendly_fire := false
+var settings: Dictionary = Settings.defaults() # settings.gd values; main.gd reads fov/mouse/view_dist
+var settings_path := Settings.PATH
+var fps_label: Label
+var _fps_t := 0.0
+var _gfx_applied := false
 var started := false
 var mouse_free := false # what refresh() last asked of Input.mouse_mode
 var _adm_n := -1
@@ -117,6 +130,13 @@ func setup(m, show_start: bool = DisplayServer.get_name() != "headless") -> void
 		add_child(lan)
 	saved.path = SavedRooms.PATH if show_start else "user://salas-headless.json"
 	saved.load_list()
+	settings_path = Settings.PATH if show_start else "user://ajustes-headless.cfg"
+	settings = Settings.load_from(settings_path)
+	if show_start: # window/FPS cap/volume; graphics wait for main's camera (refresh)
+		Settings.apply_window(settings)
+		Settings.apply_audio(settings)
+	menu.sync_options(settings)
+	fps_label.visible = bool(settings.show_fps)
 	if show_start and updater == null:
 		updater = UpdateCheck.new()
 		add_child(updater)
@@ -236,110 +256,43 @@ func _build_adm() -> void:
 func _build_start() -> void:
 	start = ColorRect.new()
 	start.name = "start"
-	start.color = Color(5 / 255.0, 6 / 255.0, 10 / 255.0, 0.8)
+	start.color = Color(1, 1, 1, 1) # vignette shader: see-through centre over the orbiting world
+	var vm := ShaderMaterial.new()
+	vm.shader = preload("res://scripts/game/menu_camera.gd").vignette_shader()
+	start.material = vm
 	start.set_anchors_preset(Control.PRESET_FULL_RECT)
 	start.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(start)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	start.add_child(center)
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", Kit.box(Color("#1f2229"), Color("#363a46"), 16, 1, 24))
-	card.custom_minimum_size.x = 600
-	center.add_child(card)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	card.add_child(v)
-	v.add_child(Kit.label("Mundo Elemental", 34, TXT, true))
-	v.add_child(_wrap(Kit.label("Explora, sobrevive y lucha en un mundo abierto. Recoge recursos, construye tu campamento y vuela con el poder del viento. Juega solo o con hasta 3 amigos.", 15)))
-	var ul := RichTextLabel.new()
-	ul.bbcode_enabled = true
-	ul.fit_content = true
-	ul.scroll_active = false
-	ul.add_theme_font_size_override("normal_font_size", 14)
-	ul.add_theme_font_size_override("bold_font_size", 14)
-	ul.text = "\n".join(PackedStringArray(START_LI.map(func(s): return "•  " + s)))
-	v.add_child(ul)
-	name_input = LineEdit.new()
-	name_input.placeholder_text = "Tu nombre"
-	name_input.max_length = 14
-	name_input.custom_minimum_size = Vector2(260, 44)
-	name_input.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	v.add_child(name_input)
-	play_btn = Kit.button("Jugar solo", Color("#e9c46a"), Color("#e9c46a"), Color("#1b1407"), 15, 44)
-	play_btn.name = "play"
-	play_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	menu = MainMenu.new() # full-screen main menu (main_menu.gd): the nodes below are its widgets
+	menu.build(self, START_LI)
+	start.add_child(menu)
+	menu.section_changed.connect(_on_section)
+	emblem = menu.emblem
+	name_input = menu.name_input
+	play_btn = menu.play_btn
 	play_btn.pressed.connect(start_game)
-	v.add_child(play_btn)
-	# co-op (#host / #code / #join, mundo.html 213-214). The room code is the host's "IP:puerto"
-	# (ENet replaces PeerJS: see MIGRATION.md decisions).
-	coop_row = VBoxContainer.new()
-	var host_btn := Kit.button("Crear sala cooperativa", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 40)
-	host_btn.name = "host"
-	host_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	host_btn.pressed.connect(host_room)
-	coop_row.add_child(host_btn)
-	var open_join := Kit.button("Unirse a una partida…", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 40)
-	open_join.name = "open_join"
-	open_join.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	open_join.pressed.connect(func(): show_join(not join_box.visible))
-	coop_row.add_child(open_join)
-	# join menu (not in the reference): open worlds on the home network (lan_discovery.gd), saved rooms
-	# (saved_rooms.gd) and a manual IP:PUERTO row that can be saved with a name
-	join_box = VBoxContainer.new()
-	join_box.add_theme_constant_override("separation", 6)
-	join_box.visible = false
-	join_box.add_child(Kit.label("En tu red", 13, Color("#e9c46a"), true))
-	lan_list = VBoxContainer.new()
-	join_box.add_child(lan_list)
-	join_box.add_child(Kit.label("Salas guardadas", 13, Color("#e9c46a"), true))
-	saved_list = VBoxContainer.new()
-	join_box.add_child(saved_list)
-	join_box.add_child(Kit.label("Otra sala (por Internet: IP de Tailscale o IP pública del anfitrión)", 12, Color("#aaa59c")))
-	var jr := HBoxContainer.new()
-	code_input = LineEdit.new()
-	code_input.placeholder_text = "IP:PUERTO"
-	code_input.custom_minimum_size = Vector2(190, 38)
-	code_input.text_submitted.connect(func(_t): join_room())
-	jr.add_child(code_input)
-	room_name_input = LineEdit.new()
-	room_name_input.placeholder_text = "Nombre (opcional)"
-	room_name_input.max_length = 32
-	room_name_input.custom_minimum_size = Vector2(150, 38)
-	jr.add_child(room_name_input)
-	var save_btn := Kit.button("Guardar", Color("#2a2e38"), Color("#363a46"), Color("#f1ece4"), 13, 38)
-	save_btn.name = "save_room"
-	save_btn.pressed.connect(save_room)
-	jr.add_child(save_btn)
-	var join_btn := Kit.button("Unirse", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 38)
-	join_btn.name = "join"
-	join_btn.pressed.connect(join_room)
-	jr.add_child(join_btn)
-	join_box.add_child(jr)
-	coop_row.add_child(join_box)
-	v.add_child(coop_row)
-	net_label = Kit.label("", 13, Color("#ffb070"))
-	v.add_child(net_label)
-	update_row = HBoxContainer.new()
-	update_row.add_theme_constant_override("separation", 10)
-	update_label = Kit.label("", 13, Color("#9ae8a8"))
-	update_row.add_child(update_label)
-	var dl_btn := Kit.button("Descargar", Color("#9ae8a8"), Color(0, 0, 0, 0), Color("#9ae8a8"), 13, 32)
-	dl_btn.name = "update"
-	dl_btn.pressed.connect(func(): OS.shell_open(update_url))
-	update_row.add_child(dl_btn)
-	update_row.visible = false
-	v.add_child(update_row)
-	version_label = Kit.label("v" + UpdateCheck.current_version(), 11, Color("#6f6a62"))
-	v.add_child(version_label)
-	load_label = Kit.label("Cargando el mundo…", 13, Color("#aaa59c"))
-	v.add_child(load_label)
+	coop_row = menu.coop_row
+	join_box = menu.join_box
+	lan_list = menu.lan_list
+	saved_list = menu.saved_list
+	code_input = menu.code_input
+	room_name_input = menu.room_name_input
+	net_label = menu.net_label
+	load_label = menu.load_label
+	update_row = menu.update_row
+	update_label = menu.update_label
+	version_label = menu.version_label
 	room_label = Kit.label("", 12, Color("#9ae8a8"))
 	room_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	room_label.position = Vector2(-260, 64)
 	room_label.size = Vector2(250, 60)
 	room_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(room_label)
+	fps_label = Kit.label("", 13, Color("#9ae8a8"))
+	fps_label.name = "fps"
+	fps_label.position = Vector2(8, 4)
+	fps_label.visible = false
+	add_child(fps_label)
 
 
 # ---------------- open / close ----------------
@@ -464,7 +417,8 @@ func pause() -> void:
 		return
 	w.playing = false
 	start.visible = true
-	play_btn.text = "Continuar"
+	var c = _coop()
+	menu.set_paused(true, c != null and c.role() == "host")
 	name_input.visible = false
 	if main != null and main.get("saves_enabled") and w.generated:
 		load("res://scripts/sim/save_game.gd").save(w)
@@ -481,9 +435,11 @@ func host_room() -> void:
 		net_label.text = "Cargando el mundo…"
 		return
 	c.name = my_name()
+	if "friendly_fire" in c: # coop.gd reads it for the welcome `ff` field (pvp.gd)
+		c.friendly_fire = friendly_fire
 	if c.host_room() == OK:
 		lan.start_announcing(_room_info)
-		start_game()
+		menu.show_room_code(String(c.net.code)) # code + Copiar + "Entrar al mundo"
 	net_label.text = c.net_msg
 
 
@@ -497,16 +453,32 @@ func _room_info() -> Dictionary:
 		"v": UpdateCheck.current_version()}
 
 
-## Opens/closes the join menu; it listens for open worlds while open.
+## Opens/closes the join menu (the menu's "Unirse a una partida" section); it listens for open worlds
+## while open.
 func show_join(on: bool) -> void:
-	join_box.visible = on
 	if on:
-		if not lan.start_listening():
-			net_label.text = "No se pueden buscar partidas en tu red (puerto %d ocupado). Escribe la IP abajo." % LanDiscovery.PORT
-		_lan_key = "?"
-		_saved_key = "?"
-		_render_join()
+		if menu.section != "unirse":
+			menu.show_section("unirse") # → _on_section → _join_opened
+		else:
+			_join_opened()
+	elif menu.section == "unirse":
+		menu.show_section("inicio") # → _on_section stops listening
 	else:
+		lan.stop_listening()
+
+
+func _join_opened() -> void:
+	if not lan.start_listening():
+		net_label.text = "No se pueden buscar partidas en tu red (puerto %d ocupado). Escribe la IP abajo." % LanDiscovery.PORT
+	_lan_key = "?"
+	_saved_key = "?"
+	_render_join()
+
+
+func _on_section(old: String, new: String) -> void:
+	if new == "unirse":
+		_join_opened()
+	elif old == "unirse":
 		lan.stop_listening()
 
 
@@ -597,6 +569,8 @@ func join_room() -> void:
 
 ## function startGame()
 func start_game() -> void:
+	if menu.section == "unirse":
+		menu.show_section("inicio") # stops LAN listening
 	start.visible = false
 	coop_row.visible = false
 	name_input.visible = false # .card.on .pre{display:none}
@@ -609,6 +583,46 @@ func start_game() -> void:
 		if not w.has_meta("tip_shown"):
 			w.set_meta("tip_shown", 1)
 			_tip_t = 2.6
+
+
+## "Salir": same path as closing the window (main.gd saves and leaves the room), then quit.
+func quit_game() -> void:
+	if is_inside_tree():
+		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+		get_tree().quit()
+
+
+# ---------------- settings (settings.gd) ----------------
+## Changes one setting from the Opciones screen: applies it, saves user://ajustes.cfg, syncs the controls.
+func set_setting(key: String, value) -> void:
+	if key == "quality":
+		Settings.with_quality(settings, String(value))
+	else:
+		settings[key] = value
+		if Settings.PRESETS.alta.has(key):
+			settings.quality = Settings.detect_quality(settings)
+	settings = Settings.sanitize(settings)
+	apply_settings()
+	Settings.save_to(settings, settings_path)
+	menu.sync_options(settings)
+
+
+func reset_settings() -> void:
+	settings = Settings.defaults()
+	apply_settings()
+	Settings.save_to(settings, settings_path)
+	menu.sync_options(settings)
+
+
+## Applies everything to main's nodes (camera/sun/environment may not exist yet: refresh retries).
+func apply_settings() -> void:
+	var headless := DisplayServer.get_name() == "headless"
+	if main != null:
+		Settings.apply_graphics(settings, get_viewport() if is_inside_tree() else null, main.get("sun"), main.get("env"), main.get("cam"), not headless)
+		_gfx_applied = main.get("cam") != null
+	Settings.apply_window(settings, not headless)
+	Settings.apply_audio(settings)
+	fps_label.visible = bool(settings.show_fps)
 
 
 ## const myName=()=>($('#nm').value.trim()||'Explorador').slice(0,14)
@@ -630,8 +644,18 @@ func handle_input(e: InputEvent) -> bool:
 		return false
 	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if start.visible:
-		# keys do nothing on the start card (if(!playing)return), except typing in its fields (name, room code)
-		return not (name_input.has_focus() or code_input.has_focus() or room_name_input.has_focus())
+		# keys do nothing on the menu (if(!playing)return), except typing in any of its text fields;
+		# Esc leaves a field, then goes back to «inicio», then resumes a paused game
+		var le := focused_line_edit()
+		if le != null:
+			if k == KEY_ESCAPE:
+				le.release_focus()
+				return true
+			return false
+		if k == KEY_ESCAPE and not e.echo:
+			if not menu.back() and started:
+				start_game()
+		return true
 	match ui(w):
 		"adm":
 			if k == KEY_ESCAPE or k == KEY_QUOTELEFT or k == KEY_F2:
@@ -660,6 +684,14 @@ func handle_input(e: InputEvent) -> bool:
 		pause()
 		return true
 	return false
+
+
+## The LineEdit that has keyboard focus (menu name/room code/room name, console…), or null.
+func focused_line_edit() -> LineEdit:
+	if not is_inside_tree():
+		return null
+	var f := get_viewport().gui_get_focus_owner()
+	return f as LineEdit if f is LineEdit else null
 
 
 ## true while the game must not read movement keys (reference: keys.clear() on open, playing=false on pause)
@@ -692,10 +724,17 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 	w = w_
 	if dt < 0:
 		dt = get_process_delta_time()
+	if not _gfx_applied and main != null and main.get("cam") != null:
+		apply_settings()
+	if fps_label.visible:
+		_fps_t -= dt
+		if _fps_t <= 0:
+			_fps_t = 0.25
+			fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if start.visible:
 		w.playing = false
 		_render_join()
-		load_label.text = "" if w.generated else "Cargando el mundo…"
+		menu.set_ready(bool(w.generated))
 		var c = _coop()
 		if c != null:
 			if _joining and c.welcomed:

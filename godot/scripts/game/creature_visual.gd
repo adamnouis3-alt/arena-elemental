@@ -8,6 +8,11 @@
 ## The bear (oso) uses its own GLB (assets/oso-bear.glb: scarred pale bear, baked fur texture + normal
 ## map, same pivot names with prefix "oso") and the wildlife gait; not in the reference, which builds it
 ## from spheres. The GLB's own animation clips are not used.
+## Orco / Orco jefe (not in the reference) use the user's own rigged glTF models (assets/orc/orco.gltf,
+## orco_jefe.gltf: 17-bone Skeleton3D, clips Idle 3 s, March 1 s, Attack 1.2 s). Their AnimationPlayer is
+## driven by the creature state (orc_anim_for: attacking → Attack, moving → March, else Idle). Both models
+## already hold their blade on a BoneAttachment3D of bone "Hand.R"; attach_sword() uses it and only builds
+## a procedural sword there when the hand is empty. Fallback without the models: mob_models.gd _orco().
 extends Node3D
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -15,11 +20,17 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
+const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/orco_jefe.gltf"}
+## Attack clip (1.2 s) is played in this many seconds (swing starts when the sim lands the hit).
+const ORC_ATTACK_T := 0.75
+## Ground speed (m/s) at which the March clip plays at 1×.
+const ORC_MARCH_SPD := 4.5
 const WOLF_GALLOP := [0.0, 2.55, 0.65, 3.15]
 const LEG_NAMES := ["LegRearL", "LegFrontL", "LegRearR", "LegFrontR"]
 
 static var _wild_scene: PackedScene
 static var _bear_scene: PackedScene
+static var _orc_scenes := {}
 
 var kind := ""
 var wild := false
@@ -39,6 +50,13 @@ var body: Node3D # alfa: the 2.6× group that tilts on its attacks (extra.body)
 var fur: Array[ShaderMaterial] = [] # wolf look: [skin, shells]
 var spines: Array[MeshInstance3D] = []
 var _wounds := -1.0
+var orc := false # orco / orco_jefe on its glTF model
+var anim_player: AnimationPlayer
+var sword: Node3D # blade held by the Hand.R bone attachment
+var orc_anim := "" # clip currently requested: Idle / March / Attack
+var _orc_atk_t := 0.0
+var _orc_last_atk := INF
+var _orc_last_pose := 0
 
 
 ## Rider fit for the GLB bear. Not in the reference: MOUNT.oso.seat 1.05 was set for the sphere bear and
@@ -84,6 +102,8 @@ func setup(k: String, noise_seed := -1.0) -> void:
 	kind = k
 	var def: Dictionary = Ref.mob(k)
 	base_col = Color(def.get("col", "#ffffff"))
+	if ORC_SCENES.has(k) and _setup_orc(k):
+		return
 	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso":
 		prefix = k if k == "jabali" or k == "oso" else "lobo"
 		var src := wildlife_source(prefix)
@@ -111,6 +131,136 @@ func setup(k: String, noise_seed := -1.0) -> void:
 		if src:
 			src.free()
 	_build_placeholder(def)
+
+
+## Clip for an orc in this state (pure, used by anim and tests).
+static func orc_anim_for(moving: bool, attacking: bool) -> String:
+	return "Attack" if attacking else ("March" if moving else "Idle")
+
+
+static func orc_scene(k: String) -> PackedScene:
+	if not _orc_scenes.has(k):
+		var path: String = ORC_SCENES.get(k, "")
+		_orc_scenes[k] = load(path) if path != "" and ResourceLoader.exists(path) else null
+	return _orc_scenes[k]
+
+
+func _setup_orc(k: String) -> bool:
+	var scene := orc_scene(k)
+	if scene == null:
+		return false
+	var root := scene.instantiate() as Node3D
+	var ap := root.find_child("AnimationPlayer", true, false) as AnimationPlayer if root else null
+	var skel := root.find_child("Skeleton3D", true, false) as Skeleton3D if root else null
+	if ap == null or skel == null:
+		if root:
+			root.free()
+		return false
+	root.name = "OrcModel"
+	for nm in ["Idle", "March"]:
+		if ap.has_animation(nm):
+			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
+	sword = attach_sword(skel, k == "orco_jefe")
+	# own materials per creature so the hit flash does not leak to the others
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var inst := mi as MeshInstance3D
+		if inst.mesh == null:
+			continue
+		for si in inst.mesh.get_surface_count():
+			var sm := inst.get_active_material(si)
+			if sm is StandardMaterial3D:
+				var c := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				inst.set_surface_override_material(si, c)
+				mats.append(c)
+	add_child(root)
+	anim_player = ap
+	orc = true
+	_play_orc("Idle", 0.0)
+	return true
+
+
+## The blade in the right hand: the model's own mesh under the Hand.R BoneAttachment3D, or a procedural
+## sword (grip, guard, notched blade along the bone's -X like the models' blades) when the hand is empty.
+static func attach_sword(skel: Skeleton3D, big := false) -> Node3D:
+	var hand: BoneAttachment3D = null
+	for c in skel.get_children():
+		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_name == "Hand.R":
+			hand = c
+			break
+	if hand == null:
+		if skel.find_bone("Hand.R") < 0:
+			return null
+		hand = BoneAttachment3D.new()
+		hand.name = "Hand_R"
+		hand.bone_name = "Hand.R"
+		skel.add_child(hand)
+	for c in hand.get_children():
+		if c is MeshInstance3D:
+			c.set_meta("orc_sword", true)
+			return c
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color("#3c4248")
+	iron.metallic = 0.6
+	iron.roughness = 0.5
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color("#8c9694")
+	steel.metallic = 0.8
+	steel.roughness = 0.35
+	var lea := StandardMaterial3D.new()
+	lea.albedo_color = Color("#3a2418")
+	var sw := Node3D.new()
+	sw.name = "Sword"
+	sw.position = Vector3(0, 0.12, 0)
+	sw.set_meta("orc_sword", true)
+	hand.add_child(sw)
+	var ln := 0.75 if big else 0.6
+	var parts := [
+		[CylinderMesh.new(), lea, Vector3(0, 0, 0), Vector3(0, 0, PI / 2)],
+		[BoxMesh.new(), iron, Vector3(-0.12, 0, 0), Vector3.ZERO],
+		[BoxMesh.new(), steel, Vector3(-0.14 - ln / 2, 0, 0), Vector3.ZERO],
+	]
+	(parts[0][0] as CylinderMesh).top_radius = 0.03
+	(parts[0][0] as CylinderMesh).bottom_radius = 0.03
+	(parts[0][0] as CylinderMesh).height = 0.2
+	(parts[1][0] as BoxMesh).size = Vector3(0.05, 0.22, 0.06)
+	(parts[2][0] as BoxMesh).size = Vector3(ln, 0.1 if big else 0.08, 0.02)
+	for p in parts:
+		var mi := MeshInstance3D.new()
+		mi.mesh = p[0]
+		mi.material_override = p[1]
+		mi.position = p[2]
+		mi.rotation = p[3]
+		sw.add_child(mi)
+	return sw
+
+
+## Picks the orc clip from the entity: attacking (host: `atk` jumped back up to MOB.cd, i.e. mobs.gd's
+## generic melee just landed a hit; co-op clients: pose rising to 1) → Attack for ORC_ATTACK_T s,
+## moving (speed > .4) → March scaled by speed, else Idle.
+func _anim_orc(o: Dictionary, sp: float, dt: float) -> void:
+	var atk := float(o.get("atk", 0.0))
+	var pose := int(o.get("pose", 0))
+	if atk > _orc_last_atk + 0.2 or (pose == 1 and _orc_last_pose != 1):
+		_orc_atk_t = ORC_ATTACK_T
+	_orc_last_atk = atk
+	_orc_last_pose = pose
+	var attacking := _orc_atk_t > 0
+	_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
+	_play_orc(orc_anim_for(sp > 0.4, attacking), sp)
+
+
+func _play_orc(nm: String, sp: float) -> void:
+	if anim_player == null or not anim_player.has_animation(nm):
+		return
+	if nm == "Attack":
+		if orc_anim != "Attack":
+			anim_player.play(nm, 0.1, anim_player.get_animation(nm).length / ORC_ATTACK_T)
+		anim_player.speed_scale = 1.0
+	else:
+		if nm != orc_anim:
+			anim_player.play(nm, 0.2)
+		anim_player.speed_scale = clampf(sp / ORC_MARCH_SPD, 0.6, 1.8) if nm == "March" else 1.0
+	orc_anim = nm
 
 
 func _bind_wildlife(src: Node3D) -> bool:
@@ -246,6 +396,9 @@ func _build_placeholder(def: Dictionary) -> void:
 
 ## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	if orc:
+		_anim_orc(o, sp, dt)
+		return
 	if not wild:
 		# animEnt's non-wildlife branches + animLegs' generic gait (mundo.html 1999-2018, 933-936)
 		var mob: Dictionary = Ref.mob(kind)
@@ -291,6 +444,19 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 				for mt in mats:
 					var sm := mt as StandardMaterial3D
 					sm.albedo_color.a = JS.lerp_js(sm.albedo_color.a, 1.0 if near else 0.22, 0.1)
+		elif (kind == "orco" or kind == "orco_jefe") and ex.has("aR"):
+			# procedural fallback (no glTF): right arm swings for ORC_ATTACK_T after each hit
+			var atk := float(o.get("atk", 0.0))
+			if atk > _orc_last_atk + 0.2 or (pose == 1 and _orc_last_pose != 1):
+				_orc_atk_t = ORC_ATTACK_T
+			_orc_last_atk = atk
+			_orc_last_pose = pose
+			_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
+			var wk := sin(t * (14.0 if sp > 3 else 7.0) + wob) * minf(0.7, sp * 0.12)
+			var aR: Node3D = ex.aR
+			(ex.aL as Node3D).rotation.x = -0.2 - wk
+			aR.rotation.x = JS.lerp_js(aR.rotation.x, -2.4 if _orc_atk_t > ORC_ATTACK_T * 0.5 else (-0.3 if _orc_atk_t > 0 else -0.35 + wk), 0.35)
+			orc_anim = orc_anim_for(sp > 0.4, _orc_atk_t > 0)
 		elif kind == "titan":
 			do_legs = false
 			var ph := t * 5 + wob

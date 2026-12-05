@@ -13,7 +13,8 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 
 ## Every `t` handled by onMsg (mundo.html 2186-2215). There is no chat message in the reference.
 const TYPES := ["hello", "welcome", "join", "leave", "st", "cast", "mel", "mh", "ents", "dmg", "orb", "arw",
-	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full"]
+	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full",
+	"pvp"] # pvp: not in the reference (friendly damage, pvp.gd)
 ## Sent 12×/s (st, mundo.html 2313 netT=1/12) and 10×/s (ents, entT=.1): newest-wins, so unreliable/ordered.
 const UNRELIABLE := ["st", "ents"]
 ## stMsg flag bits (mundo.html stMsg `a:`)
@@ -132,8 +133,17 @@ static func hello(name: String) -> Dictionary:
 
 
 ## sendTo(from,{t:'welcome',code,host:{name,pos:r3(P.pos)},players,world:worldState(),loot})
-static func welcome(code: String, host_name: String, host_pos: Vector3, players: Array, world: Dictionary, loot: Array) -> Dictionary:
-	return {"t": "welcome", "code": code, "host": {"name": host_name, "pos": r3(host_pos)}, "players": players, "world": world, "loot": loot}
+## `ff` (not in the reference): the room's friendly-damage setting, 1/0. Hosts that predate it send no `ff`,
+## which welcome_ff() reads as off; clients that predate it ignore the key.
+static func welcome(code: String, host_name: String, host_pos: Vector3, players: Array, world: Dictionary, loot: Array, ff: bool = false) -> Dictionary:
+	return {"t": "welcome", "code": code, "host": {"name": host_name, "pos": r3(host_pos)}, "players": players, "world": world, "loot": loot,
+		"ff": 1 if ff else 0}
+
+
+## Friendly damage flag of a welcome message: missing/garbage → false.
+static func welcome_ff(m: Dictionary) -> bool:
+	var v = m.get("ff")
+	return (v is int or v is float or v is bool) and truthy(v)
 
 
 ## worldState=()=>({builds:[...pieces.values()].map(pieceData),dep:{tree:[...],rock:[...],bush:[...]},dayT})
@@ -346,3 +356,35 @@ static func unbuild(id: String) -> Dictionary:
 ## deplete(kind,i,share): send({t:'harv',k:kind,i})
 static func harv(k: String, i: int) -> Dictionary:
 	return {"t": "harv", "k": k, "i": i}
+
+
+# ---------------- friendly damage (not in the reference; pvp.gd) ----------------
+const PVP_MAX_D := 500.0 # one hit never deals more (big mandoble at lvl 200 with a fused staff is far below)
+const PVP_MAX_K := 30.0 # knockback velocity clamp (m/s)
+
+## Hit on another player. Client → host: {t:'pvp',to,d,kx,kz} (to = target id, "host" or "p<n>").
+## Host → target client: {t:'pvp',id,d,kx,kz} (id = attacker id). kx/kz are the knockback velocity that
+## damage_player adds (not ×6 like 'dmg'). `e` = element of the hit for the floater colour ("" = none).
+static func pvp(d: float, kx: float, kz: float, to: String = "", id: String = "", e: String = "") -> Dictionary:
+	var m := {"t": "pvp", "d": fx(d, 1), "kx": fx(kx), "kz": fx(kz)}
+	if to != "":
+		m.to = to
+	if id != "":
+		m.id = id
+	if e != "":
+		m.e = e
+	return m
+
+
+## Validation: d must be a positive number (clamped to PVP_MAX_D), kx/kz clamped, to/id Strings or "".
+## Returns {d,kx,kz,to,id,e} or {} if unusable.
+static func decode_pvp(m: Dictionary) -> Dictionary:
+	var d := num(m.get("d"))
+	if not (d > 0):
+		return {}
+	var to = m.get("to", "")
+	var id = m.get("id", "")
+	var e = m.get("e", "")
+	return {"d": minf(d, PVP_MAX_D), "kx": clampf(num(m.get("kx")), -PVP_MAX_K, PVP_MAX_K),
+		"kz": clampf(num(m.get("kz")), -PVP_MAX_K, PVP_MAX_K), "to": to if to is String else "",
+		"id": id if id is String else "", "e": e if e is String and (Ref.t("EL") as Dictionary).has(e) else ""}

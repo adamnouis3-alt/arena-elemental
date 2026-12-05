@@ -26,6 +26,12 @@ const FILES := [
 	"res://tests/test_movement.gd",
 	"res://tests/test_ai.gd",
 	"res://tests/test_join.gd",
+	"res://tests/test_menu_emblem.gd",
+	"res://tests/test_menu_camera.gd",
+	"res://tests/test_pvp.gd",
+	"res://tests/test_orcs.gd",
+	"res://tests/test_duel.gd",
+	"res://tests/test_menu.gd",
 ]
 
 

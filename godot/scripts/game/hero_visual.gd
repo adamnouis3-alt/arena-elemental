@@ -25,7 +25,8 @@ static func state_of(P) -> Dictionary:
 	if P.dead > 0:
 		return {"hs": 0.0, "ground": true, "dead": true}
 	return {"hs": P.hs, "ground": P.on_ground, "swim": P.swim, "fly": P.fly, "climb": P.climb, "cast": P.cast_t > 0,
-		"ride": P.mount.kind if P.mount != null else "", "atk": P.atk, "drawn": P.draw_t > 0}
+		"ride": P.mount.kind if P.mount != null else "", "atk": P.atk, "drawn": P.draw_t > 0,
+		"guard": P.grd, "kick": (1.0 - P.kick_t / 0.5) if P.kick_t > 0 else -1.0, "stun": P.stun > 0}
 
 
 func anim(P, t: float, _dt: float) -> void:

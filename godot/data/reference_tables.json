@@ -747,6 +747,71 @@
      1
     ]
    ]
+  },
+  "orco": {
+   "n": "Orco",
+   "hp": 110,
+   "col": "#6b7458",
+   "cy": 0.85,
+   "r": 0.7,
+   "spd": 6.6,
+   "dmg": 14,
+   "cd": 1.3,
+   "loot": "hierro",
+   "loot2": "cuero",
+   "p2": 0.6,
+   "xp": 50,
+   "sc": 1.1,
+   "drops": [
+    [
+     "carne",
+     1,
+     2,
+     0.35
+    ],
+    [
+     "oro",
+     1,
+     1,
+     0.08
+    ]
+   ]
+  },
+  "orco_jefe": {
+   "n": "Orco jefe",
+   "hp": 240,
+   "col": "#5a5f4a",
+   "cy": 1,
+   "r": 0.9,
+   "spd": 6.2,
+   "dmg": 22,
+   "cd": 1.6,
+   "loot": "hierro",
+   "ln": 2,
+   "loot2": "cuero",
+   "n2": 2,
+   "xp": 120,
+   "sc": 1.2,
+   "drops": [
+    [
+     "oro",
+     1,
+     2,
+     0.5
+    ],
+    [
+     "cristal",
+     1,
+     2,
+     0.35
+    ],
+    [
+     "pocion",
+     1,
+     1,
+     0.25
+    ]
+   ]
   }
  },
  "KINDS": [
@@ -766,7 +831,9 @@
   "gob_arq",
   "gob_cha",
   "gob_esc",
-  "gob_rey"
+  "gob_rey",
+  "orco",
+  "orco_jefe"
  ],
  "TAME": {
   "lobo": {

@@ -8,6 +8,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Gob := preload("res://scripts/sim/goblin_ai.gd")
+const Duel := preload("res://scripts/sim/duel.gd")
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -140,12 +141,14 @@ static func update_mobs(w, dt: float, t: float) -> void:
 			continue
 		var def: Dictionary = Ref.mob(o.kind)
 		var gp: Vector3 = o.pos
-		var jawed: bool = o.kind == "lobo" or o.kind == "jabali"
+		var jawed: bool = o.kind == "lobo" or o.kind == "jabali" or o.kind == "orco" or o.kind == "orco_jefe"
 		o.atk -= dt
 		o.flash = maxf(0, o.flash - dt)
 		o.slow = maxf(0, o.slow - dt)
 		o.bar_t -= dt
 		o.angry = maxf(0, o.angry - dt)
+		if not o.tame:
+			Duel.tick_mob(w, o, dt) # stun/posture timers + wind-up telegraph (duel.gd)
 		if jawed and o.pose_t > 0:
 			o.pose_t = maxf(0, o.pose_t - dt)
 			if not o.pose_t:
@@ -215,6 +218,12 @@ static func update_mobs(w, dt: float, t: float) -> void:
 					sp = minf(float(def.spd) * 1.7, dw * 1.4)
 					mx = dx2 / dw
 					mz = dz2 / dw
+		elif Duel.is_stunned(o):
+			# staggered / kicked / posture broken (duel.gd): no AI, no attacks, only knockback
+			o.sw = 0.0
+			o.eng = true
+			if o.get("gob", false):
+				o.pose = 0
 		else:
 			if o.kind == "espectro" and not night:
 				o.fade += dt
@@ -228,6 +237,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				mz = res[1]
 				sp = res[2]
 				tgt = res[3]
+				o.eng = tgt != null # engaged: sword mobs may guard (duel.gd)
 				o.pose = 1 if o.st == "slam" else (1 if o.get("sw", 0.0) > 0.05 else (2 if o.get("aim", false) else 0))
 				if not tgt and sp < 0.3:
 					pet_face = true
@@ -235,7 +245,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				var tf := target_for(w, o)
 				var q = tf[0]
 				d = tf[1]
-				var RNG := {"lobo": 36.0 if night else 24.0, "espectro": 40.0, "oso": 16.0 if night else 14.0, "arana": 28.0, "escorpion": 22.0}
+				var RNG := {"lobo": 36.0 if night else 24.0, "espectro": 40.0, "oso": 16.0 if night else 14.0, "arana": 28.0, "escorpion": 22.0, "orco": 20.0, "orco_jefe": 22.0}
 				if o.kind == "ciervo":
 					if q and (d < 16 or o.angry > 0) and d < 60:
 						var dx3: float = gp.x - q.pos.x
@@ -281,9 +291,10 @@ static func update_mobs(w, dt: float, t: float) -> void:
 								o.pose = 1
 								o.pose_t = 0.36
 							var hd: float = (o.dm if o.dm else float(def.dmg)) * (0.75 if o.poi else 1.0)
-							Combat.hit_target(w, tgt, hd, dx4 / l4, dz4 / l4)
+							var hres: String = Combat.hit_target(w, tgt, hd, dx4 / l4, dz4 / l4)
 							o.kx -= dx4 / l4 * 2
 							o.kz -= dz4 / l4 * 2
+							Duel.after_mob_hit(w, o, hres, dx4 / l4, dz4 / l4)
 				else:
 					o.wt -= dt
 					if o.wt <= 0:

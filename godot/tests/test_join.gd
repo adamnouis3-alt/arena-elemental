@@ -97,6 +97,8 @@ func ui_tests(h) -> void:
 	h.ok(not ui.join_box.visible, "join menu closed at first")
 	ui.show_join(true)
 	h.ok(ui.join_box.visible, "join menu opens")
+	h.eq(ui.menu.section, "unirse", "join menu = the main menu's «Unirse a una partida» section")
+	h.eq(ui.join_box, ui.menu.pages.unirse, "join_box is that section's content")
 	ui._render_join()
 	h.ok(_texts(ui.lan_list).contains("Buscando partidas en tu red…"), "empty LAN list says it is searching")
 	ui.lan.found["192.168.1.34:24680"] = {"name": "Mundo de Yahya", "ip": "192.168.1.34", "port": 24680, "n": 2, "max": 4,
@@ -117,6 +119,11 @@ func ui_tests(h) -> void:
 	ui.room_name_input.release_focus()
 	ui.show_join(false)
 	h.ok(not ui.lan.listening, "closing the menu stops listening")
+	h.ok(not ui.join_box.visible and ui.menu.section == "inicio", "closing returns to inicio")
+	ui.menu.nav.unirse.pressed.emit()
+	h.ok(ui.join_box.visible, "the «Unirse a una partida» button opens it")
+	ui.menu.nav.opciones.pressed.emit()
+	h.ok(not ui.lan.listening, "switching to another section stops listening")
 	ui.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://salas-headless.json"))
 

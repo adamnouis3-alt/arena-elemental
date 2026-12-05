@@ -4,6 +4,8 @@
 ## Usage: var h = HeroModel.new(); add_child(h.build("#a01828")); h.set_el("#ff6a2b");
 ##        h.set_gear(P.eq.arma, P.eq.baculo, P.hand); h.anim(s, t)
 ## where `s` is animHero's state object: {hs, ground, swim, fly, climb, cast, ride, atk, drawn, dead}.
+## Duel poses (duel.gd, not in the reference), from optional keys: guard (bool: weapon raised across the
+## body), kick (0..1 progress of a kick, absent/negative = none), stun (bool: reeling after a guard break).
 ##
 ## Geometry comes from mob_models.gd's three.js-exact builders with smooth normals (mkHero materials are
 ## not flat-shaded); ExtrudeGeometry blades and octahedra are faceted as in three.js. Capsules use
@@ -557,6 +559,38 @@ func anim(s: Dictionary, t: float) -> void:
 			if big and s2 > 0:
 				lL = -0.7
 				lR = 0.6
+	# ---- duel poses (duel.gd) ----
+	var guard: bool = bool(s.get("guard", false)) and A == null and not dead
+	var kick_p: float = float(s.get("kick", -1.0)) if s.get("kick") != null else -1.0
+	if guard:
+		# weapon hand raised in front of the chest, blade across the body; off hand braced
+		aR = -1.35
+		aRz = 0.75
+		aL = -1.0
+		aLz = -0.45
+		twist = 0.3
+		lean = 0.06
+		lL = -0.25
+		lR = 0.2
+		hx = 1.15
+		hxL = 1.15
+	elif kick_p >= 0 and A == null and not dead:
+		# front kick: right leg snaps forward and up, body leans back, arms out for balance
+		var k := sin(clampf(kick_p, 0, 1) * PI)
+		lR = -1.55 * k
+		lL = 0.15 * k
+		lean = -0.3 * k
+		aL = -0.7 * k
+		aR = -0.35 * k
+		aLz = 0.3 * k
+		aRz = -0.3 * k
+	elif bool(s.get("stun", false)) and A == null and not dead:
+		# reeling: slumped, arms low, swaying
+		lean = -0.22
+		by = 0.46
+		aL = 0.15
+		aR = 0.15
+		twist = sin(t * 6.0) * 0.15
 	leg_l.rotation.x = lL
 	leg_r.rotation.x = lR
 	arm_l.rotation.x = aL
@@ -571,7 +605,7 @@ func anim(s: Dictionary, t: float) -> void:
 	leg_r.rotation.z = leg_spread
 	cape.rotation.x = 0.25 + minf(1, hs / 9) * 0.9 + sin(t * 9) * 0.08 + (0.4 if fly else 0.0) + (0.15 if A != null else 0.0)
 	var staff := hand == "baculo" and s_hand != null
-	var drawn := not staff and (A != null or bool(s.get("drawn", false))) and not dead
+	var drawn := not staff and (A != null or bool(s.get("drawn", false)) or guard) and not dead
 	if w_back:
 		w_back.visible = not drawn
 	if w_hand:
