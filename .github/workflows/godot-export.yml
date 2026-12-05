@@ -1,0 +1,73 @@
+# Exporta la versión Godot (carpeta godot/) para Windows y Linux y publica los zip en una release de GitHub.
+# Se lanza a mano (Actions → Exportar Godot → Run workflow, con la versión) o al subir una etiqueta godot-v*.
+name: Exportar Godot
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión (por ejemplo 0.1.6); la release será godot-v<versión>"
+        required: true
+  push:
+    tags: ["godot-v*"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_URL: https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Godot y las plantillas de exportación
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSLo godot.zip "$GODOT_URL/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          chmod +x godot
+          curl -sSLo templates.tpz "$GODOT_URL/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mv templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          echo "GODOT=$RUNNER_TEMP/godot" >> "$GITHUB_ENV"
+
+      - name: Importar recursos
+        run: $GODOT --headless --path godot --import || true
+
+      - name: Exportar Windows y Linux
+        run: |
+          mkdir -p godot/build/windows godot/build/linux
+          $GODOT --headless --path godot --export-release Windows build/windows/ArenaElemental.exe
+          $GODOT --headless --path godot --export-release Linux build/linux/ArenaElemental.x86_64
+          test -f godot/build/windows/ArenaElemental.exe
+          test -f godot/build/linux/ArenaElemental.x86_64
+          chmod +x godot/build/linux/ArenaElemental.x86_64
+          (cd godot/build/windows && zip -q -r "$GITHUB_WORKSPACE/ArenaElemental-godot-windows.zip" .)
+          (cd godot/build/linux && zip -q -r "$GITHUB_WORKSPACE/ArenaElemental-godot-linux.zip" .)
+          ls -lh ArenaElemental-godot-*.zip
+
+      - name: Guardar los zip en la ejecución
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArenaElemental-godot
+          path: ArenaElemental-godot-*.zip
+
+      - name: Publicar la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then TAG="$GITHUB_REF_NAME"; else TAG="godot-v${INPUT_VERSION}"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ArenaElemental-godot-*.zip --clobber
+          else
+            gh release create "$TAG" ArenaElemental-godot-*.zip --target "$GITHUB_SHA" --latest \
+              --title "Arena Elemental Godot ${TAG#godot-v}" \
+              --notes "Ejecutables de la versión Godot. Windows: descomprime y abre ArenaElemental.exe. Linux: descomprime y ejecuta ArenaElemental.x86_64."
+          fi
