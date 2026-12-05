@@ -98,6 +98,8 @@ static func kill(w, o: Dictionary) -> void:
 		return
 	if o.kind == "gob_rey":
 		w.msg("¡Has derrotado al Rey goblin!")
+	elif def.get("gob") == "rey" and def.has("civ"):
+		w.msg("¡Has derrotado a %s!" % String(def.n).to_lower())
 	elif o.kind == "golem":
 		w.msg("¡Gólem destruido!")
 	else:
@@ -137,7 +139,7 @@ static func mob_name(o: Dictionary) -> String:
 	var d: Dictionary = Ref.mob(o.kind)
 	if d.is_empty():
 		return "Gólem"
-	if not d.has("gob"):
+	if not d.has("gob") or d.has("civ"): # las razas (civ_data.gd) ya traen su nombre
 		return d.n
 	var L: int = o.get("lvl", 1)
 	if d.gob == "gue":

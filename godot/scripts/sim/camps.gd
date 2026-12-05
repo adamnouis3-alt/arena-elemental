@@ -29,6 +29,10 @@ static func _mobs():
 	return load("res://scripts/sim/mobs.gd")
 
 
+static func _civs():
+	return load("res://scripts/sim/civs.gd")
+
+
 static func _combat():
 	return load("res://scripts/sim/combat.gd")
 
@@ -74,12 +78,12 @@ static func raise_alarm(w, c, amt: float) -> void:
 	c.alarm = minf(100, was + amt)
 	c.seen = 0.0
 	if was < 1 and c.alarm >= 1:
-		bmsg(w, c.x, c.z, "¡Te han descubierto! Suena la alarma en el %s" % String(c.n).to_lower(), 0.3)
+		bmsg(w, c.x, c.z, "¡Te han descubierto! Suena la alarma en %s %s" % [String(c.get("art", "el")), String(c.n).to_lower()], 0.3)
 	if was < 40 and c.alarm >= 40:
-		bmsg(w, c.x, c.z, "¡Cierran las puertas del campamento!")
+		bmsg(w, c.x, c.z, ("¡Cierran las puertas de %s %s!" % [c.art, String(c.n).to_lower()]) if c.has("civ") else "¡Cierran las puertas del campamento!")
 	if was < 100 and c.alarm >= 100 and not c.king_out:
 		c.king_out = true
-		bmsg(w, c.x, c.z, "¡El Rey goblin sale de su fortaleza!", 0.6)
+		bmsg(w, c.x, c.z, ("¡%s%s sale a combatir!" % [c.the, String(c.lead).to_lower()]) if c.has("civ") else "¡El Rey goblin sale de su fortaleza!", 0.6)
 
 
 ## mk inside populateCamp: {lvl:opt.lvl||L(),rar:opt.rar} — L() draws rnd before mkMob does.
@@ -87,7 +91,8 @@ static func _camp_mk(w, c: Dictionary, kind: String, x: float, z: float, lvl: in
 	var L := lvl
 	if not L:
 		L = maxi(1, int(c.lvl) + int(w.r() * 7) - 3)
-	var o: Dictionary = _mobs().mk_mob(w, kind, x, z, null, {"lvl": L, "rar": rar})
+	# pueblos de las razas (civs.gd): el mismo rol con la criatura de esa raza
+	var o: Dictionary = _mobs().mk_mob(w, _civs().camp_kind(c, kind), x, z, null, {"lvl": L, "rar": rar})
 	o.camp = c.i
 	o.home = {"x": x, "z": z}
 	if perch != null:
@@ -148,7 +153,7 @@ static func update_camps(w, dt: float) -> void:
 		if n == 0:
 			if not c.cleared:
 				c.cleared = true
-				bmsg(w, c.x, c.z, "¡%s arrasado!" % c.n, 0.4)
+				bmsg(w, c.x, c.z, "¡%s %s!" % [c.n, "arrasada" if c.get("art", "") == "la" else "arrasado"], 0.4)
 				_combat().award_xp(w, 150 + int(c.lvl) * 25, Vector3(c.x, c.h, c.z), "campamento")
 			c.pop = false
 			c.cd = 240.0
@@ -172,7 +177,7 @@ static func update_camps(w, dt: float) -> void:
 					var x: float = c.hall.x + (w.r() - 0.5) * 3
 					var z: float = c.hall.z + (w.r() - 0.5) * 3
 					var L := maxi(1, int(c.lvl) + int(w.r() * 5) - 2)
-					var o: Dictionary = _mobs().mk_mob(w, k, x, z, null, {"lvl": L})
+					var o: Dictionary = _mobs().mk_mob(w, _civs().camp_kind(c, k), x, z, null, {"lvl": L})
 					o.camp = c.i
 					o.home = {"x": o.pos.x, "z": o.pos.z}
 					o.angry = 20.0
@@ -227,7 +232,7 @@ static func use_tunnel(w, tn: Dictionary) -> void:
 	P.fly = false
 	P.yaw = atan2(nx.ex - nx.x, nx.ez - nx.z) + PI
 	w.fx({"k": "burst", "p": P.pos + Vector3(0, 1, 0), "c": "#6a5a48"})
-	w.msg("Sales por el %s: los goblins te pierden el rastro" % String(nx.n).to_lower())
+	w.msg("Sales por el %s: %s te pierden el rastro" % [String(nx.n).to_lower(), "tus perseguidores" if nx.get("camp") != null and int(nx.camp) < w.camps.size() and w.camps[int(nx.camp)].has("civ") else "los goblins"])
 	for c in w.camps:
 		c.alarm = minf(c.alarm, 5)
 		for o in w.ents:

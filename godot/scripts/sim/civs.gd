@@ -71,6 +71,9 @@ static func generate(w) -> void:
 						rr.next()
 			a += step
 		T_.append(c)
+	# los territorios son campamentos (camps.gd: población, alarma, puerta, refuerzos y líder)
+	for c in T_:
+		_build_terr(w, c)
 	for mi in D.MARKETS.size():
 		var spec: Array = D.MARKETS[mi]
 		var m = _market_spot(w, rr, float(spec[1]), float(spec[2]), T_, M)
@@ -103,6 +106,77 @@ static func generate(w) -> void:
 				w.cols.add_col(cx - cos(a), cz + sin(a), 0.8)
 			for v in m.mer:
 				w.cols.add_col(v.x, v.z, 0.5)
+
+
+## Pueblo de una raza como campamento de w.camps, con la misma distribución que _build_camp de worldgen.gd
+## (muralla con puerta, 2 torres, 7 casas, salón del líder, hoguera, túnel y 6 trampas) pero sin gastar w.rnd.
+## c.civ hace que camps.gd ponga guerreros de esa raza (civ_data.kind_of) y c.lead da nombre al líder.
+static func _build_terr(w, c: Dictionary) -> void:
+	var cols = w.cols
+	var R: float = float(c.R)
+	var ga: float = c.ga
+	c.merge({"i": w.camps.size(), "alarm": 0.0, "seen": 99.0, "pop": false, "cd": 0.0, "rt": 0.0, "king_out": false, "gate": 0.0,
+		"found": false, "towers": [], "gcols": [], "cleared": false, "lead": D.RACE[c.civ].n.rey, "the": "La " if c.civ == "elfo" or c.civ == "delfo" else "El "}, true)
+	if cols == null:
+		w.camps.append(c)
+		return
+	var gw := 4.8 / R
+	var a := 0.0
+	while a < 6.283:
+		if absf(JS.wrap_a(a - ga)) >= gw / 2:
+			cols.add_col(c.x + sin(a) * R, c.z + cos(a) * R, 0.5)
+		a += 1.05 / R
+	var gx: float = c.x + sin(ga) * R
+	var gz: float = c.z + cos(ga) * R
+	var tx := cos(ga)
+	var tz := -sin(ga)
+	for s in [-1, 1]:
+		cols.add_col(gx + tx * s * 2.6, gz + tz * s * 2.6, 0.55)
+	c.gy = T.height(gx, gz)
+	c.gate_pos = {"x": gx, "z": gz}
+	var k := -1.5
+	while k <= 1.5:
+		var o: Dictionary = cols.add_col(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75)
+		o.off = true
+		c.gcols.append(o)
+		k += 1
+	for s in [-1, 1]:
+		var aa: float = ga + s * 0.62
+		var x: float = c.x + sin(aa) * (R - 2.4)
+		var z: float = c.z + cos(aa) * (R - 2.4)
+		cols.add_col(x, z, 1.35)
+		c.towers.append({"x": x, "y": T.height(x, z) + 5.4 + 0.12, "z": z})
+	for i in 7:
+		var aa: float = ga + 1.15 + i * (6.283 - 2.3) / 6
+		var r: float = R * (0.5 + (i % 2) * 0.18)
+		if absf(JS.wrap_a(aa - (ga + PI))) < 0.5:
+			continue
+		cols.add_col(c.x + sin(aa) * r, c.z + cos(aa) * r, 1.9)
+	var ah: float = ga + PI
+	var hx: float = c.x + sin(ah) * R * 0.52
+	var hz: float = c.z + cos(ah) * R * 0.52
+	cols.add_col(hx, hz, 3.5 * 1.25)
+	c.hall = {"x": hx - sin(ah) * (3.55 * 1.25 + 1.6), "z": hz - cos(ah) * (3.55 * 1.25 + 1.6)}
+	c.fire = {"x": c.x, "y": T.height(c.x, c.z), "z": c.z}
+	cols.add_col(c.x, c.z, 1)
+	var tx3: float = c.x + sin(ah) * (R + 7)
+	var tz3: float = c.z + cos(ah) * (R + 7)
+	cols.add_col(tx3, tz3, 1.9)
+	w.tunnels.append({"x": tx3, "z": tz3, "y": T.height(tx3, tz3), "ex": tx3 + sin(ah) * 3.4, "ez": tz3 + cos(ah) * 3.4, "n": c.tn, "camp": c.i})
+	for kk in 6:
+		var aa: float = ga + (1 if kk % 2 else -1) * (0.08 + 0.06 * kk)
+		var r: float = R + 3 + kk * 1.3
+		var x: float = c.x + sin(aa) * r
+		var z: float = c.z + cos(aa) * r
+		w.traps.append({"x": x, "z": z, "y": T.height(x, z), "cd": 0.0, "t": 0.0, "lvl": c.lvl})
+	w.camps.append(c)
+
+
+## Tipo de criatura de un campamento para un tipo goblin ("gob_gue" → "orco_gue" en la Fortaleza orca).
+static func camp_kind(c, kind: String) -> String:
+	if c == null or not c.has("civ") or not kind.begins_with("gob_"):
+		return kind
+	return D.kind_of(String(c.civ), kind.substr(4))
 
 
 static func _clear(w, x: float, z: float, r: float) -> void:
