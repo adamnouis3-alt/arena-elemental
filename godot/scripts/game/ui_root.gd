@@ -667,12 +667,14 @@ func handle_input(e: InputEvent) -> bool:
 				close_panels()
 			return true
 		"inv":
-			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB) and not e.echo):
+			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K) and not e.echo):
 				close_panels()
 			return true
 	if not w.playing or e.echo:
 		return false
-	if k == KEY_I or k == KEY_TAB:
+	if k == KEY_I or k == KEY_TAB or k == KEY_K:
+		if k == KEY_K: # K: árbol de habilidades (skills.gd)
+			w.set_meta("iv_tab", "hab")
 		open_inv()
 		_sync_panels()
 		return true

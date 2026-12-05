@@ -12,13 +12,14 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Inv := preload("res://scripts/sim/inventory_ops.gd")
 const Crafting := preload("res://scripts/sim/crafting.gd")
 const Building := preload("res://scripts/sim/building.gd")
+const Skills := preload("res://scripts/sim/skills.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
 
 const TXT := Color("#ece4f6")
 const SUB := Color("#9a88b8")
 const SEC := Color("#c9a8ff")
 const PURPLE := Color("#a07af0")
-const TABS := [["bag", "Mochila"], ["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Construcción"]]
+const TABS := [["bag", "Mochila"], ["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Construcción"], ["hab", "Habilidades"]]
 const FILS := [["all", "Todo"], ["eq", "Equipo"], ["con", "Consumibles"], ["mag", "Magia"], ["mat", "Materiales"]]
 ## const BI={…} (renderInv construcción)
 const BI := {"hoguera": ["fire", "#ff8a3a"], "suelo": ["plank", "#b07a45"], "pared": ["plank", "#c08a55"], "muro": ["rock", "#9a968e"], "rampa": ["plank", "#a06a3a"], "forja": ["anvil", "#8a8e98"]}
@@ -118,7 +119,7 @@ func update(w_) -> void:
 	w = w_
 	var P = w.P
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free)]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk)]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -163,7 +164,7 @@ func refresh_inv(w_) -> void:
 	for r in Crafting.recipes():
 		if Crafting.ok_r(w, r):
 			nok += 1
-	var counts := {"bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": ""}
+	var counts := {"bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else "")}
 	for tb in TABS:
 		var on: bool = t == tb[0]
 		var b := Kit.button(tb[1] + ("  " + counts[tb[0]] if counts[tb[0]] != "" else ""),
@@ -185,9 +186,10 @@ func refresh_inv(w_) -> void:
 		"craft": _craft_tab()
 		"pets": _pets_tab()
 		"build": _build_tab()
+		"hab": _skills_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free)]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk)]
 
 
 func set_tab(id: String) -> void:
@@ -683,3 +685,46 @@ func _build_tab() -> void:
 	var h := Kit.label("Pulsa B para entrar en modo construcción. La hoguera asa la carne, cura más rápido, aleja a las criaturas y marca tu punto de reaparición. La forja permite fabricar armas.", 12, Color("#8a7ca4"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
+
+
+# ---------------- Habilidades (skills.gd; mundo.html renderSkills) ----------------
+func _skills_tab() -> void:
+	var P = w.P
+	var head := _sec("Puntos libres: %d" % Skills.free_points(P), "Ganas 1 punto por nivel · reiniciar es gratis")
+	head.name = "sk_free"
+	body.add_child(head)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 10)
+	for b in Skills.SK:
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", 7)
+		v.add_child(Kit.label(String(b.n).to_upper(), 13, Color(b.c), true))
+		for s in b.s:
+			var k: String = s.k
+			var rk: int = P.skv(k)
+			var why := Skills.why_not(P, k)
+			var btn := _act_button("+", "sk_" + k, _sk_up.bind(k))
+			btn.disabled = why != ""
+			btn.tooltip_text = why if why != "" else "Subir a rango %d" % (rk + 1)
+			btn.custom_minimum_size.x = 36
+			var card := _card(Kit.ico_s("spark", String(b.c), 32), 0, "%s  %d/%d" % [s.n, rk, Skills.MAX_RANK], String(s.d), [], rk > 0, btn)
+			card.custom_minimum_size.x = 250
+			var bar := Kit.bar(5, Color(b.c))
+			bar.value = rk / float(Skills.MAX_RANK)
+			card.get_child(0).get_child(1).add_child(bar)
+			v.add_child(card)
+		cols.add_child(v)
+	body.add_child(cols)
+	var rb := _act_button("Reiniciar habilidades", "sk_reset", func(): Skills.reset(w); refresh_inv(w))
+	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rb.disabled = Skills.spent(P) == 0
+	body.add_child(rb)
+	var h := Kit.label("Para subir una habilidad necesitas al menos 1 rango en la anterior de su rama. Pulsa K para abrir esta pestaña.", 12, Color("#8a7ca4"))
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(h)
+
+
+func _sk_up(k: String) -> void:
+	Skills.up(w, k)
+	refresh_inv(w)
