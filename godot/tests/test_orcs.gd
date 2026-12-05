@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 19, "KINDS has 19 entries")
+	h.eq(kinds.size(), 43, "KINDS has 43 entries (19 + 24 de las razas)")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")

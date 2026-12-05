@@ -31,6 +31,7 @@ func run(h) -> void:
 	trade(h, w0)
 	coins(h)
 	admin(h, w0)
+	races(h, w0)
 	h.finished = true
 
 
@@ -70,6 +71,8 @@ func gen(h, w) -> void:
 			var b = all[j]
 			h.ok(JS.hypot(a.x - b.x, a.z - b.z) > float(a.R) + float(b.R) + 20, "%s lejos de %s" % [a.n, b.n])
 	for c in w.camps:
+		if c.has("civ"):
+			continue # los territorios también están en w.camps
 		for a in all:
 			h.ok(JS.hypot(a.x - c.x, a.z - c.z) > float(a.R) + float(c.R) + 20, "%s lejos del campamento %s" % [a.n, c.n])
 	for L in load("res://scripts/world/landmarks.gd").list(w):
@@ -191,3 +194,47 @@ func admin(h, w) -> void:
 	var m = Civs.markets(w)[1]
 	h.ok(JS.hypot(w.P.pos.x - m.x, w.P.pos.z - m.z) < float(m.R), "/teleport mercado2")
 	h.ok(Admin.ADM_HELP.any(func(l): return l.begins_with("/coins")), "ayuda de /coins")
+
+
+## Razas: tipos al final de KINDS, estadísticas, territorios como campamentos con sus criaturas y mensajes propios.
+func races(h, w) -> void:
+	var kinds: Array = Ref.t("KINDS")
+	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe sigue en 18")
+	h.eq(kinds.size(), 43, "24 tipos de raza al final")
+	var k := D.kind_of("orco", "gue")
+	h.eq(kinds.find(k), 19, "primer tipo de raza en 19")
+	var d: Dictionary = Ref.mob(k)
+	h.eq(String(d.civ), "orco", "campo civ")
+	h.eq(String(d.gob), "gue", "rol de guerrero")
+	h.eq(int(d.hp), int(round(float(Ref.mob("gob_gue").hp) * float(D.RACE.orco.hp))), "vida = goblin × raza")
+	var o: Dictionary = Mobs.mk_mob(w, k, 0, 400, null, {"lvl": 1})
+	h.eq(Combat.mob_name(o), String(d.n), "nombre de la raza")
+	h.eq(load("res://scripts/game/mob_overlay.gd").mob_name(o), String(d.n), "nombre en la etiqueta")
+	var m = load("res://scripts/game/mob_models.gd").build(k, {"lvl": 1})
+	h.ok(m != null and m.scale.y > 1.0, "modelo de orco más alto")
+	m.free()
+	Mobs.remove_ent(w, o)
+	var b0: int = w.loot.size()
+	var rk := D.kind_of("enano", "rey")
+	var rey: Dictionary = Mobs.mk_mob(w, rk, 0, 420, null, {"lvl": 1})
+	Civs.coin_drop(w, rey, rey.pos)
+	h.ok(w.loot.size() == b0 + 1 and int(w.loot[-1].n) >= 30, "el rey de una raza suelta 30-50 monedas")
+	Mobs.remove_ent(w, rey)
+	# territorios en w.camps
+	var TT: Array = Civs.terr(w)
+	for c in TT:
+		h.ok(w.camps.has(c), "%s es un campamento" % c.n)
+		h.eq(int(w.camps[int(c.i)].i), int(c.i), "%s: índice" % c.n)
+	var Camps = load("res://scripts/sim/camps.gd")
+	var c0: Dictionary = TT[0]
+	Camps.populate_camp(w, c0)
+	var mine: Array = w.ents.filter(func(e): return e.get("camp") == c0.i and not e.gone)
+	h.ok(mine.size() > 5, "el territorio se puebla (%d)" % mine.size())
+	h.ok(mine.all(func(e): return Ref.mob(e.kind).get("civ") == "orco"), "todos son orcos")
+	h.ok(mine.any(func(e): return e.get("king", false) and Ref.mob(e.kind).gob == "rey"), "con su caudillo")
+	w.P.pos = Vector3(c0.x, w.ground(c0.x, c0.z), c0.z)
+	Camps.raise_alarm(w, c0, 100)
+	h.ok(w.msgs.has("¡Te han descubierto! Suena la alarma en %s %s" % [c0.art, String(c0.n).to_lower()]), "mensaje de alarma de la raza")
+	h.ok(w.msgs.has("¡Cierran las puertas de %s %s!" % [c0.art, String(c0.n).to_lower()]), "mensaje de las puertas")
+	h.ok(w.msgs.has("¡El %s sale a combatir!" % String(c0.lead).to_lower()), "sale el caudillo")
+	h.ok(c0.alarm >= 100, "alarma al máximo")

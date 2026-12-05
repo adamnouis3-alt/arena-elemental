@@ -63,7 +63,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2, "KINDS has the reference's 17 entries + orco, orco_jefe")
+	h.eq(kinds.size(), 17 + 2 + 24, "KINDS: las 17 de la referencia + orco, orco_jefe + 24 de las razas (test_civs.gd)")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
