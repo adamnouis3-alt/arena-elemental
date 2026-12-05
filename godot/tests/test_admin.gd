@@ -31,12 +31,12 @@ func run(h) -> void:
 	h.eq(Adm.norm("ÑANDÚ"), "nandu", "norm ñ/ú")
 
 	var help := Adm.run_cmd(w, "/help")
-	h.eq(help.split("\n").size(), 21, "/help prints the 21 ADM_HELP lines")
+	h.eq(help.split("\n").size(), Adm.ADM_HELP.size(), "/help prints the ADM_HELP lines")
 	h.eq(help.split("\n")[0], "/god · invulnerabilidad", "/help first line")
 	var L: Array = Adm.log_lines(w)
 	h.eq(L[0].t, "> /help", "echo line logged")
 	h.eq(L[0].c, "#c8a8ff", "echo colour")
-	h.eq(Adm.run_cmd(w, "ayuda").split("\n").size(), 21, "no leading slash + alias ayuda")
+	h.eq(Adm.run_cmd(w, "ayuda").split("\n").size(), Adm.ADM_HELP.size(), "no leading slash + alias ayuda")
 	h.eq(Adm.run_cmd(w, "/admin"), "La consola ya está abierta", "/admin")
 
 	# god

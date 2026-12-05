@@ -58,7 +58,7 @@ func round_trip(h) -> void:
 	h.eq(raw.builds, [], "builds [] (no building system / no old builds)")
 	for k in ["pos", "yaw", "inv", "hp", "mp", "food", "water", "spawn", "dayT", "builds", "lvl", "xp", "pets", "bonus", "eq", "q", "chest", "hand", "kit", "fus"]:
 		h.ok(raw.has(k), "save has field " + k)
-	h.eq(raw.size(), 20, "exactly the reference's 20 fields")
+	h.eq(raw.size(), 21, "the reference's 20 fields + sk (skills.gd)")
 
 	var w2 = World.new()
 	h.ok(Save.load_game(w2, PATH), "load_game applied the save")
