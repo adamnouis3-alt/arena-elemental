@@ -59,7 +59,7 @@ El mundo se genera con `rnd = mulberry(20261204)`. Árboles, rocas, cofres, guar
 ### Criaturas
 
 - `MOB` define cada tipo: `n` (nombre), `hp`, `dmg`, `spd`, `cd` (enfriamiento del ataque), `xp`, `loot` y `drops: [[objeto, min, max, probabilidad]]`. Los goblins además tienen `gob: 'gue'|'exp'|'arq'|'cha'|'esc'|'rey'`.
-- `mobMesh(kind, opt)` construye el modelo 3D con primitivas de Three.js. No se usan archivos de modelo externos.
+- `mobMesh(kind, opt)` construye las criaturas con primitivas de Three.js. El lobo y el jabalí cargan `site/models/open-world-wildlife.glb` y recurren a las primitivas si falla la carga. El archivo editable está en `artwork/open-world-wildlife.blend`. Conserva los nombres de las raíces y de los pivotes de cabeza, torso, patas, cola y mandíbula al exportar.
 - `mkMob(kind, x, z, id, {lvl, rar})` crea la entidad y la añade a `ents`. Si no se pasa un nivel, lo calcula `zoneLvl(x,z)` según la distancia al centro, el bioma y la altura.
 - **Nivel y rareza** multiplican la vida (`hp`), el daño (`o.dm`) y la experiencia (`o.xpv`). Los jefes (`o.boss`) conservan sus estadísticas base.
 - La posición de una entidad está en `o.g.position`. `o.g` es el `THREE.Group` del modelo.
