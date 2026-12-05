@@ -239,7 +239,7 @@ static func run_cmd(w, text: String) -> String:
 			P.bonus.pet = maxi(int(P.bonus.pet), 3)
 			P.hp = P.mhp()
 			P.mp = P.mmp()
-			P.st = 100.0
+			P.st = P.mst()
 			P.food = 100.0
 			P.water = 100.0
 			adm_log(w, "Código maestro: todo desbloqueado (invulnerable, nivel 200, todos los objetos, hechizos y esencias, vuelo, 4 mascotas, construcción y fabricación gratis)", C_OK, out)
@@ -342,7 +342,7 @@ static func run_cmd(w, text: String) -> String:
 		"heal", "curar":
 			P.hp = P.mhp()
 			P.mp = P.mmp()
-			P.st = 100.0
+			P.st = P.mst()
 			P.food = 100.0
 			P.water = 100.0
 			adm_log(w, "Curado", C_OK, out)

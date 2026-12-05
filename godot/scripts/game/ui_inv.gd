@@ -13,6 +13,7 @@ const Inv := preload("res://scripts/sim/inventory_ops.gd")
 const Crafting := preload("res://scripts/sim/crafting.gd")
 const Building := preload("res://scripts/sim/building.gd")
 const Skills := preload("res://scripts/sim/skills.gd")
+const Attr := preload("res://scripts/sim/attributes.gd")
 const Civs := preload("res://scripts/sim/civs.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
 
@@ -20,7 +21,7 @@ const TXT := Color("#ece4f6")
 const SUB := Color("#9a88b8")
 const SEC := Color("#c9a8ff")
 const PURPLE := Color("#a07af0")
-const TABS := [["bag", "Mochila"], ["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Construcción"], ["hab", "Habilidades"]]
+const TABS := [["bag", "Mochila"], ["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Construcción"], ["hab", "Habilidades"], ["atr", "Atributos"]]
 const FILS := [["all", "Todo"], ["eq", "Equipo"], ["con", "Consumibles"], ["mag", "Magia"], ["mat", "Materiales"]]
 ## const BI={…} (renderInv construcción)
 const BI := {"hoguera": ["fire", "#ff8a3a"], "suelo": ["plank", "#b07a45"], "pared": ["plank", "#c08a55"], "muro": ["rock", "#9a968e"], "rampa": ["plank", "#a06a3a"], "forja": ["anvil", "#8a8e98"]}
@@ -121,7 +122,7 @@ func update(w_) -> void:
 	var P = w.P
 	Civs.check_trade(w) # el comercio se cierra al alejarte del mercader
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -173,7 +174,7 @@ func refresh_inv(w_) -> void:
 		tabs_now.append(["trade", "Comercio"])
 	elif t == "trade":
 		t = "bag"
-	var counts := {"trade": str(int(P.inv.get("moneda", 0))), "bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else "")}
+	var counts := {"trade": str(int(P.inv.get("moneda", 0))), "bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else ""), "atr": ("!" if P.cls == "" else (str(Attr.free_points(P)) if Attr.free_points(P) > 0 else ""))}
 	for tb in tabs_now:
 		var on: bool = t == tb[0]
 		var b := Kit.button(tb[1] + ("  " + counts[tb[0]] if counts[tb[0]] != "" else ""),
@@ -196,10 +197,11 @@ func refresh_inv(w_) -> void:
 		"pets": _pets_tab()
 		"build": _build_tab()
 		"hab": _skills_tab()
+		"atr": _attr_tab()
 		"trade": _trade_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 
 
 func set_tab(id: String) -> void:
@@ -737,6 +739,67 @@ func _skills_tab() -> void:
 
 func _sk_up(k: String) -> void:
 	Skills.up(w, k)
+	refresh_inv(w)
+
+
+# ---------------- Atributos y clase (attributes.gd) ----------------
+func _attr_tab() -> void:
+	var P = w.P
+	if P.cls == "": # primero se elige la clase, una sola vez
+		var hd := _sec("Elige tu clase", "Es definitiva: no se puede cambiar después")
+		hd.name = "cls_head"
+		body.add_child(hd)
+		var gr := GridContainer.new()
+		gr.columns = 2
+		gr.add_theme_constant_override("h_separation", 9)
+		gr.add_theme_constant_override("v_separation", 9)
+		for k in Attr.CLASS_ORDER:
+			var C: Dictionary = Attr.CLASSES[k]
+			var b := _act_button("Elegir", "cls_" + k, _pick_class.bind(k))
+			var card := _card(Kit.ico_s("spark", String(C.c), 32), 0, String(C.n), String(C.d), [], false, b)
+			card.custom_minimum_size.x = 330
+			gr.add_child(card)
+		body.add_child(gr)
+	else:
+		var C: Dictionary = Attr.CLASSES[P.cls]
+		body.add_child(_sec("Clase: %s" % C.n, String(C.d)))
+	var head := _sec("Puntos libres: %d" % Attr.free_points(P), "Ganas %d puntos por nivel · aparte de las habilidades · reiniciar es gratis" % Attr.PER_LEVEL)
+	head.name = "at_free"
+	body.add_child(head)
+	var gr2 := GridContainer.new()
+	gr2.columns = 2
+	gr2.add_theme_constant_override("h_separation", 9)
+	gr2.add_theme_constant_override("v_separation", 9)
+	for a in Attr.AT:
+		var k: String = a.k
+		var n: int = Attr.val(P, k)
+		var why := Attr.why_not(P, k)
+		var btn := _act_button("+", "at_" + k, _at_up.bind(k))
+		btn.disabled = why != ""
+		btn.tooltip_text = why if why != "" else "Subir a %d" % (n + 1)
+		btn.custom_minimum_size.x = 36
+		var card := _card(Kit.ico_s("spark", String(a.c), 32), 0, "%s  %d" % [a.n, n], String(a.d), [], n > 0, btn)
+		card.custom_minimum_size.x = 330
+		gr2.add_child(card)
+	body.add_child(gr2)
+	var ld := Attr.load_of(P)
+	var cap := Attr.carry(P)
+	var lb := Kit.label("Carga: %d / %d%s" % [int(ld), int(cap), "  · vas más lento" if ld > cap else ""], 13, Color("#ff8a5a") if ld > cap else Color("#c8b8e0"))
+	lb.name = "at_load"
+	body.add_child(lb)
+	var rb := _act_button("Reiniciar atributos", "at_reset", func(): Attr.reset(w); refresh_inv(w))
+	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rb.disabled = Attr.spent(P) == 0
+	body.add_child(rb)
+
+
+func _at_up(k: String) -> void:
+	Attr.up(w, k)
+	refresh_inv(w)
+
+
+func _pick_class(k: String) -> void:
+	Attr.choose_class(w, k)
 	refresh_inv(w)
 
 

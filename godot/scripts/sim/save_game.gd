@@ -117,6 +117,7 @@ static func save(w, path: String = PATH) -> bool:
 		"lvl": P.lvl, "xp": P.xp, "pets": P.pets, "bonus": P.bonus, "eq": P.eq, "q": P.q,
 		"chest": P.chest, "hand": P.hand, "kit": 1, "fus": fus,
 		"sk": P.sk.duplicate(), # árbol de habilidades (skills.gd)
+		"at": P.at.duplicate(), "cls": P.cls, # atributos y clase (attributes.gd)
 	}
 	# if(!worldFromHost&&net.role!=='client'){s.builds=...;s.spawn=P.spawn}
 	if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w):
@@ -202,6 +203,12 @@ static func _apply(w, s: Dictionary) -> void:
 	P.sk = Skills.sanitize(s.get("sk"))
 	if Skills.spent(P) > P.lvl - 1:
 		P.sk = {}
+	# atributos: claves conocidas, 0..MAX_PTS y nunca más puntos que los ganados; clase conocida o ninguna
+	var Attr = load("res://scripts/sim/attributes.gd")
+	P.at = Attr.sanitize(s.get("at"))
+	if Attr.spent(P) > (P.lvl - 1) * Attr.PER_LEVEL:
+		P.at = {}
+	P.cls = Attr.sanitize_class(s.get("cls"))
 	var sq = s.get("q")
 	if typeof(sq) == TYPE_DICTIONARY and _num(sq.get("i")):
 		var c = sq.get("c")

@@ -71,8 +71,8 @@ func run(h) -> void:
 	w.fires = []
 	var msgs0: int = w.msgs.size()
 	ui.refresh(w, "", DT)
-	h.eq(w.last_msg(), "Campamento goblin · nivel 8", "place change → msg(placeName)")
-	h.ok(w.msgs.size() > msgs0, "place change message added")
+	h.eq(w.msgs.size(), msgs0, "place change: no centre-screen message")
+	h.eq(hud.clock_place.text, "Campamento goblin · nivel 8", "place change shows under the clock")
 
 	# ---- alarm bar
 	h.eq(Hud.alarm_info(w), null, "no alarm bar at alarm 0")

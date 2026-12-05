@@ -61,13 +61,13 @@ const HOVER_TIME := 0.16
 
 const KEYS := [
 	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Atacar (con espada: mantener = golpe potente)"],
-	["F", "Golpe potente"],
-	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe, bloqueo si la mantienes). Con báculo: golpe potente"],
+	["F", "Con espada: golpe potente. Con báculo: escudo del elemento (2 s, 20 de maná)"],
+	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe, bloqueo si la mantienes). Con báculo: ataque poderoso (3 s, 33 de maná)"],
 	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
 	["Rueda (con espada)", "Arriba: golpe desde arriba (más fuerte) · Abajo: estocada (más alcance)"], ["Espacio", "Saltar (tres veces: volar)"], ["Mayús", "Correr"],
 	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar"], ["H", "Montar / bajar"], ["G", "Volar"],
-	["Z", "Bajar en vuelo"], ["1 – 6", "Elegir elemento"], ["Q / rueda", "Siguiente elemento"],
-	["X", "Arma / báculo"], ["R", "Comer"], ["T", "Poción"], ["V", "Primera / tercera persona"],
+	["Z", "Bajar en vuelo"], ["1 – 8", "Elegir elemento"], ["Q / rueda", "Siguiente elemento"],
+	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["V", "Primera / tercera persona"],
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"], ["I / Tab", "Mochila"],
 	["º / F2", "Consola de administrador"], ["Esc", "Pausa (guarda) / cerrar panel"],
 ]

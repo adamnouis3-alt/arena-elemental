@@ -257,15 +257,16 @@ func _build_bottom() -> void:
 	hot_box.anchor_right = 0.5
 	hot_box.anchor_top = 1.0
 	hot_box.anchor_bottom = 1.0
-	hot_box.offset_left = -(6 * 64 + 5 * 6) / 2.0
-	hot_box.offset_right = (6 * 64 + 5 * 6) / 2.0
+	hot_box.offset_left = -(8 * 64 + 7 * 6) / 2.0 # 8 elementos (magic_data.gd)
+	hot_box.offset_right = (8 * 64 + 7 * 6) / 2.0
 	hot_box.offset_top = -16 - 58
 	hot_box.offset_bottom = -16
 	hot_box.add_theme_constant_override("separation", 6)
 	hot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hot_box)
-	var KEYS: Array = Ref.t("KEYS")
-	var EL: Dictionary = Ref.t("EL")
+	var Magic = load("res://scripts/data/magic_data.gd")
+	var KEYS: Array = Magic.ELEMS
+	var EL: Dictionary = Magic.EL
 	for i in KEYS.size():
 		var k: String = KEYS[i]
 		var p := Panel.new()
@@ -476,7 +477,7 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	var playing: bool = w.playing
 	bars.hp.value = P.hp / P.mhp()
 	bars.mp.value = P.mp / P.mmp()
-	bars.st.value = P.st / 100.0
+	bars.st.value = P.st / P.mst()
 	bars.st.modulate = Color("#ffd23a") if P.grd else (Color("#ff6a4a") if P.stun > 0 else Color.WHITE) # guard / stunned
 	bars.fd.value = P.food / 100.0
 	bars.wt.value = P.water / 100.0
@@ -506,12 +507,14 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 		alarm_bar.value = al.pct / 100.0
 		alarm_name.add_theme_color_override("font_color", Color("#ff4a2a") if al.hot and fmod(Time.get_ticks_msec() / 500.0, 2.0) >= 1.0 else Color("#ffb070"))
 	# hotbar cooldown shading + renderHot
-	var KEYS: Array = Ref.t("KEYS")
-	var SP: Dictionary = Ref.t("SP")
+	# sombra de cada casilla: la del elemento elegido muestra lo que falta de carga; todas, el enfriamiento
+	# del poderoso (compartido por los 8 elementos)
+	var Sp = load("res://scripts/sim/spells.gd")
+	var cdp: float = minf(1.0, float(P.cd.get("poderoso", 0.0)))
 	for i in slots.size():
-		var e: String = KEYS[i]
-		var c: float = float(P.cd.get(e, 0.0))
-		var f: float = minf(1.0, c / maxf(0.6, float(SP[e].cd[0]) * 2)) if c > 0 else 0.0
+		var f: float = cdp
+		if P.chan != null and i == int(P.el):
+			f = 1.0 - Sp.charge_frac(P)
 		slots[i].cd.offset_top = -58.0 * f
 	var hi: Dictionary = Inv.hot_info(w)
 	if int(hi.sel) != _sel_slot():
@@ -521,10 +524,7 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	spell_small.text = hi.sub
 	# clock + place
 	var pn := place_name(w)
-	if pn != _place:
-		if _place != "":
-			w.msg(pn)
-		_place = pn
+	_place = pn # the place only shows under the clock (no centre-screen announcement)
 	clock.text = clock_text(w)
 	clock_place.text = pn
 	hurt.modulate.a = hurt_alpha(P, Time.get_ticks_msec())

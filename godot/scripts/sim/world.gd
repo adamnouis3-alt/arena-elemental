@@ -127,7 +127,9 @@ func near_fire(x: float, z: float, r_: float) -> bool:
 
 ## plist(): the local player plus co-op remotes (coop.gd) when in a room.
 func plist() -> Array:
-	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0, "local": true}]
+	# Barrera de sombra (spells.gd): oculto, los enemigos no te ven ni te alcanzan sus orbes
+	var hid: bool = P.shield != null and bool(P.shield.get("hid", false))
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid, "local": true}]
 	var cn = Coop.of(self)
 	if cn:
 		a.append_array(cn.plist_remotes())

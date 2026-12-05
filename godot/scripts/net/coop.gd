@@ -414,7 +414,7 @@ func send_melee(wid: String, big: bool, sd: int, st: String = "") -> void:
 
 
 ## cast(): send({t:'cast',...})
-func send_cast(e: String, big: bool, o: Vector3, d: Vector3, T: Vector3, b: Vector3, mu: float) -> void:
+func send_cast(e: String, big, o: Vector3, d: Vector3, T: Vector3, b: Vector3, mu: float) -> void:
 	send(Protocol.cast(e, big, o, d, T, b, mu))
 
 
@@ -553,15 +553,17 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			r.hd = "baculo" if Protocol.truthy(m.get("hd")) else "arma"
 			r.dr = Protocol.truthy(m.get("dr"))
 			var el := Protocol.ival(m.get("el"), -1)
-			if r.el != el and el >= 0 and el < (Ref.t("KEYS") as Array).size():
+			if r.el != el and el >= 0 and el < (load("res://scripts/data/magic_data.gd").ELEMS as Array).size():
 				r.el = el
 			if H:
 				_relay(m, from)
 		"cast":
 			var S = load("res://scripts/sim/spells.gd")
 			var n0: int = S.active(w).size()
+			# tr: tipo de hechizo 0-2 (bola, poderoso, ulti); sin tr, big como antes. spawn_spell valida el elemento.
+			var tier_n: int = clampi(Protocol.ival(m.get("tr")), 0, 2) if m.has("tr") else (1 if Protocol.truthy(m.get("big")) else 0)
 			S.spawn_spell(w, String(m.get("e", "")), Protocol.v3(m.get("o")), Protocol.v3(m.get("d")), Protocol.v3(m.get("T")),
-				Protocol.truthy(m.get("big")), Protocol.v3(m.get("b")), Protocol.num(m.get("mu"), 1.0))
+				tier_n,Protocol.v3(m.get("b")), clampf(Protocol.num(m.get("mu"), 1.0), 0.0, 20.0))
 			var L: Array = S.active(w)
 			for k in range(n0, L.size()):
 				L[k]._remote = true # not ours: friendly damage is detected by the caster's game (pvp.gd)

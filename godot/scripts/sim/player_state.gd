@@ -3,6 +3,8 @@ extends RefCounted
 
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Magic := preload("res://scripts/data/magic_data.gd")
+const Attr := preload("res://scripts/sim/attributes.gd")
 
 var pos := Vector3(0, Terrain.PLAZA_Y, 8)
 var vel := Vector3.ZERO
@@ -23,7 +25,7 @@ var mp := 100.0
 var st := 100.0
 var food := 100.0
 var water := 100.0
-var el := 1
+var el := 0 # índice en magic_data.gd ELEMS (0 = fuego)
 var cd := {}
 var cast_t := 0.0
 var face_t := 0.0
@@ -67,6 +69,13 @@ var kick_done := true # the current kick already landed (or missed)
 var kick_cd := 0.0
 ## árbol de habilidades (skills.gd, mundo.html SK): clave -> rango 0..5
 var sk := {}
+## magia (spells.gd, magic_data.gd): hechizo cargándose {tier, e, t, dur, mp} y escudo activo {e, hp, max, t, tick, hid}
+var chan = null
+var shield = null
+## atributos (attributes.gd): clave -> puntos · clase elegida ("" = sin elegir) · aviso de exceso de carga
+var at := {}
+var cls := ""
+var over := false
 
 
 ## const sk=k=>P.sk[k]|0
@@ -75,7 +84,7 @@ func skv(k: String) -> int:
 
 
 func _init() -> void:
-	for k in Ref.t("KEYS"):
+	for k in Magic.TIER_KEYS: # enfriamientos de bola, poderoso, ulti y escudo
 		cd[k] = 0.0
 	for k in Ref.t("ITEMS"):
 		inv[k] = 0
@@ -83,12 +92,17 @@ func _init() -> void:
 
 ## const MHP=()=>100+(P.lvl-1)*8+P.bonus.hp+sk('vit')*12
 func mhp() -> float:
-	return 100.0 + (lvl - 1) * 8 + bonus.hp + skv("vit") * 12
+	return 100.0 + (lvl - 1) * 8 + bonus.hp + skv("vit") * 12 + Attr.val(self, "vida") * 10
 
 
 ## MMP=()=>100+(P.lvl-1)*5+sk('men')*10
 func mmp() -> float:
-	return 100.0 + (lvl - 1) * 5 + skv("men") * 10
+	return 100.0 + (lvl - 1) * 5 + skv("men") * 10 + Attr.val(self, "mana") * 8
+
+
+## Estamina máxima: 100 + atributo resistencia (attributes.gd)
+func mst() -> float:
+	return 100.0 + Attr.val(self, "res") * 10
 
 
 ## const xpNeed=l=>50+l*l*15
@@ -98,7 +112,7 @@ static func xp_need(l: int) -> int:
 
 ## maxPets=()=>Math.min(4,1+Math.floor(P.lvl/5)+P.bonus.pet)
 func max_pets() -> int:
-	return mini(4, 1 + int(floor(lvl / 5.0)) + int(bonus.pet))
+	return mini(4, 1 + int(floor(lvl / 5.0)) + int(bonus.pet)) + (1 if cls == "domador" else 0) # domador: una más
 
 
 ## wMul=()=>STF[P.eq.baculo]?STF[P.eq.baculo].mul:1
@@ -114,7 +128,7 @@ func armor_k() -> float:
 
 ## spdMul=()=>(P.eq.botas?1.15:1)*(1+sk('agi')*.04)
 func spd_mul() -> float:
-	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04)
+	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) # velocidad, asesino, carga
 
 
 ## lvMul=()=>1+(P.lvl-1)*.06
