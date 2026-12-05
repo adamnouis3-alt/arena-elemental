@@ -12,6 +12,9 @@
 ## arena" link, touch buttons.
 extends CanvasLayer
 
+const UpdateCheck := preload("res://scripts/game/update_check.gd")
+const LanDiscovery := preload("res://scripts/net/lan_discovery.gd")
+const SavedRooms := preload("res://scripts/net/saved_rooms.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Interact := preload("res://scripts/sim/interact.gd")
 const Admin := preload("res://scripts/sim/admin.gd")
@@ -59,6 +62,20 @@ var name_input: LineEdit
 var load_label: Label
 var coop_row: Control # "Crear sala cooperativa" + code input + "Unirse a una sala" (hidden after start)
 var code_input: LineEdit
+var join_box: VBoxContainer # join menu
+var lan_list: VBoxContainer
+var saved_list: VBoxContainer
+var room_name_input: LineEdit
+var lan: Node # lan_discovery.gd
+var saved = SavedRooms.new()
+var _lan_key := ""
+var _saved_key := ""
+var _join_name := ""
+var update_row: HBoxContainer # "Nueva versión disponible" + Descargar (update_check.gd)
+var update_label: Label
+var update_url := ""
+var version_label: Label
+var updater: Node
 var net_label: Label
 var room_label: Label
 var _joining := false
@@ -95,6 +112,23 @@ func setup(m, show_start: bool = DisplayServer.get_name() != "headless") -> void
 		w = m.world
 	start.visible = show_start
 	started = not show_start
+	if lan == null:
+		lan = LanDiscovery.new()
+		add_child(lan)
+	saved.path = SavedRooms.PATH if show_start else "user://salas-headless.json"
+	saved.load_list()
+	if show_start and updater == null:
+		updater = UpdateCheck.new()
+		add_child(updater)
+		updater.update_available.connect(show_update)
+		updater.start()
+
+
+## Shows the new-version notice on the start card (from update_check.gd, or tests).
+func show_update(version: String, url: String) -> void:
+	update_url = url
+	update_label.text = "Nueva versión disponible: v%s (tienes la v%s)" % [version, UpdateCheck.current_version()]
+	update_row.visible = true
 
 
 # ---------------- panels ----------------
@@ -245,20 +279,59 @@ func _build_start() -> void:
 	host_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	host_btn.pressed.connect(host_room)
 	coop_row.add_child(host_btn)
+	var open_join := Kit.button("Unirse a una partida…", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 40)
+	open_join.name = "open_join"
+	open_join.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	open_join.pressed.connect(func(): show_join(not join_box.visible))
+	coop_row.add_child(open_join)
+	# join menu (not in the reference): open worlds on the home network (lan_discovery.gd), saved rooms
+	# (saved_rooms.gd) and a manual IP:PUERTO row that can be saved with a name
+	join_box = VBoxContainer.new()
+	join_box.add_theme_constant_override("separation", 6)
+	join_box.visible = false
+	join_box.add_child(Kit.label("En tu red", 13, Color("#e9c46a"), true))
+	lan_list = VBoxContainer.new()
+	join_box.add_child(lan_list)
+	join_box.add_child(Kit.label("Salas guardadas", 13, Color("#e9c46a"), true))
+	saved_list = VBoxContainer.new()
+	join_box.add_child(saved_list)
+	join_box.add_child(Kit.label("Otra sala (por Internet: IP de Tailscale o IP pública del anfitrión)", 12, Color("#aaa59c")))
 	var jr := HBoxContainer.new()
 	code_input = LineEdit.new()
 	code_input.placeholder_text = "IP:PUERTO"
-	code_input.custom_minimum_size = Vector2(200, 40)
+	code_input.custom_minimum_size = Vector2(190, 38)
 	code_input.text_submitted.connect(func(_t): join_room())
 	jr.add_child(code_input)
-	var join_btn := Kit.button("Unirse a una sala", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 40)
+	room_name_input = LineEdit.new()
+	room_name_input.placeholder_text = "Nombre (opcional)"
+	room_name_input.max_length = 32
+	room_name_input.custom_minimum_size = Vector2(150, 38)
+	jr.add_child(room_name_input)
+	var save_btn := Kit.button("Guardar", Color("#2a2e38"), Color("#363a46"), Color("#f1ece4"), 13, 38)
+	save_btn.name = "save_room"
+	save_btn.pressed.connect(save_room)
+	jr.add_child(save_btn)
+	var join_btn := Kit.button("Unirse", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 14, 38)
 	join_btn.name = "join"
 	join_btn.pressed.connect(join_room)
 	jr.add_child(join_btn)
-	coop_row.add_child(jr)
+	join_box.add_child(jr)
+	coop_row.add_child(join_box)
 	v.add_child(coop_row)
 	net_label = Kit.label("", 13, Color("#ffb070"))
 	v.add_child(net_label)
+	update_row = HBoxContainer.new()
+	update_row.add_theme_constant_override("separation", 10)
+	update_label = Kit.label("", 13, Color("#9ae8a8"))
+	update_row.add_child(update_label)
+	var dl_btn := Kit.button("Descargar", Color("#9ae8a8"), Color(0, 0, 0, 0), Color("#9ae8a8"), 13, 32)
+	dl_btn.name = "update"
+	dl_btn.pressed.connect(func(): OS.shell_open(update_url))
+	update_row.add_child(dl_btn)
+	update_row.visible = false
+	v.add_child(update_row)
+	version_label = Kit.label("v" + UpdateCheck.current_version(), 11, Color("#6f6a62"))
+	v.add_child(version_label)
 	load_label = Kit.label("Cargando el mundo…", 13, Color("#aaa59c"))
 	v.add_child(load_label)
 	room_label = Kit.label("", 12, Color("#9ae8a8"))
@@ -409,8 +482,104 @@ func host_room() -> void:
 		return
 	c.name = my_name()
 	if c.host_room() == OK:
+		lan.start_announcing(_room_info)
 		start_game()
 	net_label.text = c.net_msg
+
+
+## What the host announces on the home network (lan_discovery.gd)
+func _room_info() -> Dictionary:
+	var c = _coop()
+	if c == null or c.role() != "host":
+		return {}
+	var port := int(String(c.net.code).get_slice(":", 1))
+	return {"name": "Mundo de %s" % my_name(), "port": port, "n": 1 + c.net.conns.size(), "max": 4,
+		"v": UpdateCheck.current_version()}
+
+
+## Opens/closes the join menu; it listens for open worlds while open.
+func show_join(on: bool) -> void:
+	join_box.visible = on
+	if on:
+		if not lan.start_listening():
+			net_label.text = "No se pueden buscar partidas en tu red (puerto %d ocupado). Escribe la IP abajo." % LanDiscovery.PORT
+		_lan_key = "?"
+		_saved_key = "?"
+		_render_join()
+	else:
+		lan.stop_listening()
+
+
+## Join a listed room
+func join_to(addr: String, room_name: String = "") -> void:
+	code_input.text = addr
+	_join_name = room_name
+	join_room()
+
+
+## "Guardar": the typed IP:PUERTO with its optional name
+func save_room() -> void:
+	var a := SavedRooms.norm_addr(code_input.text)
+	if a.length() < 4:
+		net_label.text = "Escribe el código de la sala."
+		return
+	saved.add(a, room_name_input.text)
+	saved.save_list()
+	_saved_key = "?"
+	_render_join()
+	net_label.text = "Sala guardada."
+
+
+func _row(text: String, addr: String, room_name: String, can_remove: bool) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 8)
+	var l := Kit.label(text, 13)
+	l.custom_minimum_size = Vector2(330, 0)
+	l.clip_text = true
+	r.add_child(l)
+	var b := Kit.button("Unirse", Color("#e9c46a"), Color(0, 0, 0, 0), Color("#e9c46a"), 13, 30)
+	b.pressed.connect(join_to.bind(addr, room_name))
+	r.add_child(b)
+	if can_remove:
+		var x := Kit.button("✕", Color("#2a2e38"), Color("#363a46"), Color("#f1ece4"), 13, 30)
+		x.tooltip_text = "Quitar de la lista"
+		x.pressed.connect(func():
+			saved.remove(addr)
+			saved.save_list()
+			_saved_key = "?"
+			_render_join())
+		r.add_child(x)
+	return r
+
+
+## Rebuilds the two lists when their contents change.
+func _render_join() -> void:
+	if join_box == null or not join_box.visible:
+		return
+	var rooms: Array = lan.rooms()
+	var lk := str(rooms.map(func(r): return [r.name, r.ip, r.port, r.n, r.max]))
+	if lk != _lan_key:
+		_lan_key = lk
+		for ch in lan_list.get_children():
+			ch.queue_free()
+		if rooms.is_empty():
+			lan_list.add_child(Kit.label("Buscando partidas en tu red…", 12, Color("#aaa59c")))
+		for r in rooms:
+			var addr := "%s:%d" % [r.ip, r.port]
+			var t := "%s · %d/%d jugadores · %s" % [r.name, r.n, r.max, addr]
+			if r.v != "" and r.v != UpdateCheck.current_version():
+				t += " · v" + r.v
+			lan_list.add_child(_row(t, addr, r.name, false))
+	var sk := str(saved.list)
+	if sk != _saved_key:
+		_saved_key = sk
+		for ch in saved_list.get_children():
+			ch.queue_free()
+		if saved.list.is_empty():
+			saved_list.add_child(Kit.label("Ninguna todavía: al unirte a una sala se guarda aquí.", 12, Color("#aaa59c")))
+		for it in saved.list:
+			var t2: String = it.addr if it.name == it.addr else "%s · %s" % [it.name, it.addr]
+			saved_list.add_child(_row(t2, it.addr, it.name, true))
 
 
 ## joinRoom(): 'Conectando…'; the game starts when the host's welcome arrives
@@ -420,6 +589,8 @@ func join_room() -> void:
 		net_label.text = "Cargando el mundo…"
 		return
 	c.name = my_name()
+	if _join_name == "":
+		_join_name = room_name_input.text.strip_edges()
 	_joining = c.join_room(code_input.text) == OK
 	net_label.text = c.net_msg
 
@@ -460,7 +631,7 @@ func handle_input(e: InputEvent) -> bool:
 	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if start.visible:
 		# keys do nothing on the start card (if(!playing)return), except typing in its fields (name, room code)
-		return not (name_input.has_focus() or code_input.has_focus())
+		return not (name_input.has_focus() or code_input.has_focus() or room_name_input.has_focus())
 	match ui(w):
 		"adm":
 			if k == KEY_ESCAPE or k == KEY_QUOTELEFT or k == KEY_F2:
@@ -523,11 +694,16 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 		dt = get_process_delta_time()
 	if start.visible:
 		w.playing = false
+		_render_join()
 		load_label.text = "" if w.generated else "Cargando el mundo…"
 		var c = _coop()
 		if c != null:
 			if _joining and c.welcomed:
 				_joining = false
+				saved.add(code_input.text, _join_name)
+				saved.save_list()
+				_join_name = ""
+				lan.stop_listening()
 				start_game()
 			if c.net_msg != "":
 				net_label.text = c.net_msg

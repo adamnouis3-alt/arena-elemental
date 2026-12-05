@@ -25,6 +25,7 @@ const FILES := [
 	"res://tests/test_fx2.gd",
 	"res://tests/test_movement.gd",
 	"res://tests/test_ai.gd",
+	"res://tests/test_join.gd",
 ]
 
 
