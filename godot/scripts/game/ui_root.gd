@@ -72,6 +72,8 @@ var lan_list: VBoxContainer
 var saved_list: VBoxContainer
 var room_name_input: LineEdit
 var lan: Node # lan_discovery.gd
+var upnp: Node # upnp_port.gd: opens the room port on the host's router (Internet code)
+var upnp_enabled := true # tests/headless: false (no network)
 var saved = SavedRooms.new()
 var _lan_key := ""
 var _saved_key := ""
@@ -130,6 +132,11 @@ func setup(m, show_start: bool = DisplayServer.get_name() != "headless") -> void
 	if lan == null:
 		lan = LanDiscovery.new()
 		add_child(lan)
+	if upnp == null:
+		upnp = load("res://scripts/net/upnp_port.gd").new()
+		upnp.done.connect(_on_upnp)
+		add_child(upnp)
+	upnp_enabled = show_start
 	saved.path = SavedRooms.PATH if show_start else "user://salas-headless.json"
 	saved.load_list()
 	settings_path = Settings.PATH if show_start else "user://ajustes-headless.cfg"
@@ -499,7 +506,21 @@ func host_room() -> void:
 	if c.host_room() == OK:
 		lan.start_announcing(_room_info)
 		menu.show_room_code(String(c.net.code)) # code + Copiar + "Entrar al mundo"
+		if upnp_enabled:
+			menu.show_internet("", "Abriendo el puerto en tu router para jugar por Internet…")
+			upnp.open(int(String(c.net.code).get_slice(":", 1)))
 	net_label.text = c.net_msg
+
+
+## upnp_port.gd answered: Internet code (or advice) in the room card.
+func _on_upnp(r: Dictionary) -> void:
+	var c = _coop()
+	if c == null or c.role() != "host":
+		upnp.close()
+		return
+	menu.show_internet(String(r.get("code", "")), upnp.message(r))
+	if r.get("ok", false) and w != null:
+		w.msg("Código para amigos lejos: " + String(r.code))
 
 
 ## What the host announces on the home network (lan_discovery.gd)
@@ -818,7 +839,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 	if _duel_tip_t > 0:
 		_duel_tip_t -= dt
 		if _duel_tip_t <= 0:
-			w.msg("Espada con ratón: clic = golpe · mantener clic = golpe potente · clic derecho = guardia/parada · botón central = patada")
+			w.msg("Espada con ratón: clic = tajo · rueda arriba = golpe desde arriba · rueda abajo = estocada · mantener clic = golpe potente · clic derecho = guardia · botón central = patada")
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
 	hud.refresh(w, prompt, dt)

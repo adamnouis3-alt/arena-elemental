@@ -37,10 +37,15 @@ func run(h) -> void:
 	main.finish_world(true)
 	h.ok(main.world.generated, "generated world swapped in")
 	h.eq(main.world.trees.size(), 1500, "scene world has the reference's 1500 trees")
-	h.ok(main.props != null and main.props.trees_mm.size() == 3, "tree multimeshes built")
-	if main.props != null and main.props.trees_mm.size() == 3:
+	h.ok(main.props != null and main.props.trees_mm.size() >= 3, "tree multimeshes built")
+	if main.props != null and main.props.trees_mm.size() >= 3:
 		h.eq(main.props.trees_mm[0].instance_count, 1500, "one trunk instance per tree")
-		h.eq(main.props.trees_mm[1].instance_count + main.props.trees_mm[2].instance_count, 1500, "pine + round = trees")
+		var tot := 0
+		for k in range(1, main.props.trees_mm.size()):
+			tot += main.props.trees_mm[k].instance_count
+		h.eq(tot, 1500, "tree variants = trees")
+		h.eq(main.props.trees_mm.size(), 5, "glTF trees: pino, roble, cipres, olivo")
+		h.ok(main.props.trees_mm[1].mesh is ArrayMesh and main.props.trees_mm[1].mesh.get_faces().size() > 900, "pino comes from arboles.glb")
 		var t0: Dictionary = main.world.trees[0]
 		h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "tree 0 at (x, h-.2, z)")
 		t0.removed = true

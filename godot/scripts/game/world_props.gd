@@ -27,7 +27,7 @@ const MageModel := preload("res://scripts/game/mage_model.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 
-var trees_mm: Array[MultiMesh] = [] # [trunks, pines, rounds]
+var trees_mm: Array[MultiMesh] = [] # [trunks, pines, rounds] + [cypresses, olives] with the glTF trees
 var tree_slot: Array = [] # tree index -> [mm_index_in_kind]
 var tree_xf: Array[Transform3D] = []
 var _removed_seen := {}
@@ -48,7 +48,7 @@ var flower_count := 0
 var sparkle_count := 0
 var village_built := false
 var lair_obelisks := 0
-var landmarks: Array = [] # landmark_visual.gd nodes (Castell de Sant Ferran)
+var landmarks: Array = [] # landmark_visual.gd nodes (Torre Oscura, Salón de la Colina)
 ## Grass (instanced blades): off in headless runs (it needs the GPU and a terrain texture).
 var grass_enabled := DisplayServer.get_name() != "headless"
 var grass_mi: MultiMeshInstance3D = null
@@ -141,6 +141,17 @@ func _landmarks(w) -> void:
 		landmarks.append(lv)
 
 
+## Per frame (main.gd): the keep's interior / glTF keep swap and torch lights by the local player.
+func update_landmarks(w, dt: float) -> void:
+	for lv in landmarks:
+		lv.update(w.P.pos, dt)
+
+
+## Dead, charred look of plants in the Tierras Sombrías (landmarks.gd dark zone): colour c darkened by k.
+static func charred(c: Color, k: float) -> Color:
+	return c if k <= 0.0 else c.lerp(Color(0.018, 0.016, 0.02), clampf(k, 0.0, 1.0) * 0.9)
+
+
 ## Resources removed during generation (lairs, village, camps, landmarks) are not drawn.
 static func _hidden(o: Dictionary) -> bool:
 	return bool(o.get("removed", false))
@@ -228,49 +239,131 @@ static func wind_material(amt: float, amt_z: float, from: float, rough: float) -
 	return m
 
 
+## Tree meshes from the user's own vegetation library (tools/make_trees.py): pino, cipres, roble, olivo.
+## UV0 carries u = shade / 2 and v = leaf flag; leaves take the instance colour (biome / snow / charred tint).
+const TREES_GLB := "res://assets/trees/arboles.glb"
+const TREE_SHADER := """
+shader_type spatial;
+uniform float uTime = 0.0;
+uniform float amt = 0.05;
+uniform float amt_z = 0.035;
+uniform float from_y = 2.0;
+uniform float rough = 0.8;
+varying float shade;
+varying float leaf;
+void vertex() {
+	vec2 ip = vec2(MODEL_MATRIX[3].x, MODEL_MATRIX[3].z);
+	float wh = max(VERTEX.y - from_y, 0.0);
+	VERTEX.x += sin(uTime * 1.6 + ip.x * 0.21 + ip.y * 0.13) * wh * amt;
+	VERTEX.z += cos(uTime * 1.2 + ip.y * 0.19) * wh * amt_z;
+	shade = UV.x * 2.0;
+	leaf = UV.y;
+}
+void fragment() {
+	vec3 bark = vec3(0.16, 0.105, 0.07) * shade;
+	ALBEDO = mix(bark, COLOR.rgb * (0.55 + 0.5 * shade), step(0.5, leaf));
+	ROUGHNESS = rough;
+}
+"""
+static var _tree_shader: Shader = null
+static var _tree_meshes: Dictionary = {}
+
+
+static func tree_meshes() -> Dictionary:
+	if _tree_meshes.is_empty() and ResourceLoader.exists(TREES_GLB):
+		var ps = load(TREES_GLB)
+		if ps is PackedScene:
+			var root: Node = ps.instantiate()
+			for n in ["pino", "cipres", "roble", "olivo"]:
+				var mi := root.find_child(n, true, false) as MeshInstance3D
+				if mi != null and mi.mesh != null:
+					_tree_meshes[n] = mi.mesh
+			root.free()
+	return _tree_meshes
+
+
+static func tree_material(amt: float, amt_z: float, from: float, rough: float) -> ShaderMaterial:
+	if _tree_shader == null:
+		_tree_shader = Shader.new()
+		_tree_shader.code = TREE_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = _tree_shader
+	m.set_shader_parameter("amt", amt)
+	m.set_shader_parameter("amt_z", amt_z)
+	m.set_shader_parameter("from_y", from)
+	m.set_shader_parameter("rough", rough)
+	return m
+
+
+## Variant of a tree: 1 pino / 2 roble from the reference kinds, 3 cipres (snowy or high conifers),
+## 4 olivo (every third broadleaf, by index so it is stable across runs).
+static func tree_variant(t: Dictionary, i: int) -> int:
+	if not t.k:
+		return 3 if (float(t.get("sn", 0.0)) > 0.3 or float(t.h) > 24.0) else 1
+	return 4 if i % 3 == 0 else 2
+
+
 func _trees(w) -> void:
+	var tm := tree_meshes()
+	var nice := tm.size() == 4
 	# trunkG CylinderGeometry(.14,.32,2.8,7).translate(0,1.4,0); pineG 4 cones; roundG 5 icosahedra
 	var trunk := _merge([[_cyl(0.14, 0.32, 2.8, 7), Transform3D(Basis(), Vector3(0, 1.4, 0))]])
-	var pine := _merge([
+	var pine: Mesh = tm.get("pino") if nice else _merge([
 		[_cyl(0, 1.9, 2.6, 9), Transform3D(Basis(), Vector3(0, 2.9, 0))],
 		[_cyl(0, 1.5, 2.3, 9), Transform3D(Basis(), Vector3(0, 4.2, 0))],
 		[_cyl(0, 1.05, 2, 9), Transform3D(Basis(), Vector3(0, 5.4, 0))],
 		[_cyl(0, 0.55, 1.3, 8), Transform3D(Basis(), Vector3(0, 6.5, 0))]])
-	var round_ := _merge([
+	var round_: Mesh = tm.get("roble") if nice else _merge([
 		[_ball(1.7, 8, 5), Transform3D(Basis(), Vector3(0, 3.8, 0))],
 		[_ball(1.25, 8, 5), Transform3D(Basis(), Vector3(1, 3.3, 0.4))],
 		[_ball(1.2, 8, 5), Transform3D(Basis(), Vector3(-0.9, 3.4, -0.5))],
 		[_ball(1.1, 8, 5), Transform3D(Basis(), Vector3(0.2, 4.8, -0.2))],
 		[_ball(1.0, 8, 5), Transform3D(Basis(), Vector3(-0.3, 3.2, 1))]])
-	var np := 0
-	for t in w.trees:
-		if not t.k:
-			np += 1
+	var counts := [0, 0, 0, 0, 0]
+	var vars: Array[int] = []
+	for i in w.trees.size():
+		var v := tree_variant(w.trees[i], i) if nice else (1 if not w.trees[i].k else 2)
+		vars.append(v)
+		counts[v] += 1
 	var mt := _mm(trunk, _mat(Color("#5a3d26"), 1.0), w.trees.size(), false)
 	# addWind(pineMat,.035,2.5); addWind(roundMat,.05,2.5) — z amplitude is (amt*.7).toFixed(3)
-	pine_mat = wind_material(0.035, 0.024, 2.5, 0.85)
-	round_mat = wind_material(0.05, 0.035, 2.5, 0.8)
-	var mp := _mm(pine, pine_mat, np, true)
-	var mr := _mm(round_, round_mat, w.trees.size() - np, true)
-	trees_mm = [mt, mp, mr]
-	var a := 0
-	var b := 0
+	if nice:
+		pine_mat = tree_material(0.035, 0.024, 2.5, 0.85)
+		round_mat = tree_material(0.05, 0.035, 2.5, 0.8)
+		mt_instance(mt).visible = false # the user's meshes carry their own trunks
+	else:
+		pine_mat = wind_material(0.035, 0.024, 2.5, 0.85)
+		round_mat = wind_material(0.05, 0.035, 2.5, 0.8)
+	trees_mm = [mt, _mm(pine, pine_mat, counts[1], true), _mm(round_, round_mat, counts[2], true)]
+	if nice:
+		trees_mm.append(_mm(tm.cipres, pine_mat, counts[3], true))
+		trees_mm.append(_mm(tm.olivo, round_mat, counts[4], true))
+	var next := [0, 0, 0, 0, 0]
 	for i in w.trees.size():
 		var t: Dictionary = w.trees[i]
 		var xf := Transform3D(Basis(Vector3.UP, t.rot).scaled(Vector3(t.s, t.sy, t.s)), Vector3(t.x, t.h - 0.2, t.z))
 		tree_xf.append(xf)
 		tree_shown.append(xf)
 		mt.set_instance_transform(i, xf)
-		if not t.k:
-			mp.set_instance_transform(a, xf)
-			mp.set_instance_color(a, t.c)
-			tree_slot.append([1, a])
-			a += 1
-		else:
-			mr.set_instance_transform(b, xf)
-			mr.set_instance_color(b, t.c)
-			tree_slot.append([2, b])
-			b += 1
+		var v: int = vars[i]
+		var mm: MultiMesh = trees_mm[v]
+		var c: Color = t.c
+		if nice and v == 4:
+			c = c.lerp(Color(0.2, 0.26, 0.17), 0.55) # olive: grey-green leaves
+		elif nice and (v == 1 or v == 3):
+			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green
+		mm.set_instance_transform(next[v], xf)
+		mm.set_instance_color(next[v], charred(c, Landmarks.dark_k(w, t.x, t.z)))
+		tree_slot.append([v, next[v]])
+		next[v] += 1
+
+
+## The MultiMeshInstance3D drawing a given MultiMesh (a child of this node).
+func mt_instance(mm: MultiMesh) -> MultiMeshInstance3D:
+	for c in get_children():
+		if c is MultiMeshInstance3D and c.multimesh == mm:
+			return c
+	return null
 
 
 ## Hides trees that the sim marked removed (felled); call after gathering changes them.
@@ -330,7 +423,7 @@ func _bushes(w) -> void:
 		var b: Dictionary = w.bushes[i]
 		var hide := _hidden(b)
 		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3.ZERO if hide else Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
-		mb.set_instance_color(i, b.c)
+		mb.set_instance_color(i, charred(b.c, Landmarks.dark_k(w, b.x, b.z)))
 		for k in 5:
 			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis().scaled(Vector3.ZERO) if hide else Basis(), b.berries[k]))
 

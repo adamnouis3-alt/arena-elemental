@@ -88,3 +88,40 @@ static func build(seg: int = SEG) -> ArrayMesh:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # winding not verified visually yet
 	m.surface_set_material(0, mat)
 	return m
+
+
+# ---------------- dark zone overlay (not in the reference) ----------------
+## Ash / charcoal ground of the Tierras Sombrías (landmarks.gd zone around the Torre Oscura) blended over the
+## reference colour c by k (0..1). Grey with no green, so the grass shader grows nothing there.
+static func dark_color(c: Color, x: float, z: float, k: float) -> Color:
+	if k <= 0.0:
+		return c
+	var v := Terrain.fbm(x / 18.0 + 11.0, z / 18.0, 2)
+	var ash := _lin(0.15 + v * 0.06, 0.135 + v * 0.05, 0.15 + v * 0.06)
+	return c.lerp(ash, clampf(k, 0.0, 1.0) * 0.93)
+
+
+## Re-colours the vertices of a built terrain mesh inside the zones (Terrain.height/biome untouched).
+## Returns the number of vertices changed.
+static func tint_zones(m: ArrayMesh, zones: Array) -> int:
+	if m == null or m.get_surface_count() == 0 or zones.is_empty():
+		return 0
+	var Lm = load("res://scripts/world/landmarks.gd")
+	var arr := m.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var n := 0
+	for i in vs.size():
+		var p := vs[i]
+		var k := 0.0
+		for Z in zones:
+			k = maxf(k, Lm.zone_k(Z, p.x, p.z))
+		if k > 0.0:
+			cs[i] = dark_color(cs[i], p.x, p.z, k)
+			n += 1
+	arr[Mesh.ARRAY_COLOR] = cs
+	var mat := m.surface_get_material(0)
+	m.clear_surfaces()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, mat)
+	return n

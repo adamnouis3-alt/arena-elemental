@@ -233,6 +233,17 @@ func creature_anim(h) -> void:
 	# wyvern wings
 	var wy = CreatureVisual.new()
 	wy.setup("wyvern")
+	h.ok(wy.wyvern != null, "wyvern con modelo esquelético")
+	if wy.wyvern:
+		for state in [[0, 0.0, "Idle"], [0, 5.0, "Wingbeat"], [1, 0.0, "Roar"], [2, 0.0, "Wingbeat"]]:
+			wy.anim(_ent({"pose": state[0]}), state[1], 0.0, 1.0 / 60)
+			h.eq(str(wy.wyvern.player.assigned_animation), state[2], "animación del wyvern en " + str(state))
+		h.ok(wy.wyvern.rotation.x > 0.0, "el jefe inclina el cuerpo en picado")
+	wy.free()
+	# El modelo alternativo conserva las articulaciones de la versión original.
+	wy = CreatureVisual.new()
+	wy.kind = "wyvern"
+	wy._build_placeholder(Ref.mob("wyvern"))
 	wy.anim(_ent({"wob": 0.3}), 4.0, 1.0, 1.0 / 60)
 	var wex: Dictionary = wy.get_meta("mm_extra")
 	h.near((wex.wL as Node3D).rotation.z, sin(5.0 + 0.3) * 0.75, 1e-6, "wyvern flap sin(t*5+wob)*.75")

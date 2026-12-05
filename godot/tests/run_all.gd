@@ -38,7 +38,9 @@ const FILES := [
 	"res://tests/test_autoupdate.gd",
 	"res://tests/test_civs.gd",
 	"res://tests/test_civ_visuals.gd",
-	"res://tests/test_castle_guard.gd",
+	"res://tests/test_tower_guard.gd",
+	"res://tests/test_town_folk.gd",
+	"res://tests/test_netplay.gd",
 ]
 
 

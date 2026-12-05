@@ -26,6 +26,8 @@ extends Node3D
 
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const Wyvern := preload("res://assets/wyvern/wyvern.gd")
+const WYVERN_SCENE := "res://assets/wyvern/wyvern.tscn"
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
@@ -73,6 +75,7 @@ static var deer_glb := true # false: the reference's procedural deer (tests of t
 static var _orc_scenes := {}
 static var _rig_scenes := {}
 
+var wyvern: Wyvern
 var kind := ""
 var wild := false
 var wolf := false
@@ -171,6 +174,12 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		_build_placeholder(def)
 		return
 	base_col = Color(def.get("col", "#ffffff"))
+	if k == "wyvern":
+		var scene := rig_scene(WYVERN_SCENE)
+		if scene:
+			wyvern = scene.instantiate() as Wyvern
+			add_child(wyvern)
+			return
 	if ORC_SCENES.has(k) and _setup_orc(k):
 		return
 	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso" or k == "ciervo":
@@ -601,6 +610,9 @@ func _build_placeholder(def: Dictionary) -> void:
 
 ## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	if wyvern:
+		wyvern.anim_boss(o, sp, dt)
+		return
 	if rig:
 		_anim_orc(o, sp, dt)
 		return
@@ -755,6 +767,9 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 
 ## Hit flash: emissive = col * flash * 4 (animEnt)
 func set_flash(f: float, col: String) -> void:
+	if wyvern:
+		wyvern.hit_flash(f, col)
+		return
 	for m in mats:
 		if m is ShaderMaterial:
 			(m as ShaderMaterial).set_shader_parameter("flash", Color(col) * f * 4.0 if f > 0 else Color.BLACK)

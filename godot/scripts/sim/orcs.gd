@@ -54,7 +54,7 @@ static func cap(w) -> int:
 static func capped_count(w) -> int:
 	var n := 0
 	for o in w.ents:
-		if not o.gone and not Ref.mob(o.kind).is_empty() and not o.tame and not o.boss and o.camp == null:
+		if not o.gone and not Ref.mob(o.kind).is_empty() and not o.tame and not o.boss and o.camp == null and not o.get("folk", false) and not o.has("guard"):
 			n += 1
 	return n
 

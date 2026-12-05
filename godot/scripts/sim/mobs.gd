@@ -10,6 +10,7 @@ const Combat := preload("res://scripts/sim/combat.gd")
 const Gob := preload("res://scripts/sim/goblin_ai.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const Civs := preload("res://scripts/sim/civs.gd") # mercados: zona neutral
+const TownFolk := preload("res://scripts/sim/town_folk.gd") # peaceful townsfolk of the Salón de la Colina
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -116,6 +117,8 @@ static func owner_of(w, o: Dictionary):
 
 static func _is_pet_prey(e: Dictionary) -> bool:
 	var k: String = e.kind
+	if e.get("folk", false): # peaceful townsfolk (town_folk.gd)
+		return false
 	if k == "lobo" or k == "espectro" or k == "arana" or k == "escorpion" or e.boss or e.angry > 0:
 		return true
 	return Ref.mob(k).has("gob")
@@ -232,7 +235,14 @@ static func update_mobs(w, dt: float, t: float) -> void:
 					w.fx({"k": "die", "p": gp + Vector3(0, 1, 0), "c": o.col})
 					remove_ent(w, o)
 					continue
-			if def.has("gob"):
+			if o.get("folk", false): # townsfolk of the Salón de la Colina: walk between spots, never attack
+				var fr: Array = TownFolk.ai(w, o, dt)
+				mx = fr[0]
+				mz = fr[1]
+				sp = fr[2]
+				o.eng = false
+				o.pose = 0
+			elif def.has("gob"):
 				var res: Array = Gob.gob_ai(w, o, dt, t, night)
 				mx = res[0]
 				mz = res[1]
@@ -678,7 +688,11 @@ static func spawn_tick(w) -> void:
 				far = false
 		if far:
 			remove_ent(w, o)
-	if mobs.size() >= (14 if night else 9) + (ps.size() - 1) * 4:
+	var nwild := 0
+	for o in mobs:
+		if not o.gone and not o.get("folk", false) and not o.has("guard"): # landmark townsfolk / guardians do not fill the cap
+			nwild += 1
+	if nwild >= (14 if night else 9) + (ps.size() - 1) * 4:
 		return
 	var q = ps[int(w.r() * ps.size())]
 	for tries in 12:

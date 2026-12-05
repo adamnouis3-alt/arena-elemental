@@ -5,8 +5,10 @@
 ## the draws that only feed visuals (wall tilt / height of the orc and dark-elf palisades) are kept, so
 ## the markets land where the browser puts them. Verified against data/civ_fixture.json
 ## (tools/extract_civs.mjs runs the WIP's own generation under node).
-## Call generate(w) ONCE after worldgen.gd (and after Landmarks.place(w): the settlements keep clear of the
-## Sant Ferran castle and of the plaza, which the browser does not have to). Pure data, no nodes, no w.rnd.
+## Call generate(w) ONCE after worldgen.gd and BEFORE Landmarks.place(w) (the landmarks keep clear of the
+## settlements and markets). The settlements also keep clear of the plaza, which the browser does not have
+## to (no site of the seeded world is that close, so the result matches the browser's). Pure data, no
+## nodes, no w.rnd.
 ##
 ## Settlements are appended to w.camps (goblin camp fields + civ fields, see FIELDS below), so camps.gd /
 ## goblin_ai.gd run them exactly like goblin camps; their tunnels go to w.tunnels and traps to w.traps.
@@ -16,7 +18,6 @@ extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
 const T := preload("res://scripts/world/terrain.gd")
-const Landmarks := preload("res://scripts/world/landmarks.gd")
 
 const SEED := 31337
 const HALF := T.HALF
@@ -53,8 +54,7 @@ const MTIT := {"elfo": "mercader élfico", "orco": "mercader orco", "enano": "he
 const RC := {"elfo": "#2a8a4a", "orco": "#9a2a1a", "enano": "#2a4a9a", "delfo": "#6a2a9a"}
 const STALLS := ["elfo", "orco", "enano", "delfo", "", ""]
 
-## Godot-only keep-out (the browser has neither): castle footprint radius + margin, plaza + margin.
-const CASTLE_MARGIN := 12.0
+## Godot-only keep-out (the browser has none): plaza + margin.
 const PLAZA_MARGIN := 30.0
 
 
@@ -65,7 +65,7 @@ static func generate(w) -> Array:
 	var rr = JS.mulberry(SEED)
 	var markets: Array = []
 	w.set_meta("markets", markets)
-	var ctx := {"w": w, "rr": rr, "markets": markets, "castles": Landmarks.list(w), "forest": _tree_grid(w)}
+	var ctx := {"w": w, "rr": rr, "markets": markets, "forest": _tree_grid(w)}
 	for civ in RACES:
 		var D: Dictionary = TS[civ]
 		var R: float = float(D.R)
@@ -115,7 +115,7 @@ static func _forest_n(ctx: Dictionary, x: float, z: float) -> int:
 	return n
 
 
-## const far=(x,z,R,f)=>ruins|LAIRS|VILLAGE|CAMPS|MARKETS too close (+ Godot-only castle and plaza)
+## const far=(x,z,R,f)=>ruins|LAIRS|VILLAGE|CAMPS|MARKETS too close (+ Godot-only plaza)
 static func _far(ctx: Dictionary, x: float, z: float, R: float, f: float) -> bool:
 	var w = ctx.w
 	for r in w.ruins:
@@ -133,24 +133,9 @@ static func _far(ctx: Dictionary, x: float, z: float, R: float, f: float) -> boo
 	for m in ctx.markets:
 		if JS.hypot(m.x - x, m.z - z) < (float(m.R) + R + 50) * f:
 			return true
-	# Godot-only: never on the Sant Ferran castle (landmarks.gd) nor next to the plaza
-	for L in ctx.castles:
-		if JS.hypot(float(L.x) - x, float(L.z) - z) < float(L.r) + R + CASTLE_MARGIN and _on_castle(L, x, z, R):
-			return true
+	# Godot-only: never next to the plaza
 	if JS.hypot(x, z) < T.PLAZA + R + PLAZA_MARGIN:
 		return true
-	return false
-
-
-## true when a site of radius R (plus its tunnel/traps ring and a margin) touches the castle's works.
-static func _on_castle(L: Dictionary, x: float, z: float, R: float) -> bool:
-	if Landmarks.covers(L, x, z, R + CASTLE_MARGIN):
-		return true
-	for ring in [R * 0.5, R, R + CASTLE_MARGIN]:
-		for k in 16:
-			var a := k * TAU / 16.0
-			if Landmarks.covers(L, x + sin(a) * ring, z + cos(a) * ring, 4.0):
-				return true
 	return false
 
 

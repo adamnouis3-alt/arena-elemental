@@ -1,5 +1,5 @@
 ## Mercados neutrales, territorios reservados y comercio con monedas (civs.gd, civ_data.gd; versión de navegador
-## site/mundo.html). Genera el mundo con semilla una vez, coloca el castillo (landmarks.gd) y después civs.gd.
+## site/mundo.html). Genera el mundo con semilla una vez, civs.gd y después los hitos (landmarks.gd, como main.gd).
 extends RefCounted
 
 const World := preload("res://scripts/sim/world.gd")
@@ -20,12 +20,13 @@ func run(h) -> void:
 	var w0 = World.new()
 	w0.spawning = false
 	w0.generate()
-	load("res://scripts/world/landmarks.gd").place(w0)
 	var a0: int = w0.rnd.a
 	var t0 := Time.get_ticks_msec()
 	Civs.generate(w0)
 	print("  civs.generate in %d ms" % (Time.get_ticks_msec() - t0))
 	h.eq(w0.rnd.a, a0, "civs.gd no gasta números de w.rnd")
+	load("res://scripts/world/landmarks.gd").place(w0)
+	h.eq(w0.rnd.a, a0, "landmarks.gd no gasta números de w.rnd")
 	gen(h, w0)
 	safe(h, w0)
 	trade(h, w0)
@@ -74,7 +75,7 @@ func gen(h, w) -> void:
 			h.ok(JS.hypot(a.x - c.x, a.z - c.z) > float(a.R) + float(c.R) + 20, "%s lejos del campamento %s" % [a.n, c.n])
 	for L in load("res://scripts/world/landmarks.gd").list(w):
 		for a in all:
-			h.ok(JS.hypot(a.x - float(L.x), a.z - float(L.z)) > Civs.CASTLE_R + float(a.R), "%s lejos del castillo" % a.n)
+			h.ok(JS.hypot(a.x - float(L.x), a.z - float(L.z)) > float(L.r) + float(a.R), "%s lejos de %s" % [a.n, L.n])
 	var standing := 0
 	for t in w.trees:
 		if not t.removed and JS.hypot(t.x - M[0].x, t.z - M[0].z) < Civs.MARKET_R:
@@ -100,7 +101,7 @@ func safe(h, w) -> void:
 	var tf: Array = Mobs.target_for(w, o)
 	h.eq(tf[0], null, "sin objetivo dentro del mercado")
 	Civs.push_out(w, o)
-	h.ok(JS.hypot(o.pos.x - m.x, o.pos.z - m.z) >= float(m.R) + 3 - 1e-6, "el lobo queda fuera")
+	h.ok(JS.hypot(o.pos.x - m.x, o.pos.z - m.z) >= float(m.R) + 3 - 1e-4, "el lobo queda fuera") # o.pos is a float32 Vector3
 	Mobs.remove_ent(w, o)
 	# no se construye dentro
 	h.ok(Civs.in_safe(w, m.x + 5, m.z, 4), "zona de no construir")

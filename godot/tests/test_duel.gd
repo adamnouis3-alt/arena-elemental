@@ -35,6 +35,7 @@ func run(h) -> void:
 	_telegraph(h)
 	_unchanged(h)
 	_visuals(h)
+	_styles(h)
 	h.finished = true
 
 
@@ -684,3 +685,70 @@ func _visuals(h) -> void:
 	h.eq(fx.stats.duel, 6, "every duel event spawns its effect")
 	h.eq(fx.stats.tele, 1, "wind-up draws a ring for its duration")
 	root.free()
+
+
+# ---------------------------------------------------------------- strike styles (mouse wheel, combat.gd STYLES)
+func _styles(h) -> void:
+	var w = fresh()
+	w.playing = true
+	var P = w.P
+	var W: Dictionary = Ref.wpn(P.held_w())
+	var sp: Dictionary = Ref.t("ATK")[W.t][0]
+	P.st = 100.0
+	Combat.melee(w, false, "ov")
+	h.ok(P.atk != null and P.atk.get("st") == "ov", "wheel up: overhead strike")
+	h.near(float(P.atk.dur), float(sp.d) * 1.25, 1e-6, "overhead is slower")
+	h.near(100.0 - P.st, float(W.st) * 1.8 * (1.0 - P.skv("agu") * 0.08), 1e-4, "overhead costs more stamina")
+	var w2 = fresh()
+	w2.playing = true
+	Combat.melee(w2, false, "pk")
+	h.ok(w2.P.atk.get("st") == "pk" and float(w2.P.atk.dur) < float(sp.d), "wheel down: quick stab")
+	var w3 = fresh()
+	w3.playing = true
+	Combat.melee(w3, true, "ov")
+	h.ok(not w3.P.atk.has("st"), "a heavy attack ignores the style")
+	# damage / reach: a dummy straight ahead
+	var base: float
+	for st in ["", "ov"]:
+		var wx = fresh()
+		var o := mob_front(wx, "lobo", 1.2)
+		o.hp = 1e6
+		o.mhp = 1e6
+		var m := strike(wx, false)
+		if st != "":
+			m.st = st
+		Combat.melee_hit(wx, m)
+		var dealt: float = 1e6 - float(o.hp)
+		if st == "":
+			base = dealt
+		else:
+			h.ok(dealt > base * 1.3, "overhead hits harder (%.1f vs %.1f)" % [dealt, base])
+	var reach: float = float(Combat.melee_params("katana", 1.0, false).reach)
+	for st in ["", "pk"]:
+		var wy = fresh()
+		var o2 := mob_front(wy, "lobo", reach + 0.45)
+		o2.hp = 1e6
+		o2.mhp = 1e6
+		o2.pos = Vector3(spot.x + sdir.x * (reach + 0.45 + o2.r * 0.7), wy.P.pos.y, spot.y + sdir.y * (reach + 0.45 + o2.r * 0.7))
+		var m2 := strike(wy, false)
+		if st != "":
+			m2.st = st
+		Combat.melee_hit(wy, m2)
+		h.eq(float(o2.hp) < 1e6, st == "pk", "just out of slash reach: only the stab lands (%s)" % (st if st != "" else "slash"))
+	# network: style survives mh / mel encoding
+	var Protocol = load("res://scripts/net/protocol.gd")
+	var mm := strike(w, false)
+	mm.st = "pk"
+	h.eq(Protocol.decode_mh(Protocol.unpack(Protocol.pack(Protocol.mh(mm)))).get("st"), "pk", "mh keeps the style")
+	h.eq(Protocol.mel("katana", false, 1, "ov").st, "ov", "mel carries the style for the remote animation")
+	# hero pose differs for overhead / stab
+	var hm = HeroModel.new()
+	hm.build("#a01828")
+	var poses := []
+	for st in ["", "ov", "pk"]:
+		var A := {"w": "katana", "p": 0.55, "big": false, "side": 1}
+		if st != "":
+			A.st = st
+		hm.anim({"hs": 0.0, "ground": true, "atk": A}, 1.0)
+		poses.append(hm.arm_r.rotation)
+	h.ok(poses[0] != poses[1] and poses[1] != poses[2], "slash, overhead and stab poses differ")

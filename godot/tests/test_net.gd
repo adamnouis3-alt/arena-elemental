@@ -59,7 +59,7 @@ func protocol_tests(h) -> void:
 	h.eq(Protocol.fx(1.45, 1), 1.4, "toFixed(1) 1.45 → 1.4")
 	h.eq(Protocol.fx(0.123456, 4), 0.1235, "toFixed(4) dayT")
 	h.eq(Protocol.r3(Vector3(1.234, -5.678, 9.999)), [1.23, -5.68, 10.0], "r3")
-	h.eq(Protocol.TYPES.size(), 27, "26 message types in onMsg + 'pvp' (friendly damage)")
+	h.eq(Protocol.TYPES.size(), 28, "26 message types in onMsg + 'pvp' (friendly damage) + 'deny' (version check)")
 	h.ok(Protocol.is_unreliable({"t": "st"}) and Protocol.is_unreliable({"t": "ents"}) and not Protocol.is_unreliable({"t": "mh"}), "st/ents unreliable, rest reliable")
 
 	# framing: every encoder survives var_to_bytes/bytes_to_var unchanged
@@ -73,7 +73,7 @@ func protocol_tests(h) -> void:
 		Protocol.tame("e1"), Protocol.tamed("e1", "lobo"), Protocol.pets([{"id": "e1", "kind": "lobo"}]), Protocol.petdie("e1", "lobo"),
 		Protocol.ride("e1", true), Protocol.ride("e1", false, 3.456, 7.891), Protocol.die(Vector3(1, 2, 3), "#ffffff"),
 		Protocol.loot("l1", "carne", 2, Vector3(1, 2, 3)), Protocol.pick("l1"), Protocol.build({"id": "b", "type": "suelo", "x": 1.0, "y": 2.0, "z": 3.0, "r": 0}),
-		Protocol.unbuild("b"), Protocol.harv("tree", 3), Protocol.pvp(12, 3, -4, "host"),
+		Protocol.unbuild("b"), Protocol.harv("tree", 3), Protocol.pvp(12, 3, -4, "host"), Protocol.deny("otra versión"),
 		Protocol.welcome("127.0.0.1:24680", "Host", Vector3(1, 2, 3), [], Protocol.world_state(w), Protocol.loot_list(w))]
 	var types := {}
 	for m in msgs:

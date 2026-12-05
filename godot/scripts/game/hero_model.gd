@@ -465,8 +465,33 @@ func anim(s: Dictionary, t: float) -> void:
 			sd = 1
 		var big: bool = A.get("big", false)
 		var ty: String = A.get("w", "puno")
+		var st: String = String(A.get("st", "")) # strike style (combat.gd STYLES, not in the reference)
 		hx = 2.3
-		if ty == "puno":
+		if st == "ov": # overhead: weapon raised high, then chopped straight down
+			var w := _seg(p, 0, 0.45)
+			var s2 := _seg(p, 0.45, 0.7)
+			aR = _E(-0.2, -3.0, w) + _E(0, 2.6, s2)
+			aRz = -0.15
+			if ty == "mandoble" or ty == "hacha":
+				aL = aR
+				aLz = 0.5
+			lean = -0.12 * w + 0.5 * s2
+			twist = 0.1 * w
+			lL = -0.4 * s2
+		elif st == "pk": # stab: drawn back, then thrust forward
+			var w := _seg(p, 0, 0.35)
+			var s2 := _seg(p, 0.35, 0.55)
+			var r := _seg(p, 0.7, 1)
+			var k := (w * 0.4 + s2) * (1 - r)
+			aR = -1.2 - 0.4 * s2
+			aRz = -0.1
+			twist = 0.45 * (1 - s2) * (1 - r)
+			bz = -0.08 * w + 0.3 * s2 * (1 - r)
+			lean = 0.3 * k
+			hx = PI
+			lL = -0.5 * k
+			lR = 0.4 * k
+		elif ty == "puno":
 			var k := sin(p * PI)
 			aR = -1.5 * k
 			lean = 0.15 * k

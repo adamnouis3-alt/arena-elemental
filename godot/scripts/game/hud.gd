@@ -372,6 +372,8 @@ static func place_name(w) -> String:
 	var V = w.village
 	if V != null and JS.hypot(V.x - x, V.z - z) < 20:
 		return "Aldea de Ilia"
+	if Landmarks.dark_k(w, x, z) > 0.5: # zone of the Torre Oscura (landmarks.gd), an overlay on the biomes
+		return Landmarks.ZONE_NAME
 	var bi := Terrain.biome(x, z)
 	if h < 0.5:
 		return "Lago"

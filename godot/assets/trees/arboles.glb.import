@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b230uk6ceati0"
-path="res://.godot/imported/castle.glb-ff3f9adfd64a69326313249da0b76285.scn"
+uid="uid://dwc14lm0tpknn"
+path="res://.godot/imported/arboles.glb-dca8ead66cd2c8932b93ba6663809b2c.scn"
 
 [deps]
 
-source_file="res://assets/sant_ferran/castle.glb"
-dest_files=["res://.godot/imported/castle.glb-ff3f9adfd64a69326313249da0b76285.scn"]
+source_file="res://assets/trees/arboles.glb"
+dest_files=["res://.godot/imported/arboles.glb-dca8ead66cd2c8932b93ba6663809b2c.scn"]
 
 [params]
 

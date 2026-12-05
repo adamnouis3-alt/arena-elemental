@@ -1,10 +1,10 @@
 ## Territorios de las razas, mercados neutrales y comercio con monedas de oro (versión de navegador:
 ## site/mundo.html «territorios de las razas y mercados neutrales» y «comercio»; no están en la referencia original).
 ##
-## generate(w): después de worldgen.gd y de landmarks.gd (el castillo), con su PROPIO generador
+## generate(w): después de worldgen.gd (y antes de landmarks.gd), con su PROPIO generador
 ##   JS.mulberry(31337), como el navegador (rr), así que no gasta ni un número de w.rnd. Busca el sitio de los
 ##   cuatro territorios (orcos en el desierto, elfos en el bosque, elfos oscuros lejos y en la nieve, enanos en
-##   alto) y de los dos mercados, lejos de ruinas, guaridas, aldea, campamentos goblin, el castillo y entre sí.
+##   alto) y de los dos mercados, lejos de ruinas, guaridas, aldea, campamentos goblin y entre sí.
 ##   Quita árboles, rocas y arbustos de dentro. Resultado en w.get_meta("civ_terr") y w.get_meta("markets").
 ##   Los territorios por ahora solo se reservan (sitio y nombre); sus habitantes llegan en otro paso.
 ## in_safe(w, x, z, m): dentro de un mercado (+ margen m). Ahí nadie ataca ni aparecen criaturas, no se
@@ -25,7 +25,6 @@ const COIN_SEED := 424242
 const MARKET_R := 18.0
 const TRADE_R := 6.0 # el comercio se cierra al alejarte más de esto
 const MER_R := 3.4 # distancia para hablar con un mercader
-const CASTLE_R := 83.0 # radio del castillo de landmarks.gd (MODEL_RADIUS 417 m × SH 0.2)
 
 
 static func terr(w) -> Array:
@@ -37,12 +36,8 @@ static func markets(w) -> Array:
 
 
 # ---------------- generación ----------------
-static var _lm_cache: Array = []
-
-
 static func generate(w) -> void:
 	var rr = JS.mulberry(SEED)
-	_lm_cache = _landmarks(w) # el castillo no se mueve durante la búsqueda
 	_tree_grid = {}
 	var T_: Array = []
 	var M: Array = []
@@ -109,7 +104,7 @@ static func _clear(w, x: float, z: float, r: float) -> void:
 	load("res://scripts/world/worldgen.gd")._clear(w, x, z, r, r, r)
 
 
-## far(x,z,R,f) del navegador + el castillo
+## far(x,z,R,f) del navegador
 static func _far(w, x: float, z: float, R: float, f: float, T_: Array, M: Array) -> bool:
 	for r in w.ruins:
 		if JS.hypot(r.x - x, r.z - z) < (R + 28) * f:
@@ -128,17 +123,7 @@ static func _far(w, x: float, z: float, R: float, f: float, T_: Array, M: Array)
 	for m in M:
 		if JS.hypot(m.x - x, m.z - z) < (float(m.R) + R + 50) * f:
 			return true
-	for L in _lm_cache:
-		if JS.hypot(float(L.x) - x, float(L.z) - z) < (CASTLE_R + R + 20) * f:
-			return true
 	return false
-
-
-static func _landmarks(w) -> Array:
-	if not ResourceLoader.exists("res://scripts/world/landmarks.gd"):
-		return []
-	var Lm = load("res://scripts/world/landmarks.gd")
-	return Lm.list(w) if Lm.has_method("list") else []
 
 
 static var _tree_grid := {}

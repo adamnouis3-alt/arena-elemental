@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://blaw5y4hwgu1"
-path="res://.godot/imported/ciudad_blanca.gltf-d518a938c36f62ac8f9d2a06ebab55f1.scn"
+uid="uid://mhnrimyybxew"
+path="res://.godot/imported/arena-ember-wyvern.glb-e213ef08ce5f9aa0c037839bb23491af.scn"
 
 [deps]
 
-source_file="res://assets/capitals/ciudad_blanca.gltf"
-dest_files=["res://.godot/imported/ciudad_blanca.gltf-d518a938c36f62ac8f9d2a06ebab55f1.scn"]
+source_file="res://assets/wyvern/arena-ember-wyvern.glb"
+dest_files=["res://.godot/imported/arena-ember-wyvern.glb-e213ef08ce5f9aa0c037839bb23491af.scn"]
 
 [params]
 

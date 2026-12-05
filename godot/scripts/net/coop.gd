@@ -36,6 +36,7 @@ var ent_t := 0.0
 var pending_tame = null # {id, food, n}
 var net_msg := "" # the reference's #netmsg line
 var welcomed := false
+var version_sent := "" # tests: version put in our hello ("" = this game's version)
 ## Friendly damage (pvp.gd, not in the reference). Host: set before host_room() (start-card toggle, default
 ## off). Client: taken from the welcome's `ff` (missing → off), reset when joining/leaving.
 var friendly_fire := false
@@ -408,8 +409,8 @@ func send_melee_hit(m: Dictionary) -> void:
 
 
 ## melee(): send({t:'mel',...})
-func send_melee(wid: String, big: bool, sd: int) -> void:
-	send(Protocol.mel(wid, big, sd))
+func send_melee(wid: String, big: bool, sd: int, st: String = "") -> void:
+	send(Protocol.mel(wid, big, sd, st))
 
 
 ## cast(): send({t:'cast',...})
@@ -452,7 +453,7 @@ func send_petdie(owner: String, id: String, k: String) -> void:
 
 # ---------------- net callbacks ----------------
 func _on_connected() -> void:
-	send(Protocol.hello(name))
+	send(Protocol.hello(name, version_sent))
 
 
 func _on_peer_joined(_id: String) -> void:
@@ -506,6 +507,12 @@ func _on_msg(m: Dictionary, from: String) -> void:
 		"hello":
 			if not H:
 				return
+			var v: String = String(m.get("v", ""))
+			if v != Protocol.game_version(): # version check (not in the reference): KINDS/messages differ
+				send_to(from, Protocol.deny(Protocol.version_mismatch(Protocol.game_version(), v)))
+				net.kick(from)
+				w.msg("Un jugador con otra versión (%s) no pudo entrar" % (v if v != "" else "antigua"))
+				return
 			var nm: String = String(m.get("name", "Jugador")).substr(0, 14)
 			add_remote(from, nm)
 			var players: Array = []
@@ -515,7 +522,15 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			send_to(from, Protocol.welcome(net.code, name, w.P.pos, players, Protocol.world_state(w), Protocol.loot_list(w), friendly_fire))
 			bcast(Protocol.join(from, nm), from)
 		"welcome":
+			var hv: String = String(m.get("v", ""))
+			if hv != Protocol.game_version(): # a host of another version (an old host sends no v)
+				net_msg = "La sala usa la versión %s y tú tienes la %s. Actualizad los dos a la misma versión." % [hv if hv != "" else "0.1.6 o anterior", Protocol.game_version()]
+				net.leave()
+				return
 			apply_welcome(m)
+		"deny":
+			net_msg = String(m.get("why", "No puedes entrar en esta sala."))
+			net.leave()
 		"join":
 			add_remote(String(m.get("id", "")), m.get("name"))
 		"leave":
@@ -562,6 +577,9 @@ func _on_msg(m: Dictionary, from: String) -> void:
 				var sp: Dictionary = Ref.t("ATK")[W.t][1 if Protocol.truthy(m.get("big")) else 0]
 				var sd := Protocol.ival(m.get("sd"))
 				rr.atk = {"w": W.t, "t": 0.0, "dur": float(sp.d), "big": Protocol.truthy(m.get("big")), "side": sd if sd else 1, "p": 0.0}
+				if m.get("st") is String and m.st in ["ov", "pk"]:
+					rr.atk.st = m.st
+					rr.atk.dur = float(sp.d) * float(load("res://scripts/sim/combat.gd").STYLES[m.st].dur)
 				rr.dr = true
 			if H:
 				_relay(m, from)

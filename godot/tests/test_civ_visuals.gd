@@ -1,7 +1,8 @@
 ## Civilisation visuals (creature_visual.gd / mob_models.gd / camp_visual.gd) and capitals (landmarks.gd +
 ## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), elf glTF (arq on the archer),
 ## dark elves = elf models re-tinted, dwarves = civBody port; a hand prop each; clips by state; merchants.
-## Capitals: deterministic, clear of castle/plaza/lairs/camps/each other, walls block, names.
+## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Torre Oscura
+## and the Salón de la Colina only, Spanish names, clear of the settlements, models without foreign names.
 extends RefCounted
 
 const World := preload("res://scripts/sim/world.gd")
@@ -164,7 +165,6 @@ func _merchants(h) -> void:
 
 func _world(h) -> void:
 	var w = World.new(World.WORLD_SEED, true)
-	Landmarks.place(w)
 	var CG = load("res://scripts/world/civs_gen.gd")
 	if CG == null:
 		h.ok(true, "civs_gen.gd not available: capitals skipped")
@@ -188,67 +188,23 @@ func _world(h) -> void:
 	h.eq(civ_recs, civ_camps, "every civ camp drawn with its race look")
 	cv.free()
 	var s0: int = w.rnd.a
-	var n0 := 0
-	for k in w.cols.grid:
-		n0 += w.cols.grid[k].size()
-	var t0 := Time.get_ticks_msec()
-	var caps: Array = Landmarks.place_capitals(w)
-	print("  place_capitals %d ms" % (Time.get_ticks_msec() - t0))
-	h.eq(w.rnd.a, s0, "place_capitals spends no w.rnd draws")
-	h.ok(caps.size() >= mini(civ_camps, 3), "capitals placed: %d" % caps.size())
-	var ncol := 0
-	for L in caps:
-		ncol += (L.cols as Array).size()
-		print("  %s (%s) at x=%.1f z=%.1f y=%.1f rot=%.3f s=%.3f r=%.1f cols=%d cleared=%d" % [L.n, L.civ, L.x, L.z, L.y, L.rot, L.s, L.r, L.cols.size(), L.cleared])
-	var n1 := 0
-	for k in w.cols.grid:
-		n1 += w.cols.grid[k].size()
-	h.eq(n1, n0 + ncol, "only the capitals' circles were added")
-	h.ok(is_same(Landmarks.place_capitals(w), caps), "second call returns the same list")
-	h.eq(Landmarks.list(w).size(), 1 + caps.size(), "list() = castle + capitals")
-	# determinism on a fresh world
-	var w2 = World.new(World.WORLD_SEED, true)
-	Landmarks.place(w2)
-	CG.generate(w2)
-	var caps2: Array = Landmarks.place_capitals(w2)
-	h.eq(caps2.size(), caps.size(), "same number of capitals on a fresh world")
-	for i in mini(caps.size(), caps2.size()):
-		h.near(float(caps2[i].x), float(caps[i].x), 1e-9, "%s x deterministic" % caps[i].n)
-		h.near(float(caps2[i].z), float(caps[i].z), 1e-9, "%s z deterministic" % caps[i].n)
-	var castle: Dictionary = Landmarks.list(w)[0]
-	for L in caps:
+	var lms: Array = Landmarks.place(w)
+	h.eq(w.rnd.a, s0, "Landmarks.place spends no w.rnd draws")
+	h.eq(lms.size(), 2, "two landmarks: the tower and the hill town")
+	var names: Array = lms.map(func(L): return String(L.n))
+	h.eq(names, [Landmarks.TOWER_NAME, Landmarks.TOWN_NAME], "Torre Oscura + Salón de la Colina")
+	for L in lms:
 		var nm: String = L.n
-		h.ok(L.n.find("Barad") < 0 and L.n.find("Minas") < 0 and L.n.find("Edoras") < 0, "%s: Spanish name" % nm)
 		h.ok(JS.hypot(L.x, L.z) > float(L.r) + 26.0, "%s clear of the plaza" % nm)
-		h.ok(JS.hypot(float(L.x) - float(castle.x), float(L.z) - float(castle.z)) > float(L.r) + float(castle.r), "%s clear of the castle" % nm)
-		for q in w.lairs:
-			h.ok(not Landmarks.cap_covers(L, q.x, q.z, 20.0), "%s clear of lair" % nm)
 		for c in w.camps:
-			h.ok(JS.hypot(float(c.x) - float(L.x), float(c.z) - float(L.z)) > Landmarks.cap_radius(L, c.x, c.z) + float(c.R), "%s clear of camp %s" % [nm, str(c.get("civ", "gob"))])
-		for M in caps:
-			if not is_same(M, L):
-				h.ok(JS.hypot(float(M.x) - float(L.x), float(M.z) - float(L.z)) > float(M.r) + float(L.r), "%s clear of %s" % [nm, M.n])
+			h.ok(JS.hypot(float(c.x) - float(L.x), float(c.z) - float(L.z)) > float(L.r) + float(c.R), "%s clear of camp %s" % [nm, str(c.get("civ", "gob"))])
 		h.eq(Landmarks.name_at(w, L.x, L.z), nm, "%s: name_at centre" % nm)
-		var fp := Landmarks.cap_point(L, 0.0, float(L.r) + 40.0)
-		h.ok(Landmarks.name_at(w, fp.x, fp.y) != nm, "%s: no name far outside" % nm)
-		# wall blocks a straight walk from outside to the centre
-		var start := Landmarks.cap_point(L, 0.3, Landmarks.cap_radius(L, Landmarks.cap_point(L, 0.3, 10).x, Landmarks.cap_point(L, 0.3, 10).y) + 6.0)
-		var p := start
-		var goal := Vector2(L.x, L.z)
-		for i in 400:
-			var dir := (goal - p).normalized()
-			p += dir * 0.25
-			p = w.cols.push_out_xz(p.x, p.y, 0.38)
-		h.ok(not Landmarks.cap_covers(L, p.x, p.y, -3.0), "%s: walls stop a walk to the centre" % nm)
+		h.ok(Landmarks.name_at(w, float(L.x) + float(L.r) + 40.0, float(L.z)) != nm, "%s: no name far outside" % nm)
 	# visual
-	for L in caps:
+	for L in lms:
 		var lv = LandmarkVisual.new()
 		h.tree.root.add_child(lv)
 		lv.build(L)
 		h.ok(lv.model != null and lv.mesh_count > 0, "%s: model instantiated (%d meshes)" % [L.n, lv.mesh_count])
 		h.ok(lv.sign_label == null, "%s: no floating name" % L.n)
-		for n in lv.model.find_children("*", "", true, false):
-			var s := String(n.name)
-			if s.find("Meduseld") >= 0 or s.find("Minas") >= 0 or s.find("Barad") >= 0:
-				h.ok(false, "Tolkien name in node %s" % s)
 		lv.free()

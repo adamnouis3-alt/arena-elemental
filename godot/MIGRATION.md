@@ -6,14 +6,14 @@ their own files, which were reviewed against the reference and wired in by the i
 
 ## How to run
 
-Agents here only use `godot --headless --path godot/` (headless):
+Agents here only use `./godot-check` (headless):
 
 ```
-godot --headless --path godot/ --editor --import --quit              # import assets (GLB) / refresh caches
-godot --headless --path godot/ --quit-after 120                      # boot scenes/main.tscn headless for 120 frames
-godot --headless --path godot/ --script res://tests/compile_all.gd   # compile every script (exit 0 = all compile)
-godot --headless --path godot/ --script res://tests/run_all.gd       # all deterministic tests (exit 0 = all pass), ~2 min
-ONLY_TEST=tame godot --headless --path godot/ --script res://tests/run_all.gd   # one test file by name substring
+./godot-check --editor --import --quit              # import assets (GLB) / refresh caches
+./godot-check --quit-after 120                      # boot scenes/main.tscn headless for 120 frames
+./godot-check --script res://tests/compile_all.gd   # compile every script (exit 0 = all compile)
+./godot-check --script res://tests/run_all.gd       # all deterministic tests (exit 0 = all pass), ~2 min
+ONLY_TEST=tame ./godot-check --script res://tests/run_all.gd   # one test file by name substring
 node tools/extract_reference.mjs                    # regenerate data/reference_tables.json + parity_fixtures.json
 node tools/extract_world.mjs                        # regenerate data/world_fixture.json (runs the reference's world generation)
 ```
@@ -21,7 +21,7 @@ node tools/extract_world.mjs                        # regenerate data/world_fixt
 To play (GUI, run by the user):
 
 ```
-godot --path godot/
+/home/yss/Documents/Codex/2026-12-05/h/outputs/Godot_v4.7.2-stable_linux.x86_64 --path /home/yss/Documents/Codex/2026-12-05/h/work/arena-elemental-godot
 ```
 
 Start card: name, "Jugar solo", "Crear sala cooperativa", room code (`IP:puerto`, default port 24680) +
@@ -70,12 +70,12 @@ the user has opened the game once (before the models/UI/effects landed): it boot
 (Compatibility), the world, wolf and boar render; at that time the other models were placeholders. Nothing
 after that has been seen on screen, and no full play session has been done.
 
-Last full run (2026-12-05): `timeout 900 godot --headless --path godot/ --script res://tests/run_all.gd` → exit 0,
+Last full run (2026-12-05): `timeout 900 ./godot-check --script res://tests/run_all.gd` → exit 0,
 `TOTAL passed 4317 failed 0`, `RESULT: PASS` (parity 1968, tame_ride 51, scene 50, worldgen 148, spells 262,
 wolf_look 65, camps 181, interact 146, crafting 52, building 126, inventory 127, save 108, weather 66,
-admin 160, models 268, ui 132, net 200, fx 207). `godot --headless --path godot/ --script res://tests/compile_all.gd` →
-`compiled 66 scripts, 0 failed`. `godot --headless --path godot/ --quit-after 600` → exit 0, no errors, no leaks.
-`godot --headless --path godot/ --editor --import --quit` → exit 0.
+admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://tests/compile_all.gd` →
+`compiled 66 scripts, 0 failed`. `./godot-check --quit-after 600` → exit 0, no errors, no leaks.
+`./godot-check --editor --import --quit` → exit 0.
 
 | System | (a) Files | (b) Tests that passed | (c) Gameplay verified / how | Remaining |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `godot --headless --path godot/
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
-| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/castle, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
+| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/landmarks, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -200,3 +200,24 @@ admin 160, models 268, ui 132, net 200, fx 207). `godot --headless --path godot/
   inventory tab, coin drops, place names) and `market_visual.gd` draws them; `Civs.generate` is kept (and tested) but
   not called in the game. The helper's market window (`ui_market.gd`) was dropped; `markets.gd` (its buy/sell helpers)
   stays for its tests only — follow-up: one price table.
+- 2026-12-05 Claude (tower session): user request "remove castell, only keep one tower, on a dark biome, with an
+  interior" (+ later: keep the hill town, populated and walkable). Removed the Castell de Sant Ferran (code, HUD
+  name, `assets/sant_ferran/`, its OpenStreetMap credit in `main_menu.gd`) and the capitals Ciudad Blanca and Aguja
+  de las Sombras (`assets/capitals/ciudad_blanca.*`). `landmarks.gd` rewritten: places (after `civs_gen.gd`, no
+  `w.rnd` draws) the **Torre Oscura** (≥ 200 m from the plaza, clear of every POI, front on a quarter turn) and the
+  **Salón de la Colina** (next to the dwarf settlement, outside the dark zone). The map has no 100 m spot flatter
+  than ~20 m, so landmarks sit on the highest ground with a crag foundation drawn under the low side and an apron
+  ramp down to the terrain. Walkability comes from `tools/bake_landmark_walk.py` → `data/landmark_walk.json`
+  (floor/occupancy raster of each glTF: collision surface + wall circles on its edges; door and watchtower passage
+  cut out of the model and the bake; added to the export include filters). **Tierras Sombrías**: 105 m dark zone
+  round the tower as an overlay (Terrain.height/biome untouched): ash vertex tint of the terrain mesh
+  (`TerrainMesh.tint_zones`, grass disappears with it), charred trees/bushes (`WorldProps.charred`), darker fog/sun/
+  ambient while inside (`main.gd _dark_mood`), HUD place name. **Interior** (`tower_interior.gd` data +
+  `landmark_visual.gd` drawing): door into a 23 m hall on the plinth, spiral ramp along the walls (3 turns, 8.7 m
+  each) to floors 1-2 and the top floor with the tower chest, rail, pillars, throne, torches with lights; the glTF
+  keep and watchtowers hide while the player is inside. Guardians re-targeted (`castle_guard.gd` →
+  `tower_guard.gd`: 2 on the apron, 2 in the courtyard, 4 in the hall). Townsfolk (`town_folk.gd`): 10 peaceful
+  dwarves (enano_* kinds) walking the town's streets, not hurt, not counted in the spawn caps. Tests:
+  `test_landmarks.gd` rewritten (placement, zone, player_sim walks apron → door → hall → ramp → top floor and gate →
+  great hall, walls, visual), `test_tower_guard.gd` (replaces `test_castle_guard.gd`), new `test_town_folk.gd`,
+  updated `test_civs.gd`, `test_civ_markets.gd`, `test_civ_visuals.gd`, `test_menu.gd` (float32 tolerance in the market push-out check). Full run `TOTAL passed 6712 failed 0`. Not seen on screen.

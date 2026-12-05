@@ -63,7 +63,8 @@ const KEYS := [
 	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Atacar (con espada: mantener = golpe potente)"],
 	["F", "Golpe potente"],
 	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe, bloqueo si la mantienes). Con báculo: golpe potente"],
-	["Alt / botón central", "Patada: rompe la guardia del enemigo"], ["Espacio", "Saltar (tres veces: volar)"], ["Mayús", "Correr"],
+	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
+	["Rueda (con espada)", "Arriba: golpe desde arriba (más fuerte) · Abajo: estocada (más alcance)"], ["Espacio", "Saltar (tres veces: volar)"], ["Mayús", "Correr"],
 	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar"], ["H", "Montar / bajar"], ["G", "Volar"],
 	["Z", "Bajar en vuelo"], ["1 – 6", "Elegir elemento"], ["Q / rueda", "Siguiente elemento"],
 	["X", "Arma / báculo"], ["R", "Comer"], ["T", "Poción"], ["V", "Primera / tercera persona"],
@@ -87,8 +88,8 @@ var stack: Control
 var load_label: Label
 var net_label: Label
 var version_label: Label
-## Visible attribution required by the Sant Ferran model's data (assets/sant_ferran/LICENSE.md).
-const CREDITS := "Castell de Sant Ferran: contiene información de OpenStreetMap, © colaboradores de OpenStreetMap, disponible bajo la Open Database License (ODbL) 1.0; datos catastrales: Dirección General del Catastro; alturas del terreno: © Instituto Geográfico Nacional (scne.es), CC BY 4.0. Motor: Godot Engine (MIT)."
+## Credits line of the menu.
+const CREDITS := "Motor: Godot Engine (MIT)."
 var update_row: PanelContainer
 var update_label: Label
 # crear
@@ -97,6 +98,9 @@ var host_btn: Button
 var room_box: VBoxContainer
 var room_code_label: Label
 var copy_btn: Button
+var net_code_label: Label # Internet code (upnp_port.gd), "" until the router answers
+var net_copy_btn: Button
+var net_status: Label
 # unirse
 var join_box: VBoxContainer
 var lan_list: VBoxContainer
@@ -962,7 +966,25 @@ func _build_create() -> void:
 	copy_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	copy_btn.pressed.connect(copy_code)
 	cr.add_child(copy_btn)
-	room_box.add_child(_para("Pásaselo a tus amigos: lo escriben en «Unirse a una partida» → IP:PUERTO.", 13, MUTED))
+	room_box.add_child(_para("En tu misma red (wifi de casa): este código o «Partidas públicas → En tu red».", 13, MUTED))
+	room_box.add_child(_caption("PARA AMIGOS LEJOS (INTERNET)"))
+	var nr := HBoxContainer.new()
+	nr.add_theme_constant_override("separation", 12)
+	room_box.add_child(nr)
+	net_code_label = Kit.label("", 24, Color("#ffe08a"), true)
+	net_code_label.name = "net_code"
+	nr.add_child(net_code_label)
+	net_copy_btn = Kit.button("Copiar", Color(0.16, 0.13, 0.06, 0.9), Color("#ffe08a"), Color("#ffe08a"), 14, 40)
+	net_copy_btn.name = "copy_net_code"
+	net_copy_btn.custom_minimum_size.x = 110
+	net_copy_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	net_copy_btn.visible = false
+	net_copy_btn.pressed.connect(copy_net_code)
+	nr.add_child(net_copy_btn)
+	net_status = _para("", 13, MUTED)
+	net_status.name = "net_status"
+	room_box.add_child(net_status)
+	room_box.add_child(_para("Tus amigos lo pegan en «Partidas públicas → Otra sala» (IP:PUERTO).", 13, MUTED))
 	var enter := _cta("Entrar al mundo", "enter_world")
 	enter.pressed.connect(func(): ui.start_game())
 	room_box.add_child(enter)
@@ -975,6 +997,20 @@ func show_room_code(code: String) -> void:
 	room_box.visible = true
 	host_btn.visible = false
 	ff_check.disabled = true
+
+
+## Internet code from upnp_port.gd ("" while waiting or when the router refused) + a status line.
+func show_internet(code: String, status: String) -> void:
+	net_code_label.text = code if code != "" else "—"
+	net_copy_btn.visible = code != ""
+	net_copy_btn.text = "Copiar"
+	net_status.text = status
+
+
+func copy_net_code() -> void:
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.clipboard_set(net_code_label.text)
+	net_copy_btn.text = "¡Copiado!"
 
 
 func copy_code() -> void:

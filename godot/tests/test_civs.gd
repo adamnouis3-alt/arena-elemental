@@ -1,7 +1,7 @@
 ## Civilisations (orcos, elfos, elfos oscuros, enanos) from the WIP site/mundo_razas_wip.html:
 ## tables (24 kinds at the END of KINDS, CIV, moneda), territory/market generation against the WIP's own
 ## output (data/civ_fixture.json, tools/extract_civs.mjs), its own RNG (w.rnd untouched), no overlap with
-## the Sant Ferran castle / plaza / lairs / camps, AI by role per race, camps of the races, drops with
+## the landmarks (tower, hill town) / plaza / lairs / camps, AI by role per race, camps of the races, drops with
 ## 'moneda', markets (buy/sell), the market window, admin commands, save/load of the coins.
 extends RefCounted
 
@@ -37,7 +37,7 @@ func run(h) -> void:
 	fx = JSON.parse_string(f.get_as_text())
 	table_tests(h)
 	gen_parity_tests(h)
-	castle_tests(h)
+	landmark_tests(h)
 	ai_tests(h)
 	camp_tests(h)
 	drop_tests(h)
@@ -133,7 +133,7 @@ func gen_parity_tests(h) -> void:
 	var n_tun: int = w.tunnels.size()
 	var n_traps: int = w.traps.size()
 	var t0 := Time.get_ticks_msec()
-	CivsGen.generate(w) # no castle: must be exactly the browser's result
+	CivsGen.generate(w) # no landmarks yet: must be exactly the browser's result
 	print("  civs_gen.generate: %d ms" % (Time.get_ticks_msec() - t0))
 	h.eq(w.rnd.a, rnd_a, "civ generation does not draw from w.rnd")
 	var rr = w.get_meta("civ_rr")
@@ -215,16 +215,16 @@ func _world_fixture_cols() -> int:
 	return int(d.cols)
 
 
-# ---------------- with the castle (as main.gd builds the world) ----------------
-func castle_tests(h) -> void:
+# ---------------- with the landmarks (as main.gd builds the world: civs first, then landmarks.gd) ----------------
+func landmark_tests(h) -> void:
 	var w = World.new(World.WORLD_SEED, true)
-	Landmarks.place(w)
-	var L: Dictionary = Landmarks.list(w)[0] if not Landmarks.list(w).is_empty() else {}
-	h.ok(not L.is_empty(), "castle placed")
 	var rnd_a: int = w.rnd.a
 	CivsGen.generate(w)
-	h.eq(w.rnd.a, rnd_a, "w.rnd untouched with the castle too")
-	h.eq(w.camps.size(), 6, "4 settlements next to the castle world")
+	Landmarks.place(w)
+	h.eq(w.rnd.a, rnd_a, "w.rnd untouched by civs + landmarks")
+	var lms: Array = Landmarks.list(w)
+	h.eq(lms.size(), 2, "tower + hill town placed")
+	h.eq(w.camps.size(), 6, "4 settlements + 2 goblin camps")
 	var sites: Array = []
 	for c in w.camps:
 		if c.get("civ") != null:
@@ -232,18 +232,18 @@ func castle_tests(h) -> void:
 	for m in Markets.list(w):
 		sites.append([m.x, m.z, float(m.R), String(m.n)])
 	h.eq(sites.size(), 6, "4 settlements + 2 markets")
-	var on_castle := 0
+	var on_lm := 0
 	var near_poi := 0
 	for s in sites:
 		var x: float = s[0]
 		var z: float = s[1]
 		var R: float = s[2]
-		if not L.is_empty():
+		for L in lms:
 			for ring in [0.0, R * 0.5, R, R + 7]:
 				for k in 24:
 					var a := k * TAU / 24.0
 					if Landmarks.covers(L, x + sin(a) * ring, z + cos(a) * ring, 2.0):
-						on_castle += 1
+						on_lm += 1
 		if JS.hypot(x, z) < Terrain.PLAZA + R + 30:
 			near_poi += 1
 		for l in w.lairs:
@@ -257,7 +257,7 @@ func castle_tests(h) -> void:
 		for r in w.ruins:
 			if JS.hypot(r.x - x, r.z - z) < R + 15:
 				near_poi += 1
-	h.eq(on_castle, 0, "no settlement / market (wall ring + tunnel ring) touches the Sant Ferran castle")
+	h.eq(on_lm, 0, "no settlement / market (wall ring + tunnel ring) under the tower or the hill town")
 	h.eq(near_poi, 0, "settlements / markets keep clear of plaza, lairs, goblin camps, village, ruins")
 	for s in sites:
 		var mm: Array = []

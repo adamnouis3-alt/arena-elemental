@@ -64,8 +64,9 @@ var saves_enabled := DisplayServer.get_name() != "headless"
 var shake_a := 0.0
 var frames := 0
 ## Sword on the mouse (duel.gd, Oathless-style; not in the reference): with a weapon in hand a left click is a
-## light attack and a left press held >= HEAVY_HOLD s is a heavy attack on release; holding the right button
-## raises the guard (parry just before a blow, block if held); middle button kicks. With the staff the
+## light attack and a left press held >= HEAVY_HOLD s is a heavy attack on release; wheel up = overhead chop,
+## wheel down = stab (Chivalry-like, combat.gd STYLES); holding the right button raises the guard (parry just
+## before a blow, block if held); middle button kicks. With the staff the
 ## mouse keeps the reference's mapping (left attack, right heavy cast).
 const HEAVY_HOLD := 0.35
 var _lmb_down_ms := -1
@@ -112,6 +113,22 @@ func finish_terrain(wait: bool) -> void:
 	terrain_node = MeshInstance3D.new()
 	terrain_node.mesh = _terrain_mesh
 	add_child(terrain_node)
+	_tint_terrain()
+
+
+## Dark zone of the Torre Oscura (landmarks.gd): ash-coloured ground, once both the terrain mesh and the
+## generated world exist (whichever finishes last; before the grass reads the terrain colours).
+var _terrain_tinted := false
+func _tint_terrain() -> void:
+	if _terrain_tinted or terrain_node == null or world == null or not world.generated:
+		return
+	_terrain_tinted = true
+	var zones: Array = []
+	for L in Landmarks.list(world):
+		if L.has("zone"):
+			zones.append(L.zone)
+	if not zones.is_empty():
+		TerrainMesh.tint_zones(terrain_node.mesh, zones)
 
 
 ## Swaps in the generated world once its worker is done (or blocks for it when `wait` is true).
@@ -135,14 +152,14 @@ func finish_world(wait: bool) -> void:
 	props = WorldProps.new()
 	add_child(props)
 	props.build(world)
+	_tint_terrain()
 	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
 
 
 func _build_world() -> void:
 	_gen_world.generate()
-	Landmarks.place(_gen_world) # Castell de Sant Ferran: walls + cleared props, no rnd draws (worker thread)
-	CivsGen.generate(_gen_world) # race settlements + markets (own RNG, after the castle)
-	Landmarks.place_capitals(_gen_world) # civ capitals: walls + cleared props, no rnd draws
+	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
+	Landmarks.place(_gen_world) # Torre Oscura + dark zone, Salón de la Colina: floors, walls, cleared props, no rnd draws
 
 
 func _build_terrain() -> void:
@@ -240,6 +257,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			world.attack(true) # staff: heavy cast (reference)
 		elif e.button_index == MOUSE_BUTTON_MIDDLE:
 			Duel.kick(world)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var up: bool = e.button_index == MOUSE_BUTTON_WHEEL_UP
+			if sword_in_hand(): # Chivalry-like strikes (combat.gd STYLES): wheel up overhead, wheel down stab
+				world.attack(false, "ov" if up else "pk")
+			else: # staff: next / previous element (the menu's "Q / rueda")
+				_spells().set_el(world, world.P.el + (1 if up else -1))
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
 			match e.physical_keycode:
@@ -402,6 +425,7 @@ func _process(delta: float) -> void:
 	_sync_hero(dt)
 	_sync_build()
 	_sync_remotes()
+	props.update_landmarks(world, dt) # keep interior shown / glTF keep hidden while inside (landmark_visual.gd)
 	_update_sky()
 	_update_cam(dt)
 	ui.refresh(world, _prompt(), dt)
@@ -526,6 +550,8 @@ func _update_sky() -> void:
 	var vd := float(ui.settings.view_dist) # Opciones: distancia de visión
 	env.fog_depth_begin = float(wx.fog_near) * vd
 	env.fog_depth_end = float(wx.fog_far) * vd
+	_dark_mood(dark_amount())
+
 	rain.emitting = wx.rain_visible or wx.snow_visible
 	rain.position = world.P.pos + Vector3(0, 18, 0)
 	if wx.snow_visible:
@@ -534,6 +560,28 @@ func _update_sky() -> void:
 	else:
 		rain.gravity = Vector3(0, -30, 0)
 		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
+
+## 0..1: how deep the local player is in the Tierras Sombrías (1 inside the keep).
+func dark_amount() -> float:
+	if world == null or not world.generated:
+		return 0.0
+	var k := Landmarks.dark_k(world, world.P.pos.x, world.P.pos.z)
+	var L := Landmarks.tower(world)
+	if not L.is_empty() and L.has("interior") and Landmarks.TowerInterior.inside(L.interior, world.P.pos):
+		k = 1.0
+	return k
+
+
+## Night-ish mood of the dark zone (not in the reference): dimmer, violet-grey sun, darker and closer fog.
+func _dark_mood(k: float) -> void:
+	if k <= 0.0:
+		return
+	sun.light_energy *= 1.0 - 0.55 * k
+	sun.light_color = sun.light_color.lerp(Color("#a898c0"), 0.5 * k)
+	env.ambient_light_energy *= 1.0 - 0.45 * k
+	env.fog_light_color = env.fog_light_color.lerp(Color("#211b2a"), 0.8 * k)
+	env.fog_depth_begin *= 1.0 - 0.5 * k
+	env.fog_depth_end *= 1.0 - 0.4 * k
 
 
 ## updateCam (third person; the first-person toggle V is not ported yet)

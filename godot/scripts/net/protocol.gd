@@ -14,7 +14,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 ## Every `t` handled by onMsg (mundo.html 2186-2215). There is no chat message in the reference.
 const TYPES := ["hello", "welcome", "join", "leave", "st", "cast", "mel", "mh", "ents", "dmg", "orb", "arw",
 	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full",
-	"pvp"] # pvp: not in the reference (friendly damage, pvp.gd)
+	"pvp", "deny"] # pvp: not in the reference (friendly damage, pvp.gd); deny: version check (not in the reference)
 ## Sent 12×/s (st, mundo.html 2313 netT=1/12) and 10×/s (ents, entT=.1): newest-wins, so unreliable/ordered.
 const UNRELIABLE := ["st", "ents"]
 ## stMsg flag bits (mundo.html stMsg `a:`)
@@ -128,8 +128,24 @@ static func is_unreliable(m: Dictionary) -> bool:
 
 # ---------------- session ----------------
 ## c.send({t:'hello',name:myName()})
-static func hello(name: String) -> Dictionary:
-	return {"t": "hello", "name": name}
+## `v` (not in the reference): the game version (res://version.txt); the host refuses another version.
+static func hello(name: String, v: String = "") -> Dictionary:
+	return {"t": "hello", "name": name, "v": v if v != "" else game_version()}
+
+
+## The running game's version (boot.gd reads res://version.txt, which a loaded update pack replaces).
+static func game_version() -> String:
+	return load("res://scripts/boot/boot.gd").read_builtin_version()
+
+
+## Host → client before kicking it: why it cannot join (another game version).
+static func deny(why: String) -> Dictionary:
+	return {"t": "deny", "why": why}
+
+
+## The text a host sends to a client of another version (`theirs` "" = a version before the check, ≤ 0.1.6).
+static func version_mismatch(mine: String, theirs: String) -> String:
+	return "La sala usa la versión %s y tú tienes la %s. Actualizad los dos a la misma versión." % [mine, theirs if theirs != "" else "0.1.6 o anterior"]
 
 
 ## sendTo(from,{t:'welcome',code,host:{name,pos:r3(P.pos)},players,world:worldState(),loot})
@@ -137,7 +153,7 @@ static func hello(name: String) -> Dictionary:
 ## which welcome_ff() reads as off; clients that predate it ignore the key.
 static func welcome(code: String, host_name: String, host_pos: Vector3, players: Array, world: Dictionary, loot: Array, ff: bool = false) -> Dictionary:
 	return {"t": "welcome", "code": code, "host": {"name": host_name, "pos": r3(host_pos)}, "players": players, "world": world, "loot": loot,
-		"ff": 1 if ff else 0}
+		"ff": 1 if ff else 0, "v": game_version()}
 
 
 ## Friendly damage flag of a welcome message: missing/garbage → false.
@@ -234,8 +250,11 @@ static func cast(e: String, big: bool, o: Vector3, d: Vector3, T: Vector3, b: Ve
 
 
 ## send({t:'mel',w:id,big:big?1:0,sd:P.atk.side})
-static func mel(wid: String, big: bool, sd: int) -> Dictionary:
-	return {"t": "mel", "w": wid, "big": 1 if big else 0, "sd": sd}
+static func mel(wid: String, big: bool, sd: int, st: String = "") -> Dictionary:
+	var o := {"t": "mel", "w": wid, "big": 1 if big else 0, "sd": sd}
+	if st != "": # strike style (combat.gd STYLES, not in the reference)
+		o.st = st
+	return o
 
 
 ## updateAtk: m={t:'mh',p:r3(o),f:+P.face.toFixed(3),w:A.id,big:A.big?1:0,mu:+lvMul().toFixed(3),sd:A.side,k:A.hits.length}
@@ -250,6 +269,8 @@ static func mh(m: Dictionary) -> Dictionary:
 		o.fe = m.fe
 		o.fr = m.fr
 		o.fl = m.fl
+	if m.get("st", "") in ["ov", "pk"]:
+		o.st = m.st
 	return o
 
 
@@ -266,6 +287,8 @@ static func decode_mh(m: Dictionary) -> Dictionary:
 		o.fe = m.fe
 		o.fr = clampi(ival(m.get("fr")), 0, 5)
 		o.fl = clampi(ival(m.get("fl")), 1, 5)
+	if m.get("st") is String and m.st in ["ov", "pk"]:
+		o.st = m.st
 	return o
 
 

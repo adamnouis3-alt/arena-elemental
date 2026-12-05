@@ -30,7 +30,7 @@ static func g_center(o: Dictionary) -> Vector3:
 
 ## function hurt(o,dmg,e,kx=0,kz=0,lift=0) — host/solo path
 static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz: float = 0, lift: float = 0) -> void:
-	if o.dead or o.gone or o.tame:
+	if o.dead or o.gone or o.tame or o.get("folk", false): # townsfolk of the Salón de la Colina (town_folk.gd) are not hurt
 		return
 	# habilidad Ejecutor (skills.gd): +10 % por rango a enemigos con menos del 35 % de vida
 	var eje: float = 1.0 + w.P.skv("eje") * 0.1 if float(o.hp) < float(o.max) * 0.35 else 1.0
@@ -167,16 +167,29 @@ static func hurt_area(w, c: Vector3, r: float, dmg: float, e: String, push: floa
 
 
 # ---------------- melee ----------------
-static func attack(w, big: bool) -> void:
+## Strike styles (Chivalry-like, not in the reference; mouse wheel in main.gd): "" side slash (the reference's
+## attack), "ov" overhead (wheel up: slower, harder, narrow vertical chop, more posture), "pk" stab (wheel down:
+## quick, longer reach, narrow). Multipliers on the normal (non-big) attack: dmg, reach+, arc (absolute, radians
+## half-width), duration, stamina, cooldown.
+const STYLES := {
+	"ov": {"dmg": 1.45, "reach": 0.2, "arc": 0.55, "dur": 1.25, "st": 1.8, "cd": 1.3},
+	"pk": {"dmg": 1.1, "reach": 0.7, "arc": 0.35, "dur": 0.8, "st": 1.2, "cd": 0.9},
+}
+
+
+static func attack(w, big: bool, style: String = "") -> void:
 	if w.P.hand == "baculo":
 		if ResourceLoader.exists("res://scripts/sim/spells.gd"):
 			load("res://scripts/sim/spells.gd").cast(w, big)
 	else:
-		melee(w, big)
+		melee(w, big, style)
 
 
 ## function melee(big)
-static func melee(w, big: bool) -> void:
+static func melee(w, big: bool, style: String = "") -> void:
+	if big or not STYLES.has(style):
+		style = ""
+	var SS: Dictionary = STYLES.get(style, {})
 	var P = w.P
 	if not w.playing or w.ui_open or w.bm.on or P.swim or P.dead > 0 or P.atk != null or P.atk_cd > 0:
 		return
@@ -184,7 +197,7 @@ static func melee(w, big: bool) -> void:
 		return
 	var id: String = P.held_w()
 	var W: Dictionary = Ref.wpn(id)
-	var cost: float = float(W.st) * (3.0 if big else 1.0) * (1.0 - P.skv("agu") * 0.08) # Aguante
+	var cost: float = float(W.st) * (3.0 if big else float(SS.get("st", 1.0))) * (1.0 - P.skv("agu") * 0.08) # Aguante
 	if P.st < cost:
 		w.msg("Te falta estamina")
 		return
@@ -197,8 +210,11 @@ static func melee(w, big: bool) -> void:
 	var dash_q = null
 	if big and (W.t == "katana" or W.t == "lanza"):
 		dash_q = Vector3(snappedf(P.pos.x, 0.01), snappedf(P.pos.y, 0.01), snappedf(P.pos.z, 0.01))
-	P.atk = {"w": W.t, "id": id, "t": 0.0, "dur": float(sp.d), "hits": sp.h.duplicate(), "big": big, "side": 1 if P.combo else -1, "q": dash_q, "p": 0.0}
-	P.atk_cd = float(W.cd) * (1.6 if big else 1.0)
+	P.atk = {"w": W.t, "id": id, "t": 0.0, "dur": float(sp.d) * float(SS.get("dur", 1.0)), "hits": sp.h.duplicate(), "big": big, "side": 1 if P.combo else -1, "q": dash_q, "p": 0.0}
+	if style != "":
+		P.atk.st = style
+		P.face_t = float(P.atk.dur) + 0.15
+	P.atk_cd = float(W.cd) * (1.6 if big else float(SS.get("cd", 1.0)))
 	if P.grd: # swinging lowers the guard (a guard that stopped nothing is a whiff)
 		_duel().end_guard(w)
 	if P.rip_t > 0:
@@ -211,7 +227,7 @@ static func melee(w, big: bool) -> void:
 	w.fx({"k": "slash_start", "w": W.t, "big": big})
 	var cn = Coop.of(w)
 	if cn:
-		cn.send_melee(id, big, P.atk.side)
+		cn.send_melee(id, big, P.atk.side, style)
 
 
 ## function updateAtk(dt)
@@ -229,6 +245,8 @@ static func update_atk(w, dt: float) -> void:
 		# a riposte (duel.gd) hits harder: folded into mu, which also travels to the co-op host
 		var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
 		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q}
+		if A.has("st"):
+			m.st = A.st
 		var fu = P.fus.get(A.id)
 		if fu:
 			m.fe = fu.e
@@ -283,6 +301,11 @@ static func melee_hit(w, m: Dictionary) -> void:
 	var big: bool = m.big
 	var o: Vector3 = m.p
 	var mp := melee_params(m.w, m.mu, big)
+	var SS: Dictionary = STYLES.get(String(m.get("st", "")), {}) if not big else {}
+	if not SS.is_empty():
+		mp.dmg = float(mp.dmg) * float(SS.dmg)
+		mp.reach = float(mp.reach) + float(SS.reach)
+		mp.arc = float(SS.arc)
 	var reach: float = mp.reach
 	var arc: float = mp.arc
 	var dmg: float = mp.dmg

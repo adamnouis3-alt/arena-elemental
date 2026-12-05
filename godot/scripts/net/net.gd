@@ -132,6 +132,15 @@ func leave() -> void:
 	_pending = ""
 
 
+## Host: drops a client after KICK_MS (so a message sent just before, e.g. `deny`, still arrives).
+func kick(id: String) -> void:
+	if role != "host" or not conns.has(id):
+		return
+	var pid: int = conns[id]
+	conns.erase(id)
+	_kick[pid] = Time.get_ticks_msec() + KICK_MS
+
+
 func poll() -> void:
 	if mp == null:
 		return
