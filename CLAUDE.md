@@ -142,9 +142,54 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - No metas claves, tokens ni datos personales en el repositorio: es **público**.
 - Si cambias algo que afecta a esta guía (una sección nueva, un mensaje de red nuevo, una regla nueva), **actualiza este CLAUDE.md** en el mismo commit.
 
+### Razas y territorios (orcos, elfos, elfos oscuros, enanos)
+
+- `CIV[raza]` define cada raza: nombres por rol (`n`), multiplicadores (`hp`, `dmg`, `spd`, `xp`), colores (`oc` para proyectiles, `mc` para marcadores) y `k`, que traduce rol → tipo (`CIV.orco.k.gue === 'orco_gue'`). Las claves son `gob`, `orco`, `elfo`, `delfo` (elfo oscuro) y `enano`.
+- Los tipos `raza_rol` se generan copiando las estadísticas de los goblins y se añaden **al final de `KINDS`**. Usan la misma IA (`gobAI`): los elfos ven un 25 % más lejos y los elfos oscuros ven igual de noche. Los chamanes solo curan a los de su raza.
+- `civBody` construye su modelo con los colores de `RLOOK` (`mkMob` lo usa cuando `MOB[k].civ` existe). El rol `mer` es el mercader.
+- Cada territorio está en `CAMPS` con `c.civ`, `c.art`, `c.tc` y `c.fc`, así que alarma, puerta, refuerzos, túneles y trampas funcionan igual que en los goblins. Se generan con su propio generador `rr = mulberry(31337)`, para no mover el resto del mundo.
+- Hay patrullas de cada raza cerca de su territorio (`spawnTick`).
+
+### Mercados neutrales y comercio
+
+- `MARKETS` contiene 2 mercados con un mercader de cada raza en `m.mer`. `inSafe(x, z)` devuelve verdadero dentro de un mercado. Ahí:
+  - el jugador no recibe daño;
+  - no aparecen criaturas;
+  - las criaturas no persiguen y se las empuja hacia fuera;
+  - no se puede construir.
+- La moneda es el objeto `moneda`: la sueltan las criaturas y está en los cofres de las ruinas.
+- Se compra al precio `price(k)` (tabla `VAL`) y se vende al 40 %. La pestaña «Comercio» del inventario aparece al pulsar `E` junto a un mercader.
+
+### Árbol de habilidades
+
+- `SK` tiene 3 ramas (Guerrero, Arcano y Explorador) de 5 habilidades, con 5 rangos cada una. Se gana 1 punto por nivel y para subir una habilidad hace falta tener 1 rango en la anterior de su rama. Reiniciar es gratis.
+- Los rangos se guardan en `P.sk` y se leen con `sk('clave')` donde se aplica cada efecto: `MHP`, `MMP`, `armorK`, `spdMul`, `pMul`, `fusBonus`, `visOf`, `hurt`, el coste de `cast` y de `melee`, la regeneración en `updatePlayer` y la recolección en `interact`.
+- Se abre con la tecla `K` (pestaña «Habilidades») y se guarda en `s.sk`.
+
+### Construcción estilo ARK
+
+- `PIECES` tiene una cuadrícula de 3 m. **No cambies el orden de las 6 primeras piezas**, porque lo usan las partidas guardadas. Los tipos se agrupan así:
+  - `FLOORT`: suelos y tejado. Se apilan y, en ladera, llevan un cimiento hasta el terreno.
+  - `WALLT`: paredes, puerta, ventana y valla, colocadas en el borde de la celda. Su colisión está en `q.boxes`.
+  - `OBJT`: hoguera, forja, cofre, cama, antorcha, torreta y pilar.
+- **Puerta:** `setDoor(q, abierta)` gira la hoja y quita o pone su caja de colisión. Mensaje de red: `{t:'door', id, o}`.
+- **Cofre:** guarda objetos en `q.s`. La pestaña «Cofre» se gestiona con `storeMove` y `renderStore`. Mensaje de red: `{t:'store', id, s}`. Si quitas el cofre, recuperas lo que tenía dentro.
+- **Cama:** marca el punto de reaparición. Si juegas solo y es de noche, duermes hasta el amanecer.
+- **Torreta:** en `buildTick`, que se llama desde `updateFires`, dispara cada 1,1 s a la criatura más cercana a menos de 24 m. Solo el anfitrión hace el daño.
+- `pieceData` guarda también `o` (puerta abierta) y `s` (contenido del cofre).
+
+### Consola de admin (nuevos)
+
+`/spawn orco|elfo|elfo_oscuro|enano 5`, `/spawn boss caudillo|reina|matriarca|rey_enano`, `/tp orcos|elfos|elfos_oscuros|enanos|mercado|mercado2`, `/skills max|reset` y `/coins 500`.
+
+## Reparto actual del trabajo
+
+- **Compañero A:** modelos del lobo y del jabalí (ramas `lobo`/`jabali` de `mobMesh`).
+- **Compañero B:** personajes (`mkHero`, `animHero`).
+- **Claude, en la sesión del dueño del repositorio:** razas y territorios, comercio, habilidades y construcción (las secciones de arriba).
+
 ## Ideas pendientes (próximas fases)
 
-- **Nuevas civilizaciones** con territorio propio: elfos, elfos oscuros, orcos y enanos. Pueden seguir el patrón de los goblins: entradas en `MOB` con un campo de rol, una rama en `mobMesh`, asentamientos generados con `rnd` al final y una IA propia.
-- **Construcción avanzada** estilo ARK: ampliar `PIECES`.
-- **Árbol de habilidades.**
-- **Zonas neutrales de comercio.**
+- Misiones propias de cada raza y reputación con cada una (ahora todas son hostiles).
+- Más piezas de construcción: escaleras, rejas y techos inclinados.
+- Que los mercaderes cambien sus existencias con el tiempo.
