@@ -176,7 +176,8 @@ static func remote_color(id: String) -> String:
 func host_room(port: int = NetScript.DEFAULT_PORT, bind_ip: String = "*", advertised_ip: String = "") -> Error:
 	var err: Error = net.host(port, bind_ip, advertised_ip)
 	if err != OK:
-		net_msg = "Error de conexión: %s" % error_string(err)
+		# ENet only fails here when the UDP port is taken, usually by another open game window
+		net_msg = "No se pudo crear la sala: el puerto %d está ocupado. ¿Tienes otra ventana del juego abierta? Ciérrala y vuelve a probar." % port
 		return err
 	net_msg = ""
 	_reset_known()

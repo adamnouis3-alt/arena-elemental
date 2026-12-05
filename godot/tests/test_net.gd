@@ -195,6 +195,12 @@ func enet_tests(h) -> void:
 	h.eq(ch.role(), "host", "host role")
 	h.eq(ch.net.code, code, "room code = host IP:port")
 	h.eq(wh.last_msg(), "Sala creada: %s · compártelo" % code, "host message")
+	# a second game on the same port (old window still open) gets a clear message
+	var busy = _coop(World.new(), "Otra ventana")
+	h.ok(busy.host_room(port, "127.0.0.1", "127.0.0.1") != OK, "second host on a busy port fails")
+	h.ok(busy.net_msg.contains("puerto %d está ocupado" % port), "busy-port message names the port")
+	busy.shutdown()
+	_coops.erase(busy)
 
 	# ---- client 1 joins
 	var wc = World.new()
