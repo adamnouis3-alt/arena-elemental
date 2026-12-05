@@ -365,7 +365,7 @@ func seeded_tests(h) -> void:
 	var exp: Dictionary = {}
 	var parts: Array = []
 	for k in 3:
-		var e: Array = Ia.CHEST_POOL[int(randf() * 8)]
+		var e: Array = Ia.CHEST_POOL[int(randf() * Ia.CHEST_POOL.size())]
 		var n: int = int(e[1]) + int(randf() * (int(e[2]) - int(e[1]) + 1))
 		exp[e[0]] = exp.get(e[0], 0) + n
 		parts.append("%d %s" % [n, Ref.item_name(e[0]).to_lower()])
