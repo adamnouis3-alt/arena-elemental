@@ -32,7 +32,8 @@ static func state_of(P) -> Dictionary:
 func anim(P, t: float, _dt: float) -> void:
 	if P.el != _el:
 		_el = P.el
-		model.set_el(Ref.t("EL")[Ref.t("KEYS")[P.el]].c)
+		var Magic = load("res://scripts/data/magic_data.gd")
+		model.set_el(Magic.color(Magic.elem(P.el)))
 	if P.dead <= 0:
 		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
 	model.anim(state_of(P), t)

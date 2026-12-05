@@ -30,10 +30,10 @@ const TXT := Color("#f1ece4")
 const START_LI := [
 	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Mayús[/b][/color] correr · [color=#ffe08a][b]C[/b][/color] impulso · [color=#ffe08a][b]Espacio[/b][/color] saltar: dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color])",
 	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir · [color=#ffe08a][b]Z[/b][/color] bajar · [color=#ffe08a][b]Mayús[/b][/color] turbo · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
-	"Clic izquierdo: atacar (con espada, [b]mantén[/b] el clic para un golpe potente) · [color=#ffe08a][b]F[/b][/color]: ataque potente · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
+	"Clic izquierdo: atacar (con espada, [b]mantén[/b] el clic para un golpe potente) · [color=#ffe08a][b]F[/b][/color]: golpe potente con espada, escudo con báculo · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
 	"[b]Duelo:[/b] mantén el [color=#ffe08a][b]clic derecho[/b][/color] (o [color=#ffe08a][b]Ctrl[/b][/color]) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (-70 % de daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear.",
-	"[b]La magia solo funciona con el báculo en la mano.[/b] Con él: [color=#ffe08a][b]1[/b][/color]–[color=#ffe08a][b]6[/b][/color], [color=#ffe08a][b]Q[/b][/color] o rueda cambian el elemento. Cada arma (katana, dagas, espada, lanza, hacha, mandoble) tiene sus propios golpes. Fabrica más en la forja.",
-	"[color=#ffe08a][b]E[/b][/color] talar, picar, recoger, beber y usar la hoguera · [color=#ffe08a][b]R[/b][/color] comer · [color=#ffe08a][b]T[/b][/color] poción · [color=#ffe08a][b]I[/b][/color] mochila · [color=#ffe08a][b]B[/b][/color] construir",
+	"[b]La magia solo funciona con el báculo en la mano.[/b] Con él: [color=#ffe08a][b]1[/b][/color]–[color=#ffe08a][b]8[/b][/color], [color=#ffe08a][b]Q[/b][/color] o rueda cambian el elemento · clic: [b]bola[/b] (10 de maná) · clic derecho: [b]ataque poderoso[/b] (3 s, 33) · [color=#ffe08a][b]R[/b][/color]: [b]ulti[/b] (10 s, todo el maná) · [color=#ffe08a][b]F[/b][/color]: [b]escudo[/b] (2 s, 20). Mientras cargas andas despacio y un golpe lo interrumpe. Cada arma (katana, dagas, espada, lanza, hacha, mandoble) tiene sus propios golpes. Fabrica más en la forja.",
+	"[color=#ffe08a][b]E[/b][/color] talar, picar, recoger, beber y usar la hoguera · [color=#ffe08a][b]Y[/b][/color] comer · [color=#ffe08a][b]T[/b][/color] poción · [color=#ffe08a][b]I[/b][/color] mochila · [color=#ffe08a][b]L[/b][/color] clase y atributos · [color=#ffe08a][b]B[/b][/color] construir",
 	"Vigila el hambre y la sed. Los lobos atacan, los jabalíes se defienden y de noche salen espectros. Junto a una hoguera estás a salvo.",
 	"[b]Domar:[/b] debilita un lobo, jabalí, ciervo u oso (menos del 40 % de vida) y pulsa [color=#ffe08a][b]E[/b][/color] con su comida. Te seguirá y luchará contigo. [color=#ffe08a][b]H[/b][/color] montar o bajar.",
 	"[b]Aldea[/b] [color=#ffd84a]⌂[/color]: habla con la Maestra Ilia para recibir misiones. Usa su forja para fabricar bastones, armaduras y botas con hierro y oro.",
@@ -639,6 +639,8 @@ func start_game() -> void:
 	started = true
 	if w != null and first:
 		w.msg(hud.place_name(w))
+		if w.P.cls == "": # la clase se elige al empezar (definitiva)
+			w.msg("Elige tu clase: pulsa L")
 		if not w.has_meta("tip_shown"):
 			w.set_meta("tip_shown", 1)
 			_tip_t = 2.6
@@ -726,14 +728,16 @@ func handle_input(e: InputEvent) -> bool:
 				close_panels()
 			return true
 		"inv":
-			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K) and not e.echo):
+			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L) and not e.echo):
 				close_panels()
 			return true
 	if not w.playing or e.echo:
 		return false
-	if k == KEY_I or k == KEY_TAB or k == KEY_K:
+	if k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L:
 		if k == KEY_K: # K: árbol de habilidades (skills.gd)
 			w.set_meta("iv_tab", "hab")
+		if k == KEY_L: # L: atributos y clase (attributes.gd)
+			w.set_meta("iv_tab", "atr")
 		open_inv()
 		_sync_panels()
 		return true

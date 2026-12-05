@@ -1,5 +1,7 @@
-## Visuals of the shaped spells (mundo.html SPELL.* ~1317-1425): fire dragon head + segmented trail,
-## water wave, earth spikes, tornado rings + funnel, lightning mark + jagged bolt, ice spears.
+## Visuals of the spells (spells.gd): from the reference (SPELL.* ~1317-1425) the fire dragon head + segmented
+## trail, earth spikes, tornado rings + funnel and lightning mark + jagged bolt; new: elemental balls, ice
+## crystals, light pillar, toxic cloud, black hole, the ulti zones, the local player's shield bubble and the
+## magic circle while charging (Magic: magic_data.gd).
 ## Mirrors Spells.active(w): one visual record per live effect dictionary (matched by identity with
 ## is_same, the sim dictionaries are never modified). A record is freed the frame its effect is gone.
 ## Cosmetic randomness (trail sparks, bolt jitter, spike tilt) uses the particle system's local RNG.
@@ -9,6 +11,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const K := preload("res://scripts/game/fx_kit.gd")
 const Spells := preload("res://scripts/sim/spells.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
+const Magic := preload("res://scripts/data/magic_data.gd")
 
 var fxr # fx_root.gd (particles, lights, shake)
 ## {e: effect dict, node: Node3D, ...}
@@ -157,6 +160,7 @@ func sync(w, dt: float) -> void:
 		else:
 			rec = recs[k]
 		_update(w, rec, dt)
+	_sync_player(w, dt)
 
 
 func count() -> int:
@@ -167,13 +171,16 @@ func clear() -> void:
 	for rec in recs:
 		_dispose(rec)
 	recs.clear()
+	if _shield_node != null:
+		_shield_node.free()
+		_shield_node = null
+		_shield_e = ""
+	if _charge_node != null:
+		_charge_node.free()
+		_charge_node = null
 
 
 func _dispose(rec: Dictionary) -> void:
-	var f: Dictionary = rec.e
-	if f.k == "hielo" and not float(f.stuck) and float(f.t) < 2.2 and rec.has("last"):
-		# hit a creature: burst(pos,C('#bff6ff').multiplyScalar(2),20,6,.3,.5,-8)
-		fxr.parts.burst(rec.last, K.hdr("#bff6ff", 2), 20, 6, 0.3, 0.5, -8)
 	if rec.has("light"):
 		fxr.release(rec.light)
 	if is_instance_valid(rec.node):
@@ -218,21 +225,19 @@ func _create(w, f: Dictionary) -> Dictionary:
 				hist.append(f.hp)
 			rec.hist = hist
 			rec.light = fxr.hold(Color("#ff7a2a"), 14.0 if big else 9.0)
-		"agua":
-			var mat := K.emissive(Color("#2f8cff"), Color("#0b4fb0"), 0.9, 0.12, 0.1)
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color.a = 0.82
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			var m := MeshInstance3D.new()
-			m.mesh = wave_g()
-			m.material_override = mat
-			node.add_child(m)
-			var d2: Vector3 = f.d2
-			node.rotation.y = atan2(d2.x, d2.z)
+		"bola":
+			var bc := Color(Magic.color(f.e))
+			var core := K.put(node, K.ball(1, 12, 10), K.emissive(bc, bc, 2.2, 0.3), Vector3.ZERO, 0.0, false)
+			core.scale = Vector3.ONE * 0.38
+			var halo := K.put(node, K.ball(1, 10, 8), K.basic(K.hdr(Magic.color(f.e), 1.4), 0.35, true), Vector3.ZERO, 0.0, false)
+			halo.scale = Vector3.ONE * 0.7
+			rec.light = fxr.hold(bc, 5.0)
+		"cristal", "pilar", "nube", "vortice", "ulti":
+			_create_point(rec, f)
 		"tierra":
 			rec.spikes = {}
 			rec.mat = K.emissive(Color("#8a6a48"), Color("#3a1a00"), 0.35, 0.95)
-		"aire":
+		"tornado":
 			for i in 8:
 				var tm := TorusMesh.new()
 				tm.inner_radius = 0.32 + i * 0.27 - 0.05
@@ -253,12 +258,53 @@ func _create(w, f: Dictionary) -> Dictionary:
 			rec.ring = ring
 			rec.bolt = null
 			rec.jt = 0.0
-		"hielo":
-			var im := K.emissive(Color("#9ef0ff"), Color("#35b8e0"), 1.3, 0.05, 0.4)
-			var m := K.put(node, K.octa(1), im, Vector3.ZERO)
-			rec.spear = m
-			rec.stuck_seen = false
 	return rec
+
+
+## Efectos que nacen en un punto: un aro en el suelo del color del elemento y lo propio de cada uno.
+func _create_point(rec: Dictionary, f: Dictionary) -> void:
+	var node: Node3D = rec.node
+	var hex: String = Magic.color(f.e)
+	var c := Color(hex)
+	node.position = f.s
+	var R: float = float(f.get("R", 4.5 if f.k == "cristal" else 5.0))
+	var rm := K.basic(K.hdr(hex, 1.6), 0.9, true, true)
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var ring := K.put(node, K.ring_g(), rm, Vector3(0, 0.08, 0), 0.0, false)
+	ring.scale = Vector3.ONE * R
+	rec.ring = ring
+	match f.k:
+		"cristal":
+			rec.mat = K.emissive(Color("#9ef0ff"), Color("#35b8e0"), 1.4, 0.05, 0.4)
+			rec.made = false
+		"pilar":
+			var pm := K.basic(K.hdr("#fff0b0", 2.0), 0.55, true, true)
+			rec.beam = K.put(node, K.cyl(1.6, 1.6, 40, 20), pm, Vector3(0, 20, 0), 0.0, false)
+			rec.light = fxr.hold(c, 12.0)
+		"nube":
+			var nm := K.basic(Color(c.r * 0.6, c.g, c.b * 0.4), 0.28, false, true)
+			for i in 7:
+				var a := i * 0.9
+				var d := 2.5 * (i % 3) / 2.0
+				var b := K.put(node, K.ball(1, 10, 8), nm, Vector3(sin(a) * d, 1.0 + (i % 2) * 0.8, cos(a) * d), 0.0, false)
+				b.scale = Vector3.ONE * 2.2
+		"vortice":
+			var core := K.put(node, K.ball(1, 16, 12), K.basic(Color(0.02, 0, 0.04)), Vector3(0, 1.5, 0), 0.0, false)
+			core.scale = Vector3.ONE * 1.1
+			rec.core = core
+			var tm := TorusMesh.new()
+			tm.inner_radius = 1.4
+			tm.outer_radius = 1.8
+			rec.torus = K.put(node, tm, K.basic(K.hdr(hex, 2.0), 0.8, true), Vector3(0, 1.5, 0), 0.0, false)
+		"ulti":
+			var dm := K.basic(K.hdr(hex, 1.2), 0.16, true, true)
+			dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			var disc := K.put(node, K.flat_disc(), dm, Vector3(0, 0.12, 0), 0.0, false)
+			disc.scale = Vector3.ONE * R
+			rec.disc = disc
+			rec.light = fxr.hold(c, 16.0)
 
 
 func _update(w, rec: Dictionary, dt: float) -> void:
@@ -292,22 +338,16 @@ func _update(w, rec: Dictionary, dt: float) -> void:
 				var q: Vector3 = hist[int(r() * rec.N * 2)]
 				P.emit(Vector3(q.x + (r() - 0.5) * 0.3 * sc, q.y + (r() - 0.5) * 0.3 * sc, q.z + (r() - 0.5) * 0.3 * sc),
 					Vector3(r() - 0.5, 1 + r(), r() - 0.5), 0.4, K.hdr("#ff5a1a" if r() < 0.5 else "#ff9a2a", 0.55), 0.26 * sc, 2)
-		"agua":
-			var sc: float = f.sc
-			var t: float = f.t
-			var dur: float = f.dur
+		"bola":
 			var pos: Vector3 = f.pos
-			var d2: Vector3 = f.d2
 			rec.node.position = pos
-			var s := minf(1, t / 0.15) * minf(1, (dur - t) / 0.35)
-			rec.node.scale = Vector3(sc, sc * maxf(0.01, s), sc)
-			for k in (6 if big else 4):
-				var a := (r() - 0.5) * 1.7
-				var lx := sin(a) * 4 * sc
-				var lz := (cos(a) * 4 - 4 + 1.1) * sc
-				var rr := Vector3(d2.z, 0, -d2.x)
-				P.emit(Vector3(pos.x + rr.x * -lx + d2.x * lz, pos.y + 2.3 * sc * s, pos.z + rr.z * -lx + d2.z * lz),
-					Vector3(d2.x * 6 + (r() - 0.5) * 2, 2 + r() * 3, d2.z * 6 + (r() - 0.5) * 2), 0.6, K.hdr("#dff3ff" if r() < 0.5 else "#6fb8ff", 1.1), 0.35 * sc, -9)
+			if rec.light != null:
+				rec.light.l.position = pos
+			for k in 2:
+				P.emit(pos + Vector3((r() - 0.5) * 0.3, (r() - 0.5) * 0.3, (r() - 0.5) * 0.3), Vector3(r() - 0.5, r() - 0.5, r() - 0.5),
+					0.35, K.hdr(Magic.color(f.e), 1.2), 0.25, 0)
+		"cristal", "pilar", "nube", "vortice", "ulti":
+			_update_point(rec, f, dt)
 		"tierra":
 			var items: Array = f.items
 			var spikes: Dictionary = rec.spikes
@@ -326,7 +366,7 @@ func _update(w, rec: Dictionary, dt: float) -> void:
 				m.basis = (m.get_meta("rot") as Basis) * Basis.from_scale(Vector3(s, maxf(0.001, s * k), s))
 			if int(floor(float(f.t) * 30)) % 3 == 0:
 				fxr.add_shake(0.12)
-		"aire":
+		"tornado":
 			var sc: float = f.sc
 			var t: float = f.t
 			var dur: float = f.dur
@@ -375,25 +415,136 @@ func _update(w, rec: Dictionary, dt: float) -> void:
 				rec.node.add_child(bm)
 				rec.bolt = bm
 			rec.jt -= dt
-		"hielo":
-			var m: MeshInstance3D = rec.spear
-			var stuck: float = f.stuck
-			if stuck:
-				if not rec.stuck_seen:
-					rec.stuck_seen = true
-					P.burst(f.pos, K.hdr("#bff6ff", 1.5), 14, 4, 0.28, 0.5, -8)
-				var s := 1 - JS.smooth(2.2, 2.8, stuck)
-				m.basis = m.basis.orthonormalized() * Basis.from_scale(Vector3(0.13 * s, 0.13 * s, 1 * s))
-				return
-			var pos: Vector3 = f.pos
-			var vel: Vector3 = f.vel
-			rec.last = pos
-			m.position = pos
-			if vel.length() > 1e-4:
-				var vd := vel.normalized()
-				m.basis = Basis.looking_at(vd, Vector3.UP if absf(vd.y) < 0.99 else Vector3.RIGHT, true) * Basis.from_scale(Vector3(0.13, 0.13, 1))
-			if r() < 0.7:
-				P.emit(pos, Vector3(r() - 0.5, r() - 0.5, r() - 0.5), 0.35, K.hdr("#bff6ff", 1.5), 0.22, 0)
+
+
+func _update_point(rec: Dictionary, f: Dictionary, dt: float) -> void:
+	var P = fxr.parts
+	var t: float = f.t
+	var dur: float = f.dur
+	var s: Vector3 = f.s
+	var hex: String = Magic.color(f.e)
+	var ring: MeshInstance3D = rec.ring
+	var R: float = float(f.get("R", 4.5 if f.k == "cristal" else 5.0))
+	ring.rotation.y += dt * 1.5
+	var fade := 1.0 - JS.smooth(dur - 0.4, dur, t)
+	ring.material_override.albedo_color.a = (0.5 + 0.4 * absf(sin(t * 8))) * fade
+	if rec.get("light") != null: # solo pilar y ulti tienen luz
+		rec.light.l.position = s + Vector3(0, 3, 0)
+	match f.k:
+		"cristal": # aro que avisa y, al estallar, cristales de hielo
+			if f.done and not rec.made:
+				rec.made = true
+				for i in 9:
+					var a := i * TAU / 9
+					var d := 0.0 if i == 0 else 1.6 + (i % 2) * 1.2
+					var m := K.put(rec.node, spike_g(), rec.mat, Vector3(sin(a) * d, -0.2, cos(a) * d))
+					m.basis = K.euler_xyz((r() - 0.5) * 0.6, r() * 6, (r() - 0.5) * 0.6) * Basis.from_scale(Vector3(0.8, 1.7 if i == 0 else 1.0, 0.8))
+				P.burst(s + Vector3(0, 1, 0), K.hdr("#bff6ff", 1.5), 40, 8, 0.35, 0.7, -8)
+				fxr.add_shake(0.3)
+			rec.node.scale = Vector3.ONE * maxf(0.01, fade)
+		"pilar": # rayo de luz fino mientras se forma; ancho al caer; se apaga
+			var on := t >= 0.5
+			var k := (0.12 + 0.06 * sin(t * 30)) if not on else maxf(0.01, 1.0 - (t - 0.5) / 0.9)
+			rec.beam.scale = Vector3(k, 1, k)
+			for i in (4 if on else 1):
+				P.emit(s + Vector3((r() - 0.5) * 3, r() * 2, (r() - 0.5) * 3), Vector3(0, 6 + r() * 6, 0), 0.8, K.hdr("#fff0b0", 1.6), 0.3, 0)
+		"nube":
+			var k := minf(1, t / 0.4) * minf(1, (dur - t) / 0.5)
+			for c in rec.node.get_children():
+				if c != ring:
+					c.rotation.y += dt * 0.6
+			rec.node.scale = Vector3.ONE * maxf(0.01, k)
+			for i in 3:
+				var a := r() * TAU
+				var rr := sqrt(r()) * R
+				P.emit(s + Vector3(cos(a) * rr, 0.3 + r() * 2, sin(a) * rr), Vector3(0, 0.6 + r(), 0), 1.0, K.hdr(hex, 0.9), 0.45, 0)
+		"vortice": # núcleo negro, anillo que gira y partículas que caen hacia dentro
+			rec.torus.rotation = Vector3(0.5, t * 5, 0)
+			rec.core.scale = Vector3.ONE * (1.1 + 0.15 * sin(t * 12))
+			for i in 4:
+				var a := r() * TAU
+				var rr := 1.5 + r() * 5
+				var p := s + Vector3(cos(a) * rr, 0.3 + r() * 2.5, sin(a) * rr)
+				P.emit(p, Vector3(-cos(a) * rr * 1.2 - sin(a) * 4, 0.5, -sin(a) * rr * 1.2 + cos(a) * 4), 0.6, K.hdr(hex, 1.3), 0.3, 0)
+		"ulti": # zona enorme: cada elemento con sus partículas
+			rec.disc.material_override.albedo_color.a = 0.16 * fade
+			var e: String = f.e
+			for i in 10:
+				var a := r() * TAU
+				var rr := sqrt(r()) * R
+				var p := s + Vector3(cos(a) * rr, 0.2, sin(a) * rr)
+				var v := Vector3(0, 4 + r() * 4, 0)
+				var g := 0.0
+				match e:
+					"hielo":
+						p.y += 8 + r() * 4
+						v = Vector3(1.5, -10, 0.5)
+					"oscuridad":
+						v = Vector3(-cos(a) * 4, 1, -sin(a) * 4)
+					"viento":
+						v = Vector3(-sin(a) * 9, 2 + r() * 3, cos(a) * 9)
+					"tierra":
+						v = Vector3((r() - 0.5) * 3, 6 + r() * 6, (r() - 0.5) * 3)
+						g = -14
+					"rayo":
+						v = Vector3((r() - 0.5) * 6, r() * 6, (r() - 0.5) * 6)
+					"luz":
+						v = Vector3(0, 9 + r() * 6, 0)
+				P.emit(p, v, 0.9, K.hdr(hex, 1.4), 0.4, g)
+			if int(floor(t * 30)) % 4 == 0 and t < dur:
+				fxr.add_shake(0.15)
+
+
+# ---------------- escudo y carga del jugador local ----------------
+var _shield_node: MeshInstance3D = null
+var _shield_e := ""
+var _charge_node: MeshInstance3D = null
+var _pt := 0.0
+
+
+func _sync_player(w, dt: float) -> void:
+	var Pl = w.P
+	var P = fxr.parts
+	_pt += dt
+	var S = Pl.shield
+	if S != null and Pl.dead <= 0:
+		if _shield_node == null or _shield_e != String(S.e):
+			if _shield_node != null:
+				_shield_node.free()
+			_shield_e = S.e
+			var sm := K.basic(K.hdr(Magic.color(_shield_e), 1.3), 0.22, true, true)
+			sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			sm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_shield_node = K.put(self, K.ball(1, 24, 16), sm, Vector3.ZERO, 0.0, false)
+		_shield_node.position = Pl.pos + Vector3(0, 1.0, 0)
+		var k := (0.85 + 0.15 * float(S.hp) / maxf(1.0, float(S.max))) * (1.0 + 0.03 * sin(_pt * 6)) * 1.6
+		_shield_node.scale = Vector3.ONE * k
+		if r() < 0.4:
+			var a := r() * TAU
+			var u := r() * 2 - 1
+			var q := sqrt(1 - u * u)
+			P.emit(_shield_node.position + Vector3(cos(a) * q, u, sin(a) * q) * k, Vector3.ZERO, 0.5, K.hdr(Magic.color(_shield_e), 1.3), 0.2, 0)
+	elif _shield_node != null:
+		_shield_node.free()
+		_shield_node = null
+		_shield_e = ""
+	if Pl.chan != null and Pl.dead <= 0: # círculo mágico a los pies mientras cargas
+		var hex: String = Magic.color(String(Pl.chan.e))
+		if _charge_node == null:
+			var cm := K.basic(K.hdr(hex, 1.8), 0.9, true, true)
+			cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			cm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			_charge_node = K.put(self, K.ring_g(), cm, Vector3.ZERO, 0.0, false)
+		var fr: float = Spells.charge_frac(Pl)
+		_charge_node.position = Pl.pos + Vector3(0, 0.06, 0)
+		_charge_node.rotation.y = _pt * 3
+		_charge_node.scale = Vector3.ONE * (0.8 + fr * 1.4)
+		var hand: Vector3 = Spells.hand_pos(Pl)
+		P.emit(hand + Vector3((r() - 0.5) * 0.6, (r() - 0.5) * 0.6, (r() - 0.5) * 0.6), (hand - Pl.pos).normalized() * -0.5 + Vector3(0, 0.8, 0),
+			0.4, K.hdr(hex, 1.2 + fr), 0.18 + fr * 0.2, 0)
+	elif _charge_node != null:
+		_charge_node.free()
+		_charge_node = null
 
 
 func _bolt_mat() -> StandardMaterial3D:

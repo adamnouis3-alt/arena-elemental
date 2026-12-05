@@ -3,6 +3,7 @@
 ## Controls (from the reference's "entrada"): WASD/flechas mover · ratón mirar · clic atacar ·
 ## clic derecho mantener guardia/parada (duel.gd) · F golpe potente · Espacio saltar (x3 volar) · Mayús correr · C esquivar · E usar/domar ·
 ## H montar/bajar · G volar · Z bajar (vuelo) · Esc soltar el ratón.
+## Con báculo (magic_data.gd): clic bola · clic derecho poderoso · R ulti · F escudo · 1-8 elemento · Y comer.
 extends Node3D
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -259,16 +260,21 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_C: world.dash()
 			KEY_H: world.mount_press()
 			KEY_E: world.interact()
-			KEY_F: world.attack(true)
+			KEY_F: # con báculo: escudo del elemento; con espada: golpe potente
+				if sword_in_hand():
+					world.attack(true)
+				else:
+					_spells().cast(world, 3)
 			KEY_ALT: Duel.kick(world)
 			KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
 			KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			KEY_Q: _spells().set_el(world, world.P.el + 1)
 			KEY_X: swap_hand()
 			KEY_V: toggle_cam()
-			KEY_R: Interact.eat(world)
+			KEY_R: _spells().cast(world, 2) # ulti (necesita el báculo en la mano)
+			KEY_Y: Interact.eat(world)
 			KEY_T: Interact.use_item(world, "pocion")
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: _spells().set_el(world, e.physical_keycode - KEY_1)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8: _spells().set_el(world, e.physical_keycode - KEY_1)
 
 
 ## Remote co-op players: one HeroVisual per remote (coat colour PAL[hashS(id)]), animated from their `st`.
@@ -614,7 +620,7 @@ func _prompt() -> String:
 	if P.fly:
 		return "Volando · [Espacio] subir [Z] bajar [Mayús] turbo · doble [Espacio] soltarte"
 	if P.food < 20 or P.water < 20:
-		return "Tienes hambre: [R] comer" if P.food < P.water else "Tienes sed: busca agua"
+		return "Tienes hambre: [Y] comer" if P.food < P.water else "Tienes sed: busca agua"
 	return ""
 
 

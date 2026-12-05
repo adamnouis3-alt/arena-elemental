@@ -169,7 +169,8 @@ func _floater(p: Vector3, n, e: String) -> void:
 	var lb := Label3D.new()
 	lb.text = str(int(n)) if (n is float or n is int) else str(n)
 	var els: Dictionary = Ref.t("EL")
-	lb.modulate = Color(els[e].c) if els.has(e) else Color.WHITE
+	var Magic = load("res://scripts/data/magic_data.gd") # los 8 elementos de la magia nueva y los antiguos
+	lb.modulate = Color(Magic.color(e)) if (els.has(e) or Magic.EL.has(e)) else Color.WHITE
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lb.fixed_size = true
 	lb.pixel_size = 0.0011
@@ -326,7 +327,7 @@ func _event(w, ev: Dictionary) -> void:
 		"explode":
 			var p: Vector3 = ev.p
 			var r: float = ev.r
-			var c := "#ff6a2b" if ev.e == "fuego" else String(Ref.t("EL")[ev.e].c) if Ref.t("EL").has(ev.e) else "#ffffff"
+			var c: String = load("res://scripts/data/magic_data.gd").color(String(ev.e))
 			parts.burst(p, K.hdr(c, 2.2), 90, r * 3.2, 0.55, 0.7)
 			parts.burst(p, Color.WHITE, 20, r * 2, 0.3, 0.4)
 			flash(p, Color(c), 22, 0.45)
