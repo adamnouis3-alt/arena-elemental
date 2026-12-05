@@ -577,6 +577,8 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 		_escorpion()
 	elif kind == "orco" or kind == "orco_jefe":
 		_orco(kind == "orco_jefe")
+	elif mob.has("civ"):
+		_civ(str(mob.civ), str(mob.gob), int(opt.get("lvl", 1)))
 	elif mob.has("gob"):
 		_goblin(str(mob.gob), int(opt.get("lvl", 1)))
 	elif kind == "wyvern":
@@ -584,6 +586,18 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 	else:
 		_espectro()
 	return _finish(kind, opt)
+
+
+## Razas de civs.gd: de momento el modelo goblin de su rol, teñido con el color de la raza y con su tamaño
+## (civ_data.gd LOOK: color, ancho, alto). Provisional: el aspecto definitivo llegará más adelante.
+func _civ(race: String, role: String, L: int) -> void:
+	_goblin(role, L)
+	var look: Array = load("res://scripts/data/civ_data.gd").LOOK.get(race, ["#ffffff", 1.0, 1.0])
+	var tint := Color(String(look[0])).srgb_to_linear()
+	for m in mats:
+		if m is StandardMaterial3D:
+			m.albedo_color = m.albedo_color.lerp(tint, 0.45)
+	root.scale = Vector3(float(look[1]), float(look[2]), float(look[1]))
 
 
 ## Practice golem (mundo.html 729-745): gGeo boxes, element core + eyes (MeshBasic EL colour ×2.5).
