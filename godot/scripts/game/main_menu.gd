@@ -68,6 +68,8 @@ var stack: Control
 var load_label: Label
 var net_label: Label
 var version_label: Label
+## Visible attribution required by the Sant Ferran model's data (assets/sant_ferran/LICENSE.md).
+const CREDITS := "Castell de Sant Ferran: contiene información de OpenStreetMap, © colaboradores de OpenStreetMap, disponible bajo la Open Database License (ODbL) 1.0; datos catastrales: Dirección General del Catastro; alturas del terreno: © Instituto Geográfico Nacional (scne.es), CC BY 4.0. Motor: Godot Engine (MIT)."
 var update_row: PanelContainer
 var update_label: Label
 # crear
@@ -431,6 +433,10 @@ func _build_home(how_to: Array) -> void:
 	ul.add_theme_font_size_override("bold_font_size", 14)
 	ul.text = "\n".join(PackedStringArray(how_to.map(func(s): return "•  " + String(s))))
 	v.add_child(ul)
+	v.add_child(Kit.label("Créditos", 18, GOLD, true))
+	var cr := _para(CREDITS)
+	cr.name = "credits"
+	v.add_child(cr)
 	load_gallery()
 
 

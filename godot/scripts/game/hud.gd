@@ -11,6 +11,7 @@ extends CanvasLayer
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
+const Landmarks := preload("res://scripts/world/landmarks.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Inv := preload("res://scripts/sim/inventory_ops.gd")
 const Building := preload("res://scripts/sim/building.gd")
@@ -350,6 +351,9 @@ static func place_name(w) -> String:
 	var h := Terrain.ground(x, z)
 	if d < Terrain.PLAZA + 4:
 		return "Santuario de los Elementos"
+	var lm := Landmarks.name_at(w, x, z)
+	if lm != "":
+		return lm
 	for L in w.lairs:
 		if JS.hypot(L.x - x, L.z - z) < 34:
 			return "Guarida: " + String(Ref.mob(L.k).n)

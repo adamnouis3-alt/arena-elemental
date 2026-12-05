@@ -22,6 +22,7 @@ const Hud := preload("res://scripts/game/hud.gd")
 const UiRoot := preload("res://scripts/game/ui_root.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const FxRoot := preload("res://scripts/game/fx_root.gd")
+const Landmarks := preload("res://scripts/world/landmarks.gd")
 const Settings := preload("res://scripts/game/settings.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const MenuCamera := preload("res://scripts/game/menu_camera.gd")
@@ -131,6 +132,7 @@ func finish_world(wait: bool) -> void:
 
 func _build_world() -> void:
 	_gen_world.generate()
+	Landmarks.place(_gen_world) # Castell de Sant Ferran: walls + cleared props, no rnd draws (worker thread)
 
 
 func _build_terrain() -> void:

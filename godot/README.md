@@ -101,3 +101,9 @@ ONLY_TEST=net ./godot-check --script res://tests/run_all.gd   # solo un archivo 
 - Pasa `run_all.gd` antes de subir cambios. Si añades un sistema, añade sus pruebas y actualiza `MIGRATION.md`.
 - No subas la carpeta `.godot/` (es caché; ya está en `.gitignore`).
 - La generación del mundo reproduce exactamente la de `mundo.html` (mismas tiradas aleatorias). Si cambias el orden de las tiradas, cambia el mundo y fallan las pruebas de `worldgen`.
+
+## Créditos
+
+- **Castell de Sant Ferran** (`assets/sant_ferran/`): contiene información de OpenStreetMap, © colaboradores de OpenStreetMap, disponible bajo la [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/); datos catastrales: Dirección General del Catastro; alturas del terreno: © Instituto Geográfico Nacional (scne.es), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Detalles en `assets/sant_ferran/LICENSE.md`. Las tablas de contorno de `scripts/world/landmarks.gd` derivan de esos datos (ODbL 1.0).
+- Modelos de orcos (`assets/orc/`), oso, lobo y jabalí: hechos por el equipo.
+- Motor: [Godot Engine](https://godotengine.org) (MIT).

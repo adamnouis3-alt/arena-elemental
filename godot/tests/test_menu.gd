@@ -72,6 +72,8 @@ func run(h) -> void:
 	typing_tests(h, ui, w)
 	ui_settings_tests(h, ui)
 	gallery_tests(h, ui)
+	var cred = ui.find_child("credits", true, false)
+	h.ok(cred != null and String(cred.text).contains("OpenStreetMap") and String(cred.text).contains("ODbL"), "home section shows the OpenStreetMap/ODbL credit")
 	ui.main = null
 	ui.lan.stop_announcing()
 	ui.get_parent().remove_child(ui)
