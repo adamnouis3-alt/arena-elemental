@@ -83,12 +83,12 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Terrain height / biomes | `terrain.gd`, `jsmath.gd` | `test_parity.gd`: 73 samples + noise, max \|ΔH\| 1e-14 | Values exact; seen once on screen (early build) | — |
 | Terrain mesh / colours | `terrain_mesh.gd` | `test_scene.gd`: 257² vertices, vertex y = H | Seen once. Central-difference normals; detail-noise shader not ported; culling disabled | Detail shader |
 | World generation | `worldgen.gd`, `extract_world.mjs` | `test_worldgen.gd` (148) vs the reference's own output incl. the `rnd` stream position after generation | Data exact | — |
-| Player movement / survival | `player_state.gd`, `player_sim.gd` | `test_tame_ride.gd` (mounted speeds, jump); parity of MHP/MMP/xpNeed/lvMul/maxPets | Walking/climb/swim/fly/dash/drain not asserted by a dedicated test | Movement tests; touch controls not ported |
+| Player movement / survival | `player_state.gd`, `player_sim.gd` | `test_movement.gd` (152): walk/run/stamina, jump/coyote/double jump, fly + mana, swim, climb, dash, food/water/regen, death/respawn, armour; `test_tame_ride.gd` mounted | Headless-verified. First-person facing fixed (face = yaw, mundo.html 1990) | Touch controls not ported |
 | Camera | `main.gd` (updateCam 3p + 1p, V) | `test_scene.gd`: 1p eye 1.62, hero hidden, back to 3p | Not seen | — |
 | Melee combat | `combat.gd` | `test_parity.gd` melee params (60 rows); `test_tame_ride.gd` kills | Hit logic verified; slash visuals in `fx_root` (not seen) | — |
 | Spells / magic / fusion | `spells.gd`, `crafting.gd` (fuse), `fx_spells.gd` | `test_spells.gd` (262); `test_fx.gd` spell visuals spawn/free; `test_crafting.gd` fusion | Not seen. Fusion aura (`fx_root.gd`, `test_fx2.gd`) | — |
-| Creature stats / AI | `mobs.gd` | `test_parity.gd` 378 stat rows; AI exercised in `test_tame_ride.gd` | Deer flee, espectro orbs, wander not asserted | Dedicated AI tests |
-| Bosses / golems | `mobs.gd`, `worldgen.gd` | `test_worldgen.gd` lairs/golems; admin `/spawn` boss in `test_admin.gd` | Boss AI not asserted | Boss AI tests |
+| Creature stats / AI | `mobs.gd` | `test_parity.gd` 378 stat rows; `test_ai.gd` (360): sight ranges, chase, melee, deer flee, espectro orbs/fade, wander draw by draw, pushes, despawn/cap, ~1,800 spawn rolls | Headless-verified | Pet follow/fight not asserted |
+| Bosses / golems | `mobs.gd`, `worldgen.gd` | `test_worldgen.gd` lairs/golems; admin `/spawn` boss in `test_admin.gd` | `test_ai.gd`: Alfa charge/howls, Titán slam/volley, Wyvern volley/dive, leash/regen/reset, golem knockback/respawn | Co-op boss HP scaling not asserted |
 | Goblins / camps | `camps.gd`, `goblin_ai.gd`, `camp_visual.gd` | `test_camps.gd` (181); `test_fx.gd` stakes/door/torches/traps | Not seen. Not asserted: perched archers, shaman orbs, hurt → alarm +8 | — |
 | Taming / pets / mounts | `pets.gd` | `test_parity.gd` thresholds; `test_tame_ride.gd` full loop lobo + jabalí; `test_net.gd` co-op taming/riding | Loop verified; riding feel not seen | — |
 | Wolf/boar models | `creature_visual.gd`, `wolf_look.gd`, `assets/shaders/wolf_fur*.gdshader*`, `assets/open-world-wildlife.glb` | `test_scene.gd`: both kinds bind GLB pivots (4 legs in reference order RearL/FrontL/RearR/FrontR, head, jaw child of head, torso, tail); bite opens jaw; legs swing. `test_wolf_look.gd` (65): wolf reskinned (8 parts + 8 fur shells), eyes/teeth/nose/tongue ids, wolf-space UVs, wounds = 1 − hp/max, hit flash, shared meshes / per-wolf materials | Wolf rendered offscreen on the GPU (Compatibility, RTX 5060 Ti) from 6 angles and checked by eye: white fur, blood on chest/muzzle/paws, X scars on shoulders, claw rakes on haunches, snout gash. Not played | **Deviation by request**: the reference paints the wolf with the GLB vertex colours; here it is the Arctic Blood Wolf (user's reference card). Euler order of head (x+y) may differ slightly from three.js XYZ |
@@ -165,3 +165,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   full HP, as in the reference. Integrated the visual-polish helper (`mage_model.gd`, wind, ACES/glow/grade,
   aura, hit/fusion/chain bursts; `test_fx2.gd` 95 added to `run_all.gd`). First copy pushed to the shared repo
   as `godot/` (portable `godot-check`, README in Spanish). Neither fix seen on screen yet.
+- 2026-12-05 Claude: integrated the movement/AI helper: `test_movement.gd` (152) and `test_ai.gd` (360) in
+  `run_all.gd`; one fix in `player_sim.gd` (first-person facing follows the camera yaw, mundo.html 1990).
+  Known: `_last_space` (double-tap) is a static var shared by all Worlds; double tap uses game time.
+  Full run `TOTAL passed 4962 failed 0`, pushed to `godot/`.
