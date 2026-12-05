@@ -21,6 +21,7 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, aldea, santuario, alfa, titan, wyvern, o x z)", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
+	"/skills max|reset · árbol de habilidades al máximo o reiniciado",
 	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
@@ -327,6 +328,17 @@ static func run_cmd(w, text: String) -> String:
 			P.food = 100.0
 			P.water = 100.0
 			adm_log(w, "Curado", C_OK, out)
+		"skills", "habilidades":
+			# árbol de habilidades (skills.gd): /skills max | reset
+			var Sk = load("res://scripts/sim/skills.gd")
+			if A0 == "reset" or A0 == "reiniciar":
+				Sk.reset(w)
+				adm_log(w, "Habilidades reiniciadas", C_OK, out)
+			else:
+				Sk.max_all(w)
+				P.hp = P.mhp()
+				P.mp = P.mmp()
+				adm_log(w, "Todas las habilidades a rango 5", C_OK, out)
 		_:
 			adm_log(w, "Comando desconocido. Escribe /help", C_ERR, out)
 	return "\n".join(PackedStringArray(out))

@@ -18,7 +18,7 @@ static func vis_of(w, q: Dictionary, night: bool) -> float:
 	var v := 0.6 if night else 1.0
 	var local: bool = q.get("local", false)
 	if local:
-		v *= 1.25 if P.hs > 7.5 else (0.7 if P.hs < 2.5 else 1.0)
+		v *= (1.25 if P.hs > 7.5 else (0.7 if P.hs < 2.5 else 1.0)) * (1.0 - P.skv("sig") * 0.08) # Sigilo
 		if P.fly:
 			v *= 1.2
 	if w.cols.blocked(q.pos.x, q.pos.z, 2.4) and not (local and P.fly):

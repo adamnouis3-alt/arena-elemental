@@ -50,7 +50,7 @@ static func cast(w, big: bool) -> void:
 	if P.hand != "baculo" or not has_stf:
 		w.msg("Pulsa X para empuñar tu báculo: solo puedes usar magia con él" if has_stf else "Necesitas un báculo para usar magia")
 		return
-	var cost := JS.js_round(float(s.mp[i]) * float(stf[P.eq.baculo].cost))
+	var cost := JS.js_round(float(s.mp[i]) * float(stf[P.eq.baculo].cost) * (1.0 - P.skv("tor") * 0.06)) # Torrente
 	if P.cd[e] > 0:
 		return
 	if P.mp < cost:
@@ -69,7 +69,7 @@ static func cast(w, big: bool) -> void:
 	var mu: float = P.p_mul()
 	var fu = P.fus.get(P.eq.baculo)
 	if fu != null:
-		var fb := Combat.fus_bonus(int(fu.r), int(fu.get("lv", 1)))
+		var fb: float = Combat.fus_bonus(int(fu.r), int(fu.get("lv", 1))) * (1.0 + P.skv("fus") * 0.1)
 		var keys: Array = Ref.t("KEYS")
 		mu *= 1 + (fb if fu.e == e else (0.0 if keys.has(fu.e) else fb * 0.5))
 	spawn_spell(w, e, o2, d2, T, big, P.pos, mu)

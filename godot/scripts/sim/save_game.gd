@@ -14,6 +14,7 @@ extends RefCounted
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Skills := preload("res://scripts/sim/skills.gd")
 
 const PATH := "user://mundo-save-v2.json"
 const AUTOSAVE_EVERY := 5.0 # setInterval(()=>{if(started)save()},5000)
@@ -115,6 +116,7 @@ static func save(w, path: String = PATH) -> bool:
 		"builds": old.get("builds") if old.get("builds") != null else [],
 		"lvl": P.lvl, "xp": P.xp, "pets": P.pets, "bonus": P.bonus, "eq": P.eq, "q": P.q,
 		"chest": P.chest, "hand": P.hand, "kit": 1, "fus": fus,
+		"sk": P.sk.duplicate(), # árbol de habilidades (skills.gd)
 	}
 	# if(!worldFromHost&&net.role!=='client'){s.builds=...;s.spawn=P.spawn}
 	if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w):
@@ -196,6 +198,10 @@ static func _apply(w, s: Dictionary) -> void:
 			var q = s.fus[k]
 			if EQUIP.has(k) and typeof(q) == TYPE_DICTIONARY and FEL.has(str(q.get("e"))):
 				P.fus[k] = {"e": q.e, "r": clampi(_i(q.get("r")), 0, 5), "lv": clampi(_i(q.get("lv")), 1, 5)}
+	# árbol de habilidades: solo claves conocidas, rangos 0..5 y nunca más puntos que niveles
+	P.sk = Skills.sanitize(s.get("sk"))
+	if Skills.spent(P) > P.lvl - 1:
+		P.sk = {}
 	var sq = s.get("q")
 	if typeof(sq) == TYPE_DICTIONARY and _num(sq.get("i")):
 		var c = sq.get("c")

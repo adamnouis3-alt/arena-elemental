@@ -65,6 +65,13 @@ var rip_t := 0.0 # riposte window after a parry
 var kick_t := 0.0 # time left of the current kick
 var kick_done := true # the current kick already landed (or missed)
 var kick_cd := 0.0
+## árbol de habilidades (skills.gd, mundo.html SK): clave -> rango 0..5
+var sk := {}
+
+
+## const sk=k=>P.sk[k]|0
+func skv(k: String) -> int:
+	return int(sk.get(k, 0))
 
 
 func _init() -> void:
@@ -74,14 +81,14 @@ func _init() -> void:
 		inv[k] = 0
 
 
-## const MHP=()=>100+(P.lvl-1)*8+P.bonus.hp
+## const MHP=()=>100+(P.lvl-1)*8+P.bonus.hp+sk('vit')*12
 func mhp() -> float:
-	return 100.0 + (lvl - 1) * 8 + bonus.hp
+	return 100.0 + (lvl - 1) * 8 + bonus.hp + skv("vit") * 12
 
 
-## MMP=()=>100+(P.lvl-1)*5
+## MMP=()=>100+(P.lvl-1)*5+sk('men')*10
 func mmp() -> float:
-	return 100.0 + (lvl - 1) * 5
+	return 100.0 + (lvl - 1) * 5 + skv("men") * 10
 
 
 ## const xpNeed=l=>50+l*l*15
@@ -100,13 +107,14 @@ func w_mul() -> float:
 	return float(stf[eq.baculo].mul) if eq.baculo != null and stf.has(eq.baculo) else 1.0
 
 
-## armorK=()=>armhierro?.3:armcuero?.15:0
+## armorK=()=>Math.min(.75,(armhierro?.3:armcuero?.15:0)+sk('pie')*.04)
 func armor_k() -> float:
-	return 0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else 0.0)
+	return minf(0.75, (0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else 0.0)) + skv("pie") * 0.04)
 
 
+## spdMul=()=>(P.eq.botas?1.15:1)*(1+sk('agi')*.04)
 func spd_mul() -> float:
-	return 1.15 if eq.botas != null else 1.0
+	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04)
 
 
 ## lvMul=()=>1+(P.lvl-1)*.06
@@ -115,7 +123,7 @@ func lv_mul() -> float:
 
 
 func p_mul() -> float:
-	return lv_mul() * w_mul()
+	return lv_mul() * w_mul() * (1.0 + skv("arc") * 0.07)
 
 
 ## heldW=()=>P.eq.arma&&WPN[P.eq.arma]?P.eq.arma:'puno'

@@ -32,7 +32,9 @@ static func g_center(o: Dictionary) -> Vector3:
 static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz: float = 0, lift: float = 0) -> void:
 	if o.dead or o.gone or o.tame:
 		return
-	dmg = JS.js_round(dmg * float(w.P.adm.dm))
+	# habilidad Ejecutor (skills.gd): +10 % por rango a enemigos con menos del 35 % de vida
+	var eje: float = 1.0 + w.P.skv("eje") * 0.1 if float(o.hp) < float(o.max) * 0.35 else 1.0
+	dmg = JS.js_round(dmg * float(w.P.adm.dm) * eje)
 	if o.boss:
 		kx *= 0.1
 		kz *= 0.1
@@ -181,7 +183,7 @@ static func melee(w, big: bool) -> void:
 		return
 	var id: String = P.held_w()
 	var W: Dictionary = Ref.wpn(id)
-	var cost: float = float(W.st) * (3.0 if big else 1.0)
+	var cost: float = float(W.st) * (3.0 if big else 1.0) * (1.0 - P.skv("agu") * 0.08) # Aguante
 	if P.st < cost:
 		w.msg("Te falta estamina")
 		return
@@ -224,7 +226,7 @@ static func update_atk(w, dt: float) -> void:
 	while A.hits.size() and A.p >= float(A.hits[0]):
 		A.hits.pop_front()
 		# a riposte (duel.gd) hits harder: folded into mu, which also travels to the co-op host
-		var mu: float = P.lv_mul() * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
+		var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
 		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q}
 		var fu = P.fus.get(A.id)
 		if fu:
@@ -332,7 +334,7 @@ static func fus_proc(w, e: Dictionary, dmg: float, m: Dictionary) -> void:
 	var F: Dictionary = Ref.t("FEL").get(m.get("fe", ""), {})
 	if F.is_empty():
 		return
-	var b := dmg * fus_bonus(m.get("fr", 0), m.get("fl", 1))
+	var b: float = dmg * fus_bonus(m.get("fr", 0), m.get("fl", 1)) * (1.0 + w.P.skv("fus") * 0.1) # Maestro de fusión
 	# burst(v, FEL colour) at the hit (visual: fx_root "fus_burst")
 	w.fx({"k": "fus_burst", "p": g_center(e), "c": F.c})
 	var P = w.P

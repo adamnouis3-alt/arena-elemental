@@ -260,6 +260,10 @@ static func interact_other(w) -> void:
 		P.inv[item] += 2
 		C.q_event(w, "gather", item, 2)
 		var ex := ""
+		# Recolector (skills.gd): sin rangos no se tira el dado, así el flujo w.rnd queda igual que antes
+		if P.skv("rec") > 0 and w.r() < P.skv("rec") * 0.15:
+			P.inv[item] += 2
+			ex = " · ¡doble!"
 		if k == "rock" and o.ore != null:
 			P.inv[o.ore] += 1
 			C.q_event(w, "gather", o.ore, 1)

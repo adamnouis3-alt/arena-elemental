@@ -77,7 +77,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.x = JS.lerp_js(vel.x, vx * spd, k)
 			vel.z = JS.lerp_js(vel.z, vz * spd, k)
 		vel.y = JS.lerp_js(vel.y, vy * spd * 0.8, k)
-		P.mp -= (9.0 if boost else 4.0) * dt * (0.6 if P.bonus.fly else 1.0)
+		P.mp -= (9.0 if boost else 4.0) * dt * (0.6 if P.bonus.fly else 1.0) * (1.0 - P.skv("ala") * 0.08) # Alas ligeras
 		if P.mp <= 0:
 			P.mp = 0
 			P.fly = false
@@ -122,7 +122,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	if want_run and not P.climb:
 		P.st = maxf(0, P.st - (6.0 if P.mount != null else 16.0) * dt)
 	elif not P.climb and P.dash_t <= 0 and not P.grd: # no regen behind a raised guard (duel.gd)
-		P.st = minf(100, P.st + (22.0 if P.on_ground else 10.0) * dt)
+		P.st = minf(100, P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
 	var pos: Vector3 = P.pos + vel * dt
 	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38)
 	p2 = w.cols.push_boxes_xz(p2.x, p2.y, 0.38, pos.y, 1.8)
@@ -165,9 +165,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 	if P.food <= 0 or P.water <= 0:
 		P.hp -= 1.5 * dt
 	elif P.food > 25 and P.water > 25:
-		P.hp = minf(P.mhp(), P.hp + (4.0 if warm else 1.5) * dt)
+		P.hp = minf(P.mhp(), P.hp + ((4.0 if warm else 1.5) + P.skv("reg") * 0.6) * dt) # Regeneración
 	if not P.fly:
-		P.mp = minf(P.mmp(), P.mp + 11 * dt * (2.0 if P.elix_t > 0 else 1.0))
+		P.mp = minf(P.mmp(), P.mp + 11 * dt * (2.0 if P.elix_t > 0 else 1.0) * (1.0 + P.skv("flu") * 0.12)) # Flujo
 	if P.hp <= 0:
 		die(w)
 	var hs := JS.hypot(P.vel.x, P.vel.z)
