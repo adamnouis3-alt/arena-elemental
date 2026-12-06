@@ -164,6 +164,7 @@ func finish_world(wait: bool) -> void:
 	WorkerThreadPool.wait_for_task_completion(_world_task)
 	_world_task = -1
 	world = _gen_world
+	world.ai_lod = true # far creatures think less often (mobs.gd LOD_R)
 	_gen_world = null
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
@@ -515,8 +516,38 @@ func _process(delta: float) -> void:
 	ui.refresh(world, _prompt(), dt)
 
 
+## Performance: tiny parts of a creature (eyes, teeth, claws, buckles: under SMALL_SHADOW m across at its size)
+## cast no shadow. Every caster is drawn again for each shadow split; those shadows are a few pixels anyway.
+const SMALL_SHADOW := 0.3
+
+
+func _trim_shadows(v: Node3D, sc: float) -> void:
+	for g in v.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			var ab: AABB = (gi as MeshInstance3D).get_aabb()
+			var s: Vector3 = gi.global_transform.basis.get_scale() if gi.is_inside_tree() else Vector3.ONE
+			if ab.size.x * absf(s.x) * sc < SMALL_SHADOW and ab.size.y * absf(s.y) * sc < SMALL_SHADOW and ab.size.z * absf(s.z) * sc < SMALL_SHADOW:
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Animation detail by distance to the camera: 1 = every frame, else every n-th frame.
+const ANIM_LOD := [[40.0, 1], [80.0, 2], [1e9, 4]]
+
+
+func _anim_lod(o: Dictionary, cam_p: Vector3) -> int:
+	if o.boss or o.tame or o.ridden:
+		return 1
+	var d2: float = cam_p.distance_squared_to(o.pos)
+	for r in ANIM_LOD:
+		if d2 < r[0] * r[0]:
+			return int(r[1])
+	return 1
+
+
 func _sync_creatures(dt: float) -> void:
 	var seen := {}
+	var cam_p: Vector3 = cam.global_position if cam != null and cam.is_inside_tree() else world.P.pos
 	for o in world.ents:
 		seen[o.id] = true
 		var v = visuals.get(o.id)
@@ -525,12 +556,22 @@ func _sync_creatures(dt: float) -> void:
 			v.setup(o.kind)
 			add_child(v)
 			visuals[o.id] = v
+			_trim_shadows(v, float(o.vscale))
 		v.visible = not o.ridden and not (o.boss and o.dead)
 		v.position = o.pos
 		v.rotation.y = o.rot_y
 		v.scale = Vector3.ONE * o.vscale
 		v.set_flash(o.flash, o.col)
-		v.anim(o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, dt)
+		# animation LOD (performance): far creatures pose every ANIM_LOD frames with the summed dt and keep the
+		# pose offset (lying, sitting) in between; bosses and anything close always animate
+		var lk := _anim_lod(o, cam_p)
+		v.lod_dt += dt
+		if lk <= 1 or (frames + int(v.lod_seed)) % lk == 0:
+			v.anim(o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, v.lod_dt)
+			v.lod_dt = 0.0
+			v.lod_off = v.position - o.pos
+		else:
+			v.position = o.pos + v.lod_off
 		v.set_meta("ent", o) # _to_corpse reads its final hp (a kill removes it in the same tick)
 		# overlay is a sibling (models may rebuild their children); same transform as o.g
 		var ov = overlays.get(o.id)
@@ -864,6 +905,40 @@ func _dark_mood(k: float) -> void:
 	env.fog_depth_end *= 1.0 - 0.4 * k
 
 
+## Behind the menu the camera circles a different place each time the game opens (user request): a random camp,
+## market, lair or the village first, then the next one every MENU_SPOT_T seconds (a cut, not a flight). Only
+## before the first game starts.
+const MENU_SPOT_T := 30.0
+var _menu_spots: Array = []
+var _menu_si := -1
+var _menu_st := 0.0
+
+
+func _menu_center(dt: float) -> Vector3:
+	if ui.started: # the pause menu during a game keeps circling the hero
+		return world.P.pos
+	if _menu_spots.is_empty():
+		for c in world.camps:
+			_menu_spots.append(Vector2(float(c.x), float(c.z)))
+		for m in world.get_meta("markets", []):
+			_menu_spots.append(Vector2(float(m.x), float(m.z)))
+		for l in world.lairs:
+			_menu_spots.append(Vector2(float(l.x), float(l.z)))
+		if world.village != null:
+			_menu_spots.append(Vector2(float(world.village.x), float(world.village.z)))
+		if _menu_spots.is_empty():
+			return world.P.pos
+		_menu_si = randi() % _menu_spots.size()
+		_menu_st = 0.0
+	_menu_st += dt
+	if _menu_st > MENU_SPOT_T:
+		_menu_st = 0.0
+		_menu_si = (_menu_si + 1 + randi() % maxi(1, _menu_spots.size() - 1)) % _menu_spots.size()
+		menu_blend = MenuCamera.BLEND_TIME # cut straight to the new place
+	var p: Vector2 = _menu_spots[_menu_si]
+	return Vector3(p.x, Terrain.ground(p.x, p.y), p.y)
+
+
 ## updateCam (third person; the first-person toggle V is not ported yet)
 func _update_cam(dt: float) -> void:
 	if ui != null and ui.start.visible and world.generated:
@@ -871,7 +946,7 @@ func _update_cam(dt: float) -> void:
 			menu_look = cam.position - cam.global_transform.basis.z * 10.0
 		menu_t += dt
 		menu_blend += dt
-		var mf: Dictionary = MenuCamera.menu_frame(cam.position, menu_look, world.P.pos, menu_t, menu_blend, Terrain.ground)
+		var mf: Dictionary = MenuCamera.menu_frame(cam.position, menu_look, _menu_center(dt), menu_t, menu_blend, Terrain.ground)
 		var mpos: Vector3 = mf.pos
 		menu_look = mf.look
 		cam.fov = float(mf.fov)
@@ -946,6 +1021,9 @@ func _prompt() -> String:
 	var ppr: String = Projectiles.prompt(world) # thrown weapon / arrows lying here
 	if ppr != "":
 		return ppr
+	var tkp: String = load("res://scripts/sim/takedowns.gd").prompt(world) # stealth kill / execution (takedowns.gd)
+	if tkp != "":
+		return tkp
 	var pr := Interact.prompt_for(world)
 	if pr != "":
 		return pr

@@ -157,10 +157,16 @@ static func is_civ(c: Dictionary) -> bool:
 func build(w) -> void:
 	_mats()
 	for c in w.camps:
+		var n0 := get_child_count()
 		if is_civ(c):
 			_build_civ_camp(c)
 		else:
 			_build_camp(c)
+		# performance: the camp's static pieces become one mesh per material (mesh_merge.gd); the door, torches
+		# and fire glow stay their own nodes (update() moves them)
+		var rec: Dictionary = camps[-1]
+		var keep: Array = [rec.get("door"), rec.get("fire_glow")] + rec.get("torches", [])
+		load("res://scripts/game/mesh_merge.gd").merge(self, get_children().slice(n0), keep)
 	for tn in w.tunnels:
 		_mound(tn)
 	for tp in w.traps:

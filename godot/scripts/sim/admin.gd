@@ -24,7 +24,7 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/spawn goblin 50 · crear criaturas (goblin, orco, elfo, elfo_oscuro, enano, guerrero, arquero, chaman, escudero, explorador, lobo, oso…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
 	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o x z)", "/coins 500 · monedas de oro", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
-	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
+	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo", "/vaciar · vaciar la mochila (lo equipado se queda)",
 	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
 	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
@@ -313,6 +313,14 @@ static func run_cmd(w, text: String) -> String:
 				q.cd = 60.0
 				q.alarm = 0.0
 			adm_log(w, "%d criaturas eliminadas (los campamentos vuelven en 1 min)" % n, C_OK, out)
+		"vaciar", "emptyinv":
+			# empties the backpack (coins included); equipped weapons and armour stay on
+			var nk := 0
+			for k in P.inv.keys(): # every item keeps its key at 0 (code reads P.inv[k] directly)
+				if P.inv[k] is int or P.inv[k] is float:
+					nk += int(P.inv[k])
+					P.inv[k] = 0
+			adm_log(w, "Mochila vaciada (%d objetos). Lo que llevas equipado se queda" % nk, C_OK, out)
 		"testarena":
 			tp_to(w, 0, Terrain.PLAZA + 22)
 			var lv: int = int(P.adm.ml) if P.adm.ml else maxi(1, P.lvl)

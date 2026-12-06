@@ -700,8 +700,24 @@ func build_text(w) -> String:
 
 
 ## Compass: cardinal points, lairs (☠ d m), village (⌂ d m), found camps (⚔ d m)
+## Compass marks move every frame; their distance texts and colours change only every CP_TXT frames and only
+## when they differ (setting a Label's text or a theme override every frame re-shaped ~40 labels: 5 ms a frame).
+const CP_TXT := 6
+var _cp_n := 0
+
+
+func _cp_set(l: Label, t: String, col = null) -> void:
+	if l.text != t:
+		l.text = t
+	if col != null and (not l.has_meta("cpc") or l.get_meta("cpc") != col):
+		l.set_meta("cpc", col)
+		l.add_theme_color_override("font_color", col)
+
+
 func _compass(w) -> void:
 	var P = w.P
+	_cp_n += 1
+	var upd := _cp_n % CP_TXT == 1
 	var hd := atan2(sin(P.yaw), -cos(P.yaw))
 	var cw: float = compass.size.x if compass.size.x > 0 else 420.0
 	for i in cp_labels.size():
@@ -722,7 +738,8 @@ func _compass(w) -> void:
 		var dz: float = L.z - P.pos.z
 		var d := JS.hypot(dx, dz)
 		var r := JS.wrap_a(atan2(dx, -dz) - hd)
-		l.text = "☠ %d m" % int(JS.js_round(d))
+		if upd or l.text == "":
+			_cp_set(l, "☠ %d m" % int(JS.js_round(d)))
 		_place_mark(l, cw, r, absf(r) < 1.25 and d > 20)
 		if d < 60 and not L.get("warned", false):
 			L.warned = true
@@ -736,7 +753,8 @@ func _compass(w) -> void:
 		var dz: float = V.z - P.pos.z
 		var d := JS.hypot(dx, dz)
 		var r := JS.wrap_a(atan2(dx, -dz) - hd)
-		vil_label.text = "⌂ %d m" % int(JS.js_round(d))
+		if upd or vil_label.text == "":
+			_cp_set(vil_label, "⌂ %d m" % int(JS.js_round(d)))
 		_place_mark(vil_label, cw, r, absf(r) < 1.25 and d > 22)
 	else:
 		vil_label.visible = false
@@ -757,11 +775,13 @@ func _compass(w) -> void:
 		if d < 120: # campVis: if(d<120)c.found=true (camera distance in the reference)
 			c.found = true
 		var r := JS.wrap_a(atan2(dx, -dz) - hd)
-		l.text = "⚔ %d m" % int(JS.js_round(d))
-		var tag = load("res://scripts/sim/race_wars.gd").owner_tag(w, i) if w.has_meta("rw") else null # conquered camps (race_wars.gd)
-		if tag is Array and tag.size() == 2:
-			l.text += String(tag[0])
-			l.add_theme_color_override("font_color", Color(String(tag[1])) if String(tag[0]) != "" else Color("#9adf3a"))
+		if upd or l.text == "":
+			var ct := "⚔ %d m" % int(JS.js_round(d))
+			var tag = load("res://scripts/sim/race_wars.gd").owner_tag(w, i) if w.has_meta("rw") else null # conquered camps (race_wars.gd)
+			if tag is Array and tag.size() == 2:
+				_cp_set(l, ct + String(tag[0]), Color(String(tag[1])) if String(tag[0]) != "" else Color("#9adf3a"))
+			else:
+				_cp_set(l, ct)
 		_place_mark(l, cw, r, c.get("found", false) and absf(r) < 1.25 and d > 30)
 	var mk: Array = load("res://scripts/sim/dungeon_sim.gd").marks(w) # [x, z, symbol, colour, min distance]
 	while dng_labels.size() < mk.size():
@@ -779,8 +799,8 @@ func _compass(w) -> void:
 		var dz: float = float(m[1]) - P.pos.z
 		var d := JS.hypot(dx, dz)
 		var r := JS.wrap_a(atan2(dx, -dz) - hd)
-		l.text = "%s %d m" % [m[2], int(JS.js_round(d))]
-		l.add_theme_color_override("font_color", Color(String(m[3])))
+		if upd or l.text == "":
+			_cp_set(l, "%s %d m" % [m[2], int(JS.js_round(d))], Color(String(m[3])))
 		_place_mark(l, cw, r, absf(r) < 1.25 and d > float(m[4]))
 
 

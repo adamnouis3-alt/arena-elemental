@@ -567,9 +567,17 @@ func _visuals(h) -> void:
 	cv.anim(o, 0.0, 0.0, DT)
 	var n := 0
 	for mi in cv.find_children("*", "MeshInstance3D", true, false):
-		if (mi as MeshInstance3D).material_overlay == Looks.skin_material():
+		# one shared material per coat (no per-instance uniforms: they overflowed the global buffer)
+		var ov = (mi as MeshInstance3D).material_overlay
+		if ov is ShaderMaterial and (ov as ShaderMaterial).shader == Looks.skin_material().shader:
 			n += 1
 	h.ok(n > 0, "el pelaje va como capa compartida (%d mallas)" % n)
+	var cv2 = CV.new()
+	cv2.setup("lobo")
+	cv2.anim(o, 0.0, 0.0, DT)
+	h.ok((cv2.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay == \
+		(cv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay, "mismo pelaje → mismo material")
+	cv2.free()
 	h.eq(String(cv.get_meta("skin")), String(Prof.skin("lobo", "e5")[0]), "pelaje del individuo")
 	o.pose = Roles.POSE_HIDE
 	for i in 30:

@@ -20,6 +20,8 @@ static func build(w) -> Node3D:
 	n.name = "Markets"
 	for m in Civs.markets(w):
 		n._market(m)
+	# performance: nothing here moves, so the stalls, posts and merchants become one mesh per material
+	load("res://scripts/game/mesh_merge.gd").merge(n, n.get_children())
 	return n
 
 
