@@ -11,6 +11,27 @@ const FILES := {
 	"horn_delfo": ["res://assets/audio/sfx/horn_delfo.ogg"],
 	"horn_enano": ["res://assets/audio/sfx/horn_enano.ogg"],
 	"horn_colina": ["res://assets/audio/sfx/horn_colina.ogg"],
+	# CC0 recordings (OpenGameArt, see CREDITS_AUDIO.md) replacing the synthesized clip of the same name
+	"block": ["res://assets/audio/sfx/rec/block_0.ogg", "res://assets/audio/sfx/rec/block_1.ogg", "res://assets/audio/sfx/rec/block_2.ogg"],
+	"boom": ["res://assets/audio/sfx/rec/boom_0.ogg"],
+	"chest_open": ["res://assets/audio/sfx/rec/chest_open_0.ogg"],
+	"chop": ["res://assets/audio/sfx/rec/chop_0.ogg", "res://assets/audio/sfx/rec/chop_1.ogg", "res://assets/audio/sfx/rec/chop_2.ogg"],
+	"coin": ["res://assets/audio/sfx/rec/coin_0.ogg", "res://assets/audio/sfx/rec/coin_1.ogg", "res://assets/audio/sfx/rec/coin_2.ogg"],
+	"door": ["res://assets/audio/sfx/rec/door_0.ogg", "res://assets/audio/sfx/rec/door_1.ogg"],
+	"hit_mail": ["res://assets/audio/sfx/rec/hit_mail_0.ogg", "res://assets/audio/sfx/rec/hit_mail_1.ogg"],
+	"hit_pierce": ["res://assets/audio/sfx/rec/hit_pierce_0.ogg", "res://assets/audio/sfx/rec/hit_pierce_1.ogg"],
+	"key": ["res://assets/audio/sfx/rec/key_0.ogg", "res://assets/audio/sfx/rec/key_1.ogg"],
+	"mine": ["res://assets/audio/sfx/rec/mine_0.ogg", "res://assets/audio/sfx/rec/mine_1.ogg"],
+	"orc_cry": ["res://assets/audio/sfx/rec/orc_cry_0.ogg", "res://assets/audio/sfx/rec/orc_cry_1.ogg"],
+	"orc_grunt": ["res://assets/audio/sfx/rec/orc_grunt_0.ogg", "res://assets/audio/sfx/rec/orc_grunt_1.ogg", "res://assets/audio/sfx/rec/orc_grunt_2.ogg", "res://assets/audio/sfx/rec/orc_grunt_3.ogg", "res://assets/audio/sfx/rec/orc_grunt_4.ogg"],
+	"orc_hurt": ["res://assets/audio/sfx/rec/orc_hurt_0.ogg", "res://assets/audio/sfx/rec/orc_hurt_1.ogg", "res://assets/audio/sfx/rec/orc_hurt_2.ogg"],
+	"parry": ["res://assets/audio/sfx/rec/parry_0.ogg", "res://assets/audio/sfx/rec/parry_1.ogg", "res://assets/audio/sfx/rec/parry_2.ogg"],
+	"pickup_weapon": ["res://assets/audio/sfx/rec/pickup_weapon_0.ogg", "res://assets/audio/sfx/rec/pickup_weapon_1.ogg", "res://assets/audio/sfx/rec/pickup_weapon_2.ogg"],
+	"spectral_wail": ["res://assets/audio/sfx/rec/spectral_wail_0.ogg", "res://assets/audio/sfx/rec/spectral_wail_1.ogg", "res://assets/audio/sfx/rec/spectral_wail_2.ogg", "res://assets/audio/sfx/rec/spectral_wail_3.ogg"],
+	"splash": ["res://assets/audio/sfx/rec/splash_0.ogg", "res://assets/audio/sfx/rec/splash_1.ogg"],
+	"step_grass": ["res://assets/audio/sfx/rec/step_grass_0.ogg", "res://assets/audio/sfx/rec/step_grass_1.ogg", "res://assets/audio/sfx/rec/step_grass_2.ogg", "res://assets/audio/sfx/rec/step_grass_3.ogg", "res://assets/audio/sfx/rec/step_grass_4.ogg", "res://assets/audio/sfx/rec/step_grass_5.ogg", "res://assets/audio/sfx/rec/step_grass_6.ogg"],
+	"swing_light": ["res://assets/audio/sfx/rec/swing_light_0.ogg", "res://assets/audio/sfx/rec/swing_light_1.ogg", "res://assets/audio/sfx/rec/swing_light_2.ogg"],
+	"swing_slash": ["res://assets/audio/sfx/rec/swing_slash_0.ogg", "res://assets/audio/sfx/rec/swing_slash_1.ogg", "res://assets/audio/sfx/rec/swing_slash_2.ogg"],
 }
 
 
