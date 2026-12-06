@@ -124,7 +124,14 @@ func anim(P, t: float, _dt: float) -> void:
 			st.blk = _blk
 		if _pry > 0:
 			st.pry = _pry
+	var had_vrm: bool = model.get("vrm") != null
 	model.anim(st, t)
+	if not had_vrm and model.get("vrm") != null and P.dead <= 0:
+		# the anime model hides every mkHero mesh when it mounts on the first anim (hero_vrm.gd attach), the
+		# weapons already in hand included: build the gear again so they show
+		model.gear_k = ""
+		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
+	st.gw = load("res://scripts/data/ref_data.gd").wpn(P.held_w()).get("t", "") if P.hand == "arma" else "" # guard clip (hero_clips.gd)
 	_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard

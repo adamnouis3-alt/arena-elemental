@@ -19,7 +19,16 @@ const SPRINT_V := 8.0
 const WALK_MAX := 2.8
 const JOG_MAX := 8.6
 ## procedural states that keep the layer off
-const OFF_KEYS := ["atk", "guard", "cast", "blk", "pry", "tkd", "ride", "fly", "dead"]
+const OFF_KEYS := ["cast", "ride", "fly", "dead"]
+## Chivalry-style swings (melee.gd: windup / release / recovery). Clip and its marks in clip seconds: end of the
+## windup (just before the fastest frame), end of the release, where the recovery stops (the layer then hands
+## back). Slashes alternate sides (P.atk.side). Only one-handed blades: spears, fists and two-handers keep the
+## procedural swing.
+const SWING := {"sl+": ["atk_sl_a", 0.22, 0.36, 1.0], "sl-": ["atk_sl_b", 0.22, 0.36, 1.05],
+	"ov": ["sword_attack", 0.33, 0.5, 1.15], "pk": ["sword_dash", 0.26, 0.42, 1.0], "big": ["sword_c", 0.58, 0.78, 1.4]}
+const BLADES := ["espada", "katana", "elfica", "daga"]
+const GUARD_AT := 0.32 # sword_block: the blade up across the body
+const CLIMB_UP_FROM := 0.6 # free-run tall climb: hand over hand until here, then climb_up over the top
 
 static var _lib: AnimationLibrary = null
 static var _tracks := {} # clip -> Array[[track, bone name, is_position]]
@@ -56,11 +65,30 @@ static func pick(s: Dictionary) -> Array:
 	for k in OFF_KEYS:
 		if _on(s.get(k)):
 			return ["", 1.0, -1.0]
+	if s.has("tkd"): # stealth kill / execution (takedowns.gd), by its progress
+		return ["tk_sigilo" if String(s.tkd) == "sigilo" else "tk_ejec", 1.0, clampf(float(s.get("tkp", 0.0)), 0.0, 1.0)]
 	if float(s.get("kick", -1.0)) >= 0.0 or float(s.get("feint", -1.0)) >= 0.0 or bool(s.get("stun", false)):
 		return ["", 1.0, -1.0]
-	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
-	if fr == "vault" or fr == "climb":
+	var A = s.get("atk")
+	if A is Dictionary:
+		return swing(A)
+	if _on(s.get("blk")) or _on(s.get("pry")):
+		return ["", 1.0, -1.0] # block recoil / parry deflection stay procedural
+	if _on(s.get("guard")):
+		var gw = s.get("gw") # weapon type, hero_visual.gd
+		if gw != null and BLADES.has(String(gw)):
+			return ["sword_block", 1.0, GUARD_AT / 1.23]
 		return ["", 1.0, -1.0]
+	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
+	if fr == "vault":
+		return ["", 1.0, -1.0]
+	if fr == "climb":
+		var k := clampf(float(s.get("mantle", 0.0)) if s.get("mantle") != null else 0.0, 0.0, 1.0)
+		if k < CLIMB_UP_FROM:
+			return ["climb_wall", 1.7, -1.0]
+		return ["climb_up", 1.0, lerpf(0.25, 1.0, (k - CLIMB_UP_FROM) / (1.0 - CLIMB_UP_FROM))]
+	if bool(s.get("climb", false)): # steep slope (player_sim.gd P.climb)
+		return ["climb_wall", 1.2, -1.0]
 	if s.has("mantle") and s.get("mantle") != null:
 		return ["climb_up", 1.0, clampf(float(s.mantle), 0.0, 1.0)]
 	if s.has("roll"):
@@ -84,6 +112,27 @@ static func pick(s: Dictionary) -> Array:
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## [clip, 1, progress] for a swing P.atk (melee.gd), or no clip for weapons the clips do not fit.
+static func swing(A: Dictionary) -> Array:
+	if not A.has("wu") or not BLADES.has(String(A.get("w", ""))):
+		return ["", 1.0, -1.0]
+	var ty := String(A.get("ty", "sl"))
+	var key := "big" if bool(A.get("big", false)) else (ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-"))
+	var S: Array = SWING.get(key, SWING["sl+"])
+	var t := float(A.t)
+	var wu := maxf(0.001, float(A.wu))
+	var rl := maxf(0.001, float(A.rl))
+	var rc := maxf(0.001, float(A.rc))
+	var ct: float
+	if t < wu:
+		ct = float(S[1]) * t / wu
+	elif t < wu + rl:
+		ct = lerpf(float(S[1]), float(S[2]), (t - wu) / rl)
+	else:
+		ct = lerpf(float(S[2]), float(S[3]), clampf((t - wu - rl) / rc, 0.0, 1.0))
+	return [S[0], 1.0, ct / _len(String(S[0]))]
 
 
 ## After model.anim(st, t) (hero_visual.gd). `hm` is the HeroModel, `s` the state, dt the frame time.
@@ -176,8 +225,9 @@ static func _time(a: Animation, t: float) -> float:
 	return clampf(t, 0.0, a.length)
 
 
-## [[weapon node, hand bone index, offset from the hand]] for the weapons in hand. The arm pivots are
-## mirrored on the VRM (hero_vrm.gd: arm_r drives LeftUpperArm).
+## [[weapon node, hand bone index, grip in hand space]] for the weapons in hand. The arm pivots are mirrored on
+## the VRM (hero_vrm.gd: arm_r drives LeftUpperArm). The grip is fixed to the hand bone (grip()), so a clip's
+## sword sits in the fist the way the clip was made for, whatever the procedural arm was doing.
 func _weapon_hands(hm, sk: Skeleton3D) -> Array:
 	var out := []
 	for pr in [["w_hand", "LeftHand"], ["w_hand_l", "RightHand"], ["s_hand", "RightHand"]]:
@@ -190,10 +240,34 @@ func _weapon_hands(hm, sk: Skeleton3D) -> Array:
 		# its procedural local transform: the fixed grip offset and the X tilt hero_model.gd sets every frame
 		wn.position = _w0[wn]
 		wn.rotation = Vector3(wn.rotation.x, 0.0, 0.0)
-		var hb: int = _bi[pr[1]]
-		var hand_g: Transform3D = sk.global_transform * sk.get_bone_global_pose(hb)
-		out.append([wn, hb, hand_g.affine_inverse() * wn.global_transform])
+		out.append([wn, int(_bi[pr[1]]), grip(sk, String(pr[1]))])
 	return out
+
+
+## Weapon grip in the hand bone's space (cached per skeleton and hand): the handle across the palm a little
+## short of the knuckles, the blade (weapon +y, hero_model.gd w_mesh) out of the thumb side, its edge facing
+## where the fingers point.
+var _grip := {}
+func grip(sk: Skeleton3D, hand: String) -> Transform3D:
+	if _grip.has(hand):
+		return _grip[hand]
+	var side := "Left" if hand.begins_with("Left") else "Right"
+	var hi: int = _bi[hand]
+	var inv := sk.get_bone_global_rest(hi).affine_inverse()
+	var at := func(b: String) -> Vector3:
+		return (inv * sk.get_bone_global_rest(int(_bi.get(side + b, hi)))).origin
+	var mid: Vector3 = at.call("MiddleProximal")
+	var f := mid.normalized() # along the fingers
+	var blade: Vector3 = at.call("IndexProximal") - at.call("LittleProximal")
+	blade = (blade - f * blade.dot(f)).normalized()
+	var palm := blade.cross(f).normalized() # one of the palm normals: the one pointing away from the back of the hand
+	var thumb: Vector3 = at.call("ThumbProximal")
+	if palm.dot(thumb - mid * 0.5) < 0.0:
+		palm = -palm
+	var x := f.cross(blade).normalized()
+	var g := Transform3D(Basis(x, blade, f), mid * 0.62 + palm * mid.length() * 0.45)
+	_grip[hand] = g
+	return g
 
 
 func _follow_hands(sk: Skeleton3D, hands: Array) -> void:
@@ -202,7 +276,9 @@ func _follow_hands(sk: Skeleton3D, hands: Array) -> void:
 		var hand_g: Transform3D = sk.global_transform * sk.get_bone_global_pose(h[1])
 		var full: Transform3D = hand_g * (h[2] as Transform3D)
 		var proc: Transform3D = wn.global_transform
-		wn.global_transform = Transform3D(proc.basis.slerp(full.basis, w), proc.origin.lerp(full.origin, w))
+		var sc := proc.basis.get_scale()
+		var b := proc.basis.orthonormalized().slerp(full.basis.orthonormalized(), w).scaled(sc)
+		wn.global_transform = Transform3D(b, proc.origin.lerp(full.origin, w))
 
 
 func _restore_weapons(_hm) -> void:

@@ -63,6 +63,7 @@ const FILES := [
 	"res://tests/test_tactics.gd",
 	"res://tests/test_npc_brains.gd",
 	"res://tests/test_takedowns.gd",
+	"res://tests/test_hero_clips.gd",
 	"res://tests/test_freerun.gd",
 	"res://tests/test_movement_feel.gd",
 	"res://tests/test_shadow_riders.gd",
