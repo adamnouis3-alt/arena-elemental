@@ -8,6 +8,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Freerun := preload("res://scripts/sim/freerun.gd")
 
 var model # HeroModel
+var _clips = preload("res://scripts/game/hero_clips.gd").new() # idle / run / crouch / jump / roll clips (CC0 pack)
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var _el := -1
@@ -53,6 +54,10 @@ static func state_of(P) -> Dictionary:
 		"stun": P.stun > 0 or float(P.get("stg") if P.get("stg") != null else 0.0) > 0, # guard broken / reeling (melee.gd)
 		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
 		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false}
+	var tk: Array = load("res://scripts/sim/takedowns.gd").pose_state(P) # stealth kill / execution pose (freerun_pose.gd)
+	if tk[0] != "":
+		st.tkd = tk[0]
+		st.tkp = tk[1]
 	# mobility / feel (player_sim.gd; absent on co-op proxies)
 	if P.get("roll_t") != null:
 		const ROLL_T := 0.5 # player_sim.gd ROLL_T
@@ -120,6 +125,7 @@ func anim(P, t: float, _dt: float) -> void:
 		if _pry > 0:
 			st.pry = _pry
 	model.anim(st, t)
+	_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
 
