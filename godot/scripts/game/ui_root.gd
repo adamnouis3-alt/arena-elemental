@@ -524,7 +524,12 @@ func _on_upnp(r: Dictionary) -> void:
 	if c == null or c.role() != "host":
 		upnp.close()
 		return
-	menu.show_internet(String(r.get("code", "")), upnp.message(r))
+	var v6: String = c.net.global_ipv6() if not r.get("ok", false) else ""
+	if v6 != "": # no IPv4 port, but this PC has a public IPv6: friends with IPv6 can still come in
+		menu.show_internet(c.net.format_code(v6, int(String(c.net.code).get_slice(":", 1))),
+			upnp.message(r) + " Prueba este código IPv6 si tu amigo también tiene IPv6.")
+	else:
+		menu.show_internet(String(r.get("code", "")), upnp.message(r))
 	if r.get("ok", false) and w != null:
 		w.msg("Código para amigos lejos: " + String(r.code))
 
@@ -843,7 +848,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 			if c.net_msg != "":
 				net_label.text = c.net_msg
 	var cr = _coop()
-	room_label.text = cr.room_hud() if cr != null else ""
+	room_label.text = (cr.room_hud() + cr.quality_hud()) if cr != null else "" # quality: ping / conexión inestable
 	_sync_panels()
 	if _tip_t > 0:
 		_tip_t -= dt

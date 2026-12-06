@@ -59,7 +59,7 @@ func protocol_tests(h) -> void:
 	h.eq(Protocol.fx(1.45, 1), 1.4, "toFixed(1) 1.45 → 1.4")
 	h.eq(Protocol.fx(0.123456, 4), 0.1235, "toFixed(4) dayT")
 	h.eq(Protocol.r3(Vector3(1.234, -5.678, 9.999)), [1.23, -5.68, 10.0], "r3")
-	h.eq(Protocol.TYPES.size(), 29, "26 message types in onMsg + 'pvp' (friendly damage) + 'deny' (version check) + 'prj' (projectiles.gd)")
+	h.eq(Protocol.TYPES.size(), 31, "26 message types in onMsg + 'pvp' (friendly damage) + 'deny' (version check) + 'prj' (projectiles.gd) + 'bye', 'pickno' (online play)")
 	h.ok(Protocol.is_unreliable({"t": "st"}) and Protocol.is_unreliable({"t": "ents"}) and not Protocol.is_unreliable({"t": "mh"}), "st/ents unreliable, rest reliable")
 
 	# framing: every encoder survives var_to_bytes/bytes_to_var unchanged
@@ -73,7 +73,7 @@ func protocol_tests(h) -> void:
 		Protocol.tame("e1"), Protocol.tamed("e1", "lobo"), Protocol.pets([{"id": "e1", "kind": "lobo"}]), Protocol.petdie("e1", "lobo"),
 		Protocol.ride("e1", true), Protocol.ride("e1", false, 3.456, 7.891), Protocol.die(Vector3(1, 2, 3), "#ffffff"),
 		Protocol.loot("l1", "carne", 2, Vector3(1, 2, 3)), Protocol.pick("l1"), Protocol.build({"id": "b", "type": "suelo", "x": 1.0, "y": 2.0, "z": 3.0, "r": 0}),
-		Protocol.unbuild("b"), Protocol.harv("tree", 3), Protocol.pvp(12, 3, -4, "host"), Protocol.deny("otra versión"), Protocol.prj({"a": "p", "i": "host:1"}),
+		Protocol.unbuild("b"), Protocol.harv("tree", 3), Protocol.pvp(12, 3, -4, "host"), Protocol.deny("otra versión"), Protocol.prj({"a": "p", "i": "host:1"}), Protocol.bye(), Protocol.pickno("l1"),
 		Protocol.welcome("127.0.0.1:24680", "Host", Vector3(1, 2, 3), [], Protocol.world_state(w), Protocol.loot_list(w))]
 	var types := {}
 	for m in msgs:
@@ -253,14 +253,21 @@ func enet_tests(h) -> void:
 	h.ok(cpet != null and cpet.tame and cpet.owner == cid, "client mirror of its pet with owner = own id")
 	h.ok(cc.owner_of(cpet) != null and cc.owner_of(cpet).local, "client ownerOf(own pet) is local")
 	h.near(cc.remotes.host.tp.z, Protocol.fx(wh.P.pos.z), 1e-6, "client got host st position")
-	# proxies interpolate towards the snapshot (updateProxies)
+	# proxies play the host's snapshots back (updateProxies; online play: snapshot buffer, see test_online.gd)
 	var cw = wc.find_ent(wolf.id)
+	h.ok(cw.get("nb") is Array and cw.nb.size() >= 1, "proxy keeps a snapshot buffer")
 	cw.pos = cw.tp + Vector3(1, 0, 0)
 	cc.update_proxies(0.05)
-	h.near(cw.pos.x, cw.tp.x + 0.5, 1e-5, "proxy lerps min(1,dt*10)")
+	h.near(cw.pos.x, cw.tp.x, 1e-5, "proxy drawn at its (only) snapshot")
+	var cbuf = cw.nb
+	cw.nb = null # an ent without a buffer still uses the old lerp
+	cw.pos = cw.tp + Vector3(1, 0, 0)
+	cc.update_proxies(0.05)
+	h.near(cw.pos.x, cw.tp.x + 0.5, 1e-5, "proxy without buffer lerps min(1,dt*10)")
 	cw.pos = cw.tp + Vector3(20, 0, 0)
 	cc.update_proxies(0.01)
 	h.near(cw.pos.x, cw.tp.x, 1e-6, "proxy snaps when > 12 m away")
+	cw.nb = cbuf
 
 	# ---- client st → host remote
 	wc.P.pos = Vector3(3, Terrain.ground(3, 4), 4)
@@ -397,4 +404,5 @@ func enet_tests(h) -> void:
 	var w5 = World.new()
 	var c5 = _coop(w5, "Nadie")
 	c5.join_room("127.0.0.1:%d" % (port + 100))
-	h.ok(_pump([c5], func(): return c5.net_msg == "No se pudo conectar. Revisa el código.", 15000), "no host → 'No se pudo conectar. Revisa el código.'")
+	var nobody: String = Net.no_answer_reason("127.0.0.1", port + 100)
+	h.ok(_pump([c5], func(): return c5.net_msg == nobody, 15000), "no host → '%s'" % nobody)

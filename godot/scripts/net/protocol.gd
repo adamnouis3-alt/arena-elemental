@@ -14,8 +14,10 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 ## Every `t` handled by onMsg (mundo.html 2186-2215). There is no chat message in the reference.
 const TYPES := ["hello", "welcome", "join", "leave", "st", "cast", "mel", "mh", "ents", "dmg", "orb", "arw",
 	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full",
-	"pvp", "deny", "prj"] # pvp: not in the reference (friendly damage, pvp.gd); deny: version check (not in the reference)
+	"pvp", "deny", "prj", "bye", "pickno"] # pvp: not in the reference (friendly damage, pvp.gd); deny: version check (not in the reference)
 	# prj: thrown weapons / arrows (projectiles.gd; not in the reference)
+	# pickno: host → client, someone else picked that loot first (coop.gd; the client gives it back)
+	# bye: the other end is leaving on purpose (net.gd leave; tells a closed room from a lost connection)
 ## Sent 12×/s (st, mundo.html 2313 netT=1/12) and 10×/s (ents, entT=.1): newest-wins, so unreliable/ordered.
 const UNRELIABLE := ["st", "ents"]
 ## stMsg flag bits (mundo.html stMsg `a:`)
@@ -110,14 +112,44 @@ static func kind_at(i: int) -> String:
 
 
 # ---------------- framing ----------------
+## Online play (not in the reference): a message bigger than ZIP_MIN bytes goes out zstd-compressed behind a
+## 4-byte magic + its plain size (uint32). A creature snapshot shrinks ~5× (4.8 KB → 1 KB for 30 creatures), so
+## it fits in one or two UDP packets instead of 4-12 fragments (an unreliable message is lost when any fragment
+## is). Plain messages start with var_to_bytes' type header (27 = Dictionary), never with this magic.
+const ZIP_MAGIC := [0x41, 0x45, 0x5A, 0x31] # "AEZ1"
+const ZIP_MIN := 400
+const ZIP_MAX := 4 << 20 # refuse to inflate more than 4 MB (a corrupt or hostile size field)
+
+
 static func pack(m: Dictionary) -> PackedByteArray:
-	return var_to_bytes(m)
+	var b := var_to_bytes(m)
+	if b.size() <= ZIP_MIN:
+		return b
+	var z := b.compress(FileAccess.COMPRESSION_ZSTD)
+	if z.size() + 8 >= b.size():
+		return b
+	var out := PackedByteArray(ZIP_MAGIC)
+	out.resize(8)
+	out.encode_u32(4, b.size())
+	out.append_array(z)
+	return out
+
+
+static func is_zipped(b: PackedByteArray) -> bool:
+	return b.size() > 8 and b[0] == ZIP_MAGIC[0] and b[1] == ZIP_MAGIC[1] and b[2] == ZIP_MAGIC[2] and b[3] == ZIP_MAGIC[3]
 
 
 ## Returns {} for anything that is not a Dictionary with a String `t` (onMsg: `if(!m||!m.t)return`).
 static func unpack(b: PackedByteArray) -> Dictionary:
 	if b.size() < 4:
 		return {}
+	if is_zipped(b):
+		var n := b.decode_u32(4)
+		if n < 4 or n > ZIP_MAX:
+			return {}
+		b = b.slice(8).decompress(n, FileAccess.COMPRESSION_ZSTD)
+		if b.size() != n:
+			return {}
 	var v = bytes_to_var(b)
 	if v is Dictionary and v.get("t") is String and v.t != "":
 		return v
@@ -200,9 +232,14 @@ static func full() -> Dictionary:
 	return {"t": "full"}
 
 
+static func bye() -> Dictionary:
+	return {"t": "bye"}
+
+
 # ---------------- player state ----------------
 ## function stMsg() (mundo.html ~2165)
-static func st(P, name: String, is_host: bool) -> Dictionary:
+## `ts` (online play, not in the reference): the sender's clock in seconds, for snapshot interpolation (coop.gd).
+static func st(P, name: String, is_host: bool, ts: float = -1.0) -> Dictionary:
 	var a := (F_GROUND if P.on_ground else 0) | (F_SWIM if P.swim else 0) | (F_FLY if P.fly else 0) | (F_CLIMB if P.climb else 0) \
 		| (F_CAST if P.cast_t > 0 else 0) | (F_DEAD if P.dead > 0 else 0) | (F_MOUNT if P.mount != null else 0) | (F_SNEAK if P.sneak else 0)
 	var m := {"t": "st", "n": name, "p": r3(P.pos), "f": fx(P.face, 2), "v": fx(P.hs, 1), "a": a, "el": int(P.el),
@@ -217,13 +254,15 @@ static func st(P, name: String, is_host: bool) -> Dictionary:
 		m.fk = fx(float(fr[1]), 2)
 	if is_host:
 		m.id = "host"
+	if ts >= 0.0:
+		m.ts = fx(ts, 3)
 	return m
 
 
 # ---------------- creature snapshot ----------------
 ## function entsMsg(): {t:'ents',d:+dayT.toFixed(4),e:[[id,KINDS.indexOf(kind),x,y,z,rotY,round(hp),max,dead?1:0,
 ##   owner||0,ridden?1:0,pose||0,lvl||1,rar||0]...],al:CAMPS.map(c=>Math.round(c.alarm))}
-static func ents(w) -> Dictionary:
+static func ents(w, ts: float = -1.0) -> Dictionary:
 	var e: Array = []
 	for o in w.ents:
 		e.append(ent_row(o))
@@ -231,6 +270,8 @@ static func ents(w) -> Dictionary:
 	for c in w.camps:
 		al.append(int(JS.js_round(float(c.get("alarm", 0.0)))))
 	var m := {"t": "ents", "d": fx(w.day_t, 4), "e": e, "al": al}
+	if ts >= 0.0:
+		m.ts = fx(ts, 3)
 	# captive players and prison cells (capture.gd; not in the reference): only when there are any
 	var cs: Dictionary = load("res://scripts/sim/capture.gd").net_state(w)
 	if not (cs.cp as Dictionary).is_empty():
@@ -398,6 +439,27 @@ static func loot(id: String, item: String, n: int, p: Vector3) -> Dictionary:
 
 static func pick(id: String) -> Dictionary:
 	return {"t": "pick", "id": id}
+
+
+## Host → client: that loot was already taken (by the host or another client) when its 'pick' arrived.
+static func pickno(id: String) -> Dictionary:
+	return {"t": "pickno", "id": id}
+
+
+## World visuals the host decides and clients only draw (online play, not in the reference), sent with every
+## WV_EVERY-th `ents`: weather {on, t} (weather.gd: own random timers per game, so two screens disagreed),
+## animal carcasses (wildlife.gd, host-only) [id,kind,x,y,z,rot,scale,t], dragon-fire patches (dragon_fire.gd,
+## host-only) [x,y,z,r,t]. Weather intensity, snow and lightning stay local (they follow each player's biome).
+const WV_EVERY := 5
+static func world_vis(w) -> Dictionary:
+	var wx: Dictionary = load("res://scripts/sim/weather.gd").state(w)
+	var cc: Array = []
+	for c in w.carcasses:
+		cc.append([String(c.id), String(c.kind), fx(float(c.x)), fx(float(c.y)), fx(float(c.z)), fx(float(c.rot)), fx(float(c.sc)), fx(float(c.t), 1)])
+	var fp: Array = []
+	for p in w.fire_patches:
+		fp.append([fx(float(p.x)), fx(float(p.y)), fx(float(p.z)), fx(float(p.r)), fx(float(p.t), 2)])
+	return {"wx": [1 if wx.on else 0, fx(float(wx.t), 1)], "cc": cc, "fp": fp}
 
 
 ## send({t:'build',p}) — p = pieceData

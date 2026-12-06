@@ -933,6 +933,24 @@ func show_shot(i: int) -> void:
 
 
 
+# ---------------- cómo jugar online ----------------
+## Help card "Cómo jugar online" (online play): shown in «Partidas públicas» and in «Crear sala».
+const ONLINE_HELP := [
+	"1. Crear: uno pulsa «Crear sala». Espera unos segundos a que aparezca el código de «PARA AMIGOS LEJOS (INTERNET)».",
+	"2. Compartir: copia ese código (o la línea entera «Sala creada: …») y pásalo por Discord o WhatsApp. El código de arriba solo sirve en la misma wifi.",
+	"3. Unirse: tu amigo lo pega en «Partidas públicas → Otra sala» y pulsa «Unirse». Los dos necesitáis la misma versión del juego.",
+	"Si no conecta: el mensaje dice el motivo. Activa UPnP en el router del anfitrión, o abre a mano el puerto UDP 24680, o instalad los dos Tailscale y usad el código 100.x. Si el anfitrión tiene IPv6, prueba el código entre corchetes.",
+	"En partida verás tu ping junto al nombre de la sala; «conexión inestable…» significa que no llegan datos del anfitrión.",
+]
+
+
+func _online_help(parent: Container) -> void:
+	var c := _card(parent, "online_help")
+	c.add_child(_sub("Cómo jugar online", 17))
+	for line in ONLINE_HELP:
+		c.add_child(_para(line, 13, MUTED))
+
+
 # ---------------- crear sala ----------------
 func _build_create() -> void:
 	var v := _section("crear")
@@ -1000,6 +1018,7 @@ func _build_create() -> void:
 	var enter := _cta("Entrar al mundo", "enter_world")
 	enter.pressed.connect(func(): ui.start_game())
 	room_box.add_child(enter)
+	_online_help(v)
 
 
 ## After a room is created: code + Copiar; the options can no longer change.
@@ -1073,6 +1092,7 @@ func _build_join() -> void:
 	jr.add_child(join_btn)
 	other.add_child(jr)
 	join_box.add_child(_para("Las partidas de Internet aparecen aquí si las guardas; la lista pública por Internet necesitará un servidor.", 13, MUTED))
+	_online_help(join_box)
 
 
 ## Room list (rows are built by ui_root._row): every row gets a rounded card drawn behind it and its
