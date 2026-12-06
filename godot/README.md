@@ -21,18 +21,20 @@ También desde la terminal: `godot --path godot/`
 |---|---|
 | WASD / flechas | moverse |
 | ratón | mirar |
-| clic | atacar · clic derecho o F: golpe potente |
+| clic | atacar · con espada, clic derecho o F: golpe potente |
+| magia (báculo en la mano) | clic: bola (10 de maná) · clic derecho: ataque poderoso (3 s, 33) · R: ulti (10 s, todo el maná, mínimo 100) · F: escudo (2 s, 20). Cargando andas despacio y un golpe lo corta |
 | Espacio | saltar (tres veces seguidas: volar) · G volar · Z bajar en vuelo |
 | Mayús / C | correr / esquivar |
 | E | usar, recoger, domar, hablar |
 | H | montar / bajar de la mascota |
-| 1-6 · Q | elegir elemento · siguiente elemento |
+| 1-8 · Q | elegir elemento (fuego, rayo, hielo, veneno, oscuridad, viento, tierra, luz) · siguiente elemento |
 | X | cambiar entre arma y báculo |
-| R / T | comer / beber poción |
+| Y / T | comer / beber poción |
 | V | primera o tercera persona |
 | B | construir (1-6 o rueda: pieza, R girar, clic colocar, X o clic derecho quitar) |
 | I / Tab | inventario |
 | K | árbol de habilidades (1 punto por nivel) |
+| L | clase (se elige una vez) y atributos (3 puntos por nivel) |
 | E (junto a un mercader) | comerciar con monedas de oro en los mercados neutrales |
 | º / F2 | consola de administrador (`/help`) |
 | Esc | pausa (guarda la partida) / cerrar panel |

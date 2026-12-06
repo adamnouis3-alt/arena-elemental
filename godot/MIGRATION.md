@@ -26,9 +26,10 @@ To play (GUI, run by the user):
 
 Start card: name, "Jugar solo", "Crear sala cooperativa", room code (`IP:puerto`, default port 24680) +
 "Unirse a una sala". "Cargando el mundo…" lasts ~6 s (terrain mesh and seeded world built on worker threads).
-Controls (reference): WASD/flechas mover · ratón mirar · clic atacar · clic derecho o F golpe potente ·
+Controls: WASD/flechas mover · ratón mirar · clic atacar · con espada clic derecho/F golpe potente · con báculo
+clic bola · clic derecho poderoso (3 s) · R ulti (10 s) · F escudo (2 s) ·
 Espacio saltar (tres veces: volar) · Mayús correr · C esquivar · E usar/recoger/domar/hablar · H montar/bajar ·
-G volar · Z bajar en vuelo · 1-6 elemento · Q siguiente elemento · X arma/báculo · R comer · T poción ·
+G volar · Z bajar en vuelo · 1-8 elemento · Q siguiente elemento · X arma/báculo · Y comer · T poción ·
 V primera/tercera persona · B construir (1-6/rueda pieza, R girar, clic colocar, X/clic derecho quitar) ·
 I/Tab inventario · º/F2 consola admin · Esc pausa (guarda) / cerrar panel.
 Saves: `user://mundo-save-v2.json` (autosave every 5 s, on pause and on window close); camera mode in
@@ -86,7 +87,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Player movement / survival | `player_state.gd`, `player_sim.gd` | `test_movement.gd` (152): walk/run/stamina, jump/coyote/double jump, fly + mana, swim, climb, dash, food/water/regen, death/respawn, armour; `test_tame_ride.gd` mounted | Headless-verified. First-person facing fixed (face = yaw, mundo.html 1990) | Touch controls not ported |
 | Camera | `main.gd` (updateCam 3p + 1p, V) | `test_scene.gd`: 1p eye 1.62, hero hidden, back to 3p | Not seen | — |
 | Melee combat | `combat.gd` | `test_parity.gd` melee params (60 rows); `test_tame_ride.gd` kills | Hit logic verified; slash visuals in `fx_root` (not seen) | — |
-| Spells / magic / fusion | `spells.gd`, `crafting.gd` (fuse), `fx_spells.gd` | `test_spells.gd` (262); `test_fx.gd` spell visuals spawn/free; `test_crafting.gd` fusion | Not seen. Fusion aura (`fx_root.gd`, `test_fx2.gd`) | — |
+| Spells / magic / fusion (**new rules, not the reference**: 8 elements × bola/poderoso/ulti + shields) | `magic_data.gd`, `spells.gd`, `crafting.gd` (fuse), `fx_spells.gd`; hooks in `player_state.gd` (`chan`, `shield`, `cd` per tier), `player_sim.gd` (half speed while charging, shield absorb, hit interrupts), `world.gd` (plist: shadow shield hides), `combat.gd` (melee reveals), `pvp.gd` (generic `_bl` blasts), `coop.gd`/`protocol.gd` (`tr` in `cast`), `hud.gd` (8 slots), `inventory_ops.gd` (spell line), `main.gd` (R ulti, F shield, Y eat, 1-8) | `test_spells.gd` (224): costs (10 bolas / 3 poderosos / ulti takes all, needs 100), charge 3/10/2 s, half speed, interrupt + half refund, every bola status, the 8 poderosos, the 8 ultis, the 8 shields (absorb, break, 15 s, each effect), net `tr`; `test_fx.gd` visuals of 8×3 spells + shield bubble + charge circle; `test_pvp.gd`; `test_crafting.gd` fusion | Not seen. Fusion aura (`fx_root.gd`, `test_fx2.gd`) | Balance by play; remote players' shields and charge circles are not drawn (not sent) |
 | Creature stats / AI | `mobs.gd` | `test_parity.gd` 378 stat rows; `test_ai.gd` (360): sight ranges, chase, melee, deer flee, espectro orbs/fade, wander draw by draw, pushes, despawn/cap, ~1,800 spawn rolls | Headless-verified | Pet follow/fight not asserted |
 | Bosses / golems | `mobs.gd`, `worldgen.gd` | `test_worldgen.gd` lairs/golems; admin `/spawn` boss in `test_admin.gd` | `test_ai.gd`: Alfa charge/howls, Titán slam/volley, Wyvern volley/dive, leash/regen/reset, golem knockback/respawn | Co-op boss HP scaling not asserted |
 | Goblins / camps | `camps.gd`, `goblin_ai.gd`, `camp_visual.gd` | `test_camps.gd` (181); `test_fx.gd` stakes/door/torches/traps | Not seen. Not asserted: perched archers, shaman orbs, hurt → alarm +8 | — |
@@ -105,6 +106,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | HUD / menus | `ui_root.gd`, `hud.gd`, `ui_inv.gd`, `ui_kit.gd` | `test_ui.gd` (132) | Not seen; layout unverified | Touch UI |
 | Admin console | `admin.gd`, `ui_root.gd` | `test_admin.gd` (160) | Not seen | — |
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
+| Atributos y clases (diseño del dueño, no está en la referencia) | `attributes.gd`; ganchos en `player_state.gd` (mhp, mmp, mst, spd_mul, max_pets), `player_sim.gd` (estamina), `combat.gd`, `spells.gd`, `pets.gd`, `save_game.gd`, `hud.gd`, `admin.gd`, `ui_inv.gd` (pestaña «Atributos»), `ui_root.gd` (L) | `test_attributes.gd` (78): puntos, clase definitiva, cada fórmula, carga, doma, guardado, L + botones | No visto | La clase del domador no viaja por red: las mascotas que doma un invitado no reciben el +25 % de vida |
 | Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/landmarks, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
@@ -221,3 +223,23 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   `test_landmarks.gd` rewritten (placement, zone, player_sim walks apron → door → hall → ramp → top floor and gate →
   great hall, walls, visual), `test_tower_guard.gd` (replaces `test_castle_guard.gd`), new `test_town_folk.gd`,
   updated `test_civs.gd`, `test_civ_markets.gd`, `test_civ_visuals.gd`, `test_menu.gd` (float32 tolerance in the market push-out check). Full run `TOTAL passed 6712 failed 0`. Not seen on screen.
+- 2026-12-05 Claude (sesión del dueño del repositorio): magia nueva por petición del dueño (sus normas, no la referencia).
+  `scripts/data/magic_data.gd`: 8 elementos (fuego, rayo, hielo, veneno, oscuridad, viento, tierra, luz; teclas 1-8,
+  sale el agua y el aire pasa a viento) y para cada uno: bola (clic, al momento, 10 de maná: 10 bolas con 100),
+  ataque poderoso (clic derecho, carga 3 s, 33: 3 usos), ulti (R, carga 10 s, necesita 100 y te deja a 0) y escudo
+  (F, carga 2 s, 20; absorbe daño 15 s y cada uno tiene su efecto: llamas, arcano, escarcha, naturaleza, sombra,
+  viento, piedra, luz). Cargando andas a media velocidad; un golpe que te hace daño corta la carga y devuelve la
+  mitad del maná. Comer pasa de R a Y. `spells.gd` reescrito: conserva aimPoint/handPos, la caída de hurtArea y las
+  formas del dragón de fuego, los pinchos, el tornado y el rayo del cielo (ahora poderosos); el rayo ya no gasta
+  `w.rnd` (patrón fijo). `Ref.t("KEYS")`/`SP` siguen en el JSON porque los gólems usan KEYS al generar el mundo.
+  Red: `cast` lleva `tr` (tipo) además de `big`; pvp.gd usa los golpes que cada efecto apunta en `_bl`.
+  `P.el` sigue siendo un índice (partidas viejas: el número se conserva, el elemento puede cambiar).
+  `test_spells.gd` reescrito (224); `test_fx`, `test_pvp`, `test_ui`, `test_inventory` adaptados. No visto en pantalla.
+- 2026-12-05 Claude (sesión del dueño del repositorio): atributos y clases por petición del dueño. `attributes.gd`:
+  3 puntos por nivel, aparte del árbol de habilidades (vida +10, resistencia +10 de estamina máxima, maná +8,
+  velocidad +2 %, peso +15 de carga máxima, daño cuerpo a cuerpo +3 %; tope 50 por atributo; reiniciar es gratis).
+  Peso = capacidad de carga: cada objeto pesa y por encima del límite vas más lento (hasta el 40 %). Clase elegida
+  una vez, definitiva (tecla L, pestaña «Atributos»; al empezar sin clase sale el aviso): mago +25 % magia, guerrero
+  +25 % cuerpo a cuerpo, espadachín +12,5 % a las dos, domador doma al 50 % de vida, mascotas +25 % de vida y una
+  más, asesino +25 % de velocidad. La estamina máxima ya no es fija (`P.mst()`). Se guardan `at` y `cls`
+  (validados). Arreglado de paso el aviso de hambre que aún decía «[R] comer». `test_attributes.gd` (78).
