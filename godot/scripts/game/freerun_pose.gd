@@ -10,11 +10,19 @@ const JS := preload("res://scripts/core/jsmath.gd")
 
 static func wants(s: Dictionary) -> bool:
 	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
+	if s.has("tkd"): # stealth kill / execution (takedowns.gd)
+		return true
 	return fr == "vault" or fr == "climb" or (bool(s.get("leap", false)) and not bool(s.get("ground", false)))
 
 
 static func move(s: Dictionary, t: float, c: Dictionary) -> void:
 	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
+	if s.has("tkd"):
+		if String(s.tkd) == "sigilo":
+			_stealth(float(s.get("tkp", 0.0)), c)
+		else:
+			_execute(float(s.get("tkp", 0.0)), c)
+		return
 	var k := clampf(float(s.get("mantle", 0.0)) if s.get("mantle") != null else 0.0, 0.0, 1.0)
 	if fr == "vault":
 		_vault(k, c)
@@ -87,3 +95,53 @@ static func _leap(vy: float, c: Dictionary) -> void:
 	c.twist = 0.0
 	c.twist_x = 0.0
 	c.head_r = Vector3(-0.1 + 0.2 * dn, 0.0, 0.0)
+
+
+## Stealth kill from behind (takedowns.gd, kill at 0.5): step in, the left hand clamps the mouth, the blade arm
+## draws back and drives in under the ribs, holds, then lets the body drop and straightens up.
+static func _stealth(k: float, c: Dictionary) -> void:
+	var grab := JS.smooth(0.0, 0.22, k)
+	var draw := JS.smooth(0.18, 0.4, k) * (1.0 - JS.smooth(0.44, 0.52, k))
+	var stab := JS.smooth(0.44, 0.52, k)
+	var drop := JS.smooth(0.72, 1.0, k)
+	c.aL = lerpf(lerpf(-0.4, -1.75, grab), -0.4, drop)
+	c.aLz = lerpf(0.0, -0.35, grab) * (1.0 - drop)
+	c.aR = lerpf(-0.4 + 0.9 * draw - 1.55 * stab, -0.45, drop)
+	c.aRz = (-0.25 * draw + 0.3 * stab) * (1.0 - drop)
+	c.arm_zx = 0.0
+	c.lL = lerpf(-0.45 * grab, 0.0, drop)
+	c.lR = lerpf(0.35 * grab, 0.0, drop)
+	c.leg_zx = 0.12 * grab * (1.0 - drop)
+	c.lean = lerpf(0.18 * grab + 0.22 * stab, 0.05, drop)
+	c.twist = (0.25 * draw - 0.2 * stab) * (1.0 - drop)
+	c.twist_x = 0.0
+	c.roll_z = 0.0
+	c.by = 0.5 - 0.06 * grab * (1.0 - drop)
+	c.bz = 0.0
+	c.head_r = Vector3(0.15 * grab * (1.0 - drop), 0.0, 0.0)
+
+
+## Execution (takedowns.gd, kill at 0.55, slow motion 0.42..0.72): both hands raise the weapon high over the
+## head with the body arched back, a long stride in, a full downward cut with the weight thrown over the front
+## knee, a held follow-through low, then recover.
+static func _execute(k: float, c: Dictionary) -> void:
+	var lift := JS.smooth(0.0, 0.4, k) * (1.0 - JS.smooth(0.46, 0.56, k))
+	var cut := JS.smooth(0.46, 0.56, k)
+	var rec := JS.smooth(0.8, 1.0, k)
+	var hold := cut * (1.0 - rec)
+	c.aR = lerpf(-0.5 - 2.4 * lift + 1.5 * hold, -0.45, rec) if k > 0.46 else -0.5 - 2.4 * lift
+	c.aL = lerpf(-0.5 - 2.3 * lift + 1.4 * hold, -0.4, rec) if k > 0.46 else -0.5 - 2.3 * lift
+	c.aRz = -0.18 * lift
+	c.aLz = 0.18 * lift
+	c.arm_zx = 0.0
+	var stride := JS.smooth(0.3, 0.56, k) * (1.0 - rec)
+	c.lL = -0.75 * stride
+	c.lR = 0.55 * stride
+	c.leg_zx = 0.08 * stride
+	c.lean = lerpf(-0.28 * lift + 0.55 * hold, 0.05, rec)
+	c.twist = 0.0
+	c.twist_x = 0.0
+	c.roll_z = 0.0
+	c.by = 0.5 - 0.1 * hold
+	c.bz = 0.0
+	c.head_r = Vector3(-0.25 * lift + 0.2 * hold, 0.0, 0.0)

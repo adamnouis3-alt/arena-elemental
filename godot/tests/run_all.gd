@@ -61,6 +61,8 @@ const FILES := [
 	"res://tests/test_captive_econ.gd",
 	"res://tests/test_recruits.gd",
 	"res://tests/test_tactics.gd",
+	"res://tests/test_npc_brains.gd",
+	"res://tests/test_takedowns.gd",
 	"res://tests/test_freerun.gd",
 	"res://tests/test_movement_feel.gd",
 	"res://tests/test_shadow_riders.gd",
@@ -68,6 +70,7 @@ const FILES := [
 	"res://tests/test_audio.gd",
 	"res://tests/test_air.gd",
 	"res://tests/test_npc_life.gd",
+	"res://tests/test_online.gd",
 ]
 
 

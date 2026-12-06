@@ -756,6 +756,14 @@ func on_event(w, ev: Dictionary) -> void:
 			emit("craft", w.P.pos + Vector3(0, 1.0, 0), {"pitch": 1.15})
 		"doublejump":
 			emit("whoosh_air", _v3(ev.get("p")))
+		"tkd": # stealth kill / execution starts (takedowns.gd)
+			emit("swing_light" if String(ev.get("s", "")) == "sigilo" else "swing_slash", w.P.pos + Vector3(0, 1.3, 0), {"pitch": 0.85})
+		"tkd_kill":
+			emit("hit_pierce" if String(ev.get("s", "")) == "sigilo" else "hit_mail", _v3(ev.get("p")), {"db": 3.0})
+			if String(ev.get("s", "")) == "ejec":
+				emit("boom", _v3(ev.get("p")), {"db": -10.0, "pitch": 1.6})
+		"exec_ready": # combo long enough for an execution
+			emit("pickup_weapon", w.P.pos + Vector3(0, 1.3, 0), {"pitch": 1.2})
 		"dash":
 			emit("dash", _v3(ev.get("p")))
 		"mantle":

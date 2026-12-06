@@ -14,6 +14,7 @@ const PlayerState := preload("res://scripts/sim/player_state.gd")
 const PlayerSim := preload("res://scripts/sim/player_sim.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
+const Takedowns := preload("res://scripts/sim/takedowns.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Interact := preload("res://scripts/sim/interact.gd")
 const Weather := preload("res://scripts/sim/weather.gd")
@@ -70,6 +71,7 @@ var playing := true
 var ui_open := false
 ## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
 var spawning := true
+var ai_lod := false # mobs.gd AI level of detail by distance (main.gd turns it on; tests step every mob)
 ## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
 var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "crouch": false, "guard": false, "use": false}
 var msgs: Array = [] # player-facing Spanish messages, newest last
@@ -177,6 +179,8 @@ func sim(dt: float) -> void:
 		if host:
 			Mobs.update_golems(self, dt, T)
 			Mobs.update_mobs(self, dt, T)
+		Takedowns.hurt_check(self)
+		Takedowns.tick(self, dt) # stealth kill / execution in progress holds both bodies (takedowns.gd)
 		if host and _camps != null and not P.adm.noai:
 			_camps.update_camps(self, dt)
 		if host and spawning and not P.adm.noai:

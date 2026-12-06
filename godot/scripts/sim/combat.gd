@@ -199,6 +199,8 @@ static func attack(w, big: bool, style: String = "") -> void:
 	else:
 		if w.P.shield != null: # atacar te saca de la Barrera de sombra (spells.gd)
 			w.P.shield.hid = false
+		if load("res://scripts/sim/takedowns.gd").press(w, big): # stealth kill / execution (takedowns.gd)
+			return
 		melee(w, big, style)
 
 
@@ -229,6 +231,7 @@ static func strike_now(w, A: Dictionary) -> int:
 		m.fl = fu.lv
 	var n := melee_hit(w, m)
 	if n > 0: # the local player's own blow met someone: hit-stop (hero_visual.gd hit_stop_for)
+		load("res://scripts/sim/takedowns.gd").on_hit(w, n) # execution combo (takedowns.gd)
 		w.fx({"k": "hstop", "by": "P", "s": "big" if A.big else "hit"})
 	var cn = Coop.of(w)
 	if cn:
