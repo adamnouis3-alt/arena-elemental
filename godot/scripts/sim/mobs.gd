@@ -19,6 +19,7 @@ const Roles := preload("res://scripts/sim/creature_roles.gd") # size by level, s
 const DuelAI := preload("res://scripts/sim/duel_ai.gd") # swordsmen duel like Oathless (melee.gd rules)
 const Tactics := preload("res://scripts/sim/tactics.gd") # unreachable targets: cover / detours; camp sieges (not in the reference)
 const Reach := preload("res://scripts/sim/reach.gd") # vertical melee reach vs flying targets (not in the reference)
+const Brains := preload("res://scripts/sim/npc_brains.gd") # potions, beasts that surround / back off, town panic (not in the reference)
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -160,21 +161,59 @@ static func swims(o: Dictionary, tgt, g: float) -> bool:
 static func swim_sink(o: Dictionary) -> float:
 	return clampf(float(o.get("cy", 0.8)) * 1.1, 0.35, 1.3)
 
-static func update_mobs(w, dt: float, t: float) -> void:
+## AI level of detail (performance; only when w.ai_lod, which main.gd turns on, so unit tests step every mob every
+## call): a creature farther than LOD_R[i] metres from every player thinks every LOD_K[i]-th frame, with the dt it
+## skipped added up (capped at LOD_DT_MAX). Bosses, pets, recruits, held captives and siege ranks always run.
+const LOD_R := [55.0, 110.0]
+const LOD_K := [2, 4]
+const LOD_DT_MAX := 0.2
+static var _lod_n := 0
+
+
+static func _lod_k(o: Dictionary, pls: Array) -> int:
+	if o.boss or o.tame or o.has("rec") or String(o.get("cap", "")) != "" or o.has("sg") or o.has("sgh") or o.has("sgf"):
+		return 1
+	var d2 := 1e18
+	for pp in pls:
+		d2 = minf(d2, (pp as Vector3).distance_squared_to(o.pos))
+	var k := 1
+	for i in LOD_R.size():
+		if d2 > LOD_R[i] * LOD_R[i]:
+			k = LOD_K[i]
+	return k
+
+
+static func update_mobs(w, dt0: float, t: float) -> void:
 	var night: bool = w.is_night()
 	if w.P.adm.noai:
 		for o in w.ents:
 			if not o.gone and o.kind != "golem":
-				o.flash = maxf(0, o.flash - dt)
-				o.bar_t -= dt
+				o.flash = maxf(0, o.flash - dt0)
+				o.bar_t -= dt0
 				o.mv = 0
 		return
-	Tactics.frame(w, dt) # nav grids within a frame budget + camp siege check (tactics.gd)
+	Tactics.frame(w, dt0) # nav grids within a frame budget + camp siege check (tactics.gd)
+	var lod: bool = bool(w.get("ai_lod"))
+	var pls: Array = []
+	if lod:
+		_lod_n += 1
+		pls.append(w.P.pos)
+		for q in w.plist():
+			if not q.get("local", false):
+				pls.append(q.pos)
 	for o in w.ents.duplicate():
 		if o.gone or o.kind == "golem":
 			continue
 		if o.has("dg"): # dungeon creatures move in dungeon_sim.gd
 			continue
+		var dt := dt0
+		if lod:
+			var lk := _lod_k(o, pls)
+			if lk > 1 and (_lod_n + absi(String(o.id).hash())) % lk != 0:
+				o.ldt = float(o.get("ldt", 0.0)) + dt0
+				continue
+			dt = minf(LOD_DT_MAX, dt0 + float(o.get("ldt", 0.0)))
+			o.ldt = 0.0
 		Combat.status_tick(w, o, dt)
 		if o.gone:
 			continue
@@ -356,6 +395,11 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				pet_face = sr[3]
 			elif def.has("gob"):
 				var res: Array = Gob.gob_ai(w, o, dt, t, night)
+				if res[3] != null and Brains.is_ranged(o): # archers / shamans: keep their distance, sidestep after a shot (npc_brains.gd)
+					var rg: Array = Brains.ranged(w, o, res[3], dt)
+					res[0] = rg[0]
+					res[1] = rg[1]
+					res[2] = rg[2]
 				mx = res[0]
 				mz = res[1]
 				sp = res[2]
@@ -427,7 +471,15 @@ static func update_mobs(w, dt: float, t: float) -> void:
 							sp = 0.0 # flying out of reach: wait under it looking up (no circling)
 						mx = dx4 / l4
 						mz = dz4 / l4
-						if d < o.r + 1.4 and o.atk <= 0 and Reach.vertical_ok(o, tgt) and not (npc and DuelAI.owns(o)): # swordsmen: duel_ai.gd
+						var may_bite := true
+						if w.fauna and not npc and Brains.is_beast(o): # come in from its own side; badly hurt, back off (npc_brains.gd)
+							var bs: Array = Brains.beast(w, o, dx4, dz4, l4, float(def.spd), o.r + 1.4, dt)
+							mx = bs[0]
+							mz = bs[1]
+							may_bite = bs[3]
+							if not may_bite:
+								sp = bs[2]
+						if may_bite and d < o.r + 1.4 and o.atk <= 0 and Reach.vertical_ok(o, tgt) and not (npc and DuelAI.owns(o)): # swordsmen: duel_ai.gd
 							o.atk = float(def.cd)
 							if jawed:
 								o.pose = 1
@@ -451,14 +503,20 @@ static func update_mobs(w, dt: float, t: float) -> void:
 		if life_r is Array:
 			pass # npc_life.gd lleva o.af (dormido) y el paso tranquilo
 		elif npc and not Duel.is_stunned(o) and not passive and not bool(o.get("sgx", false)): # circle / guard / dodge / flee / horn / drag (npc_ai.gd). A rank (o.sgx) already has its step.
-			var st: Array = NpcAI.steer(w, o, tgt, mx, mz, sp, dt, t)
-			mx = st[0]
-			mz = st[1]
-			sp = st[2]
-			var ts: Array = Tactics.steer(w, o, tgt, mx, mz, sp, dt) # no bumping into walls: path / cover / siege slots
-			mx = ts[0]
-			mz = ts[1]
-			sp = ts[2]
+			var pot = Brains.drink(w, o, tgt, dt) # wounded: back off and drink a potion (npc_brains.gd)
+			if pot is Array:
+				mx = pot[0]
+				mz = pot[1]
+				sp = pot[2]
+			else:
+				var st: Array = NpcAI.steer(w, o, tgt, mx, mz, sp, dt, t)
+				mx = st[0]
+				mz = st[1]
+				sp = st[2]
+				var ts: Array = Tactics.steer(w, o, tgt, mx, mz, sp, dt) # no bumping into walls: path / cover / siege slots
+				mx = ts[0]
+				mz = ts[1]
+				sp = ts[2]
 		elif npc:
 			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
 		if o.slow > 0:

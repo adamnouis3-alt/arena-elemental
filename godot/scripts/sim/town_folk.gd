@@ -117,6 +117,9 @@ static func ai(w, o: Dictionary, dt: float) -> Array:
 	var sp := spots(L)
 	if sp.is_empty():
 		return [0.0, 0.0, 0.0]
+	var pan = load("res://scripts/sim/npc_brains.gd").folk_panic(w, o, L, dt) # a fight nearby: run (npc_brains.gd)
+	if pan is Array:
+		return pan
 	var tg: Vector2 = sp[int(o.folk_spot) % sp.size()]
 	if JS.hypot(o.pos.x - float(L.x), o.pos.z - float(L.z)) > float(L.r) + 4.0:
 		tg = Vector2(float(o.home.x), float(o.home.z))

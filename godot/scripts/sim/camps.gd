@@ -257,7 +257,8 @@ static func update_camps(w, dt: float) -> void:
 ## campVis(dt,t) — simulation part only: gate value + gate colliders, spike traps.
 static func camp_vis(w, dt: float) -> void:
 	for c in w.camps:
-		var hold: bool = bool(c.get("gate_hold", false)) or _faction_carrying(w, c)
+		# a sally (npc_brains.gd) holds the gate open too
+		var hold: bool = bool(c.get("gate_hold", false)) or _faction_carrying(w, c) or float(c.get("sally_t", -1e9)) > float(w.T)
 		if c.has("gate_hold"):
 			c.erase("gate_hold")
 		# A drag, or a gate siege.gd already broke, must not wait on the shut lerp.

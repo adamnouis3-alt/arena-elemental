@@ -30,6 +30,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Nav := preload("res://scripts/sim/nav_grid.gd")
 const Reach := preload("res://scripts/sim/reach.gd") # flyers out of melee reach count as unreachable
 const NpcAI := preload("res://scripts/sim/npc_ai.gd")
+const Brains := preload("res://scripts/sim/npc_brains.gd") # camp sallies, leaders that keep to their hall
 
 const PROBE_T := 0.5
 const STUCK_T := 1.0
@@ -196,6 +197,9 @@ static func _melee(w, o: Dictionary, tgt: Dictionary, mx: float, mz: float, sp: 
 		rc = 0
 	var spd := _spd(o)
 	if rc == -1: # grid not ready yet
+		var kw = Brains.king_hold(o, tgt) # a camp leader waits in its hall until it knows the way
+		if kw is Array:
+			return kw
 		if String(T.m) == "hold":
 			return _hold(w, o, tgt, G, T, spd, dt)
 		if int(T.stuck) > 0: # stop pressing into whatever it is while the grid builds
@@ -262,6 +266,11 @@ static func _evade(o: Dictionary, p: Vector3, spd: float, k: float) -> Array:
 
 # ----------------------------------------------------------------------- hold / cover
 static func _hold(w, o: Dictionary, tgt: Dictionary, G: Dictionary, T: Dictionary, spd: float, dt: float) -> Array:
+	var kh = Brains.king_hold(o, tgt) # a camp leader keeps to its hall (npc_brains.gd)
+	if kh is Array:
+		T.m = "hold"
+		o.atk = maxf(float(o.atk), NpcAI.WINDUP + 0.05)
+		return kh
 	var gp: Vector3 = o.pos
 	var tp: Vector3 = tgt.pos
 	if String(T.m) != "hold":
@@ -495,6 +504,7 @@ static func _camp_tick(w, c: Dictionary, CS: Dictionary, members: Array) -> void
 	if rc >= 0:
 		CS.unr = rc == 0 or Reach.airborne(w, q) # flying over the camp: archers to the wall
 	var sniped := float(w.T) - float(CS.snipe_t) < SNIPE_MEM
+	Brains.sally(w, c, members, q, outside, sniped, ps.size()) # outnumbering melee open the gate and charge out
 	var alarmed := float(c.get("alarm", 0.0)) > 0 or sniped or alert
 	var want: bool = alarmed and (bool(CS.unr) or (sniped and outside))
 	if want:
