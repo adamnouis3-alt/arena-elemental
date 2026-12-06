@@ -397,7 +397,7 @@ func hero(h) -> void:
 	w2.P.hs = 5.0
 	hv.anim(w2.P, 2.0, 1.0 / 60)
 	var elm: StandardMaterial3D = hv.model.elm
-	h.ok(elm.albedo_color.is_equal_approx(Color(Ref.t("EL").fuego.c)), "setEl: brooch takes the element colour (fuego)")
+	h.ok(elm.albedo_color.is_equal_approx(Color(load("res://scripts/data/magic_data.gd").EL.rayo.c)), "setEl: brooch takes the element colour (P.el 1 = rayo)")
 	h.ok(hv.model.w_back != null and hv.model.s_back != null, "default gear: katana + aprendiz")
 	h.near(hv.legs[0].rotation.x, sin(2.0 * 11) * 0.7, 1e-6, "HeroVisual walks from P.hs")
 	w2.P.dead = 2.0

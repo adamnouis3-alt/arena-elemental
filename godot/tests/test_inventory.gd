@@ -204,8 +204,8 @@ func run(h) -> void:
 	hi = Inv.hot_info(w)
 	h.eq(hi.mag, true, "staff in hand")
 	h.eq(hi.sel, 1, "selected element slot")
-	h.eq(hi.title, Ref.t("EL")[Ref.t("KEYS")[1]].s, "spell name")
-	h.eq(hi.sub, "· clic: %d maná · potente: %d maná · X: arma" % [int(Ref.t("SP")[Ref.t("KEYS")[1]].mp[0]), int(Ref.t("SP")[Ref.t("KEYS")[1]].mp[1])], "spell costs")
+	h.eq(hi.title, "Rayo", "nombre del elemento (P.el 1 = rayo)")
+	h.eq(hi.sub, "· clic: Bola de rayo 10 · clic dcho: Descarga del cielo 33 · R: Tormenta eléctrica 100 · F: Escudo arcano 20 · X: arma", "hechizos y costes")
 
 	# ---- fusion ----
 	P.inv.h_fuego = 2

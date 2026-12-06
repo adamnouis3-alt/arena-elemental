@@ -149,9 +149,10 @@ func run(h) -> void:
 	P.hand = "baculo"
 	P.el = 1
 	ui.refresh(w, "", DT)
-	h.eq(hud.spell_label.text, "Dragón de fuego", "#spell staff: EL[e].s")
-	h.eq(hud.spell_small.text, "· clic: 18 maná · potente: 42 maná · X: arma", "#spell staff sub")
-	h.eq(hud._sel_slot(), 1, "slot 2 (fuego) marked on")
+	h.eq(hud.spell_label.text, "Rayo", "#spell staff: nombre del elemento")
+	h.eq(hud.spell_small.text, "· clic: Bola de rayo 10 · clic dcho: Descarga del cielo 33 · R: Tormenta eléctrica 100 · F: Escudo arcano 20 · X: arma", "#spell staff sub")
+	h.eq(hud._sel_slot(), 1, "slot 2 (rayo) marked on")
+	h.eq(hud.slots.size(), 8, "8 casillas de elemento")
 	P.hand = "arma"
 
 	# ---- build bar

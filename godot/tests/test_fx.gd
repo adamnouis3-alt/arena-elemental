@@ -5,6 +5,7 @@ extends RefCounted
 
 const World := preload("res://scripts/sim/world.gd")
 const Spells := preload("res://scripts/sim/spells.gd")
+const Magic := preload("res://scripts/data/magic_data.gd")
 const Camps := preload("res://scripts/sim/camps.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
@@ -193,16 +194,16 @@ func _test_spells(h, w, fx) -> void:
 	P.pitch = 0.15
 	P.hand = "baculo"
 	P.eq.baculo = "aprendiz"
-	var keys: Array = Ref.t("KEYS")
+	# magia nueva (magic_data.gd): 8 elementos × bola / poderoso / ulti, lanzados sin esperar la carga
+	var keys: Array = Magic.ELEMS
 	for e in keys:
-		for big in [false, true]:
-			var tag := "%s %s" % [e, "potente" if big else "normal"]
+		for big in [0, 1, 2]:
+			var tag := "%s %s" % [e, ["bola", "poderoso", "ulti"][big]]
 			P.mp = 100.0
-			P.cd[e] = 0.0
 			Spells.set_el(w, keys.find(e))
 			var s0 := rnd_state(w)
-			Spells.cast(w, big)
-			var drew := rnd_state(w) != s0 # rayo potente draws its strike spots (gameplay)
+			Spells.release(w, big, e)
+			var drew := rnd_state(w) != s0
 			h.ok(Spells.active(w).size() > 0, "spawned " + tag)
 			frame(h, w, fx, DT, tag)
 			h.eq(fx.spells.count(), Spells.active(w).size(), "one visual per live effect " + tag)
@@ -238,8 +239,22 @@ func _test_spells(h, w, fx) -> void:
 			h.eq(alive, 0, "visual nodes freed " + tag)
 			if e == "fuego":
 				h.ok(fx.stats.shockwaves > 0, "fuego explosion made a shockwave")
-			if not big or e != "rayo":
-				h.ok(not drew, "cast of %s drew no rnd for visuals" % tag)
+			h.ok(not drew, "cast of %s drew no rnd" % tag)
+	# escudo (burbuja) y carga (círculo a los pies) del jugador local
+	P.mp = 100.0
+	P.cd.poderoso = 0.0
+	Spells.cast(w, 1)
+	frame(h, w, fx, DT, "carga")
+	h.ok(fx.spells._charge_node != null and fx.spells._charge_node.is_inside_tree(), "círculo de carga visible")
+	Spells.cancel(w, false)
+	frame(h, w, fx, DT, "carga cancelada")
+	h.eq(fx.spells._charge_node, null, "círculo de carga quitado")
+	Spells.raise_shield(w, "luz")
+	frame(h, w, fx, DT, "escudo")
+	h.ok(fx.spells._shield_node != null and fx.spells._shield_node.is_inside_tree(), "burbuja del escudo visible")
+	P.shield = null
+	frame(h, w, fx, DT, "sin escudo")
+	h.eq(fx.spells._shield_node, null, "burbuja quitada")
 	# lights are released after held effects (fuego) end
 	var held := 0
 	for o in fx.lights:

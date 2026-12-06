@@ -338,21 +338,21 @@ func enet_tests(h) -> void:
 	h.eq(wh.P.hp, 100.0, "ON: host drops a request from an attacker 200 m away")
 	ch.remotes[cid].pos = C1
 
-	# spells: client 1's water wave towards the host hits it once (22); a remote copy never does
+	# spells: client 1's ball of light towards the host hits it once (20*1.2=24); a remote copy never does
 	place.call()
 	var L: Array = Spells.active(wc)
 	L.clear()
-	Spells.spawn_spell(wc, "agua", C1 + Vector3(0, 1.2, 0), Vector3(0, 0, 1), H, false, C1, 1.0)
+	Spells.spawn_spell(wc, "luz", C1 + Vector3(0, 1.2, 0), Vector3(0, 0, 1), H, 0, C1, 1.0)
 	for i in 20:
 		Spells.update(wc, 0.03)
 		Pvp.scan_spells(wc)
-	h.ok(_pump(all, func(): return wh.P.hp < 100.0), "ON: client 1's agua wave damages the host")
+	h.ok(_pump(all, func(): return wh.P.hp < 100.0), "ON: client 1's bola de luz damages the host")
 	_settle(all, 150)
-	h.near(wh.P.hp, 100.0 - 22.0, 1e-6, "ON: agua 22 once per wave")
-	h.eq(w2.P.hp, 100.0, "ON: client 2 behind the caster untouched by the wave")
+	h.near(wh.P.hp, 100.0 - 24.0, 1e-6, "ON: bola de luz 24 once")
+	h.eq(w2.P.hp, 100.0, "ON: client 2 behind the caster untouched by the ball")
 	place.call()
 	L.clear()
-	Spells.spawn_spell(wc, "agua", C1 + Vector3(0, 1.2, 0), Vector3(0, 0, 1), H, false, C1, 1.0)
+	Spells.spawn_spell(wc, "luz", C1 + Vector3(0, 1.2, 0), Vector3(0, 0, 1), H, 0, C1, 1.0)
 	for f in L:
 		f._remote = true
 	for i in 20:
@@ -370,12 +370,12 @@ func enet_tests(h) -> void:
 	# rayo strike on the host's position
 	place.call()
 	L.clear()
-	Spells.spawn_spell(wc, "rayo", C1, Vector3(0, 0, 1), H, false, C1, 1.0)
+	Spells.spawn_spell(wc, "rayo", C1, Vector3(0, 0, 1), H, 1, C1, 1.0) # descarga del cielo
 	for i in 15:
 		Spells.update(wc, 0.03)
 		Pvp.scan_spells(wc)
 	h.ok(_pump(all, func(): return wh.P.hp < 100.0), "ON: client 1's rayo strike damages the host")
-	h.ok(wh.P.hp <= 100.0 - JS.js_round(34 * 0.65) and wh.P.hp >= 100.0 - 34.0, "ON: rayo damage within hurtArea falloff")
+	h.ok(wh.P.hp <= 100.0 - JS.js_round(45 * 0.65) and wh.P.hp >= 100.0 - 45.0, "ON: rayo damage within hurtArea falloff")
 
 	# leaving resets the client's flag
 	cc.leave_room()
