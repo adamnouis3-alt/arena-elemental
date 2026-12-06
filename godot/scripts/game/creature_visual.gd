@@ -16,7 +16,7 @@
 ## already hold their blade on a BoneAttachment3D of bone "Hand.R"; attach_sword() uses it and only builds
 ## a procedural sword there when the hand is empty. Fallback without the models: mob_models.gd _orco().
 ## Civilisations (mundo_razas_wip.html, kinds `<race>_<role>`, roles gue/exp/arq/cha/esc/rey, plus the
-## merchant look `<race>_mer` or setup(kind, -1, true)): orco_* on the orc glTF (orco_rey on orco_jefe),
+## merchant look `<race>_mer` or setup(kind, -1, true)): orco_* on the orc glTF (orco_gue on orco_jefe.gltf; orco_rey and the warband chief orco_jefe on the high orc, high_orc.glb),
 ## elfo_* on assets/elf/elf.gltf (elfo_arq on elf_archer.gltf), delfo_* on the same elf models re-tinted
 ## per instance (DARK_ELF_TINT: violet-grey skin, near-black/violet cloth, violet emissive eyes);
 ## role props from mob_models.gd's civBody builders on the hand / head / chest bones (CIV_PROPS); the
@@ -34,7 +34,7 @@ const WildLooks := preload("res://scripts/game/wild_looks.gd") # bear proportion
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
 const DEER := "res://assets/ciervo-deer.glb" # deer (ciervo): tawny deer with antlers, same pivot scheme (prefix "ciervo")
-const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/orco_jefe.gltf"}
+const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/high_orc.glb"}
 const ELF_SCENES := {"elf": "res://assets/elf/elf.gltf", "elf_archer": "res://assets/elf/elf_archer.gltf"}
 ## Extra props per civ role on the glTF models ("hide" = hide the model's own hand weapon).
 const CIV_PROPS := {
@@ -98,6 +98,9 @@ static var _orc_scenes := {}
 static var _rig_scenes := {}
 
 var wyvern: Wyvern
+var lod_dt := 0.0 # animation LOD (main.gd _sync_creatures): dt summed over skipped frames
+var lod_off := Vector3.ZERO # pose offset from o.pos kept while frames are skipped
+var lod_seed := randi() % 997 # spreads the skipped frames over the herd
 var kind := ""
 var wild := false
 var wolf := false
@@ -272,7 +275,9 @@ static func civ_parse(k: String) -> Array:
 static func civ_model_path(race: String, role: String) -> String:
 	match race:
 		"orco":
-			return ORC_SCENES["orco_jefe" if role == "rey" or role == "gue" else "orco"] # warriors and the leader on the big orc (user: the best finished model)
+			if role == "rey":
+				return ORC_SCENES["orco_jefe"] # the warlord, highest rank: the high orc (assets/orc/high_orc.glb)
+			return "res://assets/orc/orco_jefe.gltf" if role == "gue" else ORC_SCENES["orco"] # warriors on the big orc
 		"elfo", "delfo":
 			return ELF_SCENES["elf_archer" if role == "arq" else "elf"]
 	return ""

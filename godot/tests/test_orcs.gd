@@ -367,9 +367,14 @@ func _visual(h) -> void:
 			h.ok(sw.has_meta("orc_sword"), "%s: sword tagged" % k)
 			h.ok(sw is MeshInstance3D and (sw as MeshInstance3D).mesh != null, "%s: sword has a mesh" % k)
 		if k == "orco_jefe":
-			h.ok(cv.find_child("Jefe_Tower_Shield", true, false) != null, "orco_jefe: shield on the left hand")
+			h.ok(sw != null and sw.name == "High_Orc_Cleaver", "orco_jefe: the boss carries its modeled cleaver")
 		# per-instance materials (hit flash)
-		h.ok(cv.mats.size() >= 15, "%s: per-surface flash materials (%d)" % [k, cv.mats.size()])
+		var surface_count := 0
+		for mesh_node in cv.find_children("*", "MeshInstance3D", true, false):
+			var inst := mesh_node as MeshInstance3D
+			if inst.mesh:
+				surface_count += inst.mesh.get_surface_count()
+		h.ok(surface_count > 0 and cv.mats.size() == surface_count, "%s: flash covers every mesh surface (%d)" % [k, surface_count])
 		var other = CreatureVisual.new()
 		other.setup(k)
 		h.ok(other.mats.size() == cv.mats.size() and other.mats[0] != cv.mats[0], "%s: materials are per instance" % k)
