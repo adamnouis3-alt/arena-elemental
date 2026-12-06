@@ -3,7 +3,11 @@
 ## updateCamps/campVis/useTunnel). Camp dictionaries are built by scripts/world/worldgen.gd _build_camp
 ## (keys: i, lvl, n, R, ga, alarm, seen, pop, cd, rt, king_out, gate, found, towers, gcols, cleared,
 ## gy, gate_pos, hall, fire, x, z, h). This file adds the runtime keys `spot` (detection level set by
-## gobAI this frame) and keeps `gate` (0 open .. 1 shut) and `alarm` (0..100) for the scene to draw.
+## gobAI this frame), `gate_hold` (capture.gd, while a captive is dragged home), `lead_dead` (the
+## leader was killed while the camp still had fighters: cautious morale, half the reinforcements) and `gbrk`
+## (siege.gd broke or forced the gate, so it stays open) and keeps `gate`
+## (0 open .. 1 shut) and `alarm` (0..100) for the scene to draw. A same-faction carrier inside the
+## ring also holds the gate open, so a co-op client that only has the replicated carry flag matches.
 ## Visual parts of campVis (door mesh, torch colour/scale, fire particles, `found` from the camera) are
 ## not simulated here; trap spikes expose `t` (> 0 = spikes up) for the scene.
 ## Co-op is out of scope: auth()/host() are treated as true and bfx(...) is local only.
@@ -114,10 +118,14 @@ static func populate_camp(w, c: Dictionary) -> void:
 	c.pop = true
 	c.alarm = 0.0
 	c.king_out = false
+	c.lead_dead = false
 	c.cleared = false
 	for p in c.towers:
 		_camp_mk(w, c, kind_for(c, "arq"), p.x, p.z, 0, null, p)
 	var comp: Array = COMP_BIG if c.lvl > 15 else COMP_SMALL
+	# While this camp's own band is away, leave a garrison (siege.gd). No war map yet: the roster is unchanged.
+	if w.has_meta("rw"):
+		comp = load("res://scripts/sim/siege.gd").home_comp(w, c, comp)
 	for role in comp:
 		var k := kind_for(c, role)
 		var x: float = c.x
@@ -134,6 +142,46 @@ static func populate_camp(w, c: Dictionary) -> void:
 	kg.king = true
 
 
+## The camp's leader just died and fighters are still standing. Morale breaks (npc_ai.gd treats them as
+## cautious), the war-map garrison drops, and reinforcements shrink until the camp is repopulated.
+static func on_leader_down(w, o: Dictionary) -> void:
+	if o.get("camp") == null:
+		return
+	var rey := bool(o.get("king", false))
+	if not rey:
+		rey = load("res://scripts/sim/npc_ai.gd").role(String(o.kind)) == "rey"
+	if not rey:
+		return
+	var i := int(o.camp)
+	if i < 0 or i >= w.camps.size():
+		return
+	var c: Dictionary = w.camps[i]
+	if bool(c.get("lead_dead", false)) or not bool(c.get("pop", false)):
+		return
+	var id := String(o.get("id", ""))
+	var others := 0
+	for e in w.ents:
+		if e.gone or e.dead or String(e.get("id", "")) == id:
+			continue
+		if e.get("camp") != null and int(e.camp) == i:
+			others += 1
+	if others <= 0:
+		return
+	c.lead_dead = true
+	var art: String = String(c.get("art", "")) if String(c.get("art", "")) != "" else "el"
+	var nm := "%s %s" % [art, String(c.n).to_lower()]
+	bmsg(w, float(c.x), float(c.z), "¡Ha caído el líder de %s! La moral se hunde y acudirán menos guerreros." % nm)
+	for e in w.ents:
+		if e.gone or e.dead or String(e.get("id", "")) == id:
+			continue
+		if e.get("camp") != null and int(e.camp) == i:
+			e.stance = "cau"
+			e.press = false
+	var s = load("res://scripts/sim/race_wars.gd").st(w)
+	if i < (s.gs as Array).size():
+		s.gs[i] = maxf(0.25, float(s.gs[i]) - 0.35)
+
+
 ## function depopCamp(c)
 static func depop_camp(w, c: Dictionary) -> void:
 	for o in w.ents.duplicate():
@@ -142,6 +190,7 @@ static func depop_camp(w, c: Dictionary) -> void:
 	c.pop = false
 	c.alarm = 0.0
 	c.king_out = false
+	c.lead_dead = false
 
 
 ## function updateCamps(dt) (+ campVis sim part and goblin arrows, see RUN_VIS_IN_UPDATE)
@@ -168,6 +217,7 @@ static func update_camps(w, dt: float) -> void:
 			c.pop = false
 			c.cd = 240.0
 			c.alarm = 0.0
+			c.lead_dead = false
 			continue
 		var spot: float = c.get("spot", 0.0)
 		if spot:
@@ -178,11 +228,19 @@ static func update_camps(w, dt: float) -> void:
 			c.alarm = maxf(0, c.alarm - dt * (2.5 if c.alarm >= 100 else 6.0))
 		if c.alarm <= 0 and c.king_out:
 			c.king_out = false
+		# Leader dead: the garrison is scared and thin. Alive leader keeps 2 every 9 s, cap 16 / 22.
+		var cap_n := 22 if int(c.lvl) > 15 else 16
+		var wave := 2
+		var every := 9.0
+		if bool(c.get("lead_dead", false)):
+			cap_n = 11 if int(c.lvl) > 15 else 8
+			wave = 1
+			every = 18.0
 		if c.alarm >= 60:
 			c.rt -= dt
-			if c.rt <= 0 and n < (22 if c.lvl > 15 else 16):
-				c.rt = 9.0
-				for i in 2:
+			if c.rt <= 0 and n < cap_n:
+				c.rt = every
+				for i in wave:
 					var k := kind_for(c, REINF[int(w.r() * 4)])
 					var x: float = c.hall.x + (w.r() - 0.5) * 3
 					var z: float = c.hall.z + (w.r() - 0.5) * 3
@@ -199,8 +257,15 @@ static func update_camps(w, dt: float) -> void:
 ## campVis(dt,t) — simulation part only: gate value + gate colliders, spike traps.
 static func camp_vis(w, dt: float) -> void:
 	for c in w.camps:
-		var shut := 1.0 if c.alarm >= 40 else 0.0
-		c.gate += (shut - c.gate) * minf(1, dt * (2.2 if shut else 0.8))
+		var hold: bool = bool(c.get("gate_hold", false)) or _faction_carrying(w, c)
+		if c.has("gate_hold"):
+			c.erase("gate_hold")
+		# A drag, or a gate siege.gd already broke, must not wait on the shut lerp.
+		if hold or bool(c.get("gbrk", false)):
+			c.gate = 0.0
+		else:
+			var shut := 1.0 if float(c.alarm) >= 40.0 else 0.0
+			c.gate += (shut - c.gate) * minf(1, dt * (2.2 if shut else 0.8))
 		for o in c.gcols:
 			o.off = c.gate < 0.6
 	var P = w.P
@@ -215,6 +280,27 @@ static func camp_vis(w, dt: float) -> void:
 			P.vel.z *= 0.2
 			w.msg("¡Trampa de pinchos!")
 			w.fx({"k": "burst", "p": Vector3(tp.x, tp.y + 0.4, tp.z), "c": "#c8302a"})
+
+
+## True when a mob of this camp's faction is dragging someone within the ring (host `carry`, or the
+## replicated AF_CARRY bit on a co-op client). Their gate stays passable until the drag ends.
+static func _faction_carrying(w, c: Dictionary) -> bool:
+	var fac := String(c.get("civ", ""))
+	if fac == "":
+		fac = "gob"
+	var Npc = load("res://scripts/sim/npc_ai.gd")
+	var reach: float = float(c.get("R", 20.0)) + 12.0
+	for e in w.ents:
+		if e.gone or e.dead:
+			continue
+		var carrying: bool = e.get("carry") != null or (int(e.get("af", 0)) & int(Npc.AF_CARRY)) != 0
+		if not carrying:
+			continue
+		if Npc.faction(String(e.kind)) != fac:
+			continue
+		if JS.hypot(float(e.pos.x) - float(c.x), float(e.pos.z) - float(c.z)) <= reach:
+			return true
+	return false
 
 
 ## Tunnel exit the player can use (findTarget: `hypot(tn.ex-P.x, tn.ez-P.z) < 2.6`), or null.
@@ -294,7 +380,7 @@ static func update_arrows(w, dt: float) -> void:
 				continue
 			if Vector3(q.pos.x, q.pos.y + 1.1, q.pos.z).distance_to(ar.pos) < 0.9:
 				if load("res://scripts/net/coop.gd").auth(w):
-					_combat().hit_player(w, q, ar.dmg, ar.vel.x / 30, ar.vel.z / 30)
+					_combat().hit_player_ranged(w, q, ar.dmg, ar.vel.x / 30, ar.vel.z / 30)
 				w.fx({"k": "burst", "p": ar.pos, "c": "#c8a878"})
 				hit = true
 				break

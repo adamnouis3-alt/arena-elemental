@@ -21,6 +21,9 @@ const AUTOSAVE_EVERY := 5.0 # setInterval(()=>{if(started)save()},5000)
 const BUILDING := "res://scripts/sim/building.gd"
 const RACE_WARS := "res://scripts/sim/race_wars.gd"
 const RECRUITS := "res://scripts/sim/recruits.gd"
+const NPC_LIFE := "res://scripts/sim/npc_life.gd"
+const CAPTIVE_ECON := "res://scripts/sim/captive_econ.gd"
+const SIEGE := "res://scripts/sim/siege.gd"
 
 
 static func _fx(v: float, n: int) -> float:
@@ -143,6 +146,18 @@ static func save(w, path: String = PATH) -> bool:
 	var rc = _opt_save(w, RECRUITS)
 	if rc is Dictionary:
 		s.rec = rc
+	# vida de los PNJ (npc_life.gd: veteranos, despensas, cacerías, agenda espectral): estado del mundo, como "rw"
+	var lf = _opt_save(w, NPC_LIFE) if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w) else old.get("life")
+	if lf is Dictionary:
+		s.life = lf
+	# cautivos a la venta (captive_econ.gd): only when a stall is holding someone, so old saves stay the same
+	var ce = _opt_save(w, CAPTIVE_ECON) if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w) else old.get("ce")
+	if ce is Dictionary:
+		s.ce = ce
+	# murallas dañadas y rampas (siege.gd): absent when nothing is scarred, so an old save stays the same
+	var sg = _opt_save(w, SIEGE) if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w) else old.get("sg")
+	if sg is Dictionary:
+		s.sg = sg
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -159,6 +174,7 @@ static func load_game(w, path: String = PATH) -> bool:
 	var ok := typeof(s) == TYPE_DICTIONARY
 	if ok:
 		_apply(w, s)
+		P.pos = load("res://scripts/world/landmarks.gd").rescue(w, P.pos) # saved inside a landmark's (now solid) mass
 	P.pos.y = w.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
 	return ok
 
@@ -278,6 +294,12 @@ static func _apply(w, s: Dictionary) -> void:
 		_opt_load(w, RACE_WARS, s.rw)
 	if typeof(s.get("rec")) == TYPE_DICTIONARY:
 		_opt_load(w, RECRUITS, s.rec)
+	if typeof(s.get("life")) == TYPE_DICTIONARY:
+		_opt_load(w, NPC_LIFE, s.life)
+	if typeof(s.get("ce")) == TYPE_DICTIONARY:
+		_opt_load(w, CAPTIVE_ECON, s.ce)
+	if typeof(s.get("sg")) == TYPE_DICTIONARY:
+		_opt_load(w, SIEGE, s.sg)
 
 
 ## Optional sections (race_wars.gd, recruits.gd): a runtime error inside ends only this helper (null result).

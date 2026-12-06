@@ -10,6 +10,7 @@ const World := preload("res://scripts/sim/world.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
+const DuelAI := preload("res://scripts/sim/duel_ai.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const NpcAI := preload("res://scripts/sim/npc_ai.gd")
 const Capture := preload("res://scripts/sim/capture.gd")
@@ -30,6 +31,7 @@ func run(h) -> void:
 		return
 	_kinds(h)
 	_circling(h)
+	_surround(h) # a group takes places around the player and takes turns; a wound steps one back
 	_telegraph_parry(h)
 	_guard_and_kick(h)
 	_morale(h)
@@ -37,8 +39,10 @@ func run(h) -> void:
 	_horn(h)
 	_folk(h)
 	_knockout_drag(h)
+	_drag_through_gate(h) # walled camp: the drag used to push the palisade and never arrive
 	_cells(h)
 	_animals_caged(h)
+	_hunt_stays(h) # an orc hunting a deer does not drop it just because the player is in sight
 	_capture_net(h)
 	_sever_rules(h)
 	_sever_effects(h)
@@ -127,26 +131,29 @@ func _kinds(h) -> void:
 	for k in ["lobo", "jabali", "oso", "ciervo", "golem", "alfa"]:
 		h.ok(not NpcAI.is_humanoid(k), "%s is not driven by npc_ai" % k)
 	h.ok(NpcAI.is_melee("delfo_esc") and not NpcAI.is_melee("elfo_arq"), "melee roles: esc yes, arq no")
-	h.ok(Duel.is_duelist({"kind": "enano_gue"}) and not Duel.is_duelist({"kind": "enano_exp"}), "race swordsmen guard, dagger scouts dodge")
+	h.ok(Duel.is_duelist({"kind": "enano_gue"}) and not Duel.is_duelist({"kind": "elfo_arq"}), "race swordsmen duel, archers do not")
+	h.eq(DuelAI.npc_weapon("enano_exp"), "daga", "scouts duel with a dagger")
 
 
-# ---------------------------------------------------------------- 1. circling
+# ---------------------------------------------------------------- 1. spacing (the duel itself: test_melee.gd)
 func _circling(h) -> void:
 	var w = _world()
 	var o := _mob(w, "orco", 5.0)
 	_alert(o)
-	o.atk = 50.0 # its blow is not due: it must keep its distance
-	var hp0: float = w.P.hp
-	var a0 := atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
 	var dmin := 99.0
-	for i in 120:
+	var a0 := atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
+	var turn := 0.0
+	var prev := a0
+	for i in 300:
+		w.P.hp = 100.0
 		w.sim(DT)
 		dmin = minf(dmin, _dist(w, o))
-	var a1 := atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
-	h.ok(dmin > float(o.r) + 1.6, "orc keeps sword range instead of charging in (min %.2f m)" % dmin)
-	h.ok(absf(JS.wrap_a(a1 - a0)) > 0.25, "orc circles around the player (%.2f rad)" % absf(JS.wrap_a(a1 - a0)))
-	h.eq(w.P.hp, hp0, "no blow while circling")
-	h.ok(float(o.atk) >= NpcAI.WINDUP, "attack timer held while circling")
+		var a1 := atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
+		turn += absf(JS.wrap_a(a1 - prev))
+		prev = a1
+	h.ok(dmin > float(o.r) * 0.7 + 0.45 + 0.3, "orc keeps its distance instead of bumping in (min %.2f m)" % dmin)
+	h.ok(turn > 0.1, "orc moves around the player, not only in and out (%.2f rad)" % turn)
+	h.ok(o.has("ml"), "the orc fights through duel_ai")
 	# animals unchanged: a wolf runs straight in
 	var w2 = _world()
 	var l := _mob(w2, "lobo", 5.0)
@@ -155,21 +162,111 @@ func _circling(h) -> void:
 	var d0 := _dist(w2, l)
 	_sim(w2, 60)
 	h.ok(_dist(w2, l) < d0 - 2.5, "wolf still charges straight in (%.2f → %.2f)" % [d0, _dist(w2, l)])
-	h.ok(not l.has("stance") and not l.has("aws"), "wolf gets no npc_ai state")
+	h.ok(not l.has("stance") and not l.has("aws") and not l.has("ml"), "wolf gets no npc_ai / duel state")
 	# a group spreads around the player instead of stacking
 	var w3 = _world()
 	var g: Array = []
 	for i in 3:
 		var e := _mob(w3, "orco", 6.0, 0.15 * i)
 		_alert(e)
-		e.atk = 50.0
 		g.append(e)
-	_sim(w3, 150)
 	var sep := 99.0
-	for i in 3:
-		for j in range(i + 1, 3):
+	for f in 300:
+		w3.P.hp = 100.0
+		w3.sim(DT)
+		if f > 150:
+			for i in 3:
+				for j in range(i + 1, 3):
+					sep = minf(sep, JS.hypot(g[i].pos.x - g[j].pos.x, g[i].pos.z - g[j].pos.z))
+	h.ok(sep > 0.9, "a group keeps spacing (closest pair %.2f m)" % sep)
+
+
+## Bearings around the player, as one number: TAU minus the biggest empty gap.
+func _span(w, g: Array) -> float:
+	var angs: Array = []
+	for e in g:
+		angs.append(atan2(e.pos.x - w.P.pos.x, e.pos.z - w.P.pos.z))
+	angs.sort()
+	var n: int = angs.size()
+	var max_gap := 0.0
+	for i in n:
+		var a0: float = float(angs[i])
+		var a1: float = float(angs[0]) + TAU if i + 1 == n else float(angs[i + 1])
+		max_gap = maxf(max_gap, a1 - a0)
+	return TAU - max_gap
+
+
+# ---------------------------------------------------------------- surround, turns, step back when hurt
+func _surround(h) -> void:
+	var w = _world()
+	var g: Array = []
+	for i in 4:
+		var e := _mob(w, "orco", 7.0 + float(i) * 0.35, 0.04 * float(i))
+		_alert(e)
+		e.nofl = 99.0
+		g.append(e)
+	var span0 := _span(w, g)
+	for f in 360:
+		w.P.hp = 100.0
+		w.sim(DT)
+	var span1 := _span(w, g)
+	h.ok(span1 > span0 + 1.2, "four orcs spread around the player (%.2f → %.2f rad)" % [span0, span1])
+	var sep := 99.0
+	for i in 4:
+		for j in range(i + 1, 4):
 			sep = minf(sep, JS.hypot(g[i].pos.x - g[j].pos.x, g[i].pos.z - g[j].pos.z))
-	h.ok(sep > 1.2, "a group keeps spacing (closest pair %.2f m)" % sep)
+	h.ok(sep > 1.2, "they do not stack on one spot (closest pair %.2f m)" % sep)
+	# equal distances used to let every one of them swing; rank breaks the tie
+	var w2 = _world()
+	var tgt := {"id": "hero", "pos": w2.P.pos}
+	var crew: Array = []
+	for i in 4:
+		var e2 := _mob(w2, "orco", 2.4, float(i) * TAU / 4.0)
+		_alert(e2)
+		e2.nofl = 99.0
+		var m: Dictionary = DuelAI.st(e2)
+		m.tk = "hero"
+		m.pct = 0.0
+		crew.append(e2)
+	for stance in ["even", "cau", "agr"]:
+		var pressing := 0
+		for e3 in crew:
+			e3.stance = stance
+			e3.ml.pct = 0.0
+			e3.hp = float(e3.max)
+			DuelAI._pressing(w2, e3, tgt, 0.05)
+		for e4 in crew:
+			if not bool(e4.ml.wait):
+				pressing += 1
+		var want := 2 if stance == "even" else (1 if stance == "cau" else 3)
+		h.eq(pressing, want, "%s: %d press, the rest wait" % [stance, want])
+	crew[0].hp = float(crew[0].max) * 0.32
+	crew[0].yhp = crew[0].hp # already wounded: this checks the turn, not the step-back
+	for e5 in crew:
+		e5.stance = "even"
+		e5.ml.pct = 0.0
+		DuelAI._pressing(w2, e5, tgt, 0.05)
+	h.ok(bool(crew[0].ml.wait), "a wounded fighter gives the turn to someone still fresh")
+	# one solid hit, not a rout: he steps back and says so
+	var w3 = _world()
+	var o := _mob(w3, "orco", 2.6)
+	_alert(o)
+	o.nofl = 99.0
+	for i in 20:
+		w3.P.hp = 100.0
+		w3.sim(DT)
+	var d0 := _dist(w3, o)
+	o.hp = float(o.max) * 0.42
+	for i in 45:
+		w3.P.hp = 100.0
+		w3.sim(DT)
+	h.ok(float(o.get("flee", 0.0)) <= 0.0, "a solid hit is not a rout")
+	h.ok(_dist(w3, o) > d0 + 0.55, "the wounded orc steps back (%.2f → %.2f m)" % [d0, _dist(w3, o)])
+	var said := false
+	for ev in w3.events:
+		if String(ev.get("k", "")) == "floater" and String(ev.get("n", "")) == "¡Retrocede!":
+			said = true
+	h.ok(said, "«¡Retrocede!»")
 
 
 # ---------------------------------------------------------------- telegraph + parry
@@ -177,20 +274,16 @@ func _telegraph_parry(h) -> void:
 	var w = _world()
 	var o := _mob(w, "orco", 4.0)
 	_alert(o)
-	o.atk = 0.3
-	w.P.yaw = atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z) # facing the orc (the guard covers the front)
-	w.P.face = w.P.yaw
 	var hp0: float = w.P.hp
 	var saw_wind := false
-	var guarded := false
 	var stunned := false
-	for i in 400:
-		w.input.guard = guarded
+	for i in 900:
+		w.P.yaw = atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z) # facing the orc (the guard covers the front)
+		w.input.guard = w.P.grd
 		w.sim(DT)
 		if float(o.get("wind", 0.0)) > 0:
 			saw_wind = true
-			if not guarded and float(o.wind) < 0.3:
-				guarded = true
+			if not w.P.grd and float(o.wind) < 0.25 and w.P.grd_lock <= 0:
 				w.input.guard = true
 				Duel.raise_guard(w)
 		if Duel.is_stunned(o):
@@ -206,20 +299,23 @@ func _guard_and_kick(h) -> void:
 	var w = _world()
 	var o := _mob(w, "orco", 1.3)
 	_alert(o)
-	o.eng = true
-	o.atk = 2.0
-	o.gd = true
+	var m: Dictionary = DuelAI.st(o)
+	m.g = true
+	m.gt = 0.2
 	h.ok(Duel.mob_guarding(o, w.P.pos), "orc with its guard up blocks a frontal blow")
-	var r: Dictionary = Duel.player_strike(w, o, {"big": false, "p": w.P.pos, "dmg_est": 10.0})
-	h.near(float(r.d), Duel.MOB_BLOCK_MULT, 1e-9, "blocked swing: damage cut")
-	o.gd = false
-	h.ok(not Duel.mob_guarding(o, w.P.pos), "guard intent down (npc_ai stance roll): no block")
-	o.gd = true
+	h.ok(NpcAI.guard_up(o), "guard_up reads the duel guard")
+	var r: Dictionary = Duel.player_strike(w, o, {"big": false, "p": w.P.pos, "f": 0.0, "dmg_est": 10.0})
+	h.near(float(r.d), 0.0, 1e-9, "parried swing: no damage")
+	h.ok(r.get("stop", false), "the blade is stopped")
+	m.g = false
+	h.ok(not Duel.mob_guarding(o, w.P.pos), "guard down: no block")
+	m.g = true
+	m.gt = 0.2
 	w.P.face = atan2(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
 	Duel.kick_hit(w)
-	h.ok(Duel.guard_broken(o), "the kick breaks the orc's guard")
-	h.ok(not Duel.mob_guarding(o, w.P.pos), "no guard while broken")
-	h.ok(not NpcAI.guard_up(o), "af guard bit off while broken")
+	h.ok(Duel.is_stunned(o), "the kick smashes the orc's guard: it reels")
+	h.ok(not Duel.mob_guarding(o, w.P.pos), "no guard while reeling")
+	h.ok(not NpcAI.guard_up(o), "af guard bit off while reeling")
 
 
 # ---------------------------------------------------------------- morale
@@ -241,16 +337,10 @@ func _morale(h) -> void:
 		Pets.tame_ent(w2, p, "host")
 	NpcAI._decide(w2, o, w2.plist()[0])
 	h.eq(String(o.stance), "cau", "1 orc vs player + 2 pets: cautious")
-	# guard more often when cautious than when aggressive (over many decisions)
-	var ga := 0
-	var gc := 0
-	for i in 200:
-		NpcAI._decide(w, g[1], w.plist()[0])
-		NpcAI._decide(w2, o, w2.plist()[0])
-		ga += 1 if g[1].gd else 0
-		gc += 1 if o.gd else 0
-	h.ok(gc > ga + 40, "cautious guards more than aggressive (%d vs %d of 200)" % [gc, ga])
-	h.ok(int(NpcAI.PRESS_MAX.agr) > int(NpcAI.PRESS_MAX.cau), "more attackers at once when outnumbering")
+	# the stance shapes the duel profile: cautious parries more, aggressive attacks more
+	var pa: Dictionary = DuelAI.profile(g[0])
+	var pc: Dictionary = DuelAI.profile(o)
+	h.ok(float(pc.parry) > float(pa.parry) and float(pa.aggr) > float(pc.aggr), "cautious guards more, aggressive presses more")
 
 
 # ---------------------------------------------------------------- fleeing + rally
@@ -376,6 +466,108 @@ func _knockout_drag(h) -> void:
 	h.ok(c.has("alarm"), "camp untouched")
 
 
+# ---------------------------------------------------------------- drag around a shut gate
+## The captor used to steer in a straight line, so a palisade (and the gate the alarm shuts) stopped the
+## drag forever. The camp grid must route them out through the gate and around an inner wall; the gate
+## stays open while they carry and shuts again after the captive is in the cell.
+func _drag_through_gate(h) -> void:
+	var w = _world()
+	w._camps = load("res://scripts/sim/camps.gd") # camp_vis would shut the gate; the drag has to hold it
+	w.mob_pace = 1.0
+	w.fauna = false
+	var R := 12.0
+	var c := _ring_camp(w, w.P.pos.x, w.P.pos.z, R)
+	var ox: float = c.x + (R + 7.0)
+	var oz: float = c.z
+	h.ok(w.cols.blocked(c.x, c.z - R, 0.2), "palisade blocks the straight line home")
+	h.ok(w.cols.blocked(c.x, c.z + R * 0.35, 0.2), "an inner wall blocks the line from the gate to the cell")
+	h.ok(not w.cols.blocked(ox, oz, 0.6), "captor starts in the open")
+	var o := _mob(w, "orco", 1.0)
+	var y: float = Terrain.ground(ox, oz)
+	o.pos = Vector3(ox, y, oz)
+	o.camp = c.i
+	o.home = {"x": ox, "z": oz}
+	w.P.pos = o.pos
+	w.P.hp = 200.0
+	var home = Capture.home_for(w, o)
+	h.ok(home != null, "the orc has this camp as a home")
+	if home == null:
+		return
+	Capture.knock_out(w, "p", "me", o, home, 80.0)
+	h.eq(String(w.P.cap), "drag", "the drag starts outside the wall")
+	var gmin := 1e9
+	var gap_z: float = c.z + R * 0.35
+	var gap := Vector2(c.x - 7.0, gap_z)
+	var gmin_gap := 1e9
+	var shut := 0
+	var arrived := false
+	for i in 1600: # 26 s at 60 Hz: around the ring, through the gate, around the inner wall
+		c.alarm = 80.0
+		c.rt = 1.0e6
+		c.seen = 0.0
+		if i > 0 and String(w.P.cap) == "drag":
+			for g in c.gcols:
+				if not bool(g.off):
+					shut += 1
+		_sim(w, 1)
+		gmin = minf(gmin, JS.hypot(o.pos.x - c.gate_pos.x, o.pos.z - c.gate_pos.z))
+		gmin_gap = minf(gmin_gap, JS.hypot(o.pos.x - gap.x, o.pos.z - gap.y))
+		if String(w.P.cap) == "jail":
+			arrived = true
+			break
+	h.ok(arrived, "captor reaches the cell (gate %.1f m, gap %.1f m, cap %s)" % [gmin, gmin_gap, String(w.P.cap)])
+	h.ok(gmin < 3.5, "the drag goes through the gate, not the palisade (closest %.1f m)" % gmin)
+	h.ok(gmin_gap < 3.5, "inside, the path takes the side gap (closest %.1f m)" % gmin_gap)
+	h.eq(shut, 0, "the gate stays open the whole drag even though the alarm would shut it")
+	var closed := false
+	for i in 90:
+		c.alarm = 80.0
+		c.rt = 1.0e6
+		c.seen = 0.0
+		_sim(w, 1)
+		if not bool(c.gcols[0].off):
+			closed = true
+			break
+	h.ok(closed, "after the captive is jailed the gate shuts again")
+
+
+## Ring, gate and one inner wall with a gap on the west side. Gate starts shut.
+func _ring_camp(w, x: float, z: float, R: float) -> Dictionary:
+	var cols = w.cols
+	var ga := 0.0
+	var gw := 4.8 / R
+	var a := 0.0
+	while a < TAU:
+		if absf(JS.wrap_a(a - ga)) >= gw / 2.0:
+			cols.add_col(x + sin(a) * R, z + cos(a) * R, 0.5)
+		a += 1.05 / R
+	var gx := x + sin(ga) * R
+	var gz := z + cos(ga) * R
+	var tx := cos(ga)
+	var tz := -sin(ga)
+	for s in [-1, 1]:
+		cols.add_col(gx + tx * s * 2.6, gz + tz * s * 2.6, 0.55)
+	var gcols: Array = []
+	var k := -1.5
+	while k <= 1.5:
+		var g: Dictionary = cols.add_col(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75)
+		g.off = false
+		gcols.append(g)
+		k += 1.0
+	# inner wall between the gate and the cell, open only on the west
+	var bz: float = z + R * 0.35
+	var bx: float = x - 3.0
+	while bx <= x + R:
+		cols.add_col(bx, bz, 0.55)
+		bx += 0.9
+	var c := {"i": w.camps.size(), "civ": "orco", "art": "el", "n": "Campamento de prueba", "R": R, "ga": ga,
+		"alarm": 80.0, "seen": 0.0, "pop": true, "king_out": false, "cd": 0.0, "rt": 1.0e6, "gate": 1.0,
+		"gcols": gcols, "lvl": 5, "x": x, "z": z, "h": Terrain.ground(x, z), "hall": {"x": x, "z": z},
+		"towers": [], "gate_pos": {"x": gx, "z": gz}, "cleared": false}
+	w.camps.append(c)
+	return c
+
+
 # ---------------------------------------------------------------- cells
 func _cells(h) -> void:
 	var w = _world()
@@ -390,6 +582,18 @@ func _cells(h) -> void:
 	_sim(w, 150)
 	w.input.fw = 0.0
 	h.ok(JS.hypot(w.P.pos.x - float(cell.x), w.P.pos.z - float(cell.z)) < Capture.CELL_R, "the bars stop the player")
+	# in the cell they leave you alone; forcing the door makes you a target again
+	var hp0: float = w.P.hp
+	w.P.esc_t = 0.0
+	Combat.hit_player(w, w.plist()[0], 10.0, 0.0, 0.0)
+	h.near(w.P.hp, hp0, 1e-9, "jailed and quiet: not hurt")
+	h.ok(not w.plist()[0].alive, "jailed and quiet: not a target")
+	w.P.esc_t = 0.5
+	h.ok(w.plist()[0].alive, "forcing the door: a target again")
+	Combat.hit_player(w, w.plist()[0], 10.0, 0.0, 0.0)
+	h.ok(w.P.hp < hp0, "forcing the door: they can hurt you")
+	w.P.hp = hp0
+	w.P.esc_t = 0.0
 	# escape: hold E at the door
 	w.P.pos = Vector3(cell.x, cell.y, cell.z)
 	w.P.vel = Vector3.ZERO
@@ -470,6 +674,101 @@ func _animals_caged(h) -> void:
 	h.ok(prey.hp > 0 and not prey.gone, "the prey is not killed")
 
 
+## Sight (angry held at 0.6 while alert) used to cancel hunt_steer. A blow (angry 15) is what brings the hunter.
+func _hunt_stays(h) -> void:
+	var w = _world()
+	w.P.adm.god = true
+	var ox: float = spot.x
+	var oz: float = spot.y
+	var o := Mobs.mk_mob(w, "orco", ox, oz, null, {"lvl": 5, "rar": 0})
+	var prey := Mobs.mk_mob(w, "ciervo", ox, oz + 16.0, null, {"lvl": 1, "rar": 0})
+	prey.max = 8000.0
+	prey.hp = 8000.0
+	o.prey = prey.id
+	o.hunt_t = 40.0
+	o.aws = 0
+	o.rot_y = 0.0 # +Z, toward the deer, with the player inside the view cone
+	o.face = 0.0
+	var px: float = ox + sin(0.9) * 8.0
+	var pz: float = oz + cos(0.9) * 8.0
+	w.P.pos = Vector3(px, w.ground_at(px, pz, o.pos.y + 2.0), pz)
+	var hold: Vector3 = prey.pos
+	var dd0: float = JS.hypot(prey.pos.x - o.pos.x, prey.pos.z - o.pos.z)
+	for _i in 120:
+		w.sim(DT)
+		prey.pos = hold
+		prey.vx = 0.0
+		prey.vz = 0.0
+	var dd1: float = JS.hypot(hold.x - o.pos.x, hold.z - o.pos.z)
+	var dp1: float = JS.hypot(w.P.pos.x - o.pos.x, w.P.pos.z - o.pos.z)
+	h.ok(dd1 < dd0 - 2.0, "still closing on the deer (%.1f → %.1f)" % [dd0, dd1])
+	h.ok(dp1 > 3.5, "does not run up to the player it can see (%.1f)" % dp1)
+	h.eq(String(o.prey), String(prey.id), "keeps the prey")
+	Combat.hurt(w, o, 10.0)
+	for _i in 150:
+		w.sim(DT)
+		prey.pos = hold
+		prey.vx = 0.0
+		prey.vz = 0.0
+	var dp3: float = JS.hypot(w.P.pos.x - o.pos.x, w.P.pos.z - o.pos.z)
+	h.ok(dp3 < dp1 - 2.0, "once hit, it comes (%.1f → %.1f)" % [dp1, dp3])
+	# a second hunter beside it watched the blow: it drops its own hunt and comes too
+	var w2 = _world()
+	w2.P.adm.god = true
+	var o1 := Mobs.mk_mob(w2, "orco", ox, oz, null, {"lvl": 5, "rar": 0})
+	var o2 := Mobs.mk_mob(w2, "orco", ox + 5.0, oz, null, {"lvl": 5, "rar": 0})
+	var deer := Mobs.mk_mob(w2, "ciervo", ox, oz + 16.0, null, {"lvl": 1, "rar": 0})
+	deer.max = 8000.0
+	deer.hp = 8000.0
+	o2.prey = deer.id
+	o2.hunt_t = 40.0
+	o2.aws = 0
+	w2.P.pos = Vector3(px, w2.ground_at(px, pz, o1.pos.y + 2.0), pz)
+	var q0: float = JS.hypot(w2.P.pos.x - o2.pos.x, w2.P.pos.z - o2.pos.z)
+	Combat.hurt(w2, o1, 10.0)
+	h.ok(o2.get("prey") == null and float(o2.angry) > 1.0, "an ally 5 m away saw the blow: drops its hunt")
+	for _i in 150:
+		w2.sim(DT)
+		deer.pos = hold
+	var q1: float = JS.hypot(w2.P.pos.x - o2.pos.x, w2.P.pos.z - o2.pos.z)
+	h.ok(q1 < q0 - 2.0, "that ally comes for the player too (%.1f → %.1f)" % [q0, q1])
+	# a hunter farther off (12 m from the victim, ~20 m from the player) stays on its prey but alert;
+	# repeated blows (disturbance) pull it in
+	var w4 = _world()
+	w4.P.adm.god = true
+	var v4 := Mobs.mk_mob(w4, "orco", ox, oz, null, {"lvl": 5, "rar": 0})
+	v4.max = 9000.0
+	v4.hp = 9000.0
+	var far := Mobs.mk_mob(w4, "orco", ox - 12.0, oz, null, {"lvl": 5, "rar": 0})
+	var deer4 := Mobs.mk_mob(w4, "ciervo", ox - 12.0, oz + 16.0, null, {"lvl": 1, "rar": 0})
+	far.prey = deer4.id
+	far.hunt_t = 40.0
+	w4.P.pos = Vector3(px, w4.ground_at(px, pz, v4.pos.y + 2.0), pz)
+	var pulled_at := 0
+	for hit in 3:
+		Combat.hurt(w4, v4, 5.0)
+		h.eq(int(far.aws), 2, "the far hunter is alert after blow %d" % (hit + 1))
+		if far.get("prey") == null and pulled_at == 0:
+			pulled_at = hit + 1
+	h.ok(pulled_at >= 1 and pulled_at <= 3, "repeated blows pull the far hunter off its prey (at blow %d)" % pulled_at)
+	# a hunter the player walks right up to drops the hunt
+	var w3 = _world()
+	w3.P.adm.god = true
+	var o3 := Mobs.mk_mob(w3, "orco", ox, oz, null, {"lvl": 5, "rar": 0})
+	var deer3 := Mobs.mk_mob(w3, "ciervo", ox, oz + 16.0, null, {"lvl": 1, "rar": 0})
+	o3.prey = deer3.id
+	o3.hunt_t = 40.0
+	o3.rot_y = 0.0
+	o3.face = 0.0
+	var cx: float = ox + sin(0.5) * 4.0
+	var cz: float = oz + cos(0.5) * 4.0
+	w3.P.pos = Vector3(cx, w3.ground_at(cx, cz, o3.pos.y + 2.0), cz)
+	for _i in 120:
+		w3.sim(DT)
+		deer3.pos = Vector3(ox, deer3.pos.y, oz + 16.0)
+	h.ok(o3.get("prey") == null, "a hunter who sees the player 4 m away drops the hunt")
+
+
 func _capture_net(h) -> void:
 	var w = _world()
 	var home := {"key": "net", "x": w.P.pos.x + 4, "z": w.P.pos.z, "camp": -1}
@@ -548,9 +847,7 @@ func _sever_effects(h) -> void:
 	h.ok(float(o.get("flee", 0.0)) > 0 or float(o.get("nofl", 0.0)) > 0, "it flees")
 	var b := _mob(w, "orco", 1.4, 1.0)
 	_alert(b)
-	b.eng = true
-	b.atk = 2.0
-	b.gd = true
+	DuelAI.st(b).g = true
 	b.rot_y = atan2(w.P.pos.x - b.pos.x, w.P.pos.z - b.pos.z)
 	h.ok(Duel.mob_guarding(b, w.P.pos), "guards with both arms")
 	Dismember.sever(w, b, Dismember.ARM_L, w.P.pos)
@@ -597,7 +894,9 @@ func _perception(h) -> void:
 	h.eq(float(o.angry), 0.0, "no chase")
 	var w2 = _world()
 	var f := _mob(w2, "orco", 10.0)
-	_sim(w2, 30)
+	_sim(w2, 15)
+	h.ok(int(f.aws) < 2, "seen: takes a moment before the alert")
+	_sim(w2, 105)
 	h.eq(int(f.aws), 2, "seen in its cone with line of sight: alert")
 	h.ok(float(f.angry) > 0, "alert orcs chase")
 	# LOS: a wall between them
@@ -680,6 +979,6 @@ func _alert_spread(h) -> void:
 	var a := _mob(w, "orco", 10.0)
 	var b := _mob(w, "orco", 14.0, 0.0, false)
 	b.pos.x += 10 # beside, back turned to the player
-	_sim(w, 30)
+	_sim(w, 120)
 	h.eq(int(a.aws), 2, "the orc facing you is alert")
 	h.eq(int(b.aws), 2, "its shout alerts the ally beside it")

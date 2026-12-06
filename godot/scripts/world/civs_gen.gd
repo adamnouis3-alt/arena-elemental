@@ -35,6 +35,11 @@ const WALL_STEP := {"orco": 1.0, "elfo": 2.0, "delfo": 1.25, "enano": 2.2}
 const WALL_COL := {"orco": 0.55, "elfo": 1.15, "delfo": 0.75, "enano": 1.25}
 ## leader's hall radius (orc great house 3.8, elven tree 2.4, dark pyramid 2.8, dwarven hall 3.25)
 const HALL_RAD := {"orco": 3.8, "elfo": 2.4, "delfo": 2.8, "enano": 3.25}
+## Collision heights (collision.gd set_h) from camp_visual.gd _build_civ_camp: wall segment (x its sy), house,
+## leader's hall (the elven one is a great tree).
+const WALL_HT := {"orco": 4.8, "elfo": 2.6, "delfo": 5.2, "enano": 4.0}
+const HOUSE_HT := {"orco": 3.8, "elfo": 3.3, "delfo": 5.8, "enano": 4.3}
+const HALL_HT := {"orco": 7.2, "elfo": 15.5, "delfo": 9.0, "enano": 7.5}
 const TOWER_H := 6.0
 ## centre piece glow height above ground (fy): orc bonfire 1, moon fountain .8, obelisk 4.8, brazier 1.2
 const FIRE_DY := {"orco": 1.0, "elfo": 0.8, "delfo": 4.8, "enano": 1.2}
@@ -225,7 +230,7 @@ static func _build_settlement(w, rr, c: Dictionary, civ: String, D: Dictionary) 
 		elif civ == "orco":
 			sy = 0.85 + rr.next() * 0.3
 		c.wall.append({"a": sa, "x": px, "z": pz, "y": _H(px, pz) - 0.3, "rx": rx, "ry": ry, "rz": rz, "sy": sy})
-		cols.add_col(px, pz, WALL_COL[civ])
+		cols.add_col_h(px, pz, WALL_COL[civ], float(WALL_HT[civ]) * sy, _H(px, pz) - 0.3)
 	# puerta (se cierra con la alarma: gcols, same as goblin camps)
 	var gx: float = cx + sin(ga) * R
 	var gz: float = cz + cos(ga) * R
@@ -236,12 +241,12 @@ static func _build_settlement(w, rr, c: Dictionary, civ: String, D: Dictionary) 
 		var px: float = gx + tx * s * 2.8
 		var pz: float = gz + tz * s * 2.8
 		c.gate_posts.append({"x": px, "z": pz, "y": _H(px, pz)})
-		cols.add_col(px, pz, 0.85)
+		cols.add_col_h(px, pz, 0.85, 7.0) # gate post
 	c.gy = gy
 	c.gate_pos = {"x": gx, "z": gz}
 	var k := -1.5
 	while k <= 1.5:
-		var o: Dictionary = cols.add_col(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75)
+		var o: Dictionary = cols.add_col_h(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75, 5.4) # closed gate: door + beam
 		o.off = true
 		c.gcols.append(o)
 		k += 1
@@ -251,7 +256,7 @@ static func _build_settlement(w, rr, c: Dictionary, civ: String, D: Dictionary) 
 		var x: float = cx + sin(ta) * (R - 2.6)
 		var z: float = cz + cos(ta) * (R - 2.6)
 		var y := _H(x, z)
-		cols.add_col(x, z, 1.45)
+		cols.add_col_h(x, z, 1.45, TOWER_H + 4.6) # tower + roof
 		c.towers.append({"x": x, "y": y + TOWER_H + 0.12, "z": z, "a": ta, "gy": y})
 	# casas
 	for i in 6:
@@ -262,20 +267,20 @@ static func _build_settlement(w, rr, c: Dictionary, civ: String, D: Dictionary) 
 		if absf(JS.wrap_a(ha - (ga + PI))) < 0.5:
 			continue
 		c.houses.append({"x": x, "z": z, "y": _H(x, z), "a": ha})
-		cols.add_col(x, z, 2)
+		cols.add_col_h(x, z, 2, float(HOUSE_HT[civ]))
 	# salón del líder
 	var ah: float = ga + PI
 	var hx: float = cx + sin(ah) * R * 0.52
 	var hz: float = cz + cos(ah) * R * 0.52
 	var rad: float = HALL_RAD[civ]
-	cols.add_col(hx, hz, rad)
+	cols.add_col_h(hx, hz, rad, float(HALL_HT[civ]))
 	c.hall = {"x": hx - sin(ah) * (rad + 1.8), "z": hz - cos(ah) * (rad + 1.8)}
 	c.hall_b = {"x": hx, "z": hz, "y": _H(hx, hz), "a": ah, "rad": rad}
 	# centro: hoguera orca, fuente lunar élfica, obelisco oscuro o brasero enano (fy = glow height)
 	var y0 := _H(cx, cz)
 	var fy: float = y0 + float(FIRE_DY[civ])
 	c.fire = {"x": cx, "y": fy - 0.6, "z": cz}
-	cols.add_col(cx, cz, 2.0 if civ == "elfo" else 1.2)
+	cols.add_col_h(cx, cz, 2.0 if civ == "elfo" else 1.2, float(FIRE_DY[civ]) + 0.8)
 	# antorchas (visual only: positions for the scene)
 	for kk in 7:
 		var ta2: float = ga + 0.35 + kk * (6.283 - 0.7) / 6
@@ -285,7 +290,7 @@ static func _build_settlement(w, rr, c: Dictionary, civ: String, D: Dictionary) 
 	# túnel (montículo detrás del salón)
 	var tx3: float = cx + sin(ah) * (R + 7)
 	var tz3: float = cz + cos(ah) * (R + 7)
-	cols.add_col(tx3, tz3, 1.9)
+	cols.add_col_h(tx3, tz3, 1.9, 2.4) # tunnel mound
 	w.tunnels.append({"x": tx3, "z": tz3, "y": _H(tx3, tz3), "ex": tx3 + sin(ah) * 3.4, "ez": tz3 + cos(ah) * 3.4, "n": D.tn, "camp": c.i, "civ": civ, "ry": ah})
 	# trampas de pinchos delante de la puerta
 	for kk in 5:
@@ -337,7 +342,7 @@ static func _build_market(ctx: Dictionary, mi: int) -> void:
 	m.merge({"i": ctx.markets.size(), "n": nm, "R": R, "mer": [], "stalls": []})
 	_clr(w, m.x, m.z, R + 3)
 	var cols = w.cols
-	cols.add_col(m.x, m.z, 2.2) # fuente con cristal
+	cols.add_col_h(m.x, m.z, 2.2, 4.0) # fuente con cristal
 	for k in STALLS.size():
 		var race: String = STALLS[k]
 		var a: float = k / 6.0 * 6.283 + 0.52
@@ -345,15 +350,15 @@ static func _build_market(ctx: Dictionary, mi: int) -> void:
 		var sz: float = m.z + cos(a) * 9
 		var ccx: float = m.x + sin(a) * 7.9
 		var ccz: float = m.z + cos(a) * 7.9
-		cols.add_col(ccx, ccz, 1.1)
-		cols.add_col(ccx + cos(a), ccz - sin(a), 0.8)
-		cols.add_col(ccx - cos(a), ccz + sin(a), 0.8)
+		cols.add_col_h(ccx, ccz, 1.1, 3.2) # stall + awning
+		cols.add_col_h(ccx + cos(a), ccz - sin(a), 0.8, 3.2)
+		cols.add_col_h(ccx - cos(a), ccz + sin(a), 0.8, 3.2)
 		m.stalls.append({"race": race, "a": a, "x": sx, "z": sz, "y": _H(sx, sz), "cx": ccx, "cz": ccz, "cy": _H(ccx, ccz)})
 		if race == "":
 			continue
 		var vx: float = m.x + sin(a) * 9.6
 		var vz: float = m.z + cos(a) * 9.6
-		cols.add_col(vx, vz, 0.5)
+		cols.add_col_h(vx, vz, 0.5, 2.0) # merchant
 		m.mer.append({"race": race, "n": "%s, %s" % [MNM[mi][race], MTIT[race]], "x": vx, "z": vz, "y": _H(vx, vz), "ry": a + PI,
 			"stock": MST[race].duplicate(), "market": m.i, "i": m.mer.size()})
 	ctx.markets.append(m)

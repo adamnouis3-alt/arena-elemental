@@ -127,6 +127,7 @@ static func enter(w, D: Dictionary) -> void:
 	pst(w).found[int(D.i)] = true
 	w.fx({"k": "burst", "p": P.pos + Vector3(0, 1, 0), "c": "#6a5a48"})
 	var S := st(w, int(D.i))
+	load("res://scripts/audio/sfx.gd").play(w, "door", P.pos + Vector3(0, 1, 0), {"pitch": 0.8}) # scripts/audio/sfx.gd
 	w.msg("Entras en la %s%s" % [D.n, " · ya derrotaste a su guardián" if S.boss else " · busca la llave de la puerta sellada"])
 
 
@@ -140,6 +141,7 @@ static func leave(w, D: Dictionary) -> void:
 	P.vis_rot = P.yaw
 	w.set_meta("dng_tp_cd", 1.0)
 	w.fx({"k": "burst", "p": P.pos + Vector3(0, 1, 0), "c": "#c8b89a"})
+	load("res://scripts/audio/sfx.gd").play(w, "door", P.pos + Vector3(0, 1, 0), {"pitch": 0.9}) # scripts/audio/sfx.gd
 	w.msg("Vuelves a la superficie")
 
 
@@ -279,6 +281,10 @@ static func _ai(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: Array, d
 			o.pose = 0
 	var gp: Vector3 = o.pos
 	var boss: bool = o.get("dboss", false)
+	var DuelAI = load("res://scripts/sim/duel_ai.gd")
+	var duelist: bool = DuelAI.owns(o) # caballero espectral, orcos: duel like Oathless (duel_ai.gd)
+	o.stun = maxf(0.0, float(o.get("stun", 0.0)) - dt)
+	var reeling: bool = float(o.stun) > 0
 	# objetivo: el jugador más cercano que ve (o cualquiera si está enfadado)
 	var tgt = null
 	var td := 1e9
@@ -298,16 +304,29 @@ static func _ai(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: Array, d
 		var l := maxf(0.001, JS.hypot(dx, dz))
 		o.face = atan2(dx, dz)
 		var reach: float = float(o.r) + 1.3
-		if l > reach - 0.3:
+		var seen_los: bool = Dg.los(D, Vector2(gp.x, gp.z), Vector2(tgt.pos.x, tgt.pos.z))
+		if reeling:
+			pass # staggered: only the knockback moves it
+		elif duelist and seen_los and l < 14.0:
+			var fr: Array = DuelAI.fight(w, o, tgt, dt)
+			mx = fr[0]
+			mz = fr[1]
+			sp = fr[2]
+			o.af = DuelAI.af_bits(o)
+		elif l > reach - 0.3:
 			sp = float(def.spd) * (1.3 if boss and float(o.hp) < float(o.max) * 0.25 else 1.0)
-			if Dg.los(D, Vector2(gp.x, gp.z), Vector2(tgt.pos.x, tgt.pos.z)):
+			if Dg.los(D, Vector2(gp.x, gp.z), Vector2(tgt.pos.x, tgt.pos.z)) and absf(tgt.pos.y - gp.y) < 2.4:
 				mx = dx / l
 				mz = dz / l
 			else:
 				var stp := _step_to(D, R, gp, tgt.pos)
+				if stp == Vector2.ZERO: # unreachable from here: back out of its sight (tactics.gd)
+					stp = load("res://scripts/sim/tactics.gd").dungeon_cover(w, D, R, o, tgt.pos)
+					if stp == Vector2.ZERO:
+						sp = 0.0
 				mx = stp.x
 				mz = stp.y
-		if l < reach and float(o.atk) <= 0.0 and absf(tgt.pos.y - (gp.y - (0.9 if o.kind == "espectro" else 0.0))) < 2.4:
+		if not duelist and not reeling and l < reach and float(o.atk) <= 0.0 and absf(tgt.pos.y - (gp.y - (0.9 if o.kind == "espectro" else 0.0))) < 2.4:
 			o.atk = float(def.cd)
 			o.pose = 1
 			o.pose_t = 0.4
@@ -315,9 +334,12 @@ static func _ai(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: Array, d
 			Combat.hit_target(w, tgt, float(o.dm) if float(o.dm) > 0 else float(def.dmg), dx / l, dz / l)
 			o.kx = float(o.kx) - dx / l * 1.5
 			o.kz = float(o.kz) - dz / l * 1.5
-		if boss:
+		if boss and not reeling:
 			_boss_moves(w, D, R, o, inside, dt)
 	else:
+		if duelist:
+			DuelAI.idle(o, dt)
+			o.af = 0
 		var hx: float = float(o.home.x) - gp.x
 		var hz: float = float(o.home.z) - gp.z
 		var hd := JS.hypot(hx, hz)
@@ -406,7 +428,7 @@ static func _boss_moves(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: 
 			w.fx({"k": "shake", "a": 0.5})
 			for q in inside:
 				var d := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
-				if d < 5.0:
+				if d < 5.0 and load("res://scripts/sim/reach.gd").aoe_ok(o.pos, q): # ground slam: not someone high above
 					Combat.hit_target(w, q, float(o.dm) * 1.6, (q.pos.x - o.pos.x) / maxf(d, 0.1) * 2.0, (q.pos.z - o.pos.z) / maxf(d, 0.1) * 2.0)
 	elif float(o.slam) <= 0.0:
 		o.slam = 6.5
@@ -482,6 +504,7 @@ static func _traps(w, D: Dictionary, R: Dictionary, dt: float) -> void:
 			var c := Vector3(float(rk.x), float(rk.y) + 0.3, float(rk.z))
 			w.fx({"k": "burst", "p": c, "c": "#9a968e"})
 			w.fx({"k": "shake", "a": 0.25})
+			load("res://scripts/audio/sfx.gd").play(w, "rock_fall", c) # scripts/audio/sfx.gd
 			if P.dead <= 0 and Dg.inside(D, P.pos) and JS.hypot(P.pos.x - float(rk.x), P.pos.z - float(rk.z)) < 2.0:
 				load("res://scripts/sim/player_sim.gd").damage_player(w, 22.0 + float(D.lvl) * 1.2, 0, 0)
 				w.msg("¡Te cae una roca encima!")
@@ -496,10 +519,12 @@ static func _traps(w, D: Dictionary, R: Dictionary, dt: float) -> void:
 				R.spk = 0.8
 				load("res://scripts/sim/player_sim.gd").damage_player(w, 10.0 + float(D.lvl) * 0.8, 0, 0)
 				w.msg("¡Pinchos!")
+				load("res://scripts/audio/sfx.gd").play(w, "spikes", P.pos + Vector3(0, 0.4, 0)) # scripts/audio/sfx.gd
 				w.fx({"k": "burst", "p": P.pos + Vector3(0, 0.4, 0), "c": "#c8302a"})
 		elif JS.hypot(P.pos.x - float(T.x), P.pos.z - float(T.z)) < 1.1 and not R.plates.has(ti):
 			R.plates[ti] = 0.0
 			w.msg("¡Clic! Algo cruje en el techo…")
+			load("res://scripts/audio/sfx.gd").play(w, "trap_click", P.pos) # scripts/audio/sfx.gd
 			for k in 3:
 				var a: float = k * TAU / 3.0 + w.T
 				var x := float(T.x) + (sin(a) * 1.3 if k > 0 else 0.0)
@@ -589,6 +614,7 @@ static func apply_use(w, i: int, a: String, j: int, local: bool) -> void:
 			S.key = true
 			w.msg("¡Tienes la llave de hierro de la %s!" % D.n)
 			w.fx({"k": "burst", "p": Vector3(float(D.key.x), float(D.key.y) + 1.2, float(D.key.z)), "c": "#ffd84a"})
+			load("res://scripts/audio/sfx.gd").play(w, "key", Vector3(float(D.key.x), float(D.key.y) + 1.2, float(D.key.z))) # scripts/audio/sfx.gd
 		"puerta":
 			if S.door:
 				return
@@ -599,6 +625,7 @@ static func apply_use(w, i: int, a: String, j: int, local: bool) -> void:
 			S.door = true
 			D.open = true
 			w.msg("La puerta sellada se abre con un chirrido…")
+			load("res://scripts/audio/sfx.gd").play(w, "door", w.P.pos + Vector3(0, 1.2, 0)) # scripts/audio/sfx.gd
 			w.fx({"k": "shake", "a": 0.2})
 		"cofre":
 			if j < 0 or j >= D.chests.size() or S.ch.has(j):
@@ -622,6 +649,7 @@ static func apply_use(w, i: int, a: String, j: int, local: bool) -> void:
 				Combat.drop_loot(w, "oro", 3, p + Vector3(-0.9, 0, 0))
 			w.fx({"k": "burst", "p": p + Vector3(0, 0.4, 0), "c": "#ffd84a"})
 			w.msg("¡Cofre abierto!")
+			load("res://scripts/audio/sfx.gd").play(w, "chest_open", p) # scripts/audio/sfx.gd
 			Combat.q_event(w, "chest")
 	_changed(w)
 
@@ -728,7 +756,7 @@ static func board(w) -> Dictionary:
 		B = {"x": float(w.village.x) + 7.5, "z": float(w.village.z) - 5.0, "rot": 0.0}
 	if not B.is_empty():
 		B.y = w.ground_at(float(B.x), float(B.z), 200.0)
-		B.col = w.cols.add_col(float(B.x), float(B.z), 0.6, null, -1, false)
+		B.col = w.cols.add_col_h(float(B.x), float(B.z), 0.6, 2.6, float(B.y)) # notice board (collision.gd heights)
 	w.set_meta("dng_board", B)
 	return B
 
@@ -904,7 +932,7 @@ static func altars(w) -> Array:
 		A.x = x
 		A.z = z
 		A.y = Terrain.ground(x, z)
-		w.cols.add_col(x, z, 0.9, null, -1, false)
+		w.cols.add_col_h(x, z, 0.9, 2.0)
 		out.append(A)
 	w.set_meta("dng_altars", out)
 	return out

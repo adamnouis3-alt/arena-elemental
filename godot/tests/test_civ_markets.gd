@@ -43,7 +43,7 @@ func data(h) -> void:
 	h.eq(int(w.P.inv.moneda), 0, "el jugador empieza sin monedas")
 	h.eq(Civs.price("espada"), 110, "precio VAL espada")
 	h.eq(Civs.sell_price("espada"), 44, "vender al 40 %")
-	h.eq(Civs.price("nucleo"), 180, "sin VAL: precio por rareza (épico)")
+	h.eq(Civs.price("nucleo"), 400, "sin VAL: precio por rareza (legendario, 6 rarezas)")
 	h.eq(Civs.sell_price("madera"), 1, "venta mínima 1")
 	h.eq(Interact.CHEST_POOL[0], ["moneda", 8, 20], "los cofres dan monedas")
 

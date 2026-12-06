@@ -187,6 +187,9 @@ static func _status_tick(w, dt: float) -> void:
 ## La criatura o alcanza a q con su ataque por sorpresa: daño (×espalda), efectos del perfil.
 ## Devuelve "pin" / "grab" / "knock" / "hit".
 static func pounce_hit(w, o: Dictionary, q: Dictionary) -> String:
+	var Reach = load("res://scripts/sim/reach.gd")
+	if Reach.airborne(w, q) or not Reach.vertical_ok(o, q): # no grabbing a flyer out of the air (reach.gd)
+		return "miss"
 	var fx: Dictionary = Prof.of(o.kind).get("fx", {})
 	var v := victim_of(q)
 	var vid: String = v[0]

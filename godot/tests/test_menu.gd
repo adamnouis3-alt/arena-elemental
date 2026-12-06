@@ -424,6 +424,18 @@ func ui_settings_tests(h, ui) -> void:
 	h.ok(ui.fps_label.visible, "Mostrar FPS shows the counter")
 	ui.refresh(ui.w, "", 1.0)
 	h.ok(ui.fps_label.text.ends_with("FPS"), "FPS label text")
+	# Estilo gráfico (Gráficos): Anime / Clásico, guardado en `estilo`
+	var est := m.opt_ctrls.estilo as OptionButton
+	h.ok(est != null and est.item_count == 2 and est.get_item_text(0) == "Anime" and est.get_item_text(1) == "Clásico", "Estilo gráfico: Anime / Clásico")
+	h.ok(m.opt_pages.graficos.is_ancestor_of(est), "Estilo gráfico is in the Gráficos tab")
+	var ayuda = m.find_child("estilo_ayuda", true, false)
+	h.ok(ayuda != null and ayuda.text == "Se aplica al volver a empezar la partida", "Estilo gráfico help text")
+	h.eq(est.selected, 0, "Estilo shows Anime by default")
+	est.item_selected.emit(1)
+	h.eq(String(ui.settings.estilo), "clasico", "picking Clásico → estilo clasico")
+	h.eq(String(Settings.load_from(ui.settings_path).estilo), "clasico", "estilo saved")
+	ui.set_setting("estilo", "anime")
+	h.eq(est.selected, 0, "control follows estilo")
 	var loaded := Settings.load_from(ui.settings_path)
 	h.eq(loaded, ui.settings, "every change is saved")
 	ui.reset_settings()

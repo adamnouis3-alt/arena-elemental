@@ -7,7 +7,7 @@
 ##  - food: first of TAME.food the player has >= TAME.n of; that many are consumed;
 ##  - on tame: hp=max=TAME.hp, model scale (sc||1)*1.3, +50 XP, quest event 'tame';
 ##  - mount: nearest own pet not ridden within 4.5 m horizontal and 2.5 m vertical; not while swimming;
-##    mounted speed = MOUNT.spd (walk) / MOUNT.run (Shift), jump MOUNT.jump.
+##    mounted speed = MOUNT.spd (walk) / MOUNT.run (Space held: freerun.gd), jump MOUNT.jump (Space tap).
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
@@ -51,6 +51,8 @@ static func find_tame_target(w):
 		# an animal you freed from a cell (capture.gd o.grat) lets you tame it at any hp
 		# wild horses (horses.gd) are tamed by walking up to them calmly, at any hp
 		if String(o.get("rider", "")) != "": # an armoured boar still carrying its dwarf rider (boar_riders.gd)
+			continue
+		if String(o.get("srider", "")) != "" or String(o.get("slead", "")) != "": # a shadow steed with its rider (shadow_riders.gd)
 			continue
 		# a riderless armoured boar (boar_riders.gd o.bfree) is tamed at any hp, like the horse
 		if not o.get("grat", false) and o.kind != "caballo" and not o.get("bfree", false) and o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %

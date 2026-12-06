@@ -38,6 +38,45 @@ const LOOKS := {
 	},
 }
 
+## Estilo anime (Toon.active()): pelaje nevado de dos tonos (lomo gris azulado, vientre crema), menos sangre,
+## ojos ámbar que brillan con un punto blanco, y la luz en bandas del toon (toon_kit.gd) en piel y pelo.
+const LOOKS_ANIME := {
+	"arctic_blood": {
+		"fur_light": Color(0.95, 0.96, 0.99), "fur_dark": Color(0.52, 0.6, 0.78), "fur_warm": Color(1.0, 0.95, 0.86),
+		"eye_color": Color(1.0, 0.74, 0.22), "eye_glow": 0.7, "blood": 0.3, "scars": 0.6,
+		"guard_density": 95.0, "under_density": 170.0,
+	},
+	"alfa": {
+		"fur_light": Color(0.88, 0.95, 1.0), "fur_dark": Color(0.36, 0.52, 0.82), "fur_warm": Color(0.92, 0.97, 1.0),
+		"eye_color": Color(0.45, 0.92, 1.0), "eye_glow": 3.0, "blood": 0.04, "scars": 0.5,
+		"guard_density": 95.0, "under_density": 170.0,
+	},
+}
+## Luz en bandas (misma receta que toon_kit.gd) para los shaders del pelaje.
+const TOON_LIGHT := """
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float b1 = smoothstep(0.0, 0.05, ndl);
+	float b2 = smoothstep(0.42, 0.47, ndl);
+	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
+	float lit = b1 * sh;
+	float level = mix(0.42, 0.68, b2);
+	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.58, 0.62, 0.95) * 0.3, vec3(level), lit) * fall;
+	float rim = smoothstep(0.62, 0.68, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * rim * 0.35 * fall;
+}
+"""
+## Ojo anime en la piel: iris más claro abajo, pupila oscura y punto de brillo (eye_c = centro del ojo +x).
+const EYE_CODE := """vec3 q = vec3(abs(wp.x), wp.y, wp.z) - eye_c;
+		alb *= mix(1.15, 0.45, smoothstep(-0.02, 0.03, q.y));
+		alb *= mix(0.15, 1.0, smoothstep(0.01, 0.016, length(q)));
+		em += alb * eye_glow;
+		float hl = 1.0 - smoothstep(0.008, 0.011, length(q - vec3(0.004, 0.016, 0.012)));
+		alb = mix(alb, vec3(1.0), hl);
+		em += vec3(1.2) * hl;"""
+
+static var _toon_sh := {}
 static var _cache := {} # GLB mesh instance id -> {"skin": ArrayMesh, "shell": ArrayMesh, "ids": PackedInt32Array}
 
 
@@ -206,12 +245,26 @@ static func build(mesh: Mesh, xf: Transform3D, part: String) -> Dictionary:
 	return res
 
 
+## Variante toon de un shader del pelaje (cacheada): luz en bandas, colores menos apagados, ojo anime.
+static func toon_shader(base: Shader) -> Shader:
+	if _toon_sh.has(base):
+		return _toon_sh[base]
+	var c := base.code.replace("shader_type spatial;", "shader_type spatial;\nuniform vec3 eye_c = vec3(0.16, 1.13, 0.89);")
+	c = c.replace("mix(0.62, 0.95, far)", "mix(0.9, 1.0, far)").replace("fur *= mix(0.6, 1.0,", "fur *= mix(0.84, 1.0,")
+	c = c.replace("em += eye_color * eye_glow;", EYE_CODE)
+	var s := Shader.new()
+	s.code = c + TOON_LIGHT
+	_toon_sh[base] = s
+	return s
+
+
 static func make_materials(look: String, noise_seed: float) -> Array[ShaderMaterial]:
-	var L: Dictionary = LOOKS[look]
+	var toon: bool = load("res://scripts/game/toon_kit.gd").active()
+	var L: Dictionary = LOOKS_ANIME[look] if toon else LOOKS[look]
 	var out: Array[ShaderMaterial] = []
 	for sh in [SKIN, SHELL]:
 		var m := ShaderMaterial.new()
-		m.shader = sh
+		m.shader = toon_shader(sh) if toon else sh
 		for k in L:
 			m.set_shader_parameter(k, L[k])
 		m.set_shader_parameter("seed", noise_seed)
@@ -224,6 +277,13 @@ static func make_materials(look: String, noise_seed: float) -> Array[ShaderMater
 ## Dresses the "lobo" GLB sub-tree `src` in place. Returns [skin_material, shell_material].
 static func apply(src: Node3D, look: String, noise_seed: float) -> Array[ShaderMaterial]:
 	var mats := make_materials(look, noise_seed)
+	var K = load("res://scripts/game/toon_kit.gd")
+	if K.active():
+		# contorno de dibujo animado en la piel y el centro del ojo para el brillo anime
+		mats[0].next_pass = K.outline(Color(0.1, 0.12, 0.24))
+		var hd := src.find_child("loboHead", true, false) as Node3D
+		if hd != null:
+			mats[0].set_shader_parameter("eye_c", rest_xf(hd, src) * Vector3(0.164, 0.075, 0.405))
 	for mi in src.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		var part := part_of(m, "lobo")

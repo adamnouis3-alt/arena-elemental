@@ -26,6 +26,87 @@ const TerrainMesh := preload("res://scripts/world/terrain_mesh.gd")
 const MageModel := preload("res://scripts/game/mage_model.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
+const Toon := preload("res://scripts/game/toon_kit.gd")
+
+## Estilo anime: los ShaderMaterial propios (árboles con viento, hierba) no los toca el Converter de toon_kit,
+## así que llevan su propia luz en bandas (sombra tintada azul-violeta, media luz, luz plena) y un borde de luz.
+## Se activa con `#define TOON` al principio del shader (toon_variant()).
+const TOON_LIGHT := """
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+#ifdef TOON_LEAFY
+	ndl += (leafn - 0.5) * 0.55; // borde luz/sombra a racimos de hojas, no una línea recta
+#endif
+	float b1 = smoothstep(-0.08, -0.02, ndl); // copas: la sombra envuelve un poco menos (formas más redondas)
+	float b2 = smoothstep(0.38, 0.44, ndl);
+	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
+	float lit = b1 * sh;
+	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.58, 0.62, 0.95) * 0.3, vec3(mix(0.44, 0.68, b2)), lit) * fall;
+	float rim = smoothstep(0.62, 0.7, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit * TOON_RIM;
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * vec3(rim) * fall;
+}
+"""
+static var _toon_shaders := {}
+
+
+## Shader con luz toon a partir del código normal (cacheado por código).
+static func toon_variant(code: String, rim: float = 0.22) -> Shader:
+	var key := "%d:%s" % [code.hash(), rim]
+	if not _toon_shaders.has(key):
+		var s := Shader.new()
+		s.code = code.replace("shader_type spatial;", "shader_type spatial;\n#define TOON\n#define TOON_RIM %.3f" % rim) + TOON_LIGHT
+		_toon_shaders[key] = s
+	return _toon_shaders[key]
+
+
+## Racimos de hojas pintados por código (128², sin costuras, cacheado): hojas ovaladas superpuestas, cada una
+## con su degradado de luz (claro en la punta de arriba, oscuro en la base) sobre un fondo de hueco oscuro.
+static var _leaf_tex: ImageTexture = null
+static func leaf_texture() -> ImageTexture:
+	if _leaf_tex != null:
+		return _leaf_tex
+	const N := 128
+	var v := PackedFloat32Array()
+	v.resize(N * N)
+	v.fill(0.3)
+	var g := RandomNumberGenerator.new()
+	g.seed = 5150
+	for k in 420:
+		var cx := g.randf() * N
+		var cy := g.randf() * N
+		var ang := g.randf_range(-0.6, 0.6) - PI / 2 # hojas más o menos hacia arriba
+		var ll := g.randf_range(5.0, 9.0)
+		var ww := ll * g.randf_range(0.38, 0.5)
+		var tone := g.randf_range(0.55, 1.0)
+		var ca := cos(ang)
+		var sa := sin(ang)
+		var r := int(ll) + 1
+		for yy in range(-r, r + 1):
+			for xx in range(-r, r + 1):
+				var u := (xx * ca + yy * sa) / ll # a lo largo de la hoja (-1..1)
+				var q := (-xx * sa + yy * ca) / ww
+				if u * u + q * q > 1.0:
+					continue
+				var j := posmod(int(cy) + yy, N) * N + posmod(int(cx) + xx, N)
+				v[j] = tone * (0.72 + 0.28 * (-u * 0.5 + 0.5)) * (1.0 - 0.18 * absf(q)) # nervio claro, borde algo oscuro
+	var img := Image.create_empty(N, N, false, Image.FORMAT_L8)
+	var data := PackedByteArray()
+	data.resize(N * N)
+	for i in N * N:
+		data[i] = int(clampf(v[i], 0.0, 1.0) * 255.0)
+	img.set_data(N, N, false, Image.FORMAT_L8, data)
+	img.generate_mipmaps()
+	_leaf_tex = ImageTexture.create_from_image(img)
+	return _leaf_tex
+
+
+## Hojas más vivas en anime (el sombreado en bandas oscurece menos que el lambert, pero las copas de la
+## referencia son verdes muy oscuros).
+static func anime_leaf(c: Color) -> Color:
+	if not Toon.active():
+		return c
+	return Color.from_hsv(c.h, minf(c.s * 1.08, 1.0), minf(c.v * 1.3 + 0.03, 1.0), c.a)
 
 var trees_mm: Array[MultiMesh] = [] # [trunks, pines, rounds] + [cypresses, olives] with the glTF trees
 var tree_slot: Array = [] # tree index -> [mm_index_in_kind]
@@ -86,6 +167,15 @@ static func _ball(r: float, seg: int = 6, rings: int = 4) -> SphereMesh:
 	return s
 
 
+## Caras planas (cada triángulo con su normal): rocas de caras limpias en el sombreado por bandas.
+static func _facets(m: Mesh) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.create_from(m, 0)
+	st.deindex()
+	st.generate_normals()
+	return st.commit()
+
+
 static func _capsule(r: float, len_: float) -> CapsuleMesh:
 	var c := CapsuleMesh.new()
 	c.radius = r
@@ -141,12 +231,6 @@ func _landmarks(w) -> void:
 		landmarks.append(lv)
 
 
-## Per frame (main.gd): the keep's interior / glTF keep swap and torch lights by the local player.
-func update_landmarks(w, dt: float) -> void:
-	for lv in landmarks:
-		lv.update(w.P.pos, dt)
-
-
 ## Dead, charred look of plants in the Tierras Sombrías (landmarks.gd dark zone): colour c darkened by k.
 static func charred(c: Color, k: float) -> Color:
 	return c if k <= 0.0 else c.lerp(Color(0.018, 0.016, 0.02), clampf(k, 0.0, 1.0) * 0.9)
@@ -161,10 +245,12 @@ func _plaza() -> void:
 	var pl := MeshInstance3D.new()
 	pl.mesh = _cyl(Terrain.PLAZA, Terrain.PLAZA + 0.6, 1.2, 96)
 	pl.position.y = Terrain.PLAZA_Y - 0.6
-	pl.material_override = _mat(Color("#8a8590"), 0.9)
+	pl.material_override = _mat(Color("#8f8376"), 0.9) # piedra arenisca cálida (el gris claro se veía blanco)
+	if Toon.active(): # anime: toon propio sin borde de luz (en un suelo enorme visto de lado el rim lo blanqueaba)
+		pl.material_override = Toon.mat(Color("#8f8376"), {"rim_k": 0.0, "spec_k": 0.0})
 	add_child(pl)
 	var keys: Array = Ref.t("KEYS")
-	var pil := _mat(Color("#7a7280"), 0.9)
+	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():
 		var a := i / 6.0 * TAU + PI / 6
 		var x := sin(a) * 21
@@ -231,7 +317,7 @@ static func wind_material(amt: float, amt_z: float, from: float, rough: float) -
 		_wind_shader = Shader.new()
 		_wind_shader.code = WIND_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = _wind_shader
+	m.shader = toon_variant(WIND_SHADER) if Toon.active() else _wind_shader
 	m.set_shader_parameter("amt", amt)
 	m.set_shader_parameter("amt_z", amt_z)
 	m.set_shader_parameter("from_y", from)
@@ -251,17 +337,50 @@ uniform float from_y = 2.0;
 uniform float rough = 0.8;
 varying float shade;
 varying float leaf;
+#ifdef TOON
+#define TOON_LEAFY
+uniform sampler2D leaf_tex : filter_linear_mipmap, repeat_enable;
+uniform float crown_y = 4.0;
+varying vec3 lp;
+varying vec3 ln;
+varying float leafn;
+#endif
 void vertex() {
 	vec2 ip = vec2(MODEL_MATRIX[3].x, MODEL_MATRIX[3].z);
 	float wh = max(VERTEX.y - from_y, 0.0);
+#ifdef TOON
+	lp = VERTEX;
+	ln = NORMAL;
+	if (UV.y > 0.5) { // copa: normales hacia fuera desde el centro (luz redonda y suave en vez de facetas)
+		vec3 sn = normalize((VERTEX - vec3(0.0, crown_y, 0.0)) * vec3(1.0, 1.3, 1.0));
+		NORMAL = normalize(mix(NORMAL, sn, 0.85));
+		ln = NORMAL; // la textura de hojas tampoco cambia de proyección en cada faceta
+	}
+#endif
 	VERTEX.x += sin(uTime * 1.6 + ip.x * 0.21 + ip.y * 0.13) * wh * amt;
 	VERTEX.z += cos(uTime * 1.2 + ip.y * 0.19) * wh * amt_z;
 	shade = UV.x * 2.0;
 	leaf = UV.y;
 }
 void fragment() {
+#ifdef TOON
+	// copas en 3 tonos limpios: hueco en sombra (más azulado), masa, y la parte alta amarilla-verdosa
+	float sb = smoothstep(0.38, 0.46, shade) * 0.5 + smoothstep(0.74, 0.82, shade) * 0.5;
+	vec3 lc = COLOR.rgb;
+	vec3 leafc = mix(lc * vec3(0.66, 0.76, 0.98), lc * vec3(1.12, 1.1, 0.86), sb);
+	// racimos de hojas pintadas (triplanar en espacio del modelo) y degradado: copa clara arriba, oscura abajo
+	vec3 bw = pow(abs(ln), vec3(4.0));
+	bw /= (bw.x + bw.y + bw.z + 1e-4);
+	float lt = texture(leaf_tex, lp.zy * 0.42).r * bw.x + texture(leaf_tex, lp.xz * 0.42).r * bw.y + texture(leaf_tex, lp.xy * 0.42).r * bw.z;
+	leafc *= mix(0.72, 1.15, lt) * mix(0.84, 1.08, smoothstep(1.8, 6.5, lp.y));
+	vec3 bark = vec3(0.24, 0.15, 0.1) * mix(0.75, 1.1, step(0.5, shade)) * mix(0.85, 1.1, lt);
+	float isleaf = step(0.5, leaf);
+	leafn = mix(0.5, lt, isleaf);
+	ALBEDO = mix(bark, leafc, isleaf);
+#else
 	vec3 bark = vec3(0.16, 0.105, 0.07) * shade;
 	ALBEDO = mix(bark, COLOR.rgb * (0.55 + 0.5 * shade), step(0.5, leaf));
+#endif
 	ROUGHNESS = rough;
 }
 """
@@ -287,7 +406,9 @@ static func tree_material(amt: float, amt_z: float, from: float, rough: float) -
 		_tree_shader = Shader.new()
 		_tree_shader.code = TREE_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = _tree_shader
+	m.shader = toon_variant(TREE_SHADER) if Toon.active() else _tree_shader
+	if Toon.active():
+		m.set_shader_parameter("leaf_tex", leaf_texture())
 	m.set_shader_parameter("amt", amt)
 	m.set_shader_parameter("amt_z", amt_z)
 	m.set_shader_parameter("from_y", from)
@@ -335,6 +456,10 @@ func _trees(w) -> void:
 		pine_mat = wind_material(0.035, 0.024, 2.5, 0.85)
 		round_mat = wind_material(0.05, 0.035, 2.5, 0.8)
 	trees_mm = [mt, _mm(pine, pine_mat, counts[1], true), _mm(round_, round_mat, counts[2], true)]
+	if nice and Toon.active(): # centro de la copa para las normales redondeadas (toon)
+		for pr in [[pine_mat, tm.pino], [round_mat, tm.roble]]:
+			var bb: AABB = pr[1].get_aabb()
+			pr[0].set_shader_parameter("crown_y", bb.position.y + bb.size.y * 0.62)
 	if nice:
 		trees_mm.append(_mm(tm.cipres, pine_mat, counts[3], true))
 		trees_mm.append(_mm(tm.olivo, round_mat, counts[4], true))
@@ -353,7 +478,7 @@ func _trees(w) -> void:
 		elif nice and (v == 1 or v == 3):
 			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green
 		mm.set_instance_transform(next[v], xf)
-		mm.set_instance_color(next[v], charred(c, Landmarks.dark_k(w, t.x, t.z)))
+		mm.set_instance_color(next[v], charred(anime_leaf(c), Landmarks.dark_k(w, t.x, t.z)))
 		tree_slot.append([v, next[v]])
 		next[v] += 1
 
@@ -396,7 +521,10 @@ func _cacti(w) -> void:
 
 func _rocks(w) -> void:
 	# DodecahedronGeometry(1,0) → low-poly sphere placeholder; ore rocks tinted like the reference
-	var mm := _mm(_ball(1.0, 5, 3), _mat(Color.WHITE, 0.95, true), w.rocks.size(), true)
+	var rm := _mat(Color.WHITE, 0.95, true)
+	rm.albedo_texture = TerrainMesh.rock_texture() # caras pintadas con grietas suaves
+	rm.uv1_scale = Vector3(2, 1, 1)
+	var mm := _mm(_facets(_ball(1.0, 6, 4)), rm, w.rocks.size(), true)
 	for i in w.rocks.size():
 		var q: Dictionary = w.rocks[i]
 		var r: Vector3 = q.rot
@@ -409,12 +537,12 @@ func _rocks(w) -> void:
 			c = Color("#9a5a3a")
 		else:
 			var g: float = q.g
-			c = Color(g, g * 0.97, g * 0.92).srgb_to_linear()
+			c = Color(g * 0.97, g * 0.96, g).srgb_to_linear() # gris frío limpio
 		mm.set_instance_color(i, c)
 
 
 func _bushes(w) -> void:
-	var mb := _mm(_ball(0.75, 5, 3), _mat(Color.WHITE, 0.9, true), w.bushes.size(), true)
+	var mb := _mm(_ball(0.75, 8, 5), _mat(Color.WHITE, 0.9, true), w.bushes.size(), true) # arbusto redondo
 	var berry := _mat(Color("#d8204a"), 0.4)
 	berry.emission_enabled = true
 	berry.emission = Color("#5a0010")
@@ -423,7 +551,7 @@ func _bushes(w) -> void:
 		var b: Dictionary = w.bushes[i]
 		var hide := _hidden(b)
 		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3.ZERO if hide else Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
-		mb.set_instance_color(i, charred(b.c, Landmarks.dark_k(w, b.x, b.z)))
+		mb.set_instance_color(i, charred(anime_leaf(b.c), Landmarks.dark_k(w, b.x, b.z)))
 		for k in 5:
 			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis().scaled(Vector3.ZERO) if hide else Basis(), b.berries[k]))
 
@@ -587,7 +715,7 @@ func _village(w) -> void:
 	well.cap_top = false
 	well.cap_bottom = false
 	K.put(self, well, wm, Vector3(V.x, g0 + 0.5, V.z))
-	var wt := K.put(self, K.flat_disc(), _mat(Color("#1a6a8c"), 0.06, false), Vector3(V.x, g0 + 0.3, V.z), 0.0, false)
+	var wt := K.put(self, K.flat_disc(), _mat(Color("#1f9bb0"), 0.06, false), Vector3(V.x, g0 + 0.3, V.z), 0.0, false)
 	wt.scale = Vector3.ONE * 1.1
 	for s in [-1, 1]:
 		K.put(self, K.box(0.15, 2, 0.15), wood, Vector3(V.x + s * 1.15, g0 + 1.5, V.z))
@@ -678,6 +806,20 @@ func animate(w, dt: float, t: float) -> void:
 		npc_mark.position.y = (2.05 + sin(t * 3) * 0.06) * NPC_SCALE
 		npc_model.anim({"hs": 0.0, "ground": true}, t)
 	_grass_tick(w, t)
+	_terrain_skin()
+
+
+## Estilo anime: el terreno lleva la textura pintada (terrain_mesh.gd anime_material) en cuanto existe.
+var _skinned := false
+func _terrain_skin() -> void:
+	if _skinned or not Toon.active():
+		return
+	var par := get_parent()
+	if par == null or not ("terrain_node" in par) or par.terrain_node == null:
+		return
+	_skinned = true
+	par.terrain_node.set_meta("no_toon", true)
+	par.terrain_node.material_override = TerrainMesh.anime_material()
 
 
 # ---------------- grass ----------------
@@ -714,7 +856,13 @@ void vertex() {
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
+#ifdef TOON
+	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); // las dos caras de la brizna, luz del suelo
+	vec3 g = vGC * vec3(0.95, 1.08, 0.85);
+	ALBEDO = mix(g * 0.88, g * 1.22 + vec3(0.02, 0.035, 0.0), smoothstep(0.5, 0.62, vGY)); // punta lima en 2 tonos
+#else
 	ALBEDO = vGC * mix(0.75, 1.3, vGY) * vec3(0.95, 1.08, 0.85);
+#endif
 }
 """
 
@@ -778,7 +926,7 @@ func _build_grass(img: Image) -> void:
 	var sh := Shader.new()
 	sh.code = code
 	grass_mat = ShaderMaterial.new()
-	grass_mat.shader = sh
+	grass_mat.shader = toon_variant(code, 0.0) if Toon.active() else sh
 	grass_mat.set_shader_parameter("uTerr", tex)
 	# PlaneGeometry(.11,1,1,4) translated up, tapered and bent
 	var st := SurfaceTool.new()

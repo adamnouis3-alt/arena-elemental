@@ -277,7 +277,7 @@ func _turning(h) -> void:
 	step(w, 40)
 	var want := Vector2(-cos(P.yaw), sin(P.yaw)).angle()
 	h.near(wrapf(Vector2(P.vel.x, P.vel.z).angle() - want, -PI, PI), 0.0, 1e-3, "running: heading reaches the input")
-	h.near(P.hs, 10.0, 0.05, "turning keeps the run speed")
+	h.near(P.hs, PlayerSim.RUN_SPD, 0.05, "turning keeps the run speed")
 
 
 # ---------------------------------------------------------------- gait (no foot sliding)
@@ -388,18 +388,26 @@ func _poses(h) -> void:
 # ---------------------------------------------------------------- hit-stop
 func _hit_stop(h) -> void:
 	var P = fresh().P
-	var far: Vector3 = P.pos + Vector3(10, 0, 0)
-	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "big": false}], P), 0.0, "whiffed swing: no hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "big": false}, {"k": "floater", "n": 12, "e": ""}], P), HeroVisual.HS_HIT, "swing that connects: hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "big": true}, {"k": "floater", "n": 30.0, "e": ""}], P), HeroVisual.HS_BIG, "heavy blow: longer hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "big": false}, {"k": "floater", "n": "Bloquea", "e": ""}], P), 0.0, "text floater is not a hit")
-	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "_net": true}, {"k": "floater", "n": 12}], P), 0.0, "remote player's swing: none")
-	h.eq(HeroVisual.hit_stop_for([{"k": "kick", "hit": true}], P), HeroVisual.HS_KICK, "kick lands: hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "gbreak", "p": far}], P), HeroVisual.HS_BREAK, "guard break: hit-stop")
-	P.grd = true
-	h.eq(HeroVisual.hit_stop_for([{"k": "parry", "p": P.pos, "perfect": true}], P), HeroVisual.HS_PERFECT, "perfect parry: longest hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "block", "p": P.pos}], P), HeroVisual.HS_BLOCK, "block on the guard: short hit-stop")
-	h.eq(HeroVisual.hit_stop_for([{"k": "block", "p": far}], P), 0.0, "far block: none")
+	# only explicit hit-stop events naming the local player count (hero_visual.gd hit_stop_for)
+	h.eq(HeroVisual.hit_stop_for([{"k": "slash", "big": false}, {"k": "floater", "n": 12, "e": ""}], P), 0.0, "a slash and a damage number nearby: no hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "gbreak", "p": P.pos}, {"k": "kick", "hit": true}], P), 0.0, "someone else's guard break / kick: none")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "by": "P", "s": "hit"}], P), HeroVisual.HS_HIT, "own blow connects: hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "by": "P", "s": "big"}], P), HeroVisual.HS_BIG, "own heavy blow: longer hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "by": "P", "s": "kick"}], P), HeroVisual.HS_KICK, "kick lands: hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "to": "P", "s": "break"}], P), HeroVisual.HS_BREAK, "own guard broken: hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "to": "P", "s": "perfect"}], P), HeroVisual.HS_PERFECT, "perfect parry: longest hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "to": "P", "s": "block"}], P), HeroVisual.HS_BLOCK, "block on the guard: short hit-stop")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "by": "m12", "to": "m13", "s": "hit"}], P), 0.0, "NPC vs NPC: none")
+	h.eq(HeroVisual.hit_stop_for([{"k": "hstop", "by": "P", "s": "hit", "_net": true}], P), 0.0, "remote player's swing: none")
+	# budget: at most 25 % of any second
+	var hist: Array = []
+	var tot := 0.0
+	var t := 0.0
+	while t < 1.0:
+		tot += HeroVisual.hs_grant(hist, t, HeroVisual.HS_PERFECT)
+		t += 0.05
+	h.ok(tot <= HeroVisual.HS_BUDGET + 1e-6, "hit-stop capped at 25 %% of a second (%.3f s)" % tot)
+	h.ok(HeroVisual.hs_grant(hist, 2.5, HeroVisual.HS_HIT) > 0.0, "budget refills after the window")
 	h.ok(HeroVisual.HS_PERFECT <= 0.12 and HeroVisual.HS_SCALE < 0.1, "hit-stops stay short (<= .12 s)")
 
 

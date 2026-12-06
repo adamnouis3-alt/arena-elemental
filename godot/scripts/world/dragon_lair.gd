@@ -71,6 +71,6 @@ static func place(w) -> Dictionary:
 	Worldgen._clear(w, L.x, L.z, 30, 30, 30)
 	for i in 10:
 		var a := i / 10.0 * 6.283
-		w.cols.add_col(L.x + sin(a) * 27, L.z + cos(a) * 27, 1)
+		w.cols.add_col_h(L.x + sin(a) * 27, L.z + cos(a) * 27, 1, 5.0) # lair stones (collision.gd heights)
 	Mobs.mk_mob(w, KIND, L.x, L.z, KIND)
 	return L

@@ -50,9 +50,10 @@ const GOLD_LIGHT := Color("#fff2c8")
 const INK := Color("#1b1407") # text on gold
 const TXT := Color("#f1ece4")
 const MUTED := Color("#aaa59c")
-const PANEL_BG := Color(0.055, 0.06, 0.085, 0.84)
-const CARD_BG := Color(0.02, 0.025, 0.04, 0.5)
+const PANEL_BG := Color(0.07, 0.06, 0.16, 0.86) # estilo anime: azul-violeta noche translúcido
+const CARD_BG := Color(0.12, 0.09, 0.26, 0.42)
 const NAV_BG := Color(0.05, 0.055, 0.08, 0.0)
+const GLOW := Color(0.5, 0.35, 1.0, 0.3) # halo violeta de los paneles
 const SP := 8 # spacing grid unit
 const LEFT_W := Vector2(400, 480) # left column width range (follows the window width)
 const CONTENT_MAX_W := 1080.0 # wider windows show more of the 3D world on the right
@@ -60,13 +61,14 @@ const SEC_TIME := 0.22 # section fade/slide
 const HOVER_TIME := 0.16
 
 const KEYS := [
-	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Atacar (con espada: mantener = golpe potente; con arco: mantener = tensar, soltar = disparar)"],
+	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Con espada: tajo (los tajos seguidos alternan lado; mantener = golpe potente; pulsar durante el golpe = combo). Con arco: mantener = tensar, soltar = disparar"],
 	["F", "Con espada: golpe potente. Con báculo: escudo del elemento (2 s, 20 de maná)"],
-	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe, bloqueo si la mantienes). Con báculo: ataque poderoso (3 s, 33 de maná)"],
+	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe y abre un contraataque; mantenida, bloqueo). Durante la carga del golpe: finta a la guardia. Con báculo: ataque poderoso (3 s, 33 de maná)"],
 	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
-	["Rueda (con espada)", "Arriba: golpe desde arriba (más fuerte) · Abajo: estocada (más alcance)"], ["Espacio", "Saltar (tres veces: volar)"], ["Mayús", "Correr"],
-	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Agacharse / sigilo"], ["H", "Montar / bajar"], ["G", "Volar"],
-	["Z", "Bajar en vuelo"], ["1 – 8", "Elegir elemento"], ["Q / rueda", "Siguiente elemento"],
+	["Rueda (con espada)", "Arriba: golpe descendente (más fuerte) · Abajo: estocada (más alcance). Durante la carga: cambia el golpe; durante el golpe: combo"], ["Q (con espada)", "Finta: cancela la carga del golpe (12 de estamina)"], ["Espacio", "Tocar: saltar (tres veces: volar) · Mantener: esprintar y carrera libre (salta vallas y muros bajos, trepa salientes y paredes, salta huecos, rueda al caer) · A caballo: galopar"],
+	["Mayús", "Agacharse / sigilo (mantener; en Opciones: alternar)"],
+	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Alternar agacharse"], ["H", "Montar / bajar"], ["G", "Volar"],
+	["Z / Mayús", "Bajar en vuelo (Espacio: subir; avanzando, turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
 	["J", "Lanzar arma (la de la mano; recógela con E)"], ["U", "Lanzar arrojadiza (jabalina, hacha o cuchillo)"],
 	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["V", "Primera / tercera persona"],
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
@@ -172,15 +174,16 @@ func build(ui_root, how_to: Array) -> void:
 	right.name = "content"
 	right.size_flags_horizontal = Control.SIZE_FILL # width set by _relayout
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var pst := Kit.box(PANEL_BG, Color(GOLD, 0.3), 16, 1, 0)
+	var pst := Kit.box(PANEL_BG, Color(GOLD, 0.55), 18, 1, 0)
 	pst.content_margin_left = SP * 4
 	pst.content_margin_right = SP * 2 # the scrollbar sits in the right gutter
 	pst.content_margin_top = SP * 3
 	pst.content_margin_bottom = SP * 3
-	pst.shadow_color = Color(0, 0, 0, 0.45)
-	pst.shadow_size = 24
-	pst.shadow_offset = Vector2(0, 6)
+	pst.shadow_color = GLOW
+	pst.shadow_size = 22
+	pst.shadow_offset = Vector2(0, 4)
 	right.add_theme_stylebox_override("panel", pst)
+	Kit.ornate(right, 18) # esquinas doradas, degradado y filigrana
 	row.add_child(right)
 	_content = right
 	stack = Control.new()
@@ -377,11 +380,12 @@ func _build_left() -> VBoxContainer:
 	# navigation card
 	var navp := PanelContainer.new()
 	navp.name = "nav"
-	var nst := Kit.box(Color(0.03, 0.035, 0.05, 0.62), Color(GOLD, 0.22), 14, 1, 10)
-	nst.shadow_color = Color(0, 0, 0, 0.35)
+	var nst := Kit.box(Color(0.07, 0.055, 0.16, 0.72), Color(GOLD, 0.5), 16, 1, 10)
+	nst.shadow_color = GLOW
 	nst.shadow_size = 16
 	nst.shadow_offset = Vector2(0, 4)
 	navp.add_theme_stylebox_override("panel", nst)
+	Kit.ornate(navp, 16)
 	v.add_child(navp)
 	var nv := VBoxContainer.new()
 	nv.add_theme_constant_override("separation", 6)
@@ -524,8 +528,9 @@ func _nav_style(b: Button, instant: bool) -> void:
 	var sel: bool = b.get_meta("sel")
 	var to_bg: Color
 	var to_border: Color
-	var to_glow := Color(GOLD, 0.3 if hot else 0.0)
+	var to_glow := Color(GOLD, 0.45 if hot else 0.2) # «Jugar» brilla siempre un poco
 	var to_margin := 20.0
+	var glow_size := 14 if hot else 8
 	if bool(b.get_meta("primary")):
 		to_bg = Color(GOLD.lightened(0.12), 1.0) if hot else Color(GOLD, 0.92)
 		to_border = GOLD_LIGHT
@@ -538,6 +543,7 @@ func _nav_style(b: Button, instant: bool) -> void:
 		to_border = Color(GOLD, 1.0 if sel else (0.7 if hot else 0.0))
 		sb.border_width_left = 4 if sel else 3
 		to_glow = Color(GOLD, 0.12 if hot else 0.0)
+		glow_size = 12 if hot else 0
 	if b.has_meta("tw"):
 		var old: Tween = b.get_meta("tw")
 		if old != null and old.is_valid():
@@ -548,7 +554,7 @@ func _nav_style(b: Button, instant: bool) -> void:
 		sb.bg_color = to_bg
 		sb.border_color = to_border
 		sb.shadow_color = to_glow
-		sb.shadow_size = 12 if hot else 0
+		sb.shadow_size = glow_size
 		return
 	b.set_meta("tw", tw)
 	tw.set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -556,7 +562,7 @@ func _nav_style(b: Button, instant: bool) -> void:
 	tw.tween_property(sb, "bg_color", to_bg, HOVER_TIME)
 	tw.tween_property(sb, "border_color", to_border, HOVER_TIME)
 	tw.tween_property(sb, "shadow_color", to_glow, HOVER_TIME * 1.5)
-	tw.tween_property(sb, "shadow_size", 12 if hot else 0, HOVER_TIME * 1.5)
+	tw.tween_property(sb, "shadow_size", glow_size, HOVER_TIME * 1.5)
 
 
 ## Highlights the nav button of the current section (gold accent bar + tinted background).
@@ -610,10 +616,11 @@ func _section(s: String) -> VBoxContainer:
 func _title(v: VBoxContainer, text: String) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	var l := Kit.label(text, 30, GOLD)
+	var l := Kit.label(text, 32, Color("#ffe39a"))
 	if _serif != null:
 		l.add_theme_font_override("font", _serif)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	Kit.outline(l, 6) # título con contorno oscuro (cartel de RPG)
+	l.add_theme_color_override("font_shadow_color", Color(0.35, 0.2, 0.8, 0.55))
 	l.add_theme_constant_override("shadow_offset_x", 0)
 	l.add_theme_constant_override("shadow_offset_y", 2)
 	l.add_theme_constant_override("shadow_outline_size", 6)
@@ -627,6 +634,7 @@ func _sub(text: String, size: int = 18) -> Label:
 	var l := Kit.label(text, size, GOLD)
 	if _serif != null:
 		l.add_theme_font_override("font", _serif)
+	Kit.outline(l, 4)
 	return l
 
 
@@ -644,7 +652,7 @@ func _card(parent: Container, nm: String = "") -> VBoxContainer:
 	if nm != "":
 		p.name = nm
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", Kit.box(CARD_BG, Color(GOLD, 0.16), 12, 1, SP * 2))
+	p.add_theme_stylebox_override("panel", Kit.box(CARD_BG, Color(GOLD, 0.28), 14, 1, SP * 2))
 	parent.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
@@ -1137,6 +1145,12 @@ func _build_options() -> void:
 		opt_tab_btns[k] = b
 	# Gráficos
 	var g := _opt_page("graficos", v)
+	# estilo gráfico (anime / clásico): el Converter de toon_kit.gd se crea al arrancar la partida (main.gd)
+	_option(g, "estilo", "Estilo gráfico", Settings.STYLE_NAMES, func(i: int): ui.set_setting("estilo", Settings.STYLES[i]))
+	var eh := Kit.label("Se aplica al volver a empezar la partida", 13, MUTED)
+	eh.name = "estilo_ayuda"
+	g.add_child(eh)
+	g = _opt_group("graficos")
 	var qn: Array = Settings.QUALITY_NAMES.duplicate()
 	qn.append("Personalizada")
 	_option(g, "quality", "Calidad", qn, func(i: int): ui.set_setting("quality", Settings.QUALITIES[i]))
@@ -1158,12 +1172,17 @@ func _build_options() -> void:
 	var c := _opt_page("controles", v)
 	_slider(c, "mouse_sens", "Sensibilidad del ratón", 20, 300, 5, 100.0, "%d %%")
 	_check(c, "invert_y", "Invertir eje Y")
+	_check(c, "crouch_toggle", "Mayús alterna agacharse (en vez de mantener)")
 	var kc := _opt_group("controles")
 	kc.add_child(_sub("Teclas", 17))
 	kc.add_child(_keys_table())
 	# Sonido
 	var s := _opt_page("sonido", v)
 	_slider(s, "volume", "Volumen general", 0, 100, 1, 100.0, "%d %%")
+	_slider(s, "vol_music", "Música", 0, 100, 1, 100.0, "%d %%")
+	_slider(s, "vol_sfx", "Efectos", 0, 100, 1, 100.0, "%d %%")
+	_slider(s, "vol_ambient", "Ambiente", 0, 100, 1, 100.0, "%d %%")
+	_slider(s, "vol_ui", "Interfaz", 0, 100, 1, 100.0, "%d %%")
 	var reset := _ghost("Restablecer valores", "opt_reset", 38)
 	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	reset.custom_minimum_size.x = 200
@@ -1312,6 +1331,8 @@ func sync_options(s: Dictionary) -> void:
 						idx = 4
 				"max_fps":
 					idx = maxi(0, Settings.FPS_LIMITS.find(int(v)))
+				"estilo":
+					idx = maxi(0, Settings.STYLES.find(String(v)))
 				_:
 					idx = int(v)
 			(c as OptionButton).select(idx)

@@ -4,6 +4,7 @@
 ##   populate < 130 m / depop > 175 m, alarm thresholds 1/40/100 and their messages (only within 90 m,
 ##   like bossFx), spot → alarm (dt*8*spot), decay after 3 s unseen (6/s, 2.5/s at 100), king_out reset,
 ##   reinforcements at alarm >= 60 (2 every 9 s, capped by n < 16 / 22), gate + gate colliders,
+##   leader killed: morale breaks, garrison strength -0.35, then 1 reinforcement every 18 s under half cap,
 ##   cleared camp (message, XP 150+lvl*25, cd 240), spike traps and tunnels.
 ## Part 2 uses an empty world (no trees/camps) with hand-built goblins and a hand-built camp and calls
 ##   goblin_ai.gd gob_ai directly: visOf factors, sight radius, archer spacing/shooting + arrow hit,
@@ -310,6 +311,52 @@ func camp_tests(h) -> void:
 			Camps.update_camps(w, 0.1)
 			seq.append(Camps.camp_n(w, c2))
 		h.eq(seq, [19, 21, 23, 23], "big camp waves stop once n >= 22")
+		_leader_down(h, w, c2)
+
+
+## A living leader keeps the full waves above. His death is what scares the camp and halves the garrison.
+func _leader_down(h, w, c: Dictionary) -> void:
+	place_near(w, int(c.i), 40)
+	var king = null
+	for o in camp_ents(w, c):
+		if o.get("king", false):
+			king = o
+			break
+	h.ok(king != null, "the camp still has its leader")
+	if king == null:
+		return
+	var RW = load("res://scripts/sim/race_wars.gd")
+	var gs0: float = float(RW.st(w).gs[int(c.i)])
+	w.msgs.clear()
+	load("res://scripts/sim/combat.gd").kill(w, king)
+	h.ok(bool(c.get("lead_dead", false)), "leader's death marks the camp")
+	h.ok(w.msgs.any(func(m): return String(m).find("La moral se hunde") >= 0), "the camp hears that morale broke")
+	h.near(float(RW.st(w).gs[int(c.i)]), maxf(0.25, gs0 - 0.35), 0.001, "garrison strength drops by 0.35")
+	var man = null
+	for o in camp_ents(w, c):
+		man = o
+		break
+	h.ok(man != null, "survivors remain")
+	if man == null:
+		return
+	man.hp = man.max
+	load("res://scripts/sim/npc_ai.gd")._decide(w, man, {"id": "me", "pos": w.P.pos, "alive": true, "local": true})
+	h.eq(String(man.stance), "cau", "survivors fight cautiously")
+	var cap_b := 11 if int(c.lvl) > 15 else 8
+	var ents: Array = camp_ents(w, c)
+	while ents.size() > cap_b - 1:
+		Mobs.remove_ent(w, ents.pop_back())
+	h.eq(Camps.camp_n(w, c), cap_b - 1, "thinned below the broken cap")
+	c.alarm = 70.0
+	c.seen = 0.0
+	c.rt = 0.05
+	var n1: int = Camps.camp_n(w, c)
+	Camps.update_camps(w, 0.1)
+	h.eq(Camps.camp_n(w, c), n1 + 1, "one reinforcement, not two")
+	h.near(float(c.rt), 18.0, 0.001, "reinforcements come every 18 s")
+	c.seen = 0.0
+	Camps.update_camps(w, 0.1)
+	h.eq(Camps.camp_n(w, c), n1 + 1, "no second wave before the 18 s")
 
 
 # ======================= goblin AI (empty world) =======================
@@ -380,9 +427,9 @@ func ai_tests(h) -> void:
 	o.pos = Vector3(o.pos.x, P.pos.y, o.pos.z)
 	var hp0: float = P.hp
 	r = Gob.gob_ai(w, o, DT, 0.0, false)
-	h.near(P.hp, hp0 - o.dm, 1e-9, "warrior melee hits for o.dm")
-	h.near(o.atk, float(Ref.mob("gob_gue").cd), 1e-12, "warrior melee cooldown = def.cd")
-	h.near(o.kx, -(-hx) * 1.5, 1e-4, "warrior recoils 1.5 after the hit")
+	# a warrior is a swordsman (duel_ai.gd, tests/test_melee.gd): no instant timer blow, it winds up first
+	h.ok(load("res://scripts/sim/duel_ai.gd").owns(o), "the warrior duels")
+	h.near(P.hp, hp0, 1e-9, "warrior in reach: no instant blow (the duel AI winds up first)")
 	Mobs.remove_ent(w, o)
 	P.hp = 100.0
 	P.vel = Vector3.ZERO

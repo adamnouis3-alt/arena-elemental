@@ -6,6 +6,7 @@ extends Node3D
 const T := preload("res://scripts/world/terrain.gd")
 const Civs := preload("res://scripts/sim/civs.gd")
 const D := preload("res://scripts/data/civ_data.gd")
+const BV := preload("res://scripts/game/build_visual.gd") # texturas pintadas
 
 ## colores de los mercaderes por raza: piel, ropa, pelo
 const LOOK := {"elfo": ["#f0d4b4", "#2e6a3a", "#f0d890"], "orco": ["#5d7a3a", "#4a3626", "#1a1410"],
@@ -22,8 +23,9 @@ static func build(w) -> Node3D:
 	return n
 
 
-func _mat(c: String, emit := 0.0) -> StandardMaterial3D:
-	var key := "%s|%f" % [c, emit]
+## kind: textura pintada de build_visual.gd ("madera", "tela"…; "ban" = estandarte bordado del color c).
+func _mat(c: String, emit := 0.0, kind := "", uv := Vector2.ONE) -> StandardMaterial3D:
+	var key := "%s|%f|%s|%s" % [c, emit, kind, uv]
 	if _mats.has(key):
 		return _mats[key]
 	var m := StandardMaterial3D.new()
@@ -33,6 +35,12 @@ func _mat(c: String, emit := 0.0) -> StandardMaterial3D:
 		m.emission_enabled = true
 		m.emission = Color(c)
 		m.emission_energy_multiplier = emit
+	if kind == "ban":
+		m.albedo_color = Color.WHITE
+		m.albedo_texture = BV.banner_tex(Color(c))
+		m.uv1_scale = Vector3(uv.x, uv.y, 1)
+	elif kind != "":
+		BV.textured(m, kind, uv)
 	_mats[key] = m
 	return m
 
@@ -66,13 +74,16 @@ func _market(m: Dictionary) -> void:
 	var mx: float = m.x
 	var mz: float = m.z
 	var R: float = m.R
-	var wood := _mat("#8a6a4a")
-	var stone := _mat("#e8e4d8")
+	var wood := _mat("#b06a40", 0.0, "madera", Vector2(1, 2)) # madera rojiza (estilo anime: colores cálidos y vivos)
+	var stone := _mat("#fff4e0", 0.0, "piedra", Vector2(4, 1))
+	var gold := _mat("#f2c440", 0.0, "oro")
 	# fuente central con cristal dorado
 	var y := T.height(mx, mz)
 	_put(_cyl(2.0, 2.2, 0.9, 16), stone, mx, y + 0.3, mz)
-	_put(_cyl(1.95, 1.95, 0.05, 16), _mat("#3a8ac8", 0.4), mx, y + 0.72, mz)
+	_put(_cyl(2.06, 2.06, 0.12, 16), gold, mx, y + 0.76, mz) # borde dorado
+	_put(_cyl(1.95, 1.95, 0.05, 16), _mat("#3cc8e0", 0.6), mx, y + 0.72, mz) # agua turquesa
 	_put(_cyl(0.25, 0.35, 2.6), stone, mx, y + 1.3, mz)
+	_put(_cyl(0.7, 0.3, 0.3, 12), gold, mx, y + 2.55, mz) # copa dorada bajo el cristal
 	var cr := _put(SphereMesh.new(), _mat("#ffd24a", 3.0), mx, y + 3.0, mz)
 	cr.scale = Vector3(0.45, 0.6, 0.45)
 	var lt := OmniLight3D.new()
@@ -89,8 +100,12 @@ func _market(m: Dictionary) -> void:
 		var z := mz + cos(a) * R
 		var yy := T.height(x, z)
 		_put(_cyl(0.12, 0.15, 3.0, 6), wood, x, yy + 1.4, z)
-		_put(_box(0.7, 1.4, 0.04), _mat(rcs[k % 4]), x, yy + 2.1, z, a + PI / 2)
-		_put(SphereMesh.new(), _mat("#ffd890", 2.0), x, yy + 3.05, z).scale = Vector3(0.18, 0.18, 0.18)
+		_put(_box(0.7, 1.4, 0.04), _mat(_vivid(rcs[k % 4]), 0.0, "ban", Vector2(3, 2)), x, yy + 2.1, z, a + PI / 2)
+		_put(_box(0.8, 0.08, 0.06), gold, x, yy + 2.82, z, a + PI / 2) # varilla dorada del estandarte
+		# farolillo de papel: cuerpo cálido emisivo con tapas rojas (sin luz propia)
+		_put(SphereMesh.new(), _mat("#ffc070", 2.2), x, yy + 3.15, z).scale = Vector3(0.26, 0.34, 0.26)
+		for e in [-1, 1]:
+			_put(_cyl(0.1, 0.12, 0.06, 8), _mat("#d8362a"), x, yy + 3.15 + e * 0.17, z)
 	# puestos
 	var races := ["elfo", "orco", "enano", "delfo", "", ""]
 	for k in 6:
@@ -103,12 +118,13 @@ func _market(m: Dictionary) -> void:
 			var px: float = x + cos(a) * o[0] + sin(a) * o[1]
 			var pz: float = z - sin(a) * o[0] + cos(a) * o[1]
 			_put(_cyl(0.08, 0.08, 2.8, 5), wood, px, T.height(px, pz) + 1.3, pz)
-		var roof: String = D.RC[race] if race != "" else ("#d8a830" if k == 4 else "#e8e0d0")
-		_put(_box(3.6, 0.1, 2.8), _mat(roof), x, yy + 2.75, z, a)
+		var roof: String = _vivid(D.RC[race]) if race != "" else ("#f2b830" if k == 4 else "#3a8ad8")
+		_awning(x, yy + 2.75, z, a, roof, "#d8362a" if k == 4 else "#fff4e0")
 		var cx := mx + sin(a) * 7.9
 		var cz := mz + cos(a) * 7.9
 		var cy := T.height(cx, cz)
-		_put(_box(3.0, 1.0, 0.7), _mat("#6a4a2a"), cx, cy + 0.5, cz, a)
+		_put(_box(3.0, 1.0, 0.7), _mat("#b8743e", 0.0, "madera", Vector2(3, 2)), cx, cy + 0.5, cz, a)
+		_put(_box(3.1, 0.08, 0.78), _mat("#fff4e0"), cx, cy + 1.02, cz, a) # tablero claro
 		var goods := ["#d8a830", "#9a6a3a", "#8a4ad8", "#e0365f"]
 		for i in 4:
 			_put(_box(0.35, 0.3, 0.35), _mat(goods[(i + k) % 4]), cx + cos(a) * (i - 1.5) * 0.65, cy + 1.15, cz - sin(a) * (i - 1.5) * 0.65, a)
@@ -120,6 +136,40 @@ func _market(m: Dictionary) -> void:
 				_put(_cyl(0.45, 0.45, 0.9, 10), wood, bx, T.height(bx, bz) + 0.45, bz)
 	for v in m.mer:
 		_merchant(v)
+
+
+## Color de raza más vivo para el estilo anime (mismo tono, más saturado y luminoso).
+static func _vivid(hex: String) -> String:
+	var c := Color(hex)
+	return Color.from_hsv(c.h, minf(1.0, c.s * 1.05), maxf(c.v, 0.78)).to_html(false)
+
+
+## Toldo de rayas: franjas alternas inclinadas hacia el frente (hacia la fuente) y un festón colgando.
+func _awning(x: float, y: float, z: float, a: float, c1: String, c2: String) -> void:
+	var p := Node3D.new()
+	p.position = Vector3(x, y, z)
+	p.rotation.y = a
+	add_child(p)
+	var tilt := Node3D.new()
+	tilt.rotation.x = -0.14
+	p.add_child(tilt)
+	var n := 6
+	for i in n:
+		var s := MeshInstance3D.new()
+		s.mesh = _box(3.7 / n + 0.01, 0.1, 3.0)
+		s.material_override = _mat(c1 if i % 2 == 0 else c2, 0.0, "tela", Vector2(1, 3))
+		s.position = Vector3(-1.85 + (i + 0.5) * 3.7 / n, 0, 0)
+		tilt.add_child(s)
+		var f := MeshInstance3D.new() # festón del frente
+		f.mesh = _box(3.7 / n - 0.04, 0.32, 0.05)
+		f.material_override = s.material_override
+		f.position = Vector3(s.position.x, -0.2, -1.5)
+		tilt.add_child(f)
+	var top := MeshInstance3D.new() # remate dorado de la cumbrera trasera
+	top.mesh = _box(3.8, 0.12, 0.12)
+	top.material_override = _mat("#f2c440", 0.0, "oro")
+	top.position = Vector3(0, 0.08, 1.5)
+	tilt.add_child(top)
 
 
 ## Mercader: figura sencilla con los colores de su raza (las orejas puntiagudas para elfos, barba para enanos).

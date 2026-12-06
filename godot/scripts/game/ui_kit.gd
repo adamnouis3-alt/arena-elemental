@@ -44,8 +44,9 @@ const ISH := {"madera": "log", "piedra": "rock", "bayas": "berry", "carne": "mea
 	"hoja_elfica": "katana", "hoja_alba": "katana", "arm_hojas": "armor"} # armas a distancia (ranged_data.gd) · equipo élfico (elf_gear.gd)
 
 ## rarity colours: .r1/.r2/.r3 borders and .rt0-.rt3 text (mundo.html CSS ~145-150)
-const RT := [Color("#c8c0d4"), Color("#7ab0ff"), Color("#c08aff"), Color("#ffb050")]
-const RB := [Color("#3a2c55"), Color("#3e6aa8"), Color("#8a4ad8"), Color("#e0902a")]
+## 6 rarezas (Normal, Poco común, Raro, Épico, Legendario, Mítico): gris, verde, azul, violeta, dorado, rojo
+const RT := [Color("#c8c0d4"), Color("#6ae88a"), Color("#7ab0ff"), Color("#c08aff"), Color("#ffc060"), Color("#ff5a6a")]
+const RB := [Color("#3a2c55"), Color("#2e9a4a"), Color("#3e6aa8"), Color("#8a4ad8"), Color("#e0902a"), Color("#d82a3a")]
 
 static var _tex := {}
 static var _hex := RegEx.create_from_string("(fill|stroke)=\"#([0-9a-fA-F]{4}|[0-9a-fA-F]{8})\"")
@@ -80,18 +81,120 @@ static func ico_s(shape: String, col: String, px: int = 64) -> Texture2D:
 ## const ico=k=>icoS(ISH[k]||'gem',(ITEMS[k]||{}).c||'#aaa')
 static func ico(k: String, px: int = 64) -> Texture2D:
 	var it = Ref.t("ITEMS").get(k)
-	return ico_s(String(ISH.get(k, "gem")), String(it.c) if it != null else "#aaa", px)
+	var sh = ISH.get(k)
+	if sh == null: # armas por rareza (katana_r3…): la forma de su arma básica
+		sh = ISH.get(load("res://scripts/data/weapon_tiers.gd").base_of(k), "gem")
+	return ico_s(String(sh), String(it.c) if it != null else "#aaa", px)
 
 
 # ---------------- Control helpers ----------------
+# Paleta de la interfaz estilo anime: fondos azul-violeta translúcidos, borde dorado fino, brillo suave.
+const A_BG := Color(0.075, 0.07, 0.17, 0.86) # fondo de panel (azul-violeta noche)
+const A_BG2 := Color(0.12, 0.1, 0.25, 0.9) # fondo más claro (tarjetas, casillas)
+const A_GOLD := Color("#f0cf7a") # borde dorado
+const A_GLOW := Color(0.55, 0.42, 1.0, 0.28) # halo violeta
+const A_INK := Color(0.06, 0.035, 0.14, 0.92) # contorno de los textos
+
+## Neutros oscuros (grises casi negros del diseño antiguo) → azul-violeta; los colores vivos no cambian.
+static func _tint(c: Color) -> Color:
+	if c.a <= 0.0 or c.s > 0.35 or c.v > 0.32:
+		return c
+	return Color.from_hsv(0.7, 0.5, maxf(c.v, 0.06) * 1.2 + 0.02, c.a)
+
+
 static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, bw: int = 1, pad: int = 8) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
+	s.bg_color = _tint(bg)
+	s.border_color = _tint(border)
 	s.set_border_width_all(bw if border.a > 0 else 0)
 	s.set_corner_radius_all(radius)
 	s.set_content_margin_all(pad)
+	s.anti_aliasing = true
 	return s
+
+
+## Panel de RPG anime: fondo azul-violeta translúcido, borde dorado fino y halo suave alrededor.
+static func panel(bg: Color = A_BG, radius: int = 14, pad: int = 10, border: Color = Color(A_GOLD, 0.6), glow: Color = A_GLOW) -> StyleBoxFlat:
+	var s := box(bg, border, radius, 1, pad)
+	s.shadow_color = glow
+	s.shadow_size = 10
+	return s
+
+
+## Adorno de panel de RPG (se dibuja con la señal `draw` del propio panel, encima de su StyleBox y debajo
+## de sus hijos; no añade nodos): degradado vertical (luz violeta arriba, sombra abajo), filigrana sutil
+## (rejilla de destellos dorados), esquinas doradas ornamentadas y una cresta en el centro del borde de arriba.
+static func ornate(c: Control, radius: float = 14.0, filigree: bool = true, gold: Color = A_GOLD) -> void:
+	if c.has_meta("ornate"):
+		return
+	c.set_meta("ornate", true)
+	c.draw.connect(_draw_ornate.bind(c, radius, filigree, gold))
+
+
+static func _draw_ornate(c: Control, radius: float, filigree: bool, gold: Color) -> void:
+	var s := c.size
+	if s.x < 40.0 or s.y < 24.0:
+		return
+	var rr := minf(radius, minf(s.x, s.y) * 0.5) - 1.0
+	# 1) degradado: polígono redondeado con color por vértice según la altura
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var ctrs := [Vector2(rr + 1, rr + 1), Vector2(s.x - rr - 1, rr + 1), Vector2(s.x - rr - 1, s.y - rr - 1), Vector2(rr + 1, s.y - rr - 1)]
+	for i in 4:
+		for k in 6:
+			var a := PI + i * PI * 0.5 + k * PI * 0.1
+			var p: Vector2 = ctrs[i] + Vector2(cos(a), sin(a)) * rr
+			pts.append(p)
+			var f := p.y / s.y
+			cols.append(Color(0.62, 0.5, 1.0, 0.14 * (1.0 - f / 0.5)) if f < 0.5 else Color(0.0, 0.0, 0.04, 0.24 * (f - 0.5) / 0.5))
+	c.draw_polygon(pts, cols)
+	# 2) filigrana: rejilla en rombo de destellos diminutos (una sola llamada)
+	if filigree and s.y > 60.0:
+		var seg := PackedVector2Array()
+		var sp := 26.0
+		var row := 0
+		var y := rr + 10.0
+		while y < s.y - rr - 6.0:
+			var x := rr + 10.0 + (sp * 0.5 if row % 2 == 1 else 0.0)
+			while x < s.x - rr - 6.0:
+				seg.append_array([Vector2(x - 2.5, y), Vector2(x + 2.5, y), Vector2(x, y - 2.5), Vector2(x, y + 2.5)])
+				x += sp
+			y += sp * 0.5
+			row += 1
+		if seg.size() > 0:
+			c.draw_multiline(seg, Color(gold, 0.07), 1.0)
+	# 3) esquinas ornamentadas: escuadra doble, rombo y voluta
+	var L := minf(30.0, minf(s.x, s.y) * 0.28)
+	for sx in [1.0, -1.0]:
+		for sy in [1.0, -1.0]:
+			var o := Vector2(4.0 if sx > 0 else s.x - 4.0, 4.0 if sy > 0 else s.y - 4.0)
+			c.draw_polyline(PackedVector2Array([o + Vector2(L * sx, 0), o, o + Vector2(0, L * sy)]), Color(gold, 0.95), 1.6, true)
+			var o2 := o + Vector2(4 * sx, 4 * sy)
+			c.draw_polyline(PackedVector2Array([o2 + Vector2(L * 0.55 * sx, 0), o2, o2 + Vector2(0, L * 0.55 * sy)]), Color(gold, 0.45), 1.0, true)
+			var d := 3.6
+			c.draw_colored_polygon(PackedVector2Array([o + Vector2(0, -d), o + Vector2(d, 0), o + Vector2(0, d), o + Vector2(-d, 0)]), gold.lightened(0.25))
+			# volutas al final de cada brazo
+			c.draw_arc(o + Vector2((L + 3) * sx, 3 * sy), 3.0, 0, TAU * 0.75, 10, Color(gold, 0.8), 1.2, true)
+			c.draw_arc(o + Vector2(3 * sx, (L + 3) * sy), 3.0, 0, TAU * 0.75, 10, Color(gold, 0.8), 1.2, true)
+			c.draw_circle(o + Vector2(L * sx, 0), 1.4, gold)
+			c.draw_circle(o + Vector2(0, L * sy), 1.4, gold)
+	# 4) cresta en el centro del borde superior: rombo con dos alas curvas
+	if s.x > 160.0:
+		var m := Vector2(s.x * 0.5, 1.0)
+		var w := minf(46.0, s.x * 0.12)
+		for sx in [-1.0, 1.0]:
+			c.draw_line(m + Vector2(8 * sx, 0), m + Vector2(w * sx, 0), Color(gold, 0.9), 2.0, true)
+			c.draw_circle(m + Vector2((w + 3) * sx, 0), 1.8, gold)
+		var g := 5.0
+		c.draw_circle(m, 9.0, Color(A_GLOW, 0.5))
+		c.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -g * 1.3), m + Vector2(g, 0), m + Vector2(0, g * 1.3), m + Vector2(-g, 0)]), gold)
+		c.draw_circle(m + Vector2(-1, -1.5), 1.2, Color(1, 1, 1, 0.9))
+
+
+## Contorno oscuro (o del color pedido) alrededor del texto: títulos y rótulos del HUD.
+static func outline(l: Control, size: int = 4, col: Color = A_INK) -> void:
+	l.add_theme_constant_override("outline_size", size)
+	l.add_theme_color_override("font_outline_color", col)
 
 
 static func label(text: String, size: int = 15, col: Color = Color("#f1ece4"), bold: bool = false) -> Label:
@@ -99,15 +202,17 @@ static func label(text: String, size: int = 15, col: Color = Color("#f1ece4"), b
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.02, 0.1, 0.75))
 	l.add_theme_constant_override("shadow_offset_y", 1)
-	if bold:
-		l.add_theme_constant_override("outline_size", 1)
-		l.add_theme_color_override("font_outline_color", col)
+	if bold: # contorno de cómic: oscuro y grueso en los rótulos grandes
+		outline(l, 3 if size < 14 else (4 if size < 20 else 6))
+		l.add_theme_constant_override("shadow_offset_y", 2)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
 
+## Botón con estados claros: normal (biselado: borde inferior más grueso), encima (más claro, borde dorado y
+## halo), pulsado (más oscuro y hundido 2 px) y desactivado (apagado).
 static func button(text: String, bg: Color = Color("#2a2e38"), border: Color = Color("#363a46"), fg: Color = Color("#f1ece4"), size: int = 14, min_h: int = 36) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -115,11 +220,28 @@ static func button(text: String, bg: Color = Color("#2a2e38"), border: Color = C
 	b.custom_minimum_size.y = min_h
 	b.add_theme_font_size_override("font_size", size)
 	b.add_theme_color_override("font_color", fg)
-	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE if fg.v > 0.4 else fg)
+	b.add_theme_color_override("font_pressed_color", fg)
 	b.add_theme_color_override("font_disabled_color", fg * Color(1, 1, 1, 0.45))
-	b.add_theme_stylebox_override("normal", box(bg, border, 10, 1, 6))
-	b.add_theme_stylebox_override("hover", box(bg.lightened(0.12), border.lightened(0.2), 10, 1, 6))
-	b.add_theme_stylebox_override("pressed", box(bg.darkened(0.1), border, 10, 1, 6))
+	if fg.v > 0.4: # texto claro sobre fondo oscuro: contorno fino para que se lea sobre cualquier fondo
+		b.add_theme_constant_override("outline_size", 2)
+		b.add_theme_color_override("font_outline_color", Color(A_INK, 0.6))
+	var nb := box(bg, border, 10, 1, 6)
+	if bg.a > 0.05: # relieve suave: borde inferior más grueso y sombra corta debajo
+		nb.border_width_bottom = 2
+		nb.shadow_color = Color(0.02, 0.0, 0.08, 0.35)
+		nb.shadow_size = 2
+		nb.shadow_offset = Vector2(0, 2)
+	b.add_theme_stylebox_override("normal", nb)
+	var hb := box(bg.lightened(0.16) if bg.a > 0.05 else Color(1, 1, 1, 0.07), Color(A_GOLD, 0.85) if border.a > 0 else Color(0, 0, 0, 0), 10, 1, 6)
+	hb.border_width_bottom = 2 if border.a > 0 else 0
+	hb.shadow_color = Color(A_GOLD, 0.22) if bg.a > 0.05 else Color(0, 0, 0, 0)
+	hb.shadow_size = 6
+	b.add_theme_stylebox_override("hover", hb)
+	var pb := box(bg.darkened(0.18), border, 10, 1, 6)
+	pb.content_margin_top = 8
+	pb.content_margin_bottom = 4
+	b.add_theme_stylebox_override("pressed", pb)
 	b.add_theme_stylebox_override("disabled", box(bg * Color(1, 1, 1, 0.45), border * Color(1, 1, 1, 0.45), 10, 1, 6))
 	return b
 
@@ -141,10 +263,92 @@ static func bar(h: int, fill: Color, w: int = 0) -> ProgressBar:
 	pb.max_value = 1.0
 	pb.step = 0.0
 	pb.custom_minimum_size = Vector2(w, h)
-	pb.add_theme_stylebox_override("background", box(Color(0, 0, 0, 0.45), Color(1, 1, 1, 0.12), 6, 1, 0))
-	pb.add_theme_stylebox_override("fill", box(fill, Color(0, 0, 0, 0), 6, 0, 0))
+	var r := int(ceil(h / 2.0))
+	# vaina: azul-violeta oscuro con borde dorado fino
+	var bg := box(Color(0.03, 0.02, 0.08, 0.7), Color(A_GOLD, 0.45 if h >= 8 else 0.3), r, 1, 0)
+	bg.shadow_color = Color(0, 0, 0, 0.35)
+	bg.shadow_size = 3
+	pb.add_theme_stylebox_override("background", bg)
+	# relleno: degradado vertical (claro arriba, oscuro abajo) con extremos redondeados y halo del color
+	var st := StyleBoxTexture.new()
+	st.texture = _bar_tex(fill, h)
+	st.texture_margin_left = r
+	st.texture_margin_right = r
+	st.set_content_margin_all(0)
+	pb.add_theme_stylebox_override("fill", st)
 	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# destello en la punta del relleno (estrella pequeña blanca con halo del color)
+	pb.draw.connect(func():
+		var f := pb.value / maxf(pb.max_value, 0.0001)
+		if f <= 0.02 or pb.size.x < 20.0:
+			return
+		var p := Vector2(clampf(f * pb.size.x - r * 0.9, r * 0.8, pb.size.x - 2.0), pb.size.y * 0.42)
+		var k := pb.size.y * 0.5
+		pb.draw_circle(p, k * 1.1, Color(fill.lerp(Color.WHITE, 0.6), 0.35))
+		pb.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -k), p + Vector2(k * 0.28, 0), p + Vector2(0, k), p + Vector2(-k * 0.28, 0)]), Color(1, 1, 1, 0.9))
+		pb.draw_colored_polygon(PackedVector2Array([p + Vector2(-k * 1.4, 0), p + Vector2(0, k * 0.22), p + Vector2(k * 1.4, 0), p + Vector2(0, -k * 0.22)]), Color(1, 1, 1, 0.8)))
+	# brillo de cristal encima de toda la barra (franja clara arriba)
+	var sh := TextureRect.new()
+	sh.name = "brillo"
+	sh.texture = _shine_tex()
+	sh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sh.stretch_mode = TextureRect.STRETCH_SCALE
+	sh.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sh.offset_left = r * 0.6
+	sh.offset_right = -r * 0.6
+	sh.offset_top = 1
+	sh.offset_bottom = -h * 0.5
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pb.add_child(sh)
 	return pb
+
+
+static var _bar_cache := {}
+
+
+## Textura del relleno de una barra: cápsula de alto h con degradado vertical y borde superior brillante.
+static func _bar_tex(c: Color, h: int) -> Texture2D:
+	var key := "%s|%d" % [c.to_html(), h]
+	if _bar_cache.has(key):
+		return _bar_cache[key]
+	h = maxi(h, 4)
+	var r := h / 2.0
+	var wd := h * 2 + 2
+	var img := Image.create(wd, h, false, Image.FORMAT_RGBA8)
+	var top := c.lerp(Color.WHITE, 0.45)
+	var bot := c.darkened(0.35)
+	for y in h:
+		var f := (y + 0.5) / h
+		var col := top.lerp(c, clampf(f * 2.2, 0, 1)) if f < 0.45 else c.lerp(bot, (f - 0.45) / 0.55)
+		if y == 0:
+			col = c.lerp(Color.WHITE, 0.7)
+		for x in wd:
+			# distancia al eje de la cápsula para redondear los extremos (con suavizado)
+			var cx := clampf(x + 0.5, r, wd - r)
+			var d := Vector2(x + 0.5 - cx, y + 0.5 - r).length()
+			var a := clampf(r - d + 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(col, col.a * a))
+	var tex := ImageTexture.create_from_image(img)
+	_bar_cache[key] = tex
+	return tex
+
+
+static var _shine: Texture2D = null
+
+
+static func _shine_tex() -> Texture2D:
+	if _shine == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.32), Color(1, 1, 1, 0.0)])
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.width = 4
+		gt.height = 16
+		gt.fill_from = Vector2(0, 0)
+		gt.fill_to = Vector2(0, 1)
+		_shine = gt
+	return _shine
 
 
 static var _trash: Array = []
@@ -169,3 +373,5 @@ static func flush() -> void:
 ## Drops the rasterised icon cache (tests call it so no texture outlives the run).
 static func clear_cache() -> void:
 	_tex.clear()
+	_bar_cache.clear()
+	_shine = null

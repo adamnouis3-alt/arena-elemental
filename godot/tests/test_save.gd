@@ -60,7 +60,7 @@ func round_trip(h) -> void:
 		h.ok(raw.has(k), "save has field " + k)
 	# the reference's 20 fields + sections added by this port (skills, builders, attributes/class, dungeons,
 	# race wars, recruits): nothing else sneaks into the save
-	var extra := ["sk", "bld", "at", "cls", "dng", "rw", "rec"]
+	var extra := ["sk", "bld", "at", "cls", "dng", "rw", "rec", "life"]
 	var unknown: Array = raw.keys().filter(func(k): return not extra.has(k) and not ["pos", "yaw", "inv", "hp", "mp", "food", "water", "spawn", "dayT", "builds", "lvl", "xp", "pets", "bonus", "eq", "q", "chest", "hand", "kit", "fus"].has(k))
 	h.eq(unknown, [], "the reference's 20 fields + %s" % ", ".join(extra))
 

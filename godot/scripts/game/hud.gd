@@ -21,6 +21,8 @@ const CP := ["N", "NE", "E", "SE", "S", "SO", "O", "NO"]
 const TXT := Color("#f1ece4")
 
 var bars := {}
+var bars_bg: Panel # marco detrás de las barras (estilo anime)
+var bars_box: VBoxContainer
 var pname: Label
 var lvl_label: Label
 var res_box: HFlowContainer
@@ -83,22 +85,32 @@ func _anchor_top_center(c: Control, top: float, width: float) -> void:
 
 
 func _build_bars() -> void:
+	# marco de RPG anime detrás del nombre y las barras (se ajusta al tamaño de la caja en refresh)
+	bars_bg = Panel.new()
+	bars_bg.name = "marco_barras"
+	bars_bg.add_theme_stylebox_override("panel", Kit.panel(Color(Kit.A_BG, 0.8), 14, 0))
+	bars_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Kit.ornate(bars_bg, 14)
+	add_child(bars_bg)
 	var box := VBoxContainer.new()
-	box.position = Vector2(16, 14)
+	box.position = Vector2(24, 20)
 	box.custom_minimum_size = Vector2(300, 0)
 	box.add_theme_constant_override("separation", 5)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
+	bars_box = box
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(head)
-	pname = Kit.label("Explorador", 18, TXT, true)
+	pname = Kit.label("Explorador", 19, TXT, true)
 	head.add_child(pname)
 	lvl_label = Kit.label("Nv 1", 15, Color("#ffe08a"), true)
+	lvl_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(lvl_label)
-	# #hp #mp #st full width (10px), #fd #wt #xp .sm (7px, 72 %)
-	for spec in [["hp", "#c83434", 10, 1.0], ["mp", "#2f6fe0", 10, 1.0], ["st", "#6fb03a", 10, 1.0], ["fd", "#c9772a", 7, 0.72], ["wt", "#2a9fb8", 7, 0.72], ["xp", "#a8822a", 7, 0.72]]:
-		var pb := Kit.bar(spec[2], Color(spec[1]).lerp(Color.WHITE, 0.15), int(300 * spec[3]))
+	# #hp #mp #st full width (12px), #fd #wt #xp .sm (7px, 72 %); colores vivos de anime
+	for spec in [["hp", "#ff4466", 12, 1.0], ["mp", "#3f86ff", 12, 1.0], ["st", "#7bd64a", 10, 1.0], ["fd", "#ff9a3a", 7, 0.72], ["wt", "#36c6e8", 7, 0.72], ["xp", "#e8b83a", 7, 0.72]]:
+		var pb := Kit.bar(spec[2], Color(spec[1]), int(300 * spec[3]))
 		pb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		pb.name = spec[0]
 		box.add_child(pb)
@@ -118,8 +130,14 @@ func _build_center() -> void:
 	compass.clip_contents = true
 	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(compass)
+	var cbg := Panel.new() # cinta translúcida azul-violeta con borde dorado detrás de la brújula
+	cbg.name = "cinta"
+	cbg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cbg.add_theme_stylebox_override("panel", Kit.box(Color(Kit.A_BG, 0.72), Color(Kit.A_GOLD, 0.45), 13, 1, 0))
+	cbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compass.add_child(cbg)
 	var line := ColorRect.new()
-	line.color = Color(1, 1, 1, 0.25)
+	line.color = Color(Kit.A_GOLD, 0.45)
 	line.anchor_right = 1.0
 	line.anchor_top = 1.0
 	line.anchor_bottom = 1.0
@@ -140,10 +158,11 @@ func _build_center() -> void:
 	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_box.visible = false
 	add_child(boss_box)
-	boss_name = Kit.label("", 17, TXT, true)
+	boss_name = Kit.label("", 18, Color("#ffe9e0"), true)
 	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Kit.outline(boss_name, 6, Color(0.25, 0.02, 0.08, 0.95)) # contorno rojo oscuro: jefe
 	boss_box.add_child(boss_name)
-	boss_bar = Kit.bar(12, Color("#d03a2a"))
+	boss_bar = Kit.bar(14, Color("#ff3b4e"))
 	boss_box.add_child(boss_bar)
 	# #alarm
 	alarm_box = VBoxContainer.new()
@@ -154,13 +173,14 @@ func _build_center() -> void:
 	alarm_name = Kit.label("", 14, Color("#ffb070"), true)
 	alarm_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	alarm_box.add_child(alarm_name)
-	alarm_bar = Kit.bar(8, Color("#f06a1d"))
+	alarm_bar = Kit.bar(9, Color("#ff7a1d"))
 	alarm_box.add_child(alarm_bar)
 	# #build
 	build_panel = PanelContainer.new()
 	_anchor_top_center(build_panel, 64, 900)
-	build_panel.add_theme_stylebox_override("panel", Kit.box(Color(10 / 255.0, 12 / 255.0, 18 / 255.0, 0.7), Color(0, 0, 0, 0), 10, 0, 8))
+	build_panel.add_theme_stylebox_override("panel", Kit.panel(Kit.A_BG, 12, 8))
 	build_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Kit.ornate(build_panel, 12, false)
 	build_panel.visible = false
 	add_child(build_panel)
 	build_label = RichTextLabel.new()
@@ -168,6 +188,8 @@ func _build_center() -> void:
 	build_label.fit_content = true
 	build_label.scroll_active = false
 	build_label.add_theme_font_size_override("normal_font_size", 13)
+	build_label.add_theme_constant_override("outline_size", 3)
+	build_label.add_theme_color_override("font_outline_color", Kit.A_INK)
 	build_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	build_panel.add_child(build_label)
 	# #cross
@@ -180,7 +202,10 @@ func _build_center() -> void:
 	cross.offset_right = 9
 	cross.offset_top = -9
 	cross.offset_bottom = 9
-	cross.add_theme_stylebox_override("panel", Kit.box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.85), 9, 2, 0))
+	var crs := Kit.box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.9), 9, 2, 0)
+	crs.shadow_color = Color(Kit.A_INK, 0.5) # sombra oscura: la mira se ve también sobre cielo claro
+	crs.shadow_size = 2
+	cross.add_theme_stylebox_override("panel", crs)
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cross)
 	var dot := Panel.new()
@@ -190,7 +215,8 @@ func _build_center() -> void:
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cross.add_child(dot)
 	# #msg
-	msg_label = Kit.label("", 28, TXT, true)
+	msg_label = Kit.label("", 30, Color("#fff6e0"), true)
+	Kit.outline(msg_label, 8)
 	msg_label.anchor_left = 0.05
 	msg_label.anchor_right = 0.95
 	msg_label.anchor_top = 0.22
@@ -260,7 +286,8 @@ func _build_right() -> void:
 	clock = Kit.label("", 15, TXT, true)
 	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cbox.add_child(clock)
-	clock_place = Kit.label("", 14, TXT * Color(1, 1, 1, 0.85))
+	clock_place = Kit.label("", 14, TXT)
+	Kit.outline(clock_place, 4)
 	clock_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cbox.add_child(clock_place)
 	# #qt
@@ -276,6 +303,8 @@ func _build_right() -> void:
 	quest_label.add_theme_font_size_override("normal_font_size", 13)
 	quest_label.add_theme_font_size_override("bold_font_size", 14)
 	quest_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	quest_label.add_theme_constant_override("outline_size", 4) # contorno oscuro: se lee sobre cielo claro
+	quest_label.add_theme_color_override("font_outline_color", Kit.A_INK)
 	quest_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(quest_label)
 
@@ -301,7 +330,7 @@ func _build_bottom() -> void:
 		var k: String = KEYS[i]
 		var p := Panel.new()
 		p.custom_minimum_size = Vector2(64, 58)
-		p.clip_contents = true
+		p.clip_contents = false # sin recorte: el halo de la casilla elegida se ve fuera del borde
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hot_box.add_child(p)
 		var kl := Kit.label(str(i + 1), 11, TXT * Color(1, 1, 1, 0.75), true)
@@ -310,26 +339,39 @@ func _build_bottom() -> void:
 		var d := Panel.new()
 		d.position = Vector2(24, 9)
 		d.size = Vector2(16, 16)
-		var ds := Kit.box(Color(EL[k].c), Color(0, 0, 0, 0), 8, 0, 0)
-		ds.shadow_color = Color(EL[k].c)
-		ds.shadow_size = 5
+		var ds := Kit.box(Color(EL[k].c), Color(EL[k].c).lerp(Color.WHITE, 0.6), 8, 1, 0) # gema con aro claro
+		ds.shadow_color = Color(Color(EL[k].c), 0.8)
+		ds.shadow_size = 6
 		d.add_theme_stylebox_override("panel", ds)
 		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(d)
+		var hl := Panel.new() # brillo de la gema
+		hl.position = Vector2(4, 3)
+		hl.size = Vector2(5, 4)
+		hl.add_theme_stylebox_override("panel", Kit.box(Color(1, 1, 1, 0.85), Color(0, 0, 0, 0), 3, 0, 0))
+		hl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		d.add_child(hl)
+		d.draw.connect(func(): # destello en cruz sobre la gema
+			var q := Vector2(12, 4)
+			d.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -5), q + Vector2(1, 0), q + Vector2(0, 5), q + Vector2(-1, 0)]), Color(1, 1, 1, 0.85))
+			d.draw_colored_polygon(PackedVector2Array([q + Vector2(-5, 0), q + Vector2(0, 1), q + Vector2(5, 0), q + Vector2(0, -1)]), Color(1, 1, 1, 0.85)))
 		var nl := Kit.label(String(EL[k].n), 12, TXT, true)
 		nl.position = Vector2(0, 28)
 		nl.size = Vector2(64, 18)
 		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		p.add_child(nl)
-		var cd := ColorRect.new()
-		cd.color = Color(0, 0, 0, 0.55)
+		var cd := Panel.new() # sombra de carga / enfriamiento (esquinas de abajo redondeadas como la casilla)
+		var cds := Kit.box(Color(0.02, 0.0, 0.06, 0.6), Color(0, 0, 0, 0), 0, 0, 0)
+		cds.corner_radius_bottom_left = 12
+		cds.corner_radius_bottom_right = 12
+		cd.add_theme_stylebox_override("panel", cds)
 		cd.anchor_left = 0
 		cd.anchor_right = 1
 		cd.anchor_top = 1
 		cd.anchor_bottom = 1
 		cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(cd)
-		slots.append({"panel": p, "cd": cd, "name": nl})
+		slots.append({"panel": p, "cd": cd, "name": nl, "col": Color(EL[k].c)})
 	_style_slots(-1)
 	# #spell
 	spell_box = HBoxContainer.new()
@@ -346,7 +388,8 @@ func _build_bottom() -> void:
 	add_child(spell_box)
 	spell_label = Kit.label("", 15, TXT, true)
 	spell_box.add_child(spell_label)
-	spell_small = Kit.label("", 14, TXT * Color(1, 1, 1, 0.85))
+	spell_small = Kit.label("", 14, TXT)
+	Kit.outline(spell_small, 4)
 	spell_box.add_child(spell_small)
 	# #prompt
 	prompt_panel = PanelContainer.new()
@@ -357,7 +400,10 @@ func _build_bottom() -> void:
 	prompt_panel.offset_top = -116 - 32
 	prompt_panel.offset_bottom = -116
 	prompt_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	prompt_panel.add_theme_stylebox_override("panel", Kit.box(Color(10 / 255.0, 12 / 255.0, 18 / 255.0, 0.62), Color(0, 0, 0, 0), 8, 0, 6))
+	var pst := Kit.panel(Kit.A_BG, 12, 6)
+	pst.content_margin_left = 14
+	pst.content_margin_right = 14
+	prompt_panel.add_theme_stylebox_override("panel", pst)
 	prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prompt_panel.visible = false
 	add_child(prompt_panel)
@@ -368,7 +414,15 @@ func _build_bottom() -> void:
 func _style_slots(sel: int) -> void:
 	for i in slots.size():
 		var on := i == sel
-		slots[i].panel.add_theme_stylebox_override("panel", Kit.box(Color(40 / 255.0, 32 / 255.0, 14 / 255.0, 0.7) if on else Color(10 / 255.0, 12 / 255.0, 18 / 255.0, 0.6), Color("#e9c46a") if on else Color(1, 1, 1, 0.15), 10, 2, 0))
+		var c: Color = slots[i].col
+		# casilla redondeada con el borde del color de su elemento; la elegida: fondo teñido, borde dorado
+		# grueso y halo del elemento
+		var sb := Kit.box(c.darkened(0.55) * Color(1, 1, 1, 0.78) if on else Color(Kit.A_BG, 0.7), Kit.A_GOLD if on else Color(c, 0.75), 12, 3 if on else 2, 0)
+		sb.border_width_bottom = 4 if on else 3
+		sb.shadow_color = Color(c, 0.6) if on else Color(0, 0, 0, 0.3)
+		sb.shadow_size = 10 if on else 3
+		slots[i].panel.add_theme_stylebox_override("panel", sb)
+		slots[i].name.add_theme_color_override("font_color", Color.WHITE if on else TXT * Color(1, 1, 1, 0.85))
 		slots[i].on = on
 
 
@@ -572,6 +626,9 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	_render_res(P)
 	_render_build(w)
 	_msg(w, dt)
+	bars_bg.position = bars_box.position - Vector2(12, 10) # el marco sigue a la caja (crece con los recursos)
+	bars_bg.size = bars_box.size + Vector2(24, 18)
+	bars_bg.visible = playing # en el menú de inicio no tapa el emblema
 
 
 func _sel_slot() -> int:

@@ -14,6 +14,7 @@ extends RefCounted
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Reach := preload("res://scripts/sim/reach.gd") # vertical reach / 3D sight vs flyers
 
 
 ## const visOf=(q,night)=>... — how visible target q is (night, running/sneaking, flying, hidden in a
@@ -63,22 +64,32 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 	var q = tf[0]
 	var d: float = tf[1]
 	var vis := vis_of(w, q, night and civ != "delfo") if q != null else 0.0
-	var sees: bool = q != null and d < base_sight(role, perch != null) * (1.25 if civ == "elfo" else 1.0) * vis
+	# sight in 3D with a "looking up" penalty (reach.gd): a high, far flyer is lost
+	var dv: float = Reach.sight_dist(gp + Vector3(0, 1.4, 0), q.pos + Vector3(0, 1.2, 0)) if q != null else d
+	var sees: bool = q != null and dv < base_sight(role, perch != null) * (1.25 if civ == "elfo" else 1.0) * vis
 	if o.has("aws"): # npc_ai.gd perception ran (mobs.gd): it sees you only once alert (vision cone, LOS, noise)
-		sees = q != null and int(o.aws) >= 2 and d < 70
+		sees = q != null and int(o.aws) >= 2 and dv < 70
 	var tgt = null
 	if sees:
 		o.lk = {"x": q.pos.x, "z": q.pos.z}
-	if c != null:
-		if sees:
-			c.spot = maxf(float(c.get("spot", 0.0)), 1.4 if role == "exp" else 1.0)
+	# A live animal hunt (o.prey) stays the target until a real blow. Seeing the player only
+	# raises angry to 0.6 (npc_ai.gd _keep_alert); combat.gd hurt sets it to 15.
+	var hunting: bool = o.get("prey") != null and float(o.angry) <= 1.0
+	if hunting and sees and dv < load("res://scripts/sim/npc_ai.gd").HUNT_DROP_R:
+		hunting = false # you walked right up to them: the hunt can wait
+		o.prey = null
+	if c != null and sees:
+		c.spot = maxf(float(c.get("spot", 0.0)), 1.4 if role == "exp" else 1.0)
+	if hunting:
+		pass
+	elif c != null:
 		var lim := 110.0 if role == "exp" else (70.0 if role == "rey" else 65.0)
 		var in_r: bool = q != null and JS.hypot(q.pos.x - c.x, q.pos.z - c.z) < lim
 		if role == "rey" and not c.king_out and o.angry <= 0:
 			tgt = null
 		elif q != null and in_r and (c.alarm > 15 or o.angry > 0 or (sees and role == "arq")):
 			tgt = q
-	elif q != null and (sees or (o.angry > 0 and d < 70)):
+	elif q != null and (sees or (o.angry > 0 and dv < 70)):
 		tgt = q
 	# chamán: heal hurt goblins within 11 m every 7 s
 	if role == "cha" and o.hc <= 0:
@@ -146,6 +157,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 		l = 1
 	o.face = atan2(dx, dz)
 	var dy: float = absf(tgt.pos.y - gp.y)
+	var d3: float = gp.distance_to(tgt.pos) # ranged: 3D range (a flyer overhead is in range, one far up is not)
 	if role == "arq":
 		o.aim = true
 		if perch == null:
@@ -154,7 +166,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 			mx = dx / l * want - dz / l * sw2
 			mz = dz / l * want + dx / l * sw2
 			sp = spd * (1.0 if want else 0.5)
-		if o.atk <= 0 and d < (36 if perch != null else 28):
+		if o.atk <= 0 and d3 < (36 if perch != null else 28):
 			o.atk = float(def.cd)
 			o.sw = 1.0
 			Camps.gob_shoot(w, o, tgt, "arw")
@@ -163,7 +175,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 		mx = dx / l * want2
 		mz = dz / l * want2
 		sp = spd * (1.0 if want2 else 0.0)
-		if o.atk <= 0 and d < 26:
+		if o.atk <= 0 and d3 < 26:
 			o.atk = float(def.cd)
 			o.sw = 1.0
 			Camps.gob_shoot(w, o, tgt, "orb")
@@ -223,11 +235,13 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 
 ## const melee=()=>{...} inside gobAI
 static func _melee(w, o: Dictionary, def: Dictionary, tgt: Dictionary, d: float, dx: float, dz: float, l: float, dy: float) -> void:
+	if load("res://scripts/sim/duel_ai.gd").owns(o): # swordsmen duel (duel_ai.gd, via npc_ai.gd steer)
+		return
 	if d < o.r + 1.35 and o.atk <= 0 and dy < 2.2:
 		o.atk = float(def.cd) * (1.4 if o.slow > 0 else 1.0)
 		o.sw = 1.0
 		var res: String = load("res://scripts/sim/capture.gd").mob_strike(w, o, tgt, o.dm * (0.75 if o.poi else 1.0), dx / l, dz / l) # may knock out
 		o.kx -= dx / l * 1.5
 		o.kz -= dz / l * 1.5
-		# parried / perfectly parried by the local player: staggered, posture (duel.gd)
+		# parried / perfectly parried by the local player: staggered (duel.gd)
 		load("res://scripts/sim/duel.gd").after_mob_hit(w, o, res, dx / l, dz / l)

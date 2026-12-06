@@ -29,6 +29,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Wyvern := preload("res://assets/wyvern/wyvern.gd")
 const WYVERN_SCENES := {"wyvern": "res://assets/wyvern/wyvern.tscn", "dragon_negro": "res://assets/dragon/dragon.tscn"}
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
+const MeleePose := preload("res://scripts/game/melee_pose.gd") # swordsman wind-up / release / feint / parry poses
 const WildLooks := preload("res://scripts/game/wild_looks.gd") # bear proportions, rear / eat / howl / graze poses
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
@@ -61,6 +62,26 @@ const ROLE_TINT := {
 	"delfo_mer": {"Elf_Robe": ["#6a2a9a"]},
 	"orco_cha": {"Cloth_Dark": ["#6a1a14"]},
 	"orco_mer": {"Cloth_Dark": ["#9a2a1a"]},
+}
+## Paleta anime de los modelos glTF (orcos y elfos): colores vivos de raza, ribetes claros y ojos que brillan.
+## Se aplica a los materiales que no cambia `tint` (elfos oscuros y roles mandan sobre esto).
+const RIG_LOOK := {
+	"Orc_Skin": ["#6e9a44"], "Jefe_Skin": ["#5a8238"], "Orc_Ear": ["#62903e"], "Orc_Lip": ["#4e6e34"],
+	"Eye_Amber": ["#ffc030", "#ff8a10", 2.2], "Tusk": ["#f6e8c4"], "Leather": ["#7a4a2a"], "Leather_Dark": ["#4a2e24"],
+	"Leather_Edge": ["#d09a50"], "Cloth_Dark": ["#8a2a22"], "Cloth_Oxblood": ["#a83a2e"], "Hide": ["#7a5a40"],
+	"Brass": ["#f0c050", "#6a4a10", 0.15], "Iron": ["#5e6a76"], "Iron_Black": ["#3a4250"], "Orc_Blood": ["#9a2a22"],
+	"Elf_Skin": ["#f8e2cc", "#2a2420", 0.1], "Elf_Skin_Shade": ["#ecc8ac"], "Elf_Hair": ["#f4d478"],
+	"Elf_Hair_Shade": ["#d8ae52"], "Elf_Hair_Light": ["#fff0b8", "#5a4a20", 0.2], "Elf_Eye": ["#30d090", "#20c080", 1.4],
+	"Elf_Robe": ["#3a9a5c"], "Elf_Robe_Deep": ["#246a40"], "Elf_Leaf": ["#5ac860"], "Elf_Cloak": ["#3a8a52"],
+	"Elf_Cloak_Deep": ["#245a3a"], "Elf_Leather": ["#8a5a38"], "Elf_Wood": ["#9a6a3a"],
+	"Elf_Silver": ["#dfe6ee", "#3a4a5a", 0.25], "Elf_Star": ["#ffffff", "#a0e8ff", 1.2],
+}
+## Ojos anime de los GLB de fauna, en el espacio del pivote <prefijo>Head: [centro del ojo +x, normal, radio,
+## color del iris]. Medidos en los colores pintados de cada GLB (blanco del ojo).
+const WILD_EYES := {
+	"jabali": [Vector3(0.201, 0.026, 0.328), Vector3(0.83, 0.24, 0.51), 0.05, Color("#5a2a10")],
+	"oso": [Vector3(0.197, 0.163, 0.692), Vector3(0.23, 0.58, 0.78), 0.055, Color("#7a3a12")],
+	"ciervo": [Vector3(0.102, 0.08, 0.142), Vector3(0.87, 0.44, 0.23), 0.042, Color("#2a1a10")],
 }
 ## Attack clip (1.2 s) is played in this many seconds (swing starts when the sim lands the hit).
 const ORC_ATTACK_T := 0.75
@@ -102,6 +123,7 @@ var orc_anim := "" # clip currently requested: Idle / March / Attack
 var _orc_atk_t := 0.0
 var _orc_last_atk := INF
 var _orc_last_pose := 0
+var _ml_af := 0 # last o.af seen (melee_pose.gd: the release edge plays the Attack clip on rigs)
 var rig := false # glTF humanoid with Idle/March/Attack (orcs, elves, dark elves)
 var civ_race := "" # civilisation kinds: orco / elfo / delfo / enano
 var civ_role := "" # gue / exp / arq / cha / esc / rey / mer
@@ -191,6 +213,7 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		if scene:
 			wyvern = scene.instantiate() as Wyvern
 			wyvern.kind = k # proporciones por jefe (wyvern.gd LOOKS)
+			_wyvern_anime()
 			add_child(wyvern)
 			return
 	if ORC_SCENES.has(k) and _setup_orc(k):
@@ -207,6 +230,8 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 				fur = WolfLook.apply(src, "alfa" if k == "alfa" else "arctic_blood", s)
 				mats.clear()
 				mats.append_array(fur)
+			else:
+				_wild_eyes()
 			if k == "alfa":
 				body = Node3D.new()
 				body.name = "AlfaBody"
@@ -472,8 +497,8 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 			if sm is StandardMaterial3D:
 				var nm := String(sm.resource_name)
 				var c := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
-				if tint.has(nm):
-					var tv: Array = tint[nm]
+				if tint.has(nm) or RIG_LOOK.has(nm):
+					var tv: Array = tint[nm] if tint.has(nm) else RIG_LOOK[nm]
 					c.albedo_color = Color(tv[0])
 					if tv.size() > 1:
 						c.emission_enabled = true
@@ -616,6 +641,8 @@ func _bind_wildlife(src: Node3D) -> bool:
 				var sm := inst.get_active_material(s)
 				if sm is StandardMaterial3D:
 					var sc := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+					if prefix == "oso" and sc.albedo_texture != null:
+						sc.albedo_color = Color(0.92, 0.76, 0.6) # pelaje miel cálido (anime) sobre la textura horneada
 					inst.set_surface_override_material(s, sc)
 					mats.append(sc)
 			continue
@@ -631,6 +658,76 @@ func _bind_wildlife(src: Node3D) -> bool:
 	return true
 
 
+## Ojos anime sobre los ojos pintados del GLB (WILD_EYES): globo grande brillante y punto de brillo blanco.
+## No van a `mats` (el destello del golpe no los toca) y no cambian los pivotes.
+func _wild_eyes() -> void:
+	if not WILD_EYES.has(prefix) or head == null:
+		return
+	var E: Array = WILD_EYES[prefix]
+	var MM = load("res://scripts/game/mob_models.gd")
+	var r: float = E[2]
+	var iris := StandardMaterial3D.new()
+	iris.albedo_color = E[3]
+	iris.roughness = 0.2
+	iris.emission_enabled = true
+	iris.emission = (E[3] as Color).lightened(0.3)
+	iris.emission_energy_multiplier = 0.35
+	var ball := SphereMesh.new()
+	ball.radius = r
+	ball.height = r * 2
+	ball.radial_segments = 12
+	ball.rings = 6
+	var dot := SphereMesh.new()
+	dot.radius = r * 0.32
+	dot.height = r * 0.64
+	dot.radial_segments = 6
+	dot.rings = 3
+	for s in [-1.0, 1.0]:
+		var c: Vector3 = E[0]
+		var n: Vector3 = (E[1] as Vector3).normalized()
+		c.x *= s
+		n.x *= s
+		var g := Node3D.new()
+		g.name = "AnimeEye" + ("L" if s < 0 else "R")
+		g.transform = Transform3D(Basis.looking_at(-n, Vector3.UP), c + n * r * 0.25)
+		head.add_child(g)
+		var b := MeshInstance3D.new()
+		b.mesh = ball
+		b.material_override = iris
+		b.scale = Vector3(1, 1.1, 0.5)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(b)
+		var gl := MeshInstance3D.new()
+		gl.name = "EyeGlint"
+		gl.mesh = dot
+		gl.material_override = MM.glint_mat()
+		gl.position = Vector3(-s * r * 0.25, r * 0.4, r * 0.42)
+		gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(gl)
+
+
+## Estilo anime del wyvern: el conversor toon no lleva la textura de emisión, así que las escamas con
+## emisión blanca ×4 + textura quedarían blancas del todo. Con el anime activo, cada superficie así pasa
+## a un brillo carmesí suave de color liso (las costuras y los ojos rojos siguen brillando).
+func _wyvern_anime() -> void:
+	var K = load("res://scripts/game/toon_kit.gd")
+	if not K.active():
+		return
+	for mi in wyvern.find_children("*", "MeshInstance3D", true, false):
+		var inst := mi as MeshInstance3D
+		if inst.mesh == null:
+			continue
+		for i in inst.mesh.get_surface_count():
+			var sm := inst.get_active_material(i) as StandardMaterial3D
+			if sm == null or not sm.emission_enabled or sm.emission_texture == null:
+				continue
+			var c := sm.duplicate() as StandardMaterial3D
+			c.emission_texture = null
+			c.emission = Color("#5a0a18")
+			c.emission_energy_multiplier = 0.5
+			inst.set_surface_override_material(i, c)
+
+
 ## mobMesh alfa: five ice cones along the spine (ConeGeometry(.07,.34,5) at (0, 1.1-i*.03, .32-i*.17),
 ## rotation.x -.5; 0x9ef0ff, emissive 0x35b8e0 ×1.2, roughness .1) and an additive glow (2.2 wide at
 ## (0,1,.9), 0x8ee8ff, opacity .35). The GLB back sits ~.12 higher than the procedural wolf's, so the
@@ -639,8 +736,8 @@ func _alfa_extras() -> void:
 	var ice := StandardMaterial3D.new()
 	ice.albedo_color = Color("#9ef0ff")
 	ice.emission_enabled = true
-	ice.emission = Color("#35b8e0")
-	ice.emission_energy_multiplier = 1.2
+	ice.emission = Color("#45d0ff")
+	ice.emission_energy_multiplier = 2.2 # runas de hielo que brillan (jefe)
 	ice.roughness = 0.1
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -728,6 +825,11 @@ func _build_placeholder(def: Dictionary) -> void:
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	var af: int = int(o.get("af", 0))
 	hold_k = 0.32 if (af & 2) else (0.15 if (af & 1) else -1.0)
+	if af & MeleePose.AF_MELEE: # swordsman (duel_ai.gd): hold point per state, the Attack clip on the release
+		hold_k = MeleePose.hold_for(af)
+		if (af & MeleePose.AF_REL) and not (_ml_af & MeleePose.AF_REL):
+			_orc_atk_t = ORC_ATTACK_T
+	_ml_af = af
 	_anim_body(o, sp, t, dt)
 	_npc_pose(o, af, dt)
 	if not has_meta("skin"): # pelaje del individuo (creature_profiles.gd)
@@ -735,6 +837,8 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	WildLooks.pose_fx(self, o, t, dt) # agazapado, enterrado, colgado, encima de su presa, despedido, salto
 	if String(o.get("rides", "")) != "": # dwarf rider on an armoured boar (boar_visual.gd)
 		load("res://scripts/game/boar_visual.gd").seat_rider(self, o, dt)
+	if String(o.get("kind", "")) in ["jinete_espectral", "heraldo_sombra"]: # spectral riders (shadow_rider_visual.gd)
+		load("res://scripts/game/shadow_rider_visual.gd").after_anim(self, o, dt)
 
 
 func _npc_pose(o: Dictionary, af: int, dt: float) -> void:
@@ -745,11 +849,27 @@ func _npc_pose(o: Dictionary, af: int, dt: float) -> void:
 	if rig and not sleep: # hit reaction on the glTF humanoids: a short stagger back with the flash
 		tx -= 0.14 * minf(1.0, float(o.get("flash", 0.0)) * 3.0)
 	rotation.z = JS.lerp_js(rotation.z, tz, minf(1.0, dt * 8.0))
+	if (af & MeleePose.AF_MELEE) and not sleep: # the swordsman leans into the blow, back in the wind-up
+		tx += float(MeleePose.target(af).get("lean", 0.0)) * 0.6
+	var lp := 0 if sleep else int(o.get("lpose", 0)) # npc_life.gd: 1 agachado (beber, comer, faenas, vigilar), 2 sentado
+	if lp == 1:
+		tx += 0.55
+	elif lp == 2:
+		tx -= 0.1
 	rotation.x = JS.lerp_js(rotation.x, tx, minf(1.0, dt * 10.0))
 	if absf(rotation.z) > 0.05:
 		position.y += 0.3 * sin(absf(rotation.z)) * scale.y
+	if lp != 0:
+		position.y -= (0.3 if lp == 1 else 0.42) * scale.y
+		if lp == 2 and not rig:
+			for lg in legs:
+				(lg as Node3D).rotation.x = -1.35 # piernas hacia delante: sentado en el suelo
 	var ex: Dictionary = get_meta("mm_extra", {})
-	if not rig and ex.has("aR") and (ex.has("role") or Ref.mob(kind).has("gob") or kind == "orco" or kind == "orco_jefe" or kind == "caballero_espectral"):
+	var duelist: bool = not rig and ex.has("aR") and (ex.has("role") or Ref.mob(kind).has("gob") or kind == "orco" or kind == "orco_jefe" or kind == "caballero_espectral")
+	if duelist and not sleep and MeleePose.apply(ex, torso, af, dt): # wind-up / release / feint / guard / stagger (melee_pose.gd)
+		if (ex.get("aL") is Node3D) and (af & 8):
+			(ex.aL as Node3D).rotation.x = JS.lerp_js((ex.aL as Node3D).rotation.x, -2.3, 0.4)
+	elif duelist:
 		var aR: Node3D = ex.aR
 		var aL: Node3D = ex.get("aL")
 		if af & 2: # wind-up: sword raised high
@@ -817,6 +937,9 @@ func _cut_parts(parts: int, ex: Dictionary) -> void:
 
 ## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
 func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	if kind == "corcel_sombrio" and has_meta("mm_extra"): # shadow steed (shadow_rider_visual.gd): heavy gait, rearing
+		load("res://scripts/game/shadow_rider_visual.gd").animate_steed(self, o, sp, t, dt)
+		return
 	if kind == "jabali_acorazado" and has_meta("mm_extra"): # armoured war boar (boar_visual.gd): IK gait
 		load("res://scripts/game/boar_visual.gd").animate(self, o, sp, t, dt)
 		return

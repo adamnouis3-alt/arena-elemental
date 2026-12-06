@@ -1,40 +1,40 @@
-## Oathless-style melee duel layer (not in mundo.html; user request): guard (parry window → block),
-## perfect parry, whiff lockout, guard break, riposte, kick, enemy posture/stun and sword-mob guard.
-## Numbers follow Oathless's `scripts/combat/combat_tuning.gd` where it has one (parry_window .4,
-## perfect_parry_window .09, perfect_parry_drain_mult .25, perfect_parry_recoil_mult 1.6, riposte_window .45,
-## riposte_windup_mult .75, parry_whiff_recovery .55, parry_whiff_stamina 6, block_hold_stamina 6, block_max 2,
-## parry_arc_degrees 140, kick_stamina 10, kick_guard_stun .7, guard_break_stun 1); the rest are open-world tuning.
+## Duel rules around the player's guard and kick, ported from Oathless's CombatTuning / Duel._land (not in
+## mundo.html; user request: Chivalry 2 style melee). The swings themselves are melee.gd; the NPC swordsmen
+## (their guard, parries, chambers, AI) are duel_ai.gd. Numbers: parry_window .4, perfect_parry_window .09,
+## perfect_parry_drain_mult .25, perfect_parry_recoil_mult 1.6, held_block_drain_mult 1.2, block_max 2,
+## block_hold_stamina 6, parry_whiff_recovery .55, parry_whiff_stamina 6, parry_arc_degrees 140,
+## riposte_window .45, parried_recoil .3, guard_break_stun 1, kick 10 stamina / windup .3 / recovery .4 /
+## reach 1.6 / damage 6 / guard stun .7 / guard drain 20, hit_stun .35.
 ##
-## Rules:
-##  - Player guard: the guard key raises it on a press (buffered .15 s). For PARRY_WINDOW s it parries (no
-##    damage, stamina drain, attacker staggered, riposte window opens); held longer it blocks (BLOCK_DMG_MULT
-##    damage, more drain, BLOCK_HOLD_ST stamina/s) for at most BLOCK_MAX s. A blow that lands while the guard is
-##    at most PERFECT_WINDOW s old (raised in the last instant before the impact) is a perfect parry.
-##    A guard that stopped nothing costs WHIFF_ST and locks the guard out for WHIFF_LOCK s.
-##    Only blows from the front (GUARD_ARC) with a direction (kx/kz) are guarded. Stamina at 0 on a blow →
-##    guard broken: the blow lands in full and the player reels GUARD_BREAK_STUN s.
-##  - Kick: KICK_ST stamina, hits the nearest creature in front at KICK_HIT_T; cannot be guarded, breaks a
-##    guard, stuns KICK_STUN s, fills posture.
-##  - Posture (o.posture): perfect/normal parries, kicks, heavy attacks and blocked hits fill it; full → stunned
-##    POSTURE_STUN s (no attacks/movement) and takes STUNNED_DMG_MULT damage. Decays after POSTURE_DELAY s.
-##  - Sword mobs (gob_gue/gob_rey/orco) guard frontal hits while engaged, in their attack cooldown and not in
-##    their wind-up or just after a swing. gob_esc keeps its shield (combat.gd hurt) but heavies/kicks break it.
-##  - Wind-up telegraph: a melee creature whose attack is due within WINDUP s with a player in reach shows
-##    o.wind (seconds to impact) and emits a "wind" fx once. Its timing is the existing attack timer, so the
-##    hit lands exactly as before (no behaviour change); the telegraph only tells the player when to guard.
+##  - Guard (right mouse / Ctrl): a press raises it (buffered GUARD_BUFFER s). Asked for during a windup it is a
+##    feint into a parry (melee.gd guard_cancel, 12 stamina); during a recovery the follow-through is dropped.
+##    For PARRY_WINDOW s it parries; held it keeps blocking for at most BLOCK_MAX s (BLOCK_HOLD_ST stamina/s).
+##    A blow from the front (GUARD_ARC) stopped by it does no damage: parried (opens the RIPOSTE_WINDOW; a riposte
+##    of the parried blow's type is a counter), perfectly parried (raised at most PERFECT_WINDOW s before:
+##    .25× stamina, longer recoil for the attacker) or blocked (held past the window: 1.2× stamina, no riposte).
+##    Every guarded blow staggers the attacker. Stamina at 0 → guard broken: the blow lands, GUARD_BREAK_STUN.
+##    A guard that stopped nothing costs WHIFF_ST and locks out WHIFF_LOCK s: that is what a feint punishes.
+##  - Without the guard: a counter's windup turns a blow aside, and a mirrored windup started at most
+##    CHAMBER_WINDOW s before the blow is a chamber (melee.gd). Otherwise the blow lands; a windup is broken off
+##    and the player reels HIT_STUN s (a swing already live finishes: that is a trade).
+##  - Kick (Alt / middle button): KICK_ST stamina, lands KICK_HIT_T s in, cannot be parried; it smashes a raised
+##    guard (KICK_GUARD_STUN, KICK_GUARD_DRAIN) and breaks off a windup.
+##  - Creatures that are not swordsmen (wolves, bears...) keep their timed blows: the "wind" telegraph shows
+##    WINDUP s before each, and a parried one staggers them (after_mob_hit).
 ## No w.rnd draws anywhere in this file.
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Coop := preload("res://scripts/net/coop.gd")
+const Melee := preload("res://scripts/sim/melee.gd")
 
 # ---- player guard ----
 const PARRY_WINDOW := 0.4
 const PERFECT_WINDOW := 0.09
 const BLOCK_MAX := 2.0
 const BLOCK_HOLD_ST := 6.0
-const BLOCK_DMG_MULT := 0.3
+const BLOCK_DMG_MULT := 0.0
 const BLOCK_KNOCK_MULT := 0.4
 const PARRY_KNOCK_MULT := 0.15
 const PARRY_DRAIN_BASE := 4.0
@@ -49,50 +49,39 @@ const GUARD_MOVE_MULT := 0.55
 const GUARD_BREAK_STUN := 1.0
 # ---- riposte ----
 const RIPOSTE_WINDOW := 0.45
-const RIPOSTE_WINDUP_MULT := 0.75
+const RIPOSTE_WINDUP_MULT := Melee.RIPOSTE_WINDUP_MULT
 const RIPOSTE_DMG_MULT := 1.5
-# ---- attacker stagger when parried ----
-const PARRIED_STAGGER := 0.5
-const PERFECT_RECOIL_MULT := 1.6
+# ---- attacker stagger when guarded ----
+const PARRIED_STAGGER := Melee.PARRIED_RECOIL
+const PERFECT_RECOIL_MULT := Melee.PERFECT_RECOIL_MULT
 const PARRIED_PUSH := 3.0
 # ---- kick ----
 const KICK_ST := 10.0
-const KICK_DUR := 0.5
-const KICK_HIT_T := 0.18
-const KICK_CD := 0.7
-const KICK_REACH := 1.7
+const KICK_DUR := 0.7
+const KICK_HIT_T := 0.3
+const KICK_CD := 0.2
+const KICK_REACH := 1.6
 const KICK_ARC := 1.0
 const KICK_DMG := 6.0
 const KICK_PUSH := 7.0
-const KICK_STUN := 0.7
+const KICK_STUN := 0.35
+const KICK_GUARD_STUN := 0.7
+const KICK_GUARD_DRAIN := 20.0
 const KICK_MOVE_MULT := 0.3
-# ---- posture ----
-const POSTURE_MAX := 100.0
-const POSTURE_PERFECT := 40.0
-const POSTURE_PARRY := 15.0
-const POSTURE_KICK := 30.0
-const POSTURE_HEAVY := 30.0
-const POSTURE_GUARD_BREAK := 15.0
-const POSTURE_BLOCKED := 8.0
-const POSTURE_DELAY := 1.5
-const POSTURE_DECAY := 15.0
-const POSTURE_STUN := 2.0
-const STUNNED_DMG_MULT := 1.5
-# ---- mob guard ----
-const MOB_GUARD_ARC := 1.05
-const MOB_BLOCK_MULT := 0.2
-const MOB_BLOCK_KNOCK := 0.3
-const MOB_GUARD_BREAK := 1.5
-const MOB_OPEN_AFTER_SWING := 0.3 # o.sw above this: still recovering from its own swing
-# ---- wind-up telegraph ----
+# ---- shield knocked aside (gob_esc, combat.gd hurt) ----
+const SHIELD_BREAK := 1.5
+# ---- wind-up telegraph of creatures that are not swordsmen ----
 const WINDUP := 0.45
 const WIND_SLACK := 0.5
 # ---- sneak attacks (npc_ai.gd perception) ----
 const SNEAK_MULT := 2.5
 const TAKEDOWN_HP := 0.35
 
-const DUELISTS := ["gob_gue", "gob_rey", "orco", "caballero_espectral"]
 const NO_MELEE := ["ciervo", "espectro", "golem", "gob_arq", "gob_cha"]
+
+
+static func _ai():
+	return load("res://scripts/sim/duel_ai.gd")
 
 
 # ======================================================================= player
@@ -152,6 +141,10 @@ static func reset_player(P) -> void:
 	P.rip_t = 0.0
 	P.kick_t = 0.0
 	P.kick_done = true
+	P.stg = 0.0
+	P.fnt_t = 0.0
+	P.mbuf = null
+	P.inc = null
 
 
 ## Per frame from player_sim.update_player (before updateAtk).
@@ -188,30 +181,84 @@ static func tick_player(w, dt: float) -> void:
 				P.st = maxf(0, P.st - BLOCK_HOLD_ST * dt)
 			if (P.grd_t >= pw and not held) or P.grd_t >= BLOCK_MAX or (P.grd_t > pw and P.st <= 0):
 				end_guard(w)
-	elif P.grd_buf > 0 and held and can_guard(w):
-		raise_guard(w)
+	elif P.grd_buf > 0 and held:
+		if P.atk != null and P.stun <= 0 and P.grd_lock <= 0 and not w.bm.on:
+			Melee.guard_cancel(w) # a windup becomes a feint into the parry; a recovery is dropped
+		if can_guard(w):
+			raise_guard(w)
+
+
+## The blow coming at the player this frame, as its attacker announced it (duel_ai.gd sets P.inc first).
+static func _incoming(w) -> Dictionary:
+	var i = w.P.inc
+	if i is Dictionary and absf(float(i.get("t", -1.0)) - float(w.T)) < 1e-6:
+		return i
+	return {}
+
+
+static func _frontal_player(P, kx: float, kz: float) -> bool:
+	# the attacker lies opposite to the push direction
+	return absf(JS.wrap_a(atan2(-kx, -kz) - P.face)) <= GUARD_ARC
 
 
 ## Guard resolution for one incoming blow, called by damage_player (host and co-op clients alike).
-## Returns {res: "hit"|"parry"|"perfect"|"block"|"break", d: damage mult, k: knockback mult}.
+## Returns {res: "hit"|"parry"|"perfect"|"block"|"break", d: damage mult, k: knockback mult}. Chambers and
+## counters come back as "parry" (no damage; the attacker reels) with their own floaters.
 static func guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
+	var r := _guard_hit(w, d, kx, kz)
+	# hit-stop on the local player (hero_visual.gd hit_stop_for): its guard stopped / broke under a blow, or a
+	# sword blow (announced in P.inc by duel_ai.gd) landed. Pushless damage (bleed, burn) never gets here.
+	var res: String = String(r.res)
+	if kx != 0 or kz != 0:
+		if res != "hit":
+			w.fx({"k": "hstop", "to": "P", "s": res})
+		elif not _incoming(w).is_empty():
+			w.fx({"k": "hstop", "to": "P", "s": "hurt"})
+	return r
+
+
+static func _guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
 	var P = w.P
 	var none := {"res": "hit", "d": 1.0, "k": 1.0}
-	if not P.grd or (kx == 0 and kz == 0):
+	if kx == 0 and kz == 0:
 		return none
-	# attacker lies opposite to the push direction
-	var ang := absf(JS.wrap_a(atan2(-kx, -kz) - P.face))
-	if ang > GUARD_ARC:
+	var inc := _incoming(w)
+	var hp_ := Vector3(P.pos.x + sin(P.face) * 0.5, P.pos.y + 1.2, P.pos.z + cos(P.face) * 0.5)
+	var front := _frontal_player(P, kx, kz)
+	var drain := PARRY_DRAIN_BASE + d * PARRY_DRAIN_PER_DMG
+	if bool(inc.get("hv", false)):
+		drain *= Melee.HEAVY_DRAIN_MULT
+	var A = P.atk
+	var ph := Melee.phase(A)
+	if ph == "wind" and front and not P.grd:
+		# a counter's windup turns the blow aside, and the counter goes on
+		if bool(A.get("ctr", false)):
+			P.st = maxf(0, P.st - drain * Melee.COUNTER_DRAIN_MULT)
+			if P.st > 0:
+				w.fx({"k": "parry", "p": hp_, "perfect": false})
+				w.fx({"k": "floater", "p": P.pos, "n": "¡Contra!", "e": ""})
+				return {"res": "parry", "d": 0.0, "k": 0.0}
+		# a chamber: the mirrored attack started at the last instant
+		elif not inc.is_empty() and float(A.t) <= Melee.CHAMBER_WINDOW and P.st >= Melee.CHAMBER_ST \
+				and not bool(A.get("rip", false)) and Melee.mirrors(String(inc.ty), float(inc.get("sd", 1)), String(A.ty), float(A.side)):
+			P.st -= Melee.CHAMBER_ST
+			A.rip = true
+			A.wu = minf(float(A.wu), float(A.t) + Melee.CHAMBER_FOLLOWUP)
+			Melee.layout(A)
+			w.fx({"k": "parry", "p": hp_, "perfect": true})
+			w.fx({"k": "floater", "p": P.pos, "n": "¡Contragolpe en espejo!", "e": ""})
+			return {"res": "parry", "d": 0.0, "k": 0.0}
+	if not P.grd or not front:
+		if not bool(w.get_meta("rng_hit", false)): # arrows / thrown: the swing goes on (combat.gd hit_player_ranged)
+			_hit_reel(P)
 		return none
 	var in_window: bool = P.grd_t <= parry_window(P)
 	var perfect: bool = P.grd_t <= PERFECT_WINDOW * load("res://scripts/sim/elf_gear.gd").parry_mul(P)
-	var drain := PARRY_DRAIN_BASE + d * PARRY_DRAIN_PER_DMG
 	if perfect:
 		drain *= PERFECT_DRAIN_MULT
 	elif not in_window:
 		drain *= HELD_BLOCK_DRAIN_MULT
 	P.st = maxf(0, P.st - drain)
-	var hp_ := Vector3(P.pos.x + sin(P.face) * 0.5, P.pos.y + 1.2, P.pos.z + cos(P.face) * 0.5)
 	if P.st <= 0:
 		P.grd = false
 		P.grd_t = 0.0
@@ -224,6 +271,7 @@ static func guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
 	P.grd_ok = true
 	if in_window:
 		P.rip_t = RIPOSTE_WINDOW
+		P.rip_ty = String(inc.get("ty", ""))
 		w.fx({"k": "parry", "p": hp_, "perfect": perfect})
 		w.fx({"k": "floater", "p": P.pos, "n": "¡Parada perfecta!" if perfect else "Parada", "e": ""})
 		if not perfect:
@@ -234,16 +282,13 @@ static func guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
 	return {"res": "block", "d": BLOCK_DMG_MULT, "k": BLOCK_KNOCK_MULT}
 
 
-## melee(): a swing started inside the riposte window is a riposte (faster wind-up, harder hit).
-static func apply_riposte(w) -> void:
-	var P = w.P
-	if P.rip_t <= 0 or P.atk == null:
-		return
-	P.rip_t = 0.0
-	P.atk.dur = float(P.atk.dur) * RIPOSTE_WINDUP_MULT
-	P.atk.rip = true
-	P.face_t = float(P.atk.dur) + 0.15
-	w.fx({"k": "floater", "p": P.pos, "n": "Contraataque", "e": ""})
+## Struck: a windup (or a follow-through) is broken off and the player reels; a live swing finishes (a trade).
+static func _hit_reel(P) -> void:
+	var ph := Melee.phase(P.atk)
+	if ph == "wind" or ph == "rec":
+		P.atk = null
+	if ph != "rel":
+		P.stg = maxf(float(P.stg), Melee.HIT_STUN)
 
 
 static func kick(w) -> void:
@@ -296,6 +341,7 @@ static func kick_hit(w) -> void:
 	w.fx({"k": "kick", "p": foot, "hit": e != null})
 	if e == null:
 		return
+	w.fx({"k": "hstop", "by": "P", "s": "kick"})
 	var dx: float = e.pos.x - P.pos.x
 	var dz: float = e.pos.z - P.pos.z
 	var l := JS.hypot(dx, dz)
@@ -309,58 +355,39 @@ static func kick_hit(w) -> void:
 			cn.send_melee_hit({"p": P.pos, "f": snappedf(P.face, 0.001), "w": "puno", "big": false, "mu": snappedf(P.lv_mul(), 0.001), "sd": 1, "q": null})
 		w.fx({"k": "floater", "p": c, "n": "¡Patada!", "e": ""})
 		return
-	var was_guarding := mob_guarding(e, P.pos) or shield_up(e, P.pos)
-	var mult := STUNNED_DMG_MULT if float(e.get("pbrk", 0.0)) > 0 else 1.0
-	if not e.boss and e.kind != "golem":
-		e.gbrk = MOB_GUARD_BREAK # before hurt(): the escudero's shield does not stop a kick
+	var AI = _ai()
+	var guarding: bool = mob_guarding(e, P.pos) or shield_up(e, P.pos)
+	var winding: bool = AI.owns(e) and String(AI.st(e).ph) == "wind"
+	if not e.boss and e.kind != "golem" and e.kind == "gob_esc":
+		e.gbrk = SHIELD_BREAK # before hurt(): the escudero's shield does not stop a kick
 	w.fx({"k": "floater", "p": c, "n": "¡Patada!", "e": ""})
-	if was_guarding:
+	if guarding:
 		w.fx({"k": "floater", "p": c + Vector3(0, 0.5, 0), "n": "¡Guardia rota!", "e": ""})
-	load("res://scripts/sim/combat.gd").hurt(w, e, KICK_DMG * P.lv_mul() * mult, "", dx / l * KICK_PUSH, dz / l * KICK_PUSH)
+		w.fx({"k": "gbreak", "p": c})
+		if AI.owns(e):
+			AI.spend(e, KICK_GUARD_DRAIN)
+	load("res://scripts/sim/combat.gd").hurt(w, e, KICK_DMG * P.lv_mul(), "", dx / l * KICK_PUSH, dz / l * KICK_PUSH)
 	if e.gone or e.dead or e.hp <= 0:
 		return
-	stun(e, KICK_STUN)
-	add_posture(w, e, POSTURE_KICK + (POSTURE_GUARD_BREAK if was_guarding else 0.0))
+	stun(e, KICK_GUARD_STUN if guarding or winding else KICK_STUN)
 
 
 # ======================================================================= creatures
+## A swordsman driven by duel_ai.gd (every armed melee humanoid).
 static func is_duelist(o: Dictionary) -> bool:
-	var k: String = o.kind
-	if DUELISTS.has(k) or k == "orco" or k == "orco_jefe":
-		return true
-	# race swordsmen (npc_ai.gd roles gue / esc / rey); daggers (exp) dodge instead, gob_esc keeps its own
-	# shield (combat.gd hurt)
-	var N = load("res://scripts/sim/npc_ai.gd")
-	return k != "gob_esc" and N.is_humanoid(k) and ["gue", "esc", "rey"].has(N.role(k))
+	return _ai().owns(o)
 
 
-static func has_posture(o: Dictionary) -> bool:
-	return not o.get("boss", false) and o.kind != "golem" and not o.get("tame", false)
-
-
-## True if a sword mob would raise its guard against a blow from `from` right now.
+## True if this creature's guard would stop a blow from `from` right now (duel_ai.gd guard).
 static func mob_guarding(o: Dictionary, from: Vector3) -> bool:
-	if not is_duelist(o) or o.dead or o.tame or o.get("boss", false):
+	if not _ai().owns(o) or o.dead or o.tame and not o.has("rec"):
 		return false
-	# npc_ai.gd guard intent (absent: always ready) and dismember.gd: no off arm, no guard
-	if not bool(o.get("gd", true)) or (int(o.get("parts", 0)) & 1) or float(o.get("flee", 0.0)) > 0:
-		return false
-	if float(o.get("stun", 0.0)) > 0 or float(o.get("gbrk", 0.0)) > 0:
-		return false
-	if not (o.get("eng", false) or float(o.get("angry", 0.0)) > 0): # unaware mobs can be caught off guard
-		return false
-	if float(o.atk) <= WINDUP or float(o.get("sw", 0.0)) > MOB_OPEN_AFTER_SWING:
-		return false
-	return _frontal(o, from)
+	return _ai().guarding(o, from)
 
 
-## gob_esc's existing shield (combat.gd hurt) faces this blow and is not broken.
+## gob_esc's shield (combat.gd hurt) faces this blow and is not knocked aside.
 static func shield_up(o: Dictionary, from: Vector3) -> bool:
 	return o.kind == "gob_esc" and float(o.get("gbrk", 0.0)) <= 0 and (int(o.get("parts", 0)) & 1) == 0 and _frontal(o, from)
-
-
-static func guard_broken(o: Dictionary) -> bool:
-	return float(o.get("gbrk", 0.0)) > 0
 
 
 static func _frontal(o: Dictionary, from: Vector3) -> bool:
@@ -368,65 +395,53 @@ static func _frontal(o: Dictionary, from: Vector3) -> bool:
 	var dz: float = from.z - o.pos.z
 	if JS.hypot(dx, dz) < 0.01:
 		return true
-	return absf(JS.wrap_a(atan2(dx, dz) - float(o.rot_y))) < MOB_GUARD_ARC
+	return absf(JS.wrap_a(atan2(dx, dz) - float(o.rot_y))) < GUARD_ARC
 
 
 static func is_stunned(o: Dictionary) -> bool:
 	return float(o.get("stun", 0.0)) > 0
 
 
+static func has_stagger(o: Dictionary) -> bool:
+	return not o.get("boss", false) and o.kind != "golem" and not o.get("tame", false) or o.has("rec")
+
+
+## Knocked off balance for t seconds: no AI, no blows. A swordsman's swing and guard are lost (duel_ai.gd).
 static func stun(o: Dictionary, t: float) -> void:
-	if not has_posture(o):
+	if not has_stagger(o):
 		return
 	o.stun = maxf(float(o.get("stun", 0.0)), t)
-	# the next attack comes after the stun, with a full wind-up the player can read
+	# a creature's next timed blow comes after the stun, with a full wind-up the player can read
 	o.atk = maxf(float(o.atk), float(o.stun) + WINDUP + 0.05)
 	o.wind = 0.0
 	o.sw = 0.0
 	o.bar_t = 5.0
+	if o.has("ml"):
+		_ai().interrupt(o)
 
 
-static func add_posture(w, o: Dictionary, n: float) -> void:
-	if not has_posture(o) or o.dead or o.gone:
-		return
-	o.posture = minf(POSTURE_MAX, float(o.get("posture", 0.0)) + n)
-	o.pdl = POSTURE_DELAY
-	o.bar_t = 5.0
-	if o.posture >= POSTURE_MAX:
-		o.posture = 0.0
-		o.pbrk = POSTURE_STUN
-		stun(o, POSTURE_STUN)
-		var c := Vector3(o.pos.x, o.pos.y + o.cy, o.pos.z)
-		w.fx({"k": "stun", "p": c})
-		w.fx({"k": "floater", "p": c + Vector3(0, 0.6, 0), "n": "¡Aturdido!", "e": ""})
-
-
-## Called by mobs.gd/goblin_ai.gd right after a creature's melee blow with damage_player's result.
-## nx/nz: unit direction from the attacker to the target.
+## Called right after a creature's blow on the local player with damage_player's result.
+## nx/nz: unit direction from the attacker to the target. A guarded blow staggers the attacker.
 static func after_mob_hit(w, o: Dictionary, res, nx: float, nz: float) -> void:
 	if typeof(res) != TYPE_STRING:
 		return
-	if res == "perfect" or res == "parry":
+	if res == "perfect" or res == "parry" or res == "block":
 		var perfect: bool = res == "perfect"
 		stun(o, PARRIED_STAGGER * (PERFECT_RECOIL_MULT if perfect else 1.0))
 		o.kx -= nx * PARRIED_PUSH * (1.6 if perfect else 1.0)
 		o.kz -= nz * PARRIED_PUSH * (1.6 if perfect else 1.0)
-		add_posture(w, o, POSTURE_PERFECT if perfect else POSTURE_PARRY)
 
 
-## combat.gd melee_hit, per creature hit by the player's swing: sword-mob guard, guard break by heavies,
-## posture from heavies, stunned bonus, riposte already in m.mu. Returns {d: damage mult, k: knock mult}.
+## combat.gd melee_hit, per creature reached by the player's swing m: sneak attacks, then a swordsman's guard,
+## counter or chamber (duel_ai.gd receive). Returns {d: damage mult, k: knock mult, stop?: the blade was
+## stopped, takedown?}.
 static func player_strike(w, e: Dictionary, m: Dictionary) -> Dictionary:
 	var r := {"d": 1.0, "k": 1.0}
-	if not has_posture(e):
-		return r
-	var big: bool = m.big
-	var from: Vector3 = m.p
-	var c := Vector3(e.pos.x, e.pos.y + e.cy, e.pos.z)
-	if float(e.get("pbrk", 0.0)) > 0:
-		r.d = STUNNED_DMG_MULT
 	if not Coop.auth(w):
 		return r # creatures belong to the host: only the local number changes
+	var from: Vector3 = m.p
+	var c := Vector3(e.pos.x, e.pos.y + e.cy, e.pos.z)
+	var big: bool = m.big
 	# sneak attack (npc_ai.gd perception): an unaware humanoid hit from behind
 	var NpcAI = load("res://scripts/sim/npc_ai.gd")
 	if NpcAI.drives(e) and NpcAI.unaware(e) and not _frontal(e, from):
@@ -440,40 +455,35 @@ static func player_strike(w, e: Dictionary, m: Dictionary) -> Dictionary:
 			load("res://scripts/sim/capture.gd").knock_out(w, "m", String(e.id), null, null, load("res://scripts/sim/capture.gd").KO_T_TAKEDOWN)
 			w.fx({"k": "floater", "p": c + Vector3(0, 0.9, 0), "n": "¡Derribo silencioso!", "e": ""})
 			return r
-	if big:
-		var broke := mob_guarding(e, from) or shield_up(e, from)
-		if broke:
-			e.gbrk = MOB_GUARD_BREAK
-			w.fx({"k": "gbreak", "p": c})
-			w.fx({"k": "floater", "p": c + Vector3(0, 0.5, 0), "n": "¡Guardia rota!", "e": ""})
-		add_posture(w, e, POSTURE_HEAVY + (POSTURE_GUARD_BREAK if broke else 0.0))
-	elif mob_guarding(e, from):
-		r.d *= MOB_BLOCK_MULT
-		r.k = MOB_BLOCK_KNOCK
-		e.sw = 0.0
-		w.fx({"k": "block", "p": c})
-		w.fx({"k": "floater", "p": c + Vector3(0, 0.5, 0), "n": "Bloquea", "e": ""})
-		add_posture(w, e, POSTURE_BLOCKED)
-		if String(e.get("stance", "")) == "cau" and not is_stunned(e): # cold counter-attack (npc_ai.gd)
-			e.atk = minf(float(e.atk), WINDUP + 0.05)
-			e.press = true
+		return r
+	var AI = _ai()
+	if not AI.owns(e):
+		return r
+	var a := {"pos": from, "ty": String(m.get("ty", m.get("st", "sl"))), "sd": float(m.get("sd", 1)), "hv": big,
+		"dmg": float(m.get("dmg_est", 10.0))}
+	var g: Dictionary = AI.receive(w, e, a)
+	var res: String = g.res
+	if res == "hit" or res == "break":
+		return r
+	r.d = 0.0
+	r.k = 0.0 if res != "block" else BLOCK_KNOCK_MULT
+	r.stop = true
+	if m.get("lc", false): # the local player's own swing: it stops and the player reels
+		Melee.parried(w, res == "perfect")
+		w.P.vel.x -= sin(float(m.f)) * PARRIED_PUSH
+		w.P.vel.z -= cos(float(m.f)) * PARRIED_PUSH
 	return r
 
 
-## Per frame from mobs.gd update_mobs (wild creatures, after the timers): stun/guard-break/posture timers
-## and the wind-up telegraph.
+## Per frame from mobs.gd update_mobs (wild creatures, after the timers): stun / shield timers and, for
+## creatures that are not swordsmen, the wind-up telegraph of their timed blows.
 static func tick_mob(w, o: Dictionary, dt: float) -> void:
 	if o.has("stun"):
 		o.stun = maxf(0, float(o.stun) - dt)
-	if o.has("pbrk"):
-		o.pbrk = maxf(0, float(o.pbrk) - dt)
 	if o.has("gbrk"):
 		o.gbrk = maxf(0, float(o.gbrk) - dt)
-	if o.has("posture") and float(o.posture) > 0:
-		o.pdl = float(o.get("pdl", 0.0)) - dt
-		if o.pdl <= 0:
-			o.posture = maxf(0, float(o.posture) - POSTURE_DECAY * dt)
-	_telegraph(w, o)
+	if not _ai().owns(o):
+		_telegraph(w, o)
 
 
 static func _telegraph(w, o: Dictionary) -> void:

@@ -165,7 +165,7 @@ func _charge(h) -> void:
 		if starts >= 3:
 			break
 	h.ok(starts >= 2, "charges, wheels round and charges again (%d passes)" % starts)
-	h.ok(maxsp > BR.CHARGE_SPD * 0.85, "charge speed (%.1f m/s)" % maxsp)
+	h.ok(maxsp > BR.CHARGE_SPD * 0.85 * w.mob_pace, "charge speed (%.1f m/s)" % maxsp)
 	h.ok(gores >= 1, "tusk gore lands on the player (%d)" % gores)
 	h.ok(dmg >= float(b.dm) * BR.GORE_MUL * 0.9, "gore damage (%.0f)" % dmg)
 	h.ok(maxkb > 8.0, "gore knockback throws the player (%.1f m/s)" % maxkb)

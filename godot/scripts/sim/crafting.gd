@@ -103,6 +103,7 @@ static func craft(w, id) -> bool:
 	var made := int(r.get("n", 1)) # "n": recetas que dan varias unidades (flechas, arrojadizas: ranged_data.gd)
 	w.P.inv[r.k] += made
 	w.msg("Fabricado: " + Ref.item_name(r.k) + (" ×%d" % made if made > 1 else ""))
+	load("res://scripts/audio/sfx.gd").play(w, "craft", w.P.pos + Vector3(0, 1.0, 0)) # scripts/audio/sfx.gd
 	_combat().gain_xp(w, 25 if st != null else 8)
 	_combat().q_event(w, "craft", r.k)
 	return true

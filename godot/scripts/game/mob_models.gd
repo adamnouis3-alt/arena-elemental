@@ -39,7 +39,7 @@ var extra := {}
 
 ## Emits an ArrayMesh from three.js-ordered (counter-clockwise) triangles. `flat` bakes face normals.
 static func commit(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt32Array, flat: bool,
-		col := PackedColorArray(), xf := Basis.IDENTITY) -> ArrayMesh:
+		col := PackedColorArray(), xf := Basis.IDENTITY, uv := PackedVector2Array()) -> ArrayMesh:
 	if xf != Basis.IDENTITY:
 		for i in v.size():
 			v[i] = xf * v[i]
@@ -51,6 +51,7 @@ static func commit(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt3
 		var fv := PackedVector3Array()
 		var fn := PackedVector3Array()
 		var fc := PackedColorArray()
+		var fu := PackedVector2Array()
 		for i in range(0, idx.size(), 3):
 			var a := idx[i]
 			var b := idx[i + 1]
@@ -64,7 +65,11 @@ static func commit(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt3
 				fn.append(nn)
 				if not col.is_empty():
 					fc.append(col[k])
+				if not uv.is_empty():
+					fu.append(uv[k])
 		arr[Mesh.ARRAY_VERTEX] = fv
+		if not uv.is_empty():
+			arr[Mesh.ARRAY_TEX_UV] = fu
 		arr[Mesh.ARRAY_NORMAL] = fn
 		if not col.is_empty():
 			arr[Mesh.ARRAY_COLOR] = fc
@@ -78,6 +83,8 @@ static func commit(v: PackedVector3Array, n: PackedVector3Array, idx: PackedInt3
 		arr[Mesh.ARRAY_VERTEX] = v
 		arr[Mesh.ARRAY_NORMAL] = n
 		arr[Mesh.ARRAY_INDEX] = ri
+		if not uv.is_empty():
+			arr[Mesh.ARRAY_TEX_UV] = uv
 		if not col.is_empty():
 			arr[Mesh.ARRAY_COLOR] = col
 	var m := ArrayMesh.new()
@@ -101,6 +108,7 @@ static func cyl(rt: float, rb: float, h: float, seg: int, open := false, ts := 0
 		return _cache[key]
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
+	var uv := PackedVector2Array() # u alrededor, v de arriba (0) a abajo (1): las texturas pintadas lo usan
 	var idx := PackedInt32Array()
 	var slope := (rb - rt) / h
 	var grid: Array = []
@@ -111,6 +119,7 @@ static func cyl(rt: float, rb: float, h: float, seg: int, open := false, ts := 0
 		for x in seg + 1:
 			var th := float(x) / seg * tl + ts
 			row.append(v.size())
+			uv.append(Vector2(float(x) / seg, vv))
 			v.append(Vector3(rad * sin(th), -vv * h + h / 2.0, rad * cos(th)))
 			n.append(Vector3(sin(th), slope, cos(th)).normalized())
 		grid.append(row)
@@ -133,11 +142,13 @@ static func cyl(rt: float, rb: float, h: float, seg: int, open := false, ts := 0
 			var c0 := v.size()
 			for x in range(1, seg + 1):
 				v.append(Vector3(0, h / 2.0 * sgn, 0))
+				uv.append(Vector2(0.5, 0.0 if top else 1.0))
 				n.append(Vector3(0, sgn, 0))
 			var e0 := v.size()
 			for x in seg + 1:
 				var th := float(x) / seg * tl + ts
 				v.append(Vector3(r * sin(th), h / 2.0 * sgn, r * cos(th)))
+				uv.append(Vector2(float(x) / seg, 0.0 if top else 1.0))
 				n.append(Vector3(0, sgn, 0))
 			for x in seg:
 				var c := c0 + x
@@ -146,7 +157,7 @@ static func cyl(rt: float, rb: float, h: float, seg: int, open := false, ts := 0
 					idx.append_array([i, i + 1, c])
 				else:
 					idx.append_array([i + 1, i, c])
-	return _store(key, commit(v, n, idx, flat))
+	return _store(key, commit(v, n, idx, flat, PackedColorArray(), Basis.IDENTITY, uv))
 
 
 static func cone(r: float, h: float, seg: int, open := false, flat := true) -> Mesh:
@@ -162,6 +173,7 @@ static func sphere(r: float, ws: int, hs: int, ps := 0.0, pl := TAU, ts := 0.0, 
 	var n := PackedVector3Array()
 	var idx := PackedInt32Array()
 	var te := minf(ts + tl, PI)
+	var uv := PackedVector2Array()
 	var grid: Array = []
 	for iy in hs + 1:
 		var row: Array = []
@@ -170,6 +182,7 @@ static func sphere(r: float, ws: int, hs: int, ps := 0.0, pl := TAU, ts := 0.0, 
 			var u := float(ix) / ws
 			var p := Vector3(-r * cos(ps + u * pl) * sin(ts + vv * tl), r * cos(ts + vv * tl), r * sin(ps + u * pl) * sin(ts + vv * tl))
 			row.append(v.size())
+			uv.append(Vector2(u, vv))
 			v.append(p)
 			n.append(p.normalized() if p.length_squared() > 0 else Vector3.UP)
 		grid.append(row)
@@ -183,7 +196,7 @@ static func sphere(r: float, ws: int, hs: int, ps := 0.0, pl := TAU, ts := 0.0, 
 				idx.append_array([a, b, d])
 			if iy != hs - 1 or te < PI:
 				idx.append_array([b, c, d])
-	return _store(key, commit(v, n, idx, flat))
+	return _store(key, commit(v, n, idx, flat, PackedColorArray(), Basis.IDENTITY, uv))
 
 
 ## THREE.TorusGeometry(R, tube, radialSegments, tubularSegments, arc) — ring in the XY plane.
@@ -250,6 +263,8 @@ static func capsule(r: float, l: float, capseg: int, radseg: int, flat := true) 
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var cu: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var fu := PackedVector2Array()
 	var fv := PackedVector3Array()
 	var fn := PackedVector3Array()
 	for i in range(0, idx.size(), 3):
@@ -265,10 +280,12 @@ static func capsule(r: float, l: float, capseg: int, radseg: int, flat := true) 
 		for k in [i0, i1, i2]:
 			fv.append(v[k])
 			fn.append(f)
+			fu.append(cu[k])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = fv
 	arr[Mesh.ARRAY_NORMAL] = fn
+	arr[Mesh.ARRAY_TEX_UV] = fu
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return _store(key, m)
@@ -441,6 +458,157 @@ static func basic_hex(h: int) -> StandardMaterial3D:
 	return m
 
 
+# -----------------------------------------------------------------------------------------------------
+# texturas pintadas (estilo anime): se generan por código una sola vez y se comparten. Son claras (≤ 1)
+# y multiplican el albedo_color del material, así el color base de cada pieza sigue mandando (y los
+# tests que miran albedo_color no cambian). u = alrededor de la pieza, v = de arriba (0) a abajo (1).
+# -----------------------------------------------------------------------------------------------------
+
+static var _ptex := {}
+
+
+static func _h2(x: int, y: int, s: int) -> float:
+	var n := (x * 374761393 + y * 668265263 + s * 982451653) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float(n & 0xffff) / 65535.0
+
+
+## Ruido de valor que se repite cada `px` celdas en u (las piezas dan la vuelta sin costura).
+static func _vn(u: float, v: float, fx: int, fy: float, s: int) -> float:
+	var x := u * fx
+	var y := v * fy
+	var ix := int(floor(x))
+	var iy := int(floor(y))
+	var tx := x - ix
+	var ty := y - iy
+	tx = tx * tx * (3 - 2 * tx)
+	ty = ty * ty * (3 - 2 * ty)
+	var a := _h2(posmod(ix, fx), iy, s)
+	var b := _h2(posmod(ix + 1, fx), iy, s)
+	var c := _h2(posmod(ix, fx), iy + 1, s)
+	var d := _h2(posmod(ix + 1, fx), iy + 1, s)
+	return lerpf(lerpf(a, b, tx), lerpf(c, d, tx), ty)
+
+
+## Posteriza en pocas bandas, como una pincelada plana.
+static func _band(x: float, n: int) -> float:
+	return floorf(clampf(x, 0.0, 0.999) * n) / maxf(1.0, n - 1.0)
+
+
+## Textura pintada por tipo: fur (lomo oscuro → vientre claro con mechones), skin (piel con matices),
+## scale (escamas), cloth (tela con bordado en el borde), metal, horn (degradado a la punta), wood, leather,
+## stone (grietas), iris (ojo anime con alfa), rune (runas brillantes con alfa).
+static func ptex(kind: String) -> ImageTexture:
+	if _ptex.has(kind):
+		return _ptex[kind]
+	var W := 64
+	var H := 64 if kind != "fur" else 128
+	var img := Image.create_empty(W, H, false, Image.FORMAT_RGBA8)
+	for j in H:
+		for i in W:
+			var u := (i + 0.5) / W
+			var v := (j + 0.5) / H
+			var c := Color(1, 1, 1, 1)
+			match kind:
+				"fur":
+					# mechones: trazos verticales con la punta clara, en 3 tonos planos
+					var lane := _h2(int(u * 24), 0, 7)
+					var t := fposmod(v * 9.0 + lane, 1.0)
+					var tuft := 1.0 - t
+					var sh := lerpf(0.72, 1.0, smoothstep(0.3, 0.78, v)) # lomo oscuro, vientre claro
+					var k := sh * (0.86 + 0.14 * _band(tuft * 0.8 + _vn(u, v, 24, 9, 3) * 0.4, 3))
+					var warm := smoothstep(0.55, 0.9, v)
+					c = Color(k, k * (1.0 - 0.02 * warm), k * (1.0 - 0.07 * warm))
+				"skin":
+					var n := _vn(u, v, 6, 6, 11) * 0.6 + _vn(u, v, 16, 16, 12) * 0.4
+					var k := 0.8 + 0.2 * _band(n, 4)
+					if _vn(u, v, 28, 28, 13) > 0.8:
+						k *= 0.9 # pecas
+					k *= lerpf(1.0, 0.93, v)
+					c = Color(k, k * 1.01, k * 0.98)
+				"scale":
+					var row := floorf(v * 10.0)
+					var su := u * 12.0 + (0.5 if int(row) % 2 else 0.0)
+					var cu := fposmod(su, 1.0) - 0.5
+					var cv := fposmod(v * 10.0, 1.0)
+					var d := Vector2(cu, cv * 0.9).length()
+					var k := lerpf(1.0, 0.78, smoothstep(0.1, 0.5, d))
+					if d > 0.5 and d < 0.6:
+						k = 0.6 # borde de cada escama
+					c = Color(k, k, k)
+				"cloth":
+					var weave := 0.96 if (i + j) % 2 == 0 else 1.0
+					var k := 0.8 * weave
+					if v > 0.84 and v < 0.96: # ribete bordado junto al borde
+						var dm := absf(fposmod(u * 16.0, 1.0) - 0.5) + absf((v - 0.9) / 0.06) * 0.5
+						k = 1.0 if dm < 0.32 else 0.9
+					if absf(v - 0.84) < 0.012 or absf(v - 0.96) < 0.012:
+						k = 0.42
+					c = Color(k, k, k)
+				"metal":
+					var k := lerpf(1.0, 0.72, smoothstep(0.0, 0.55, v))
+					if v > 0.22 and v < 0.3:
+						k = 1.0 # banda de brillo
+					k *= 0.96 + 0.04 * _h2(0, j, 21)
+					c = Color(k, k, k * 1.0)
+				"horn":
+					var k := lerpf(1.0, 0.62, v)
+					if fposmod(v * 7.0, 1.0) < 0.12:
+						k *= 0.88 # anillos
+					c = Color(k, k * 0.98, k * 0.94)
+				"wood":
+					var g := sin((u * 3.0 + _vn(u, v, 4, 3, 31) * 0.8) * TAU * 3.0)
+					var k := 0.8 + 0.2 * _band(0.5 + 0.5 * g, 3)
+					c = Color(k, k * 0.97, k * 0.93)
+				"leather":
+					var k := 0.78 + 0.22 * _band(_vn(u, v, 8, 8, 41), 3)
+					if v < 0.05 or v > 0.95 or (fposmod(u * 20.0, 1.0) < 0.5 and absf(v - 0.12) < 0.015):
+						k = 0.62 # costuras
+					c = Color(k, k, k)
+				"stone":
+					var n := _vn(u, v, 5, 5, 51)
+					var k := 0.8 + 0.2 * _band(n, 3)
+					var cr := absf(_vn(u, v, 7, 7, 52) - 0.5)
+					if cr < 0.025:
+						k = 0.5 # grietas
+					c = Color(k, k, k * 1.02)
+				"iris":
+					var p := Vector2(u - 0.5, v - 0.5) * 2.0
+					var r := p.length()
+					var k := lerpf(0.55, 1.0, smoothstep(-0.7, 0.8, p.y)) # más claro abajo, sombra del párpado arriba
+					if r < 0.34:
+						k = 0.07 # pupila
+					elif r > 0.84:
+						k = 0.18 # anillo oscuro
+					c = Color(k, k, k, 1.0 if r < 1.0 else 0.0)
+				"rune":
+					# tres trazos de runa angulosos sobre un círculo
+					var p := Vector2(u - 0.5, v - 0.5) * 2.0
+					var r := p.length()
+					var a := 0.0
+					if absf(r - 0.86) < 0.07:
+						a = 1.0
+					if absf(p.x) < 0.07 and absf(p.y) < 0.6:
+						a = 1.0
+					if absf(p.y - p.x * 0.9 + 0.1) < 0.08 and absf(p.x) < 0.45:
+						a = 1.0
+					if absf(p.y + p.x * 0.9 - 0.35) < 0.08 and p.x > -0.05 and p.x < 0.45:
+						a = 1.0
+					c = Color(1, 1, 1, a)
+			img.set_pixel(i, j, c)
+	img.generate_mipmaps()
+	var t := ImageTexture.create_from_image(img)
+	_ptex[kind] = t
+	return t
+
+
+## Pone una textura pintada a un material (uv1_scale repite el dibujo en u).
+static func tx(m: StandardMaterial3D, kind: String, rep := Vector2.ONE) -> StandardMaterial3D:
+	m.albedo_texture = ptex(kind)
+	m.uv1_scale = Vector3(rep.x, rep.y, 1)
+	return m
+
+
 ## glowTex (mundo.html 348): 64² radial gradient, alpha 1 → .45 at .3 → 0.
 static func glow_tex() -> GradientTexture2D:
 	if _glow_tex == null:
@@ -530,6 +698,63 @@ func sph(r: float, m: Material, pos: Vector3, scl := Vector3.ONE, p: Node3D = nu
 	return add(sphere(r, 14, 10), m, pos, p, Vector3.ZERO, scl)
 
 
+static var _glint: StandardMaterial3D
+
+
+## Brillo blanco de los ojos (estilo anime): sin sombrear, compartido por todas las criaturas.
+static func glint_mat() -> StandardMaterial3D:
+	if _glint == null:
+		_glint = StandardMaterial3D.new()
+		_glint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glint.albedo_color = Color(1, 1, 1)
+	return _glint
+
+
+## Ojo anime: globo grande algo aplanado hacia delante (+z del padre) y un punto de brillo blanco arriba,
+## hacia fuera. `side` -1/1 para reflejar el brillo. Devuelve el globo.
+func anime_eye(r: float, m: Material, pos: Vector3, p: Node3D, side := 1.0, flat := 0.7, new_part := false) -> MeshInstance3D:
+	var e := add(sphere(r, 10, 8, 0.0, TAU, 0.0, PI, false), m, pos, p, Vector3.ZERO, Vector3(1, 1.08, flat))
+	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if new_part:
+		e.set_meta("deco", true)
+	# iris pintado (pupila, degradado y anillo) delante del globo
+	var im := StandardMaterial3D.new()
+	im.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	im.alpha_scissor_threshold = 0.5
+	im.albedo_texture = ptex("iris")
+	var ic: Color = (m as StandardMaterial3D).albedo_color if m is StandardMaterial3D else Color.WHITE
+	im.albedo_color = Color(minf(ic.r, 1.0), minf(ic.g, 1.0), minf(ic.b, 1.0)).lerp(Color.WHITE, 0.15)
+	var q := QuadMesh.new()
+	q.size = Vector2(r * 1.7, r * 1.85)
+	var d := add(q, im, pos + Vector3(0, 0, r * flat + 0.002), p)
+	d.name = "EyeIris"
+	d.set_meta("deco", true)
+	d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var g := add(sphere(r * 0.3, 6, 5), glint_mat(), pos + Vector3(side * r * 0.3, r * 0.4, r * flat + 0.006), p, Vector3.ZERO, Vector3(1, 1, 0.3))
+	g.name = "EyeGlint"
+	g.set_meta("deco", true)
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return e
+
+
+## Runa brillante (aditiva, sin sombrear) pegada a una superficie que mira a +z del padre.
+func rune(sz: float, col: Color, pos: Vector3, p: Node3D, rot := Vector3.ZERO) -> MeshInstance3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = ptex("rune")
+	m.albedo_color = col.lerp(Color.WHITE, 0.25)
+	var q := QuadMesh.new()
+	q.size = Vector2(sz, sz)
+	var r := add(q, m, pos, p, rot)
+	r.name = "Rune"
+	r.set_meta("deco", true)
+	r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return r
+
+
 func _finish(kind: String, opt: Dictionary) -> Node3D:
 	root.set_meta("kind", kind)
 	root.set_meta("opt", opt)
@@ -543,7 +768,7 @@ func _finish(kind: String, opt: Dictionary) -> Node3D:
 static func part_count(n: Node) -> int:
 	var c := 0
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		if not String(mi.name).begins_with("Glow"):
+		if not String(mi.name).begins_with("Glow") and not mi.has_meta("deco"): # deco: adornos anime (ojos, runas)
 			c += 1
 	return c
 
@@ -588,6 +813,8 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 		load("res://scripts/game/oath_skins.gd").build_into(self, kind)
 	elif kind == "caballo": # horse (Oathless horse, oath_horse.gd)
 		load("res://scripts/game/oath_horse.gd").build_into(self, opt)
+	elif kind == "corcel_sombrio": # shadow steed of the spectral riders (shadow_rider_visual.gd)
+		load("res://scripts/game/shadow_rider_visual.gd").build_steed(self, opt)
 	elif kind == "jabali_acorazado": # armoured war boar of the dwarf cavalry (boar_visual.gd)
 		load("res://scripts/game/boar_visual.gd").build_into(self, opt)
 	elif not civ_parse(kind).is_empty():
@@ -604,7 +831,7 @@ func _build(kind: String, opt: Dictionary) -> Node3D:
 
 ## Practice golem (mundo.html 729-745): gGeo boxes, element core + eyes (MeshBasic EL colour ×2.5).
 func _golem(col: String) -> void:
-	var mat := std(hexc(0x8d877d), 0.95)
+	var mat := tx(std(hexc(0x8d877d), 0.95), "stone")
 	mats.append(mat)
 	extra.golem_mat = mat
 	add(box(0.38, 0.82, 0.4), mat, Vector3(-0.3, 0.41, 0))
@@ -660,8 +887,8 @@ func _titan() -> void:
 	var b := node("Body", Vector3.ZERO, root)
 	b.scale = Vector3.ONE * 3.1
 	extra.body = b
-	var rock := M(0x463c38)
-	var lava := basic_lin(Color(3.2, 1.2, 0.3))
+	var rock := tx(M(0x5a4a46), "stone")
+	var lava := basic_lin(Color(4.0, 1.6, 0.4))
 	leg(-0.3, 0.82, 0, 0.38, 0.82, rock, b)
 	leg(0.3, 0.82, 0, 0.38, 0.82, rock, b)
 	add(box(1.15, 1.25, 0.78), rock, Vector3(0, 1.45, 0), b)
@@ -746,15 +973,20 @@ func _oso() -> void:
 
 
 func _arana() -> void:
-	var ch := M(0x2a1830)
-	var ab := M(0x4a1e5a)
-	var mk := basic_lin(Color(2.4, 0.4, 0.4))
+	var ch := M(0x3a2456)
+	var ab := M(0x7a2a9a)
+	var mk := basic_lin(Color(3.0, 0.5, 0.9))
+	tx(ch, "scale", Vector2(2, 1))
+	tx(ab, "scale", Vector2(3, 2))
 	sph(0.5, ab, Vector3(0, 0.75, -0.55), Vector3(1, 0.85, 1.2))
 	sph(0.3, ch, Vector3(0, 0.6, 0.2), Vector3(1, 0.8, 1.1))
 	add(sphere(0.12, 8, 6), mk, Vector3(0, 1.1, -0.6), null, Vector3.ZERO, Vector3(1, 0.4, 1.4))
 	for s in [-1, 1]:
 		for k in [0, 1]:
-			add(sphere(0.04, 6, 5), mk, Vector3(s * (0.07 + k * 0.07), 0.72, 0.48 - k * 0.03))
+			if k == 0: # par grande de ojos brillantes con su brillo blanco
+				anime_eye(0.06, mk, Vector3(s * 0.08, 0.72, 0.49), null, s)
+			else:
+				add(sphere(0.04, 6, 5), mk, Vector3(s * 0.15, 0.78, 0.44))
 	for i in 8:
 		var s := -1 if i < 4 else 1
 		var k := i % 4
@@ -765,8 +997,8 @@ func _arana() -> void:
 
 
 func _escorpion() -> void:
-	var sh := M(0xb07828)
-	var dk := M(0x6a4418)
+	var sh := M(0xe0a030)
+	var dk := M(0x8a4a1a)
 	var st := std(hexc(0x2a1a0a), 0.85)
 	st.roughness = 1.0 # MeshStandardMaterial default roughness
 	st.emission_enabled = true
@@ -775,6 +1007,12 @@ func _escorpion() -> void:
 	mats.append(st)
 	sph(0.45, sh, Vector3(0, 0.5, 0), Vector3(1, 0.5, 1.4))
 	sph(0.25, sh, Vector3(0, 0.5, 0.6), Vector3(1.1, 0.55, 0.9))
+	var sey := basic_lin(Color(2.8, 0.9, 0.2))
+	for s in [-1, 1]: # ojos anime sobre el caparazón
+		anime_eye(0.045, sey, Vector3(s * 0.09, 0.62, 0.78), null, s, 0.8, true)
+	tx(sh, "scale", Vector2(2, 1))
+	tx(dk, "scale", Vector2(2, 1))
+	tx(st, "horn")
 	var tail := node("Tail", Vector3(0, 0.55, -0.55), root)
 	var p: Node3D = tail
 	for i in 5:
@@ -802,13 +1040,21 @@ func _escorpion() -> void:
 func _goblin(role: String, L: int) -> void:
 	var vet := (role == "gue" and L >= 15) or role == "rey"
 	var ase := role == "exp" and L >= 15
-	var skin := M(0x5a6a2e if role == "rey" else (0x6a7048 if role == "cha" else 0x6b7a3c))
-	var dsk := M(0x4a5628)
-	var lea := M(0x3a2a1e)
-	var rag := M(0x3a2a4a if role == "cha" else (0x1e1a22 if ase else 0x5a2a22))
-	var met := M(0x5c5c64)
-	var bone := M(0xd8ccb0)
-	var wood := M(0x5a3e26)
+	# paleta anime: piel verde lima con contraste, cuero cálido, trapos de color vivo por rol
+	var skin := M(0x6a9a34 if role == "rey" else (0x7a9a50 if role == "cha" else 0x82b440))
+	var dsk := M(0x5a8030)
+	var lea := M(0x6a4228)
+	var rag := M(0x6a3aa8 if role == "cha" else (0x2a2440 if ase else 0xc0382a))
+	var met := M(0x8a94a4)
+	var bone := M(0xf0e4c4)
+	var wood := M(0x8a5a32)
+	tx(skin, "skin")
+	tx(dsk, "skin")
+	tx(lea, "leather")
+	tx(rag, "cloth")
+	tx(met, "metal")
+	tx(bone, "horn")
+	tx(wood, "wood")
 	var eye := basic_lin(Color(1.2, 2.6, 0.6) if role == "cha" else Color(2.6, 2, 0.4))
 	for s in [-1, 1]:
 		var Lg := leg(s * 0.13, 0.62, 0, 0.1, 0.62, dsk)
@@ -837,13 +1083,14 @@ func _goblin(role: String, L: int) -> void:
 		for k in 4:
 			sph(0.04, bone, Vector3(-0.18 + k * 0.12, 0.5, 0.2), Vector3.ONE, T)
 	var Hd := node("Head", Vector3(0, 0.68, 0.06), T)
+	Hd.scale = Vector3.ONE * 1.15 # cabeza algo mayor (proporción anime)
 	extra.head = Hd
 	sph(0.2, skin, Vector3.ZERO, Vector3(1, 0.95, 1.05), Hd)
 	sph(0.13, skin, Vector3(0, -0.09, 0.08), Vector3(1.1, 0.7, 1), Hd)
 	add(cone(0.045, 0.16, 6), dsk, Vector3(0, -0.01, 0.22), Hd, Vector3(PI / 2, 0, 0))
 	for s in [-1, 1]:
 		add(cone(0.075, 0.46, 5), skin, Vector3(s * 0.27, 0.05, -0.02), Hd, Vector3(-0.25, 0, -s * (PI / 2 - 0.4)))
-		add(sphere(0.036, 6, 5), eye, Vector3(s * 0.075, 0.03, 0.17), Hd)
+		anime_eye(0.05, eye, Vector3(s * 0.078, 0.035, 0.175), Hd, s, 0.75)
 		add(box(0.1, 0.025, 0.04), dsk, Vector3(s * 0.08, 0.08, 0.17), Hd, Vector3(0, 0, s * 0.35))
 		add(cone(0.018, 0.07, 4), bone, Vector3(s * 0.05, -0.11, 0.17), Hd)
 	if role == "gue" or role == "rey":
@@ -1060,9 +1307,9 @@ func _caballero_espectral() -> void:
 	robe.emission = Color(0.32, 0.46, 0.72)
 	robe.emission_energy_multiplier = 0.05
 	robe.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var rag := std(Color(0.055, 0.052, 0.06), 0.95)
+	var rag := tx(std(Color(0.055, 0.052, 0.06), 0.95), "cloth")
 	rag.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var iron := std(Color(0.07, 0.07, 0.078), 0.42, 0.75)
+	var iron := tx(std(Color(0.07, 0.07, 0.078), 0.42, 0.75), "metal")
 	iron.emission_enabled = true
 	iron.emission = Color(0.32, 0.46, 0.72)
 	iron.emission_energy_multiplier = 0.12
@@ -1163,10 +1410,10 @@ const CIV_OC := {"orco": "#ff5a1a", "elfo": "#7aff9a", "delfo": "#b060ff", "enan
 const CIV_COL := {"orco": "#7a9a3a", "elfo": "#d8e8c0", "delfo": "#8a6aa8", "enano": "#c89a6a"}
 ## RLOOK: colours, leg height, torso length, width, head radius, arm length, torso lean
 const RLOOK := {
-	"orco": {"skin": 0x5d7a3a, "dsk": 0x44602a, "cl": 0x4a3626, "ar": 0x55555c, "lea": 0x3a2a1e, "hair": 0x1a1410, "acc": 0x8a1a14, "eye": [2.6, 0.8, 0.3], "leg": 0.86, "tl": 0.64, "w": 1.3, "hd": 0.22, "arm": 0.42, "tb": 0.14},
-	"elfo": {"skin": 0xf0d4b4, "dsk": 0xd8b494, "cl": 0x2e6a3a, "ar": 0xd0d6c8, "lea": 0x6a5030, "hair": 0xf0d890, "acc": 0xd8b050, "eye": [0.5, 2, 1.3], "leg": 0.92, "tl": 0.6, "w": 0.9, "hd": 0.18, "arm": 0.42, "tb": 0.02},
-	"delfo": {"skin": 0x5c4c6e, "dsk": 0x463a56, "cl": 0x2a1e3a, "ar": 0x3a3046, "lea": 0x1e1a24, "hair": 0xeae6f4, "acc": 0xa040e0, "eye": [3, 0.35, 0.5], "leg": 0.92, "tl": 0.6, "w": 0.92, "hd": 0.18, "arm": 0.42, "tb": 0.04},
-	"enano": {"skin": 0xe0a888, "dsk": 0xc8907a, "cl": 0x3a4a7a, "ar": 0x8a8c94, "lea": 0x5a3a22, "hair": 0xa8582a, "acc": 0xd8a830, "eye": [0.15, 0.15, 0.2], "leg": 0.5, "tl": 0.56, "w": 1.35, "hd": 0.21, "arm": 0.34, "tb": 0.06},
+	"orco": {"skin": 0x6e9a40, "dsk": 0x507a30, "cl": 0x8a2a22, "ar": 0x6a6e78, "lea": 0x6a4228, "hair": 0x2a1a14, "acc": 0xc02a1a, "eye": [2.6, 0.8, 0.3], "leg": 0.86, "tl": 0.64, "w": 1.3, "hd": 0.22, "arm": 0.42, "tb": 0.14},
+	"elfo": {"skin": 0xf6dcc0, "dsk": 0xe0b898, "cl": 0x2f9a55, "ar": 0xdfe6d8, "lea": 0x8a6038, "hair": 0xf6d870, "acc": 0xd8b050, "eye": [0.5, 2, 1.3], "leg": 0.92, "tl": 0.6, "w": 0.9, "hd": 0.18, "arm": 0.42, "tb": 0.02},
+	"delfo": {"skin": 0x6a5880, "dsk": 0x52446a, "cl": 0x3a2a5a, "ar": 0x4a3a60, "lea": 0x1e1a24, "hair": 0xeae6f4, "acc": 0xa040e0, "eye": [3, 0.35, 0.5], "leg": 0.92, "tl": 0.6, "w": 0.92, "hd": 0.18, "arm": 0.42, "tb": 0.04},
+	"enano": {"skin": 0xf2c4a4, "dsk": 0xdca88a, "cl": 0x3a62c8, "ar": 0xa8b0bc, "lea": 0x7a4a26, "hair": 0xc8642a, "acc": 0xf0c040, "eye": [0.25, 0.55, 1.0], "leg": 0.5, "tl": 0.56, "w": 1.35, "hd": 0.21, "arm": 0.34, "tb": 0.06},
 }
 
 
@@ -1205,10 +1452,10 @@ func _Y(r1: float, r2: float, h: float, m: Material, pos: Vector3, p: Node3D, n 
 func _civ_kit(race: String) -> Dictionary:
 	var R: Dictionary = RLOOK[race]
 	return {
-		"lea": CM(R.lea), "acc": CM(R.acc, 0.35), "cl": CM(R.cl),
-		"wood": CM(0xc8b080 if race == "elfo" else 0x5a3e26),
-		"met": CM(0x4a4058 if race == "delfo" else 0x9a9ca4, 0.75),
-		"bone": CM(0xe8dcc0), "gold": CM(0xe0b030, 0.8),
+		"lea": tx(CM(R.lea), "leather"), "acc": tx(CM(R.acc, 0.35), "metal"), "cl": tx(CM(R.cl), "cloth"),
+		"wood": tx(CM(0xc8b080 if race == "elfo" else 0x5a3e26), "wood"),
+		"met": tx(CM(0x4a4058 if race == "delfo" else 0x9a9ca4, 0.75), "metal"),
+		"bone": tx(CM(0xe8dcc0), "horn"), "gold": tx(CM(0xe0b030, 0.8), "metal"),
 	}
 
 
@@ -1223,10 +1470,10 @@ func _civ(race: String, role: String, L: int) -> void:
 	extra.tb = R.tb
 	extra.race = race
 	extra.role = role
-	var skin := CM(R.skin)
-	var dsk := CM(R.dsk)
-	var ar := CM(R.ar, 0.55)
-	var hair := CM(R.hair)
+	var skin := tx(CM(R.skin), "skin")
+	var dsk := tx(CM(R.dsk), "skin")
+	var ar := tx(CM(R.ar, 0.55), "metal")
+	var hair := tx(CM(R.hair), "fur", Vector2(2, 1))
 	var k := _civ_kit(race)
 	var cl: StandardMaterial3D = k.cl
 	var lea: StandardMaterial3D = k.lea
@@ -1240,7 +1487,7 @@ func _civ(race: String, role: String, L: int) -> void:
 	var W: float = R.w
 	var lh: float = R.leg
 	var tl: float = R.tl
-	var hd: float = R.hd
+	var hd: float = R.hd * 1.12 # cabeza algo mayor (proporción anime)
 	var heavy := role == "esc" or role == "rey" or (role == "gue" and L >= 30) or (race == "enano" and role != "mer" and role != "cha")
 	for s in [-1, 1]:
 		var Lg := node("Leg%d" % legs.size(), Vector3(s * 0.13 * W, lh, 0), root)
@@ -1282,7 +1529,7 @@ func _civ(race: String, role: String, L: int) -> void:
 	extra.head = Hd
 	_S(hd, skin, Vector3(0, hd, 0), Vector3(1, 1.08, 1.04), Hd)
 	for s in [-1, 1]:
-		add(sphere(0.03, 6, 5), eye, Vector3(s * hd * 0.38, hd * 1.08, hd * 0.9), Hd)
+		anime_eye(0.036, eye, Vector3(s * hd * 0.38, hd * 1.08, hd * 0.9), Hd, s)
 	if race == "orco":
 		_S(hd * 0.78, skin, Vector3(0, hd * 0.52, 0.05), Vector3(1.25, 0.7, 1), Hd)
 		add(box(hd * 1.5, 0.05, 0.07), dsk, Vector3(0, hd * 1.3, hd * 0.82), Hd)
@@ -1304,7 +1551,7 @@ func _civ(race: String, role: String, L: int) -> void:
 			add(torus(hd * 1.02, 0.012, 5, 16), gold, Vector3(0, hd * 1.25, 0), Hd, Vector3(PI / 2, 0, 0)).name = "Circlet"
 	else:
 		_S(0.05, dsk, Vector3(0, hd * 0.95, hd * 1.02), Vector3.ONE, Hd)
-		_K(hd * 0.95, hd * 2.3, hair, Vector3(0, -hd * 0.15, hd * 0.55), PI + 0.25, 0, Hd, 8).name = "Beard"
+		_K(hd * 0.8, hd * 2.0, hair, Vector3(0, -hd * 0.42, hd * 0.6), PI + 0.3, 0, Hd, 8).name = "Beard" # bajo la boca: deja ver los ojos
 		add(box(hd * 1.2, 0.05, 0.06), hair, Vector3(0, hd * 0.75, hd * 0.98), Hd)
 		for s in [-1, 1]:
 			add(box(0.09, 0.04, 0.05), hair, Vector3(s * hd * 0.42, hd * 1.33, hd * 0.86), Hd)
@@ -1332,6 +1579,10 @@ func _civ(race: String, role: String, L: int) -> void:
 		hands.append(node("HandL" if s < 0 else "HandR", Vector3(0, -arm - 0.15, 0.02), A))
 		extra["aL" if s < 0 else "aR"] = A
 	_civ_weapons(race, role, hands[0], hands[1], k)
+	if race == "enano" and role != "mer": # runas enanas que brillan en el pecho y en el casco
+		rune(0.15, Color(CIV_OC.enano), Vector3(0, tl * 0.62, 0.19), T)
+		if Hd.find_child("Helmet", false, false) != null:
+			rune(hd * 0.55, Color(CIV_OC.enano), Vector3(0, hd * 1.45, hd * 1.0), Hd, Vector3(-0.55, 0, 0))
 	if race == "delfo" and role == "exp":
 		extra.ghost = true
 		for m in mats:

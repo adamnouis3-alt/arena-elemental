@@ -210,6 +210,11 @@ static func st(P, name: String, is_host: bool) -> Dictionary:
 		"mk": kind_index(P.mount.kind) if P.mount != null else -1,
 		"wa": P.eq.arma if P.eq.arma else "", "wb": P.eq.baculo if P.eq.baculo else "",
 		"hd": 1 if P.hand == "baculo" else 0, "dr": 1 if P.draw_t > 0 else 0}
+	# free-run move (freerun.gd; not in the reference): code + progress, only while one is under way
+	var fr: Array = load("res://scripts/sim/freerun.gd").net_state(P) if P.get("fr_roll") != null else [0, 0.0]
+	if int(fr[0]) > 0:
+		m.fr = int(fr[0])
+		m.fk = fx(float(fr[1]), 2)
 	if is_host:
 		m.id = "host"
 	return m

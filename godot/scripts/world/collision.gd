@@ -8,7 +8,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 
 const GRID := 8.0
 
-var grid: Dictionary = {} # "gx,gz" -> Array[Dictionary{x,z,r,t,i,nb,off}]
+var grid: Dictionary = {} # "gx,gz" -> Array[Dictionary{x,z,r,t,i,nb,off,g,y0[,y1]}]
 var boxes: Array = [] # {x0,x1,z0,z1,y0,y1}
 var surfs: Array = [] # {x0,x1,z0,z1,h: Callable(x,z)->float}
 ## Underground regions (dungeons.gd, not in the reference): inside the box and between y0..y1 the terrain and the
@@ -27,13 +27,67 @@ static func _key(gx: int, gz: int) -> String:
 	return str(gx) + "," + str(gz)
 
 
+## Height spans (user report: "invisible walls in the sky"). Every circle is a finite pillar: it reaches from
+## y0 (its base minus SINK, so sloped ground and a body's feet a little under the base still hit) up to its top
+## y1. A body (feet y, height bh) only collides when [y, y + bh] overlaps [y0, y1], so flying over a camp, a
+## palisade or the hill town is free while walking into them still collides.
+## Top of a circle, in order: o.y1 (set_h / add_col_h: the obstacle's real height), else o.g + o.h (free-run
+## height, freerun.gd: rocks, ruin pillars), else o.g + DEF_H. A circle without "g" (made by hand elsewhere)
+## spans every height, as before. Pass y = INF (the default) to ignore heights (placement checks).
+const BODY_H := 1.8 # a standing player
+const SINK := 2.0
+const DEF_H := 6.0
+
+
 func add_col(x: float, z: float, r: float, t = null, i: int = -1, nb: bool = false) -> Dictionary:
-	var o := {"x": x, "z": z, "r": r, "t": t, "i": i, "nb": nb, "off": false}
+	var g := Terrain.ground(x, z)
+	var o := {"x": x, "z": z, "r": r, "t": t, "i": i, "nb": nb, "off": false, "g": g, "y0": g - SINK}
 	var k := _key(int(floorf(x / GRID)), int(floorf(z / GRID)))
 	if not grid.has(k):
 		grid[k] = []
 	grid[k].append(o)
 	return o
+
+
+## Gives circle o a real height: ht metres above `base` (default: the terrain under it). Returns o.
+func set_h(o: Dictionary, ht: float, base: float = NAN) -> Dictionary:
+	var b: float = float(o.get("g", Terrain.ground(float(o.x), float(o.z)))) if is_nan(base) else base
+	o.g = b
+	o.y0 = b - SINK
+	o.y1 = b + ht
+	return o
+
+
+## add_col + set_h: a plain (untyped) circle ht metres tall standing on `base` (default: the terrain).
+func add_col_h(x: float, z: float, r: float, ht: float, base: float = NAN, t = null, i: int = -1, nb: bool = false) -> Dictionary:
+	return set_h(add_col(x, z, r, t, i, nb), ht, base)
+
+
+## Sets the exact span y0..y1 (world y) of circle o (e.g. a breach rubble pile or a bridge pier). Returns o.
+func set_span(o: Dictionary, y0: float, y1: float) -> Dictionary:
+	o.g = y0 + SINK
+	o.y0 = y0
+	o.y1 = y1
+	return o
+
+
+static func col_base(o: Dictionary) -> float:
+	return float(o.y0) if o.has("y0") else -INF
+
+
+static func col_top(o: Dictionary) -> float:
+	if o.has("y1"):
+		return float(o.y1)
+	if not o.has("g"):
+		return INF
+	return float(o.g) + (float(o.h) if o.has("h") else DEF_H)
+
+
+## True when a body with feet at y and height bh overlaps circle o vertically (y = INF: always).
+static func spans(o: Dictionary, y: float, bh: float = BODY_H) -> bool:
+	if y == INF:
+		return true
+	return y < col_top(o) and y + bh > col_base(o)
 
 
 func near_cols(x: float, z: float) -> Array:
@@ -49,13 +103,14 @@ func near_cols(x: float, z: float) -> Array:
 
 
 ## pushOut(p,r): p is a Dictionary {x,z} or a Vector3 (returned modified).
-func push_out_xz(px: float, pz: float, r: float, y: float = INF) -> Vector2:
+## y = feet (INF: ignore heights), bh = body height: circles the body is above or under are skipped.
+func push_out_xz(px: float, pz: float, r: float, y: float = INF, bh: float = BODY_H) -> Vector2:
 	if y != INF and not caves.is_empty():
 		var cv = cave_at(px, pz, y)
 		if cv != null:
 			return cv.push.call(px, pz, r)
 	for o in near_cols(px, pz):
-		if o.off or o.nb:
+		if o.off or o.nb or (y != INF and not spans(o, y, bh)):
 			continue
 		var dx: float = px - o.x
 		var dz: float = pz - o.z
@@ -67,13 +122,13 @@ func push_out_xz(px: float, pz: float, r: float, y: float = INF) -> Vector2:
 	return Vector2(px, pz)
 
 
-func blocked(x: float, z: float, r: float, y: float = INF) -> bool:
+func blocked(x: float, z: float, r: float, y: float = INF, bh: float = BODY_H) -> bool:
 	if y != INF and not caves.is_empty():
 		var cv = cave_at(x, z, y)
 		if cv != null:
 			return cv.blocked.call(x, z, r)
 	for o in near_cols(x, z):
-		if not o.off and not o.nb and JS.hypot(x - o.x, z - o.z) < o.r + r:
+		if not o.off and not o.nb and JS.hypot(x - o.x, z - o.z) < o.r + r and (y == INF or spans(o, y, bh)):
 			return true
 	return false
 

@@ -136,32 +136,95 @@ func _draw_orb(i: int) -> void:
 	draw_circle(p + Vector2(-rad, -rad) * 0.3, rad * 0.38, Color(1, 1, 1, 0.75 * dim))
 
 
+static var _font: Font = null
+
+
+## Letra del cartel: una serif gruesa del sistema si la hay (si no, la de Godot).
+static func _title_font() -> Font:
+	if _font == null:
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray(["Cinzel", "Trajan Pro", "Palatino Linotype", "Book Antiqua", "Georgia",
+			"DejaVu Serif", "Liberation Serif", "Noto Serif", "serif"])
+		f.font_weight = 800
+		_font = f
+	return _font
+
+
+## Cartel de RPG detrás del título: placa azul-violeta con doble borde dorado, colas de cinta a los lados y
+## una gema en lo alto.
+func _draw_banner(c: Vector2, half_w: float, h: float, pulse: float) -> void:
+	var rc := Rect2(c.x - half_w, c.y - h * 0.5, half_w * 2.0, h)
+	# colas de cinta (detrás de la placa)
+	for sx in [-1.0, 1.0]:
+		var x0: float = c.x + sx * (half_w - 6.0)
+		var x1: float = c.x + sx * (half_w + h * 0.55)
+		var y0 := c.y - h * 0.32
+		var y1 := c.y + h * 0.42
+		var tail := PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0 + 4), Vector2(x1 - sx * h * 0.2, (y0 + y1) * 0.5 + 2), Vector2(x1, y1 + 4), Vector2(x0, y1)])
+		draw_colored_polygon(tail, Color(0.22, 0.12, 0.45, 0.92))
+		tail.append(tail[0])
+		draw_polyline(tail, Color(GOLD, 0.8), 1.5, true)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.06, 0.2, 0.88)
+	sb.border_color = Color(GOLD, 0.95)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(int(h * 0.3))
+	sb.shadow_color = Color(0.55, 0.35, 1.0, 0.25 + 0.12 * pulse)
+	sb.shadow_size = 14
+	sb.anti_aliasing = true
+	draw_style_box(sb, rc)
+	var inner := StyleBoxFlat.new() # filete interior fino
+	inner.draw_center = false
+	inner.border_color = Color(GOLD, 0.35)
+	inner.set_border_width_all(1)
+	inner.set_corner_radius_all(int(h * 0.22))
+	inner.anti_aliasing = true
+	draw_style_box(inner, rc.grow(-5))
+	# gema en lo alto del cartel
+	var gp := Vector2(c.x, rc.position.y)
+	var gr := 7.0
+	var gem := PackedVector2Array([gp + Vector2(0, -gr * 1.3), gp + Vector2(gr, 0), gp + Vector2(0, gr * 1.3), gp + Vector2(-gr, 0)])
+	draw_circle(gp, gr * 2.2, Color(0.6, 0.85, 1.0, 0.12 + 0.1 * pulse))
+	draw_colored_polygon(gem, Color("#7fd4ff"))
+	gem.append(gem[0])
+	draw_polyline(gem, GOLD, 1.5, true)
+	draw_circle(gp + Vector2(-2, -3), 1.8, Color(1, 1, 1, 0.9))
+
+
 func _draw_title() -> void:
-	var font := ThemeDB.fallback_font
+	var font := _title_font()
 	var a := _area()
-	var c := _center()
+	var c := Vector2(a.x * 0.5, a.y * 0.47) # el cartel va algo más alto que el centro de la órbita: cabe el subtítulo
+	var w := a.x
 	var fs := title_size
+	# que el título quepa en el cartel (la serif gruesa es ancha)
+	var tw := font.get_string_size(TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if tw > w * 0.74:
+		fs = maxi(16, int(fs * w * 0.74 / tw))
+		tw = font.get_string_size(TITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var sub_fs := maxi(12, int(round(title_size * 18.0 / 56.0)))
 	var pulse := 0.5 + 0.5 * sin(t * 2.2)
+	_draw_banner(c, tw * 0.5 + fs * 0.45, fs * 1.3, pulse)
 	var base := Vector2(0, c.y + fs * 0.33)
-	var w := a.x
-	# Glow: wide soft outlines, pulsing.
-	draw_string_outline(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 14,
-		Color(GOLD, 0.06 + 0.06 * pulse))
-	draw_string_outline(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 7,
-		Color(GOLD, 0.14 + 0.10 * pulse))
-	# Dark rim + drop shadow for legibility.
-	draw_string_outline(font, base + Vector2(0, 3), TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 3,
-		Color(0.08, 0.04, 0.0, 0.7))
+	# Halo dorado suave que respira.
+	draw_string_outline(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 16,
+		Color(GOLD, 0.05 + 0.06 * pulse))
+	# Sombra desplazada + contorno grueso azul-violeta oscuro (cartel de anime) + filete dorado oscuro.
+	draw_string_outline(font, base + Vector2(2, 4), TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 8,
+		Color(0.03, 0.01, 0.08, 0.75))
+	draw_string_outline(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 8,
+		Color(0.1, 0.04, 0.22, 1.0))
 	draw_string_outline(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 3,
-		Color(0.25, 0.14, 0.03, 0.95))
-	# Fake bold: two offset fills.
-	draw_string(font, base + Vector2(1, 0), TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, GOLD.darkened(0.12))
-	draw_string(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, GOLD.lerp(Color(1, 0.97, 0.85), 0.15 * pulse))
-	# Subtitle above, tracked out, softly breathing.
-	var sub_base := Vector2(0, c.y - fs * 0.62)
+		Color(0.55, 0.32, 0.08, 1.0))
+	# Relleno: dorado con la mitad de arriba más clara (dos pasadas desplazadas = degradado de cartel).
+	draw_string(font, base, TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, GOLD.darkened(0.08))
+	draw_string(font, base + Vector2(0, -1), TITLE, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color("#ffe9a6").lerp(Color(1, 0.98, 0.9), 0.3 * pulse))
+	# Subtítulo debajo del cartel, espaciado, con contorno.
+	var sub_base := Vector2(0, c.y + fs * 0.65 + sub_fs * 1.2)
+	draw_string_outline(font, sub_base, SUBTITLE.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, w, sub_fs, 4,
+		Color(0.06, 0.03, 0.14, 0.85))
 	draw_string(font, sub_base, SUBTITLE.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, w, sub_fs,
-		Color(0.84, 0.94, 0.92, 0.65 + 0.25 * pulse))
+		Color(0.84, 0.94, 1.0, 0.75 + 0.2 * pulse))
 
 
 func _draw_sparkles() -> void:

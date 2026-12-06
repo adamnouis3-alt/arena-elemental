@@ -14,6 +14,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const CV := preload("res://scripts/game/creature_visual.gd")
 const Looks := preload("res://scripts/game/wild_looks.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
 
 const DT := 1.0 / 60.0
 const L1 := {"lvl": 1, "rar": 0}
@@ -29,6 +30,7 @@ func run(h) -> void:
 	_deer(h)
 	_bear(h)
 	_encircle(h)
+	_busy(h) # a hunt stays on its prey; a blow peels only some of the pack
 	_dragon(h)
 	_wyvern(h)
 	_visuals(h)
@@ -201,7 +203,7 @@ func _bear(h) -> void:
 		step(w, 1)
 		charged = charged or bool(b.get("charging", false))
 		maxv = maxf(maxv, float(b.mv))
-	h.ok(charged and maxv > float(Ref.mob("oso").spd) * 1.2, "carga contra el jugador (%.1f m/s)" % maxv)
+	h.ok(charged and maxv > float(Ref.mob("oso").spd) * 1.2 * w.mob_pace, "carga contra el jugador (%.1f m/s)" % maxv)
 	var swiped := false
 	for i in 240:
 		step(w, 1)
@@ -252,6 +254,96 @@ func _encircle(h) -> void:
 		gap = maxf(gap, a2 - float(angs[i]))
 	h.ok(near >= 4, "cercan al jugador (%d de 6 a menos de %.1f m)" % [near, WL.RING_R + 3])
 	h.ok(gap < PI * 0.9, "rodeándolo, no en fila (hueco máximo %.2f rad)" % gap)
+
+
+## Sight used to flip a whole hunting pack (and a bear already fighting wolves) onto the player.
+## The hunt stays; a blow peels the wolf that was hit plus the nearest others, not the whole pack.
+func _busy(h) -> void:
+	var w = fresh()
+	var pk: Dictionary = WL.spawn_pack(w, spot.x, spot.y, 6, L1)
+	var deer: Dictionary = WL.spawn_herd(w, spot.x + 28.0, spot.y, 1, L1)[0]
+	deer.max = 8000.0
+	deer.hp = 8000.0
+	var started := false
+	for _i in 60 * 20:
+		step(w, 1)
+		if (pk.st == "stalk" or pk.st == "chase") and String(pk.prey) == String(deer.id):
+			started = true
+			break
+	h.ok(started, "la manada empieza a cazar al ciervo")
+	var alpha = w.find_ent(pk.alpha)
+	w.P.adm.god = true
+	var px: float = alpha.pos.x + 14.0
+	var pz: float = alpha.pos.z
+	w.P.pos = Vector3(px, Terrain.ground(px, pz), pz)
+	var prey_id := String(pk.prey)
+	for _i in 60 * 4:
+		step(w, 1)
+	h.ok(pk.st == "stalk" or pk.st == "chase", "verte no le quita la caza (estado %s)" % pk.st)
+	h.eq(String(pk.prey), prey_id, "sigue siendo el ciervo")
+	h.eq((pk.get("peel", []) as Array).size(), 0, "sin golpe nadie se separa")
+	var victim = null
+	var far := -1.0
+	for id in pk.ids:
+		var e = w.find_ent(id)
+		if e == null:
+			continue
+		var dd: float = JS.hypot(e.pos.x - w.P.pos.x, e.pos.z - w.P.pos.z)
+		if dd > far:
+			far = dd
+			victim = e
+	h.ok(victim != null, "hay un lobo que herir")
+	Combat.hurt(w, victim, 8.0)
+	# The chase can leave a wolf against a lip. Put this one back on the flat
+	# spot so the check is the steering, not cliff pathing.
+	victim.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
+	victim.y = 0.0
+	victim.vx = 0.0
+	victim.vz = 0.0
+	w.P.pos = Vector3(spot.x + 9.0, Terrain.ground(spot.x + 9.0, spot.y), spot.y)
+	var d0: float = JS.hypot(victim.pos.x - w.P.pos.x, victim.pos.z - w.P.pos.z)
+	for _i in 60 * 2:
+		step(w, 1)
+	var peel: Array = pk.get("peel", [])
+	h.ok(peel.has(String(victim.id)), "el lobo herido viene")
+	h.ok(peel.size() >= 2 and peel.size() < pk.ids.size(), "solo una parte de la manada (%d de %d)" % [peel.size(), pk.ids.size()])
+	h.ok(pk.st == "stalk" or pk.st == "chase", "el resto sigue de caza (%s)" % pk.st)
+	h.eq(String(pk.prey), prey_id, "la presa no se olvida")
+	var d1: float = JS.hypot(victim.pos.x - w.P.pos.x, victim.pos.z - w.P.pos.z)
+	h.ok(d1 < d0 - 2.0, "el herido se acerca (%.1f → %.1f)" % [d0, d1])
+	# bear already on the wolves: the player walking up does not steal it; a blow does
+	var w2 = fresh()
+	var pk2: Dictionary = WL.spawn_pack(w2, spot.x, spot.y, 6, L1)
+	var bear: Dictionary = Mobs.mk_mob(w2, "oso", spot.x + 18.0, spot.y, null, L1)
+	bear.max = 8000.0
+	bear.hp = 8000.0
+	for id2 in pk2.ids:
+		var e2 = w2.find_ent(id2)
+		if e2 != null:
+			e2.max = 8000.0
+			e2.hp = 8000.0
+	var chasing := false
+	for _i in 60 * 40:
+		step(w2, 1)
+		if pk2.prey == bear.id and pk2.st == "chase":
+			chasing = true
+			break
+	h.ok(chasing, "la manada persigue al oso")
+	w2.P.adm.god = true
+	var bx: float = bear.pos.x + 11.0
+	var bz: float = bear.pos.z
+	w2.P.pos = Vector3(bx, Terrain.ground(bx, bz), bz)
+	for _i in 60 * 3:
+		step(w2, 1)
+	h.ok(pk2.st != "player" and String(pk2.prey) == String(bear.id), "los lobos no sueltan al oso por verte (%s)" % pk2.st)
+	h.ok(bear.pos.distance_to(w2.P.pos) > 6.0, "el oso no carga contra el jugador (%.1f m)" % bear.pos.distance_to(w2.P.pos))
+	var bd0: float = bear.pos.distance_to(w2.P.pos)
+	Combat.hurt(w2, bear, 12.0)
+	for _i in 60 * 3:
+		step(w2, 1)
+	var bd1: float = bear.pos.distance_to(w2.P.pos)
+	h.ok(bd1 < bd0 - 1.5, "golpeado, el oso viene (%.1f → %.1f)" % [bd0, bd1])
+	h.ok(pk2.st == "chase" or pk2.st == "stalk" or pk2.st == "flee", "los lobos siguen con el oso (%s)" % pk2.st)
 
 
 func _dragon(h) -> void:

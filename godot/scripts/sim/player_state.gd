@@ -67,6 +67,15 @@ var rip_t := 0.0 # riposte window after a parry
 var kick_t := 0.0 # time left of the current kick
 var kick_done := true # the current kick already landed (or missed)
 var kick_cd := 0.0
+## Chivalry 2 / Oathless melee (melee.gd): hit / parried stagger (no attacks, the guard can come up), feint
+## pose timer, type of the blow just parried (a riposte of that type is a counter), the incoming blow's type
+## set by its attacker (duel_ai.gd: chambers / counters), buffered attack press, swing counter.
+var stg := 0.0
+var fnt_t := 0.0
+var rip_ty := ""
+var inc = null
+var mbuf = null
+var atk_n := 0
 ## árbol de habilidades (skills.gd, mundo.html SK): clave -> rango 0..5
 var sk := {}
 ## magia (spells.gd, magic_data.gd): hechizo cargándose {tier, e, t, dur, mp} y escudo activo {e, hp, max, t, tick, hid}
@@ -79,7 +88,7 @@ var over := false
 ## capture.gd: "" free, "ko" knocked out, "drag" being dragged, "jail" in a cell · door forcing progress (s)
 var cap := ""
 var esc_t := 0.0
-## sigilo (npc_ai.gd perception): agachado, más lento y mucho más difícil de ver y oír (tecla N)
+## sigilo (npc_ai.gd perception): agachado, más lento y mucho más difícil de ver y oír (Mayús; N alterna)
 var sneak := false
 ## armas a distancia (projectiles.gd): segundos tensando el arco (-1 = sin tensar) · animación de lanzar
 var bow_t := -1.0
@@ -92,6 +101,17 @@ var slide := false
 var land_t := 0.0
 var land_k := 0.0
 var mantle = null
+## carrera libre y teclas (freerun.gd, no en la referencia; nada de esto se guarda): agachado fijado (N o Mayús en
+## modo alternar), Mayús pulsada el tick anterior, segundos esprintando, salto largo y voltereta al caer en curso,
+## y el Espacio (ms en que se pulsó, -1 = suelto; ya usado por un salto o un movimiento)
+var sneak_lock := false
+var crouch_prev := false
+var fr_t := 0.0
+var leap_t := 0.0
+var fr_roll := 0.0
+var sp_down := -1.0
+var sp_used := false
+var fr_tired := false # sprint ran the stamina out: walking until it recovers to Freerun.FR_REST
 
 
 ## const sk=k=>P.sk[k]|0
@@ -145,7 +165,7 @@ func armor_k() -> float:
 
 ## spdMul=()=>(P.eq.botas?1.15:1)*(1+sk('agi')*.04)
 func spd_mul() -> float:
-	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) * float(get_meta("dng_spd", 1.0)) # velocidad, asesino, carga, Altar del Viento (dungeon_sim.gd)
+	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) * float(get_meta("dng_spd", 1.0)) * float(get_meta("fear_spd", 1.0)) # velocidad, asesino, carga, Altar del Viento (dungeon_sim.gd), miedo / mancha oscura (shadow_riders.gd)
 
 
 ## lvMul=()=>1+(P.lvl-1)*.06

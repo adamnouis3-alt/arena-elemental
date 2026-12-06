@@ -102,13 +102,16 @@ func _swing_timing(h) -> void:
 	var e := _swing_len(w, "hoja_elfica", false)
 	var k := _swing_len(w, "katana", false)
 	var s := _swing_len(w, "espada", false)
-	h.near(e[0], 0.34, 1e-6, "golpe élfico: 0,34 s")
-	h.near(k[0], 0.42, 1e-6, "katana: 0,42 s")
+	var Melee = load("res://scripts/sim/melee.gd")
+	var te: Array = Melee.times("elfica", "sl")
+	h.near(e[0], float(te[0]) + float(te[1]) + float(te[2]), 1e-6, "golpe élfico: los tiempos de la katana aligerados (melee.gd)")
+	h.ok(e[0] < k[0], "el élfico es más rápido que la katana (%.2f s; katana %.2f)" % [e[0], k[0]])
 	h.ok(e[2] < k[2] and e[2] < s[2], "el élfico vuelve a estar listo antes (%.2f s; katana %.2f, espada %.2f)" % [e[2], k[2], s[2]])
-	h.near(e[1], 0.3, 1e-6, "enfriamiento 0,3 s")
+	h.near(e[1], 0.0, 1e-6, "sin enfriamiento aparte: la recuperación es parte del golpe")
 	var eb := _swing_len(w, "hoja_elfica", true)
 	var kb := _swing_len(w, "katana", true)
-	h.near(eb[0], 0.5, 1e-6, "estocada: 0,5 s")
+	var tb: Array = Melee.times("elfica", "sl", true)
+	h.near(eb[0], float(tb[0]) + float(tb[1]) + float(tb[2]), 1e-6, "estocada potente: carga ×1,5")
 	h.ok(eb[2] < kb[2], "la estocada se recupera antes que el corte potente de la katana")
 	# daño y forma
 	var me: Dictionary = Combat.melee_params("hoja_elfica", 1.0, false)
@@ -122,15 +125,15 @@ func _swing_timing(h) -> void:
 	h.ok(be.reach > me.reach + 0.9 and be.arc < me.arc, "estocada: más alcance y más estrecha")
 	h.ok(me.arc > mk.arc, "arco ligero algo más ancho que la katana")
 	h.near(Combat.melee_params("katana", 1.0, true).dmg, 34.0, 1e-6, "katana sin cambios (1,7)")
-	# la estocada avanza (zancada) y deja la línea del avance (q) para golpear por el camino
+	# golpe potente sin embestida: el jugador no sale disparado hacia delante (combate limpio, melee.gd)
 	var P = w.P
 	P.eq.arma = "hoja_elfica"
 	P.atk = null
 	P.atk_cd = 0.0
 	P.st = 100.0
 	Combat.melee(w, true)
-	h.ok(P.atk != null and P.atk.q != null, "estocada con zancada (q)")
-	h.near(Vector2(P.vel.x, P.vel.z).length(), 15.0, 1e-4, "zancada a 15 m/s (katana 26)")
+	h.ok(P.atk != null and P.atk.q == null, "golpe potente sin embestida (q)")
+	h.near(Vector2(P.vel.x, P.vel.z).length(), 0.0, 1e-4, "sin impulso hacia delante")
 	h.ok(float(Ref.wpn("hoja_elfica").st) < float(Ref.wpn("katana").st), "gasta menos estamina por golpe")
 	# pose del héroe: arcos que alternan de lado y vuelven a la guardia; la potente es una estocada
 	var a: Dictionary = Models.swing_pose(0.45, 1.0, false)

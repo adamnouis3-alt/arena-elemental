@@ -73,7 +73,7 @@ static func generate(w) -> void:
 	_burn(w, 9000 * 5)
 	for i in 6:
 		var a := i / 6.0 * PI * 2 + PI / 6
-		cols.add_col(sin(a) * 21, cos(a) * 21, 1)
+		cols.add_col_h(sin(a) * 21, cos(a) * 21, 1, 10.0) # pillar + cap + crystal (world_props.gd: up to PLAZA_Y + 9.6)
 	# --- ruinas antiguas
 	var n := 0
 	t = 0
@@ -93,15 +93,15 @@ static func generate(w) -> void:
 			var aa := i / float(cnt) * 6.283
 			var px := x + sin(aa) * 7
 			var pz := z + cos(aa) * 7
-			w.r() # ph
+			var ph: float = 1.5 + w.r() * 6 # ph (world_props.gd: pillar ph - .3 above the ground)
 			w.r() # rotation.z
-			cols.add_col(px, pz, 0.9)
+			cols.add_col(px, pz, 0.9).h = ph - 0.3 # free-run (freerun.gd): height to get over
 		for i in 5:
 			var bx: float = x + (w.r() - 0.5) * 14
 			var bz: float = z + (w.r() - 0.5) * 14
 			var s: float = 0.8 + w.r() * 1.2
 			_burn(w, 3) # rotation
-			cols.add_col(bx, bz, s * 0.8)
+			cols.add_col(bx, bz, s * 0.8).h = s * 0.8 # fallen block: top .8·s above the ground (freerun.gd vaults it)
 	# --- gólems de práctica: sitios
 	var spots: Array = []
 	t = 0
@@ -143,7 +143,7 @@ static func generate(w) -> void:
 		var tr: Dictionary = w.trees[i]
 		tr.rot = w.r() * 6.28
 		tr.sy = tr.s * (0.9 + w.r() * 0.3)
-		tr.col = cols.add_col(tr.x, tr.z, 0.35 * tr.s, "tree", i)
+		tr.col = cols.set_h(cols.add_col(tr.x, tr.z, 0.35 * tr.s, "tree", i), 7.4 * tr.sy, tr.h - 0.2) # crown top (world_props.gd)
 		if not tr.k:
 			var c := Color(0.11 + w.r() * 0.05, 0.26 + w.r() * 0.08, 0.13).srgb_to_linear()
 			if tr.sn > 0.3:
@@ -156,7 +156,7 @@ static func generate(w) -> void:
 		var c: Dictionary = w.cacti[i]
 		c.rot = w.r() * 6.28
 		c.s = 0.8 + w.r() * 0.6
-		cols.add_col(c.x, c.z, 0.4 * c.s, "cactus", i)
+		cols.set_h(cols.add_col(c.x, c.z, 0.4 * c.s, "cactus", i), 3.0 * c.s)
 	# --- rocas y vetas
 	var i_r := 0
 	t = 0
@@ -173,6 +173,8 @@ static func generate(w) -> void:
 		var g: float = 0.42 + w.r() * 0.15
 		w.rocks.append({"x": x, "z": z, "h": h, "s": s, "rot": rot, "scl": scl, "g": g, "ore": null, "removed": false, "hp": 4,
 			"col": cols.add_col(x, z, s * 0.9, "rock", i_r) if s > 0.8 else null})
+		if s > 0.8: # free-run (freerun.gd): the rock's top above the ground (world_props.gd: centre .1·s up, scl.y radius)
+			w.rocks[-1].col.h = s * 0.1 + scl.y
 		i_r += 1
 	for i in w.rocks.size():
 		var q: Dictionary = w.rocks[i]
@@ -188,6 +190,7 @@ static func generate(w) -> void:
 		q.s = maxf(q.s, 0.9)
 		if q.col == null:
 			q.col = cols.add_col(q.x, q.z, q.s * 0.9, "rock", i)
+			q.col.h = q.s * 0.1 + float(q.scl.y)
 	for q in w.rocks:
 		if q.ore != null:
 			_burn(w, 4 * 3) # sparkles
@@ -274,7 +277,7 @@ static func generate(w) -> void:
 		_clear(w, L.x, L.z, 30, 30, 30)
 		for i in 10:
 			var a := i / 10.0 * 6.283
-			cols.add_col(L.x + sin(a) * 27, L.z + cos(a) * 27, 1)
+			cols.add_col_h(L.x + sin(a) * 27, L.z + cos(a) * 27, 1, 5.0) # lair stones
 		Mobs.mk_mob(w, L.k, L.x, L.z, L.k)
 	# --- aldea de Ilia
 	var V = null
@@ -304,14 +307,14 @@ static func generate(w) -> void:
 	_clear(w, V.x, V.z, 20, 20, 16)
 	for i in 4:
 		var a := i / 4.0 * 6.283 + 0.4
-		cols.add_col(V.x + sin(a) * 11, V.z + cos(a) * 11, 2.6)
-	cols.add_col(V.x, V.z, 1.4)
+		cols.add_col_h(V.x + sin(a) * 11, V.z + cos(a) * 11, 2.6, 6.0) # houses
+	cols.add_col_h(V.x, V.z, 1.4, 3.0) # well
 	V.fx = V.x + sin(2.4) * 6
 	V.fz = V.z + cos(2.4) * 6
-	cols.add_col(V.fx, V.fz, 1.3)
+	cols.add_col_h(V.fx, V.fz, 1.3, 2.0)
 	V.nx = V.x + 3
 	V.nz = V.z + 2
-	cols.add_col(V.nx, V.nz, 0.45)
+	cols.add_col_h(V.nx, V.nz, 0.45, 2.5)
 	# --- cofres
 	var cspots: Array = []
 	for r in w.ruins:
@@ -334,7 +337,7 @@ static func generate(w) -> void:
 		var x: float = cspots[i][0]
 		var z: float = cspots[i][1]
 		var rot: float = w.r() * 6.28
-		cols.add_col(x, z, 0.6)
+		cols.add_col_h(x, z, 0.6, 1.0)
 		w.chests.append({"i": i, "x": x, "z": z, "y": T.height(x, z), "rot": rot})
 	# --- campamentos goblin, túneles y trampas
 	for D in [{"lvl": 8, "d0": 95.0, "d1": 160.0, "n": "Campamento goblin"}, {"lvl": 22, "d0": 175.0, "d1": 260.0, "n": "Ciudad goblin"}]:
@@ -380,13 +383,13 @@ static func generate(w) -> void:
 			continue
 		_clear(w, x, z, 5, 5, 5)
 		var ry := atan2(-x, -z)
-		cols.add_col(x, z, 1.9)
+		cols.add_col_h(x, z, 1.9, 2.4) # mound
 		w.tunnels.append({"x": x, "z": z, "y": T.height(x, z), "ex": x + sin(ry) * 3.4, "ez": z + cos(ry) * 3.4, "n": "Túnel oculto", "camp": null})
 		n += 1
 	# --- mesa arcana de la aldea
 	V.ax = V.x + sin(-2.2) * 6.5
 	V.az = V.z + cos(-2.2) * 6.5
-	cols.add_col(V.ax, V.az, 1)
+	cols.add_col_h(V.ax, V.az, 1, 1.6)
 	# --- construcción: textura de madera (2500 x 5) — visual only
 	_burn(w, 2500 * 5)
 
@@ -405,19 +408,19 @@ static func _build_camp(w, c: Dictionary, D: Dictionary) -> void:
 			var px: float = c.x + sin(a) * R
 			var pz: float = c.z + cos(a) * R
 			_burn(w, 4)
-			cols.add_col(px, pz, 0.5)
+			cols.add_col_h(px, pz, 0.5, 3.8) # palisade stake (camp_visual.gd: 3.2 + .55 tip)
 		a += 1.05 / R
 	var gx: float = c.x + sin(ga) * R
 	var gz: float = c.z + cos(ga) * R
 	var tx := cos(ga)
 	var tz := -sin(ga)
 	for s in [-1, 1]:
-		cols.add_col(gx + tx * s * 2.6, gz + tz * s * 2.6, 0.55)
+		cols.add_col_h(gx + tx * s * 2.6, gz + tz * s * 2.6, 0.55, 5.0) # gate posts
 	c.gy = T.height(gx, gz)
 	c.gate_pos = {"x": gx, "z": gz}
 	var k := -1.5
 	while k <= 1.5:
-		var o: Dictionary = cols.add_col(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75)
+		var o: Dictionary = cols.add_col_h(gx + tx * k * 1.25, gz + tz * k * 1.25, 0.75, 4.6) # closed gate: door + beam
 		o.off = true
 		c.gcols.append(o)
 		k += 1
@@ -426,7 +429,7 @@ static func _build_camp(w, c: Dictionary, D: Dictionary) -> void:
 		var tr := R - 2.4
 		var x: float = c.x + sin(aa) * tr
 		var z: float = c.z + cos(aa) * tr
-		cols.add_col(x, z, 1.35)
+		cols.add_col_h(x, z, 1.35, 9.5) # watchtower: platform 5.4 + roof
 		c.towers.append({"x": x, "y": T.height(x, z) + 5.4 + 0.12, "z": z})
 	var nH := 7 if D.lvl > 15 else 5
 	for i in nH:
@@ -436,20 +439,20 @@ static func _build_camp(w, c: Dictionary, D: Dictionary) -> void:
 		var z: float = c.z + cos(aa) * r
 		if absf(JS.wrap_a(aa - (ga + PI))) < 0.5:
 			continue
-		cols.add_col(x, z, 1.9)
+		cols.add_col_h(x, z, 1.9, 3.2) # hut
 	var ah: float = ga + PI
 	var rh := R * 0.52
 	var hx: float = c.x + sin(ah) * rh
 	var hz: float = c.z + cos(ah) * rh
 	var sc := 1.25 if D.lvl > 15 else 1.0
-	cols.add_col(hx, hz, 3.5 * sc)
+	cols.add_col_h(hx, hz, 3.5 * sc, 6.2 * sc) # hall
 	c.hall = {"x": hx - sin(ah) * (3.55 * sc + 1.6), "z": hz - cos(ah) * (3.55 * sc + 1.6)}
 	c.fire = {"x": c.x, "y": T.height(c.x, c.z), "z": c.z}
-	cols.add_col(c.x, c.z, 1)
-	cols.add_col(c.x + sin(ga) * 4, c.z + cos(ga) * 4, 0.5)
+	cols.add_col_h(c.x, c.z, 1, 1.2) # fire
+	cols.add_col_h(c.x + sin(ga) * 4, c.z + cos(ga) * 4, 0.5, 5.2) # totem
 	var tx3: float = c.x + sin(ah) * (R + 7)
 	var tz3: float = c.z + cos(ah) * (R + 7)
-	cols.add_col(tx3, tz3, 1.9)
+	cols.add_col_h(tx3, tz3, 1.9, 2.4) # tunnel mound
 	w.tunnels.append({"x": tx3, "z": tz3, "y": T.height(tx3, tz3), "ex": tx3 + sin(ah) * 3.4, "ez": tz3 + cos(ah) * 3.4, "n": "Túnel goblin", "camp": c.i})
 	for kk in (6 if D.lvl > 15 else 4):
 		var aa: float = ga + (1 if kk % 2 else -1) * (0.08 + 0.06 * kk)

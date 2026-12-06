@@ -47,6 +47,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 			kx *= 0.3
 			kz *= 0.3
 			w.fx({"k": "block", "p": g_center(o)})
+	load("res://scripts/audio/sfx.gd").play(w, "hit", g_center(o), {"kind": String(o.kind), "e": e}) # sonido del golpe (scripts/audio/sfx.gd)
 	if not Coop.auth(w): # co-op client: only the local flash/number, the host applies the hit
 		o.flash = 0.18
 		o.bar_t = 5.0
@@ -64,6 +65,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		o.slow = 3.0
 	if o.kind != "golem":
 		o.angry = 15.0
+		load("res://scripts/sim/npc_ai.gd").blow_seen(w, o) # allies who watch the blow drop their hunt and come
 	if o.get("camp") != null and ResourceLoader.exists("res://scripts/sim/camps.gd"):
 		load("res://scripts/sim/camps.gd").raise_alarm(w, w.camps[o.camp], 8)
 	if o.hp <= 0:
@@ -94,6 +96,7 @@ static func kill(w, o: Dictionary) -> void:
 		var ex = {"wyvern": "nrayo", "titan": "chispa", "alfa": "fhielo", "dragon_negro": "chispa"}.get(o.kind)
 		if ex:
 			drop_loot(w, ex, 2, off.call(1, 2))
+		load("res://scripts/data/weapon_tiers.gd").drop(w, o, c) # siempre un arma épica o mejor
 		if o.get("tmp", false):
 			_mobs().remove_ent(w, o)
 		return
@@ -131,6 +134,8 @@ static func kill(w, o: Dictionary) -> void:
 		drop_loot(w, "oro" if ri >= 4 else "cristal", ri - 1, Vector3(c.x - 0.8, c.y, c.z - 0.6))
 	load("res://scripts/sim/civs.gd").coin_drop(w, o, c) # monedas de oro (civs.gd, generador propio)
 	load("res://scripts/sim/elf_gear.gd").guard_drop(w, o, c) # equipo élfico de los elfos (generador propio)
+	load("res://scripts/sim/camps.gd").on_leader_down(w, o) # camp morale and reinforcements (camps.gd)
+	load("res://scripts/data/weapon_tiers.gd").drop(w, o, c) # armas por rareza (generador propio)
 	_mobs().remove_ent(w, o)
 
 
@@ -169,14 +174,18 @@ static func hurt_area(w, c: Vector3, r: float, dmg: float, e: String, push: floa
 
 
 # ---------------- melee ----------------
-## Strike styles (Chivalry-like, not in the reference; mouse wheel in main.gd): "" side slash (the reference's
-## attack), "ov" overhead (wheel up: slower, harder, narrow vertical chop, more posture), "pk" stab (wheel down:
-## quick, longer reach, narrow). Multipliers on the normal (non-big) attack: dmg, reach+, arc (absolute, radians
-## half-width), duration, stamina, cooldown.
+## Attack types (Chivalry 2 / Oathless, melee.gd; not in the reference): "" / "sl" slash (left click), "ov"
+## overhead (wheel up: harder, narrow vertical chop), "pk" stab (wheel down: longer reach, narrow). Shape of
+## the blow on the normal (non-big) attack: dmg multiplier, reach+, arc (absolute, radians half-width). Timing
+## and stamina are melee.gd's (TIMES, TYPE_ST).
 const STYLES := {
-	"ov": {"dmg": 1.45, "reach": 0.2, "arc": 0.55, "dur": 1.25, "st": 1.8, "cd": 1.3},
-	"pk": {"dmg": 1.1, "reach": 0.7, "arc": 0.35, "dur": 0.8, "st": 1.2, "cd": 0.9},
+	"ov": {"dmg": 1.26, "reach": 0.2, "arc": 0.55},
+	"pk": {"dmg": 0.9, "reach": 0.7, "arc": 0.35},
 }
+
+
+static func _melee():
+	return load("res://scripts/sim/melee.gd")
 
 
 static func attack(w, big: bool, style: String = "") -> void:
@@ -193,82 +202,39 @@ static func attack(w, big: bool, style: String = "") -> void:
 		melee(w, big, style)
 
 
-## function melee(big)
+## melee(big): one attack press (melee.gd press: start, morph, combo or buffer).
 static func melee(w, big: bool, style: String = "") -> void:
-	if big or not STYLES.has(style):
-		style = ""
-	var SS: Dictionary = STYLES.get(style, {})
+	_melee().press(w, _melee().style_ty(style), big)
+
+
+## updateAtk(dt): the swing's state machine (melee.gd tick); blows land through strike_now.
+static func update_atk(w, dt: float) -> void:
+	_melee().tick(w, dt)
+
+
+## One blow of the player's swing A lands now: melee_hit locally, and over to the co-op host. Returns how many
+## creatures it reached.
+static func strike_now(w, A: Dictionary) -> int:
 	var P = w.P
-	if not w.playing or w.ui_open or w.bm.on or P.swim or P.dead > 0 or P.atk != null or P.atk_cd > 0:
-		return
-	if P.stun > 0 or P.kick_t > 0: # duel.gd: reeling from a guard break / kicking
-		return
-	if String(P.cap) == "ko" or String(P.cap) == "drag": # knocked out (capture.gd)
-		return
-	var id: String = P.held_w()
-	var W: Dictionary = Ref.wpn(id)
-	var cost: float = float(W.st) * (3.0 if big else float(SS.get("st", 1.0))) * (1.0 - P.skv("agu") * 0.08) # Aguante
-	if P.st < cost:
-		w.msg("Te falta estamina")
-		return
-	P.st -= cost
-	var sp: Dictionary = Ref.t("ATK")[W.t][1 if big else 0]
-	P.combo ^= 1
-	P.face = P.yaw
-	P.face_t = float(sp.d) + 0.15
-	P.draw_t = 3.0
-	var dash_q = null
-	if big and (W.t == "katana" or W.t == "lanza" or W.t == "elfica"): # elfica: estocada con zancada (elf_gear.gd)
-		dash_q = Vector3(snappedf(P.pos.x, 0.01), snappedf(P.pos.y, 0.01), snappedf(P.pos.z, 0.01))
-	P.atk = {"w": W.t, "id": id, "t": 0.0, "dur": float(sp.d) * float(SS.get("dur", 1.0)), "hits": sp.h.duplicate(), "big": big, "side": 1 if P.combo else -1, "q": dash_q, "p": 0.0}
-	if style != "":
-		P.atk.st = style
-		P.face_t = float(P.atk.dur) + 0.15
-	P.atk_cd = float(W.cd) * (1.6 if big else float(SS.get("cd", 1.0)))
-	if P.grd: # swinging lowers the guard (a guard that stopped nothing is a whiff)
-		_duel().end_guard(w)
-	if P.rip_t > 0:
-		_duel().apply_riposte(w)
-	if big and (W.t == "katana" or W.t == "lanza" or W.t == "elfica"):
-		var s := 26.0 if W.t == "katana" else (15.0 if W.t == "elfica" else 20.0)
-		P.vel.x = sin(P.face) * s
-		P.vel.z = cos(P.face) * s
-		P.dash_t = 0.16
-	w.fx({"k": "slash_start", "w": W.t, "big": big})
+	# a riposte hits harder: folded into mu, which also travels to the co-op host
+	var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * load("res://scripts/sim/attributes.gd").melee_mul(P) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
+	var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q,
+		"ty": String(A.get("ty", "sl")), "lc": true}
+	if A.has("st"):
+		m.st = A.st
+	var fu = P.fus.get(A.id)
+	if fu:
+		m.fe = fu.e
+		m.fr = fu.r
+		m.fl = fu.lv
+	var n := melee_hit(w, m)
+	if n > 0: # the local player's own blow met someone: hit-stop (hero_visual.gd hit_stop_for)
+		w.fx({"k": "hstop", "by": "P", "s": "big" if A.big else "hit"})
 	var cn = Coop.of(w)
 	if cn:
-		cn.send_melee(id, big, P.atk.side, style)
-
-
-## function updateAtk(dt)
-static func update_atk(w, dt: float) -> void:
-	var P = w.P
-	P.atk_cd = maxf(0, P.atk_cd - dt)
-	P.draw_t = maxf(0, P.draw_t - dt)
-	var A = P.atk
-	if A == null:
-		return
-	A.t += dt
-	A.p = A.t / A.dur
-	while A.hits.size() and A.p >= float(A.hits[0]):
-		A.hits.pop_front()
-		# a riposte (duel.gd) hits harder: folded into mu, which also travels to the co-op host
-		var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * load("res://scripts/sim/attributes.gd").melee_mul(P) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
-		var m := {"p": P.pos, "f": snappedf(P.face, 0.001), "w": A.id, "big": A.big, "mu": snappedf(mu, 0.001), "sd": A.side, "q": A.q}
-		if A.has("st"):
-			m.st = A.st
-		var fu = P.fus.get(A.id)
-		if fu:
-			m.fe = fu.e
-			m.fr = fu.r
-			m.fl = fu.lv
-		melee_hit(w, m)
-		var cn = Coop.of(w)
-		if cn:
-			m.k = A.hits.size()
-			cn.send_melee_hit(m)
-	if A.p >= 1:
-		P.atk = null
+		m.k = A.hits.size()
+		cn.send_melee_hit(m)
+	return n
 
 
 ## meleeHit's per-weapon parameters (the `let reach=...` and `if(big){...}` statements):
@@ -306,7 +272,7 @@ static func melee_params(wid: String, mu: float, big: bool) -> Dictionary:
 
 
 ## function meleeHit(m,loc)
-static func melee_hit(w, m: Dictionary) -> void:
+static func melee_hit(w, m: Dictionary) -> int:
 	var W: Dictionary = Ref.wpn(m.w)
 	if W.is_empty():
 		W = Ref.wpn("puno")
@@ -326,6 +292,7 @@ static func melee_hit(w, m: Dictionary) -> void:
 	var push: float = mp.push
 	var lift: float = mp.lift
 	w.fx({"k": "slash", "p": o, "f": f, "w": T, "big": big, "sd": m.sd, "glow": W.get("glow", "")})
+	var n_hit := 0
 	for e in w.ents.duplicate():
 		if e.dead or e.gone or e.tame:
 			continue
@@ -355,9 +322,12 @@ static func melee_hit(w, m: Dictionary) -> void:
 		if l == 0:
 			l = 1
 		m["dmg_est"] = dmg
-		var sk: Dictionary = _duel().player_strike(w, e, m) # sword-mob guard, posture, stunned bonus, sneak attack
+		var sk: Dictionary = _duel().player_strike(w, e, m) # duelist's parry / chamber (duel_ai.gd), sneak attack
+		n_hit += 1
 		if sk.get("takedown", false): # silent takedown: knocked out, no damage (capture.gd)
 			continue
+		if sk.get("stop", false): # parried, blocked or chambered: the blade stops here
+			break
 		var dm2: float = dmg * float(sk.d)
 		var pk: float = push * float(sk.k)
 		var hp0: float = float(e.hp)
@@ -366,6 +336,9 @@ static func melee_hit(w, m: Dictionary) -> void:
 			load("res://scripts/sim/dismember.gd").on_hit(w, e, m, T, dm2, hp0, o)
 		if m.has("fe") and Ref.t("FEL").has(m.fe):
 			fus_proc(w, e, dmg, m)
+	# Rams and ramps (siege.gd). Returns 0 when this world has no siege, and does not create one.
+	n_hit += load("res://scripts/sim/siege.gd").player_melee(w, o, f, reach, arc, dmg)
+	return n_hit
 
 
 ## fusBonus=fu=>FB[clamp(fu.r|0,0,5)]*(1+((fu.lv||1)-1)*.15)
@@ -433,6 +406,15 @@ static func status_tick(w, o: Dictionary, dt: float) -> void:
 # ---------------- players / pets as targets ----------------
 ## Returns damage_player's guard outcome for the local player ("hit", "parry", "perfect", "block", "break" or
 ## ""); "" for remote players (their client resolves its own guard) and pets.
+## Arrows, thrown weapons, orbs and siege shots: the hit hurts but never breaks off the player's swing or
+## stuns them (duel.gd _guard_hit reads the "rng_hit" meta). Only melee blows interrupt an attack.
+static func hit_player_ranged(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> String:
+	w.set_meta("rng_hit", true)
+	var r := hit_player(w, q, d, kx, kz, e)
+	w.set_meta("rng_hit", false)
+	return r
+
+
 static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> String:
 	if q.local:
 		return _psim().damage_player(w, d, kx * 6, kz * 6, e) # e: elemento (resistencias, elf_gear.gd)
@@ -464,7 +446,7 @@ static func update_orbs(w, dt: float) -> void:
 				continue
 			if Vector3(q.pos.x, q.pos.y + 1.1, q.pos.z).distance_to(ob.pos) < (1.3 if ob.dmg > 10 else 0.95):
 				if Coop.auth(w):
-					hit_player(w, q, ob.dmg, ob.vel.x / 14, ob.vel.z / 14, "magia") # orbes de magia (resistencias)
+					hit_player_ranged(w, q, ob.dmg, ob.vel.x / 14, ob.vel.z / 14, "magia") # orbes de magia (resistencias)
 				w.fx({"k": "burst", "p": ob.pos, "c": ob.c})
 				hit = true
 				break

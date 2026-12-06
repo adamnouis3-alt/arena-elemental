@@ -23,7 +23,8 @@ func run(h) -> void:
 	cv.setup("lobo", 3.0)
 	h.ok(cv.wild and cv.wolf, "lobo: GLB wolf bound")
 	h.eq(cv.fur.size(), 2, "lobo: skin + shell materials")
-	h.ok(cv.fur.size() == 2 and cv.fur[0].shader == WolfLook.SKIN and cv.fur[1].shader == WolfLook.SHELL, "lobo: wolf fur shaders")
+	# en estilo anime (Converter activo por otra prueba anterior) el pelaje usa la variante toon del mismo shader
+	h.ok(cv.fur.size() == 2 and cv.fur[0].shader in [WolfLook.SKIN, WolfLook.toon_shader(WolfLook.SKIN)] and cv.fur[1].shader in [WolfLook.SHELL, WolfLook.toon_shader(WolfLook.SHELL)], "lobo: wolf fur shaders")
 	h.eq(cv.mats.size(), 2, "lobo: hit flash drives the two fur materials")
 	var skins := 0
 	var shells: Array = []

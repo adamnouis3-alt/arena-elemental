@@ -1,19 +1,21 @@
-## Landmarks (landmarks.gd, tower_interior.gd, landmark_visual.gd): the Torre Oscura in its dark zone (the
+## Landmarks (landmarks.gd, landmark_visual.gd): the Torre Oscura in its dark zone (the
 ## "Tierras Sombrías") and the Salón de la Colina. The world is built as main.gd does (worldgen, civs_gen.gd,
 ## then Landmarks.place). Checks:
 ##  * placement: deterministic, no w.rnd draws, tower >= TOWER_MIN_D from the plaza and clear of every POI,
 ##    no settlement / camp / market / village inside the dark zone, town clear of the zone;
 ##  * zone: dark_k 1 at the tower, 0 outside, the terrain vertex tint only inside, darkened plants;
-##  * tower on foot (player_sim.gd update_player, real collisions): apron -> escalinata -> courtyard -> stair
-##    -> door into the hall -> spiral ramp -> top floor; the door is passable, walls stop straight walks
-##    elsewhere (keep shell from the plinth, rail from the hall, outer tiers from the terrain);
-##  * visual: glTF + cuts + interior (walls, ramp, torches with lights); the keep hides while inside;
+##  * tower on foot (player_sim.gd update_player, real collisions), exterior-only: a straight walk up the
+##    apron, escalinata and gatehouse into the courtyard (no circle in the entrance lane), the courtyard wings
+##    and the keep's stair reachable; the keep is solid (no floor in it, a walk at it is stopped at its face);
+##    every wall circle stands against tall baked mass; the outer tiers stop straight walks from the terrain;
+##  * camera: Landmarks.cam_blocked inside solid mass / under floors, free over the courtyard, pulls in;
+##  * old saves: Landmarks.rescue moves a position inside the (former) keep interior to a walkable cell;
+##  * visual: the glTF drawn whole (no cuts, no procedural interior, no lights, no hidden nodes);
 ##  * town on foot: through the gate and up the streets to the great hall.
 extends RefCounted
 
 const World := preload("res://scripts/sim/world.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
-const TI := preload("res://scripts/world/tower_interior.gd")
 const CivsGen := preload("res://scripts/world/civs_gen.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 const WorldProps := preload("res://scripts/game/world_props.gd")
@@ -49,16 +51,22 @@ func run(h) -> void:
 		return
 	h.eq(w.rnd.a, s0, "Landmarks.place spends no w.rnd draws")
 	h.ok(is_same(Landmarks.place(w), lst), "place() twice returns the same list")
-	var I: Dictionary = L.interior
-	print("  tower at x=%.1f z=%.1f y=%.2f rot=%.4f pass=%d (%.1f m from the plaza), keep hall at x=%.1f z=%.1f y=%.2f, circles=%d cleared=%d" % [
-		L.x, L.z, L.y, L.rot, int(L.pass), JS.hypot(L.x, L.z), I.x, I.z, I.y0, L.cols.size(), L.cleared])
+	var K: Dictionary = L.keep
+	h.ok(not L.has("interior"), "tower is exterior-only (no keep interior)")
+	h.ok(not w.chests.any(func(c): return c.get("tower", false)), "no tower chest")
+	print("  tower at x=%.1f z=%.1f y=%.2f rot=%.4f pass=%d (%.1f m from the plaza), keep at x=%.1f z=%.1f y=%.2f, circles=%d cleared=%d" % [
+		L.x, L.z, L.y, L.rot, int(L.pass), JS.hypot(L.x, L.z), K.x, K.z, K.y, L.cols.size(), L.cleared])
 	print("  dark zone centre x=%.1f z=%.1f r=%.0f m" % [L.zone.x, L.zone.z, L.zone.r])
 	print("  town at x=%.1f z=%.1f y=%.2f rot=%.4f, great hall at x=%.1f z=%.1f, circles=%d" % [M.x, M.z, M.y, M.rot, M.hall.x, M.hall.y, M.cols.size()])
-	h.eq(_ncols(w), n0 + L.cols.size() + I.cols.size() + M.cols.size(), "only the landmarks' circles were added")
+	h.eq(_ncols(w), n0 + L.cols.size() + M.cols.size(), "only the landmarks' circles were added")
+	h.ok(not w.cols.surfs.any(func(q): return String(q.get("lm", "")) == "keep") and not w.cols.boxes.any(func(b): return String(b.get("lm", "")) == "keep"), "no keep interior surfaces / boxes")
 	_placement(h, w, L, M)
 	_zone(h, w, L)
 	_tower_walk(h, w, L)
-	_interior_walls(h, w, L)
+	_tower_walls(h, w, L)
+	_circles_match(h, w, L)
+	_camera(h, w, L)
+	_rescue(h, w, L, M)
 	_visual(h, w, L, M)
 	_town_walk(h, w, M)
 	h.finished = true
@@ -283,106 +291,89 @@ static func _grid_path(L: Dictionary, from_m: Vector2, to_m: Vector2) -> Array:
 	return out
 
 
-## Waypoints of the keep, local metres -> world.
-static func _loc(I: Dictionary, pts: Array) -> Array:
-	return pts.map(func(p: Vector2) -> Vector2: return TI.to_world(I, p.x, p.y))
+## Model x,z of L -> world.
+static func _mw(L: Dictionary, pts: Array) -> Array:
+	return pts.map(func(p: Vector2) -> Vector2: return Landmarks.to_world(L, p.x, p.y))
+
+
+const COURT := Vector2(0.0, 96.0) # model x,z: the courtyard inside the gate
+const STAIR_TOP := Vector2(-10.0, 66.0) # model x,z: top of the keep's stair (highest walkable cell)
 
 
 func _tower_walk(h, w, L: Dictionary) -> void:
-	var I: Dictionary = L.interior
-	var y0: float = I.y0
 	var s: float = L.s
-	# start on the terrain in front of the apron
 	var A: Dictionary = L.apron
+	var court_y := Landmarks.world_y(L, Landmarks.COURT_Y)
+	# the entrance lane: apron -> escalinata -> gatehouse -> courtyard, sampled every 0.25 m on the axis and
+	# 1 m either side: no circle, and every step up is one a walk can take (no invisible wall, no ledge)
+	var free := 0
+	var bad := 0
+	for sx in [-1.0, 0.0, 1.0]:
+		var prev := -1e9
+		var a := float(A.len) + 2.0
+		while a >= -(Landmarks.TOWER_FOOT_M.y - COURT.y) * s:
+			var q := Landmarks.to_world(L, Landmarks.TOWER_FOOT_M.x + sx / s, Landmarks.TOWER_FOOT_M.y + a / s)
+			var y: float = maxf(T.ground(q.x, q.y), maxf(Landmarks.walk_floor(L, q.x, q.y), Landmarks.apron_h(L, q.x, q.y)))
+			if w.cols.blocked(q.x, q.y, 0.38) or (prev > -1e8 and w.cols.ledge_blocked(q.x, q.y, prev)):
+				bad += 1
+				if bad < 4:
+					print("    entrance lane blocked at side %.0f, %.2f m from the stair foot (y %.2f, prev %.2f)" % [sx, a, y, prev])
+			else:
+				free += 1
+			prev = y
+			a -= 0.25
+	h.ok(free > 100, "entrance lane sampled (%d points)" % free)
+	h.eq(bad, 0, "entrance lane: no invisible wall or ledge from the apron to the courtyard")
+	# a straight walk in (no path finding): terrain -> apron -> escalinata -> gate -> courtyard
 	var st := Landmarks.to_world(L, Landmarks.TOWER_FOOT_M.x, Landmarks.TOWER_FOOT_M.y + (float(A.len) + 3.0) / s)
 	_put(w, st.x, st.y, T.ground(st.x, st.y) + 1.0)
 	h.near(w.P.pos.y, T.ground(st.x, st.y), 0.05, "start on the terrain")
-	# apron to the stair foot
-	var foot := Landmarks.to_world(L, Landmarks.TOWER_FOOT_M.x, Landmarks.TOWER_FOOT_M.y - 2.0)
-	h.ok(_go(w, foot, 0.6, 900), "up the apron to the escalinata")
-	# the door of the keep: just outside the front face (model z 40.7), on the plinth
-	var door_m := Vector2(Landmarks.KEEP_C.x, 48.0)
-	var path := _grid_path(L, Landmarks.TOWER_FOOT_M + Vector2(0, -3), door_m)
-	h.ok(path.size() > 15, "baked path from the stair foot to the keep door (%d cells)" % path.size())
-	var miss := _go_path(w, path, 0.7, L)
-	h.eq(miss, -1, "player walks the escalinata, gatehouse, courtyard and stair to the door")
-	if miss >= 0:
-		print("    stuck before waypoint %d/%d at %s (wanted %s)" % [miss, path.size(), str(w.P.pos), str(path[miss])])
-		return
-	var court := Landmarks.world_y(L, Landmarks.KEEP_FLOOR)
-	h.near(w.P.pos.y, court, 0.6, "at the door on the plinth (y %.2f)" % w.P.pos.y)
-	# through the door into the hall
-	miss = _go_path(w, _loc(I, [Vector2(0, 13.5), Vector2(0, 9.0), Vector2(0, 4.0), Vector2(0, 0)]))
-	h.eq(miss, -1, "through the door into the hall")
-	h.ok(TI.inside(I, w.P.pos), "inside the keep")
-	h.near(w.P.pos.y, y0, 0.35, "standing on the hall floor (y %.2f, hall %.2f)" % [w.P.pos.y, y0])
-	# round the throne to the ramp foot at the back, then three turns of the ramp
-	var pts: Array = [Vector2(2.3, -4.0), Vector2(1.9, -6.8), Vector2(0, -8.6), Vector2(0, -9.6)]
-	var r := 9.6
-	var a := PI
-	while a < PI + 3.0 * TAU + 0.45:
-		a += 0.12
-		pts.append(Vector2(sin(a) * r, cos(a) * r))
-	miss = _go_path(w, _loc(I, pts), 0.8)
-	h.eq(miss, -1, "up the spiral ramp (3 turns)")
-	if miss >= 0:
-		var l := TI.to_local(I, w.P.pos.x, w.P.pos.z)
-		print("    ramp: stuck before waypoint %d/%d, local %s y=%.2f (rel %.2f)" % [miss, pts.size(), str(l), w.P.pos.y, w.P.pos.y - y0])
-		return
-	h.near(w.P.pos.y - y0, float(TI.LV[3]), 0.4, "on the top floor (%.2f m above the hall)" % (w.P.pos.y - y0))
-	# through the back landing to the chest
-	miss = _go_path(w, _loc(I, [Vector2(0, -9.6), Vector2(0, -7.4), Vector2(2.2, -6.0), Vector2(2.2, 0.0), Vector2(0.4, 1.8)]))
-	h.eq(miss, -1, "across the top floor to the chest")
-	h.near(w.P.pos.y - y0, float(TI.LV[3]), 0.3, "top floor y")
-	h.ok(TI.inside(I, w.P.pos), "still inside the keep on the top floor")
-	var ch: Dictionary = I.chest
-	h.ok(JS.hypot(float(ch.x) - w.P.pos.x, float(ch.z) - w.P.pos.z) < 2.5 and absf(float(ch.y) - w.P.pos.y) < 0.3, "the tower chest is reachable")
-	h.ok(w.chests.has(ch), "the tower chest is a world chest")
-	# heights of the floors / ramp
-	var c := Vector2(float(I.x), float(I.z))
-	h.near(w.ground_at(c.x, c.y, y0 + 0.2), y0, 0.3, "hall floor under the centre")
-	h.near(w.ground_at(c.x, c.y, y0 + float(TI.LV[1]) + 0.2), y0 + float(TI.LV[1]), 1e-4, "floor 1")
-	h.near(w.ground_at(c.x, c.y, y0 + float(TI.LV[2]) + 0.2), y0 + float(TI.LV[2]), 1e-4, "floor 2")
-	h.near(w.ground_at(c.x, c.y, y0 + 40.0), y0 + float(TI.LV[3]), 1e-4, "top floor")
-	var rp := TI.to_world(I, -10.0, 0.0) # a quarter turn up the ramp
-	h.near(w.ground_at(rp.x, rp.y, y0 + 2.5), y0 + TI.TURN * 0.25, 1e-3, "ramp a quarter turn up")
+	var cw := Landmarks.to_world(L, COURT.x, COURT.y)
+	h.ok(_go(w, cw, 0.6, 1500), "straight walk from the terrain up the escalinata and through the gate")
+	h.near(w.P.pos.y, court_y, 0.4, "in the courtyard on its floor (y %.2f)" % w.P.pos.y)
+	h.near(w.P.pos.y, Landmarks.walk_floor(L, w.P.pos.x, w.P.pos.z), 0.3, "standing on the baked floor")
+	# the courtyard wings and the keep's stair, by the baked grid (every walkable cell is reachable)
+	for tgt in [[Vector2(-110.0, 50.0), "west wing"], [Vector2(114.0, 8.0), "east side"], [STAIR_TOP, "top of the keep's stair"]]:
+		_put(w, cw.x, cw.y, court_y + 0.5)
+		var path := _grid_path(L, COURT, tgt[0])
+		var miss := _go_path(w, path, 0.7, L)
+		h.ok(path.size() > 5 and miss == -1, "courtyard -> %s (%d cells)" % [tgt[1], path.size()])
+		if miss >= 0:
+			print("    stuck before waypoint %d/%d at %s (wanted %s)" % [miss, path.size(), str(w.P.pos), str(path[miss])])
+	h.ok(w.P.pos.y > court_y + 1.0, "up the keep's stair, above the courtyard (%.1f m)" % (w.P.pos.y - court_y))
+	# every walkable cell is connected to the entrance (the bake's flood fill) and none lies in the keep
+	var D := Landmarks.walk_data("torre")
+	var in_keep := 0
+	for j in int(D.nz):
+		for i in int(D.nx):
+			var f: float = D.F[j * int(D.nx) + i]
+			var mc := Vector2(float(D.x0) + (i + 0.5) * float(D.cell), float(D.z0) + (j + 0.5) * float(D.cell))
+			if not is_nan(f) and mc.distance_to(Landmarks.KEEP_C) < 40.0:
+				in_keep += 1
+	h.eq(in_keep, 0, "no walkable floor inside the keep")
 
 
-## Straight walks that must be stopped.
-func _interior_walls(h, w, L: Dictionary) -> void:
-	var I: Dictionary = L.interior
-	var y0: float = I.y0
-	# hall: the rail keeps you off the ramp band except at the landings
-	var c := TI.to_world(I, 0, 0)
-	_put(w, c.x, c.y, y0 + 0.5)
-	_go(w, TI.to_world(I, 20.0, 0.0), 0.5, 300)
-	var l := TI.to_local(I, w.P.pos.x, w.P.pos.z)
-	h.ok(l.length() < TI.R_RAIL, "hall: the rail stops a walk to the side (r %.2f)" % l.length())
-	# ramp band at hall level: the keep shell stops a walk out of the back
-	var b := TI.to_world(I, 0, -9.6)
-	_put(w, b.x, b.y, y0 + 0.5)
-	_go(w, TI.to_world(I, 0.0, -25.0), 0.5, 300)
-	l = TI.to_local(I, w.P.pos.x, w.P.pos.z)
-	h.ok(l.length() < 13.5 and absf(w.P.pos.y - y0) < 1.0, "hall: the keep wall stops a walk out of the back (r %.2f)" % l.length())
-	# the ramp passes over the door: the closed door column stops a walk out from the ramp
-	var rd := TI.to_world(I, 0, 9.4)
-	_put(w, rd.x, rd.y, y0 + TI.TURN * 0.5 + 0.3)
-	h.near(w.P.pos.y - y0, TI.TURN * 0.5, 0.05, "on the ramp above the door")
-	_go(w, TI.to_world(I, 0.0, 25.0), 0.5, 300)
-	l = TI.to_local(I, w.P.pos.x, w.P.pos.z)
-	h.ok(l.y < 10.6 and w.P.pos.y > y0 + 3.0, "ramp: the wall over the door stops a walk out (local z %.2f)" % l.y)
-	# the keep's front face beside the door
-	for sd in [-1.0, 1.0]:
-		var fp := TI.to_world(I, sd * 2.4, 14.0)
-		_put(w, fp.x, fp.y, y0 + 0.5)
-		_go(w, TI.to_world(I, sd * 9.0, 0.0), 0.5, 300)
-		l = TI.to_local(I, w.P.pos.x, w.P.pos.z)
-		h.ok(absf(l.x) < TI.DOOR_HALF or l.y > 11.0, "front face beside the door: no way in through the wall (local %s)" % str(l))
-	# terrain: the tiers stop straight walks to the tower from the sides and the back
-	var Lc := Vector2(float(L.x), float(L.z))
+## Straight walks that must be stopped: at the keep's solid face, onto the tower from the terrain.
+func _tower_walls(h, w, L: Dictionary) -> void:
+	var K: Dictionary = L.keep
 	var court_y := Landmarks.world_y(L, Landmarks.COURT_Y)
+	var kc := Vector2(float(K.x), float(K.z))
 	var tried := 0
 	var stopped := 0
+	for p in _mw(L, [Vector2(-24.0, 80.0), Vector2(24.0, 80.0), STAIR_TOP, Vector2(114.0, 8.0)]):
+		_put(w, p.x, p.y, court_y + 12.0)
+		tried += 1
+		_go(w, kc, 0.5, 400)
+		var d := Vector2(w.P.pos.x, w.P.pos.z).distance_to(kc)
+		if d > 10.0 and Landmarks.walk_floor(L, w.P.pos.x, w.P.pos.z) > -1e8:
+			stopped += 1
+		else:
+			print("    keep entered from %s: at %s (%.1f m from its centre)" % [str(p), str(w.P.pos), d])
+	h.eq(stopped, tried, "the keep's face stops every walk at it, the player stays on the courtyard floor")
+	# terrain: the tiers stop straight walks to the tower from the sides and the back
+	var Lc := Vector2(float(L.x), float(L.z))
+	tried = 0
+	stopped = 0
 	for k in 8:
 		var ang := float(L.rot) + PI + (k - 3.5) * TAU / 10.0 # away from the front
 		var p := Lc + Vector2(sin(ang), cos(ang)) * (Landmarks.TOWER_FOOT + 12.0)
@@ -397,6 +388,88 @@ func _interior_walls(h, w, L: Dictionary) -> void:
 	h.eq(stopped, tried, "the outer tiers stop every straight walk onto the courtyard")
 
 
+## Every wall circle of landmark L stands on the edge of a walkable cell against an occupied cell whose
+## baked geometry rises well above that floor: no invisible walls.
+func _circles_match(h, w, L: Dictionary) -> void:
+	var D := Landmarks.walk_data(String(L.walk))
+	var low := 0
+	for c in L.cols:
+		var m := Landmarks.to_model(L, float(c.x), float(c.z))
+		var tall := false
+		for d in [Vector2(0.5, 0), Vector2(-0.5, 0), Vector2(0, 0.5), Vector2(0, -0.5)]:
+			var q: Vector2 = m + d * float(D.cell)
+			var i := int(floorf((q.x - float(D.x0)) / float(D.cell)))
+			var j := int(floorf((q.y - float(D.z0)) / float(D.cell)))
+			if i < 0 or j < 0 or i >= int(D.nx) or j >= int(D.nz):
+				continue
+			var k: int = j * int(D.nx) + i
+			var o: Vector2 = m - d * float(D.cell)
+			var fo: float = Landmarks.walk_floor(L, Landmarks.to_world(L, o.x, o.y).x, Landmarks.to_world(L, o.x, o.y).y)
+			if is_nan(D.F[k]) and D.O[k] == 1 and fo > -1e8 and Landmarks.world_y(L, float(D.H[k])) > fo + 1.0:
+				tall = true
+		if not tall:
+			low += 1
+	h.ok(L.cols.size() > 0, "%s: %d wall circles" % [L.n, L.cols.size()])
+	h.eq(low, 0, "%s: every wall circle stands against baked mass > 1 m above the floor" % L.n)
+
+
+## The player camera (main.gd _update_cam): Landmarks.cam_blocked pulls it in front of solid mass.
+static func _cam_dist(w, piv: Vector3, yaw: float, pitch: float, dist: float) -> float:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var d := 0.5
+	while d <= dist:
+		var x := piv.x - f.x * d * cos(pitch)
+		var y := piv.y + d * sin(pitch)
+		var z := piv.z - f.z * d * cos(pitch)
+		if y < T.ground(x, z) + 0.35 or Landmarks.cam_blocked(w, x, y, z):
+			return maxf(0.6, d - 0.25)
+		d += 0.25
+	return dist
+
+
+func _camera(h, w, L: Dictionary) -> void:
+	var K: Dictionary = L.keep
+	var court_y := Landmarks.world_y(L, Landmarks.COURT_Y)
+	h.ok(Landmarks.cam_blocked(w, float(K.x), float(K.y) + 6.0, float(K.z)), "camera blocked inside the keep's mass")
+	var cw := Landmarks.to_world(L, COURT.x, COURT.y)
+	h.ok(not Landmarks.cam_blocked(w, cw.x, court_y + 2.5, cw.y), "camera free over the courtyard")
+	h.ok(Landmarks.cam_blocked(w, cw.x, court_y - 0.5, cw.y), "camera blocked under the courtyard floor")
+	h.ok(not Landmarks.cam_blocked(w, float(L.x) + 300.0, 50.0, float(L.z)), "camera free far from the landmarks")
+	# back to the keep's face, facing out: the camera pulls in instead of sinking into the wall
+	var kc := Vector2(float(K.x), float(K.z))
+	_put(w, cw.x, cw.y, court_y + 0.5)
+	_go(w, kc, 0.5, 400) # stopped at the keep's face
+	var out := (Vector2(w.P.pos.x, w.P.pos.z) - kc).normalized()
+	var piv: Vector3 = w.P.pos + Vector3(0, 1.75, 0)
+	var dd := _cam_dist(w, piv, atan2(out.x, out.y), 0.25, 4.3)
+	h.ok(dd < 4.3, "camera pulled in with the keep behind the player (%.2f m)" % dd)
+	var f := Vector3(out.x, 0, out.y)
+	var cp: Vector3 = piv - f * dd * cos(0.25) + Vector3(0, dd * sin(0.25), 0)
+	h.ok(not Landmarks.cam_blocked(w, cp.x, cp.y, cp.z), "pulled-in camera outside the mass")
+	# facing the keep in the open courtyard: full distance
+	_put(w, cw.x, cw.y, court_y + 0.5)
+	h.near(_cam_dist(w, w.P.pos + Vector3(0, 1.75, 0), atan2(kc.x - cw.x, kc.y - cw.y), 0.25, 4.3), 4.3, 1e-6, "open courtyard: camera at full distance")
+
+
+## Old saves: a position inside the former keep interior is moved to a walkable cell; others are kept.
+func _rescue(h, w, L: Dictionary, M: Dictionary) -> void:
+	var K: Dictionary = L.keep
+	for y in [0.5, 9.2, 26.6]: # hall, first floor, top floor of the old interior
+		var p := Landmarks.rescue(w, Vector3(float(K.x) + 2.0, float(K.y) + y, float(K.z) - 1.0))
+		var f := Landmarks.walk_floor(L, p.x, p.z)
+		h.ok(f > -1e8 and absf(p.y - f) < 0.3 and Vector2(p.x, p.z).distance_to(Vector2(K.x, K.z)) < 40.0, "old save in the keep (+%.1f m) moves onto the courtyard (%s)" % [y, str(p)])
+		h.near(w.ground_at(p.x, p.z, p.y + 1.0), p.y, 0.3, "and lands on that floor")
+	var cw := Landmarks.to_world(L, COURT.x, COURT.y)
+	var cy := Landmarks.walk_floor(L, cw.x, cw.y)
+	h.ok(Landmarks.rescue(w, Vector3(cw.x, cy, cw.y)) == Vector3(cw.x, cy, cw.y), "old save in the courtyard: unchanged")
+	var mi: Array = Landmarks.walk_spots(M, -1e9, 1e9, 6)
+	var tp: Vector2 = mi[mi.size() / 2]
+	var town_p := Vector3(tp.x, Landmarks.walk_floor(M, tp.x, tp.y), tp.y)
+	h.ok(Landmarks.rescue(w, town_p) == town_p, "old save on a town street: unchanged")
+	var far := Vector3(float(L.x) + 300.0, 10.0, float(L.z))
+	h.ok(Landmarks.rescue(w, far) == far, "old save far away: unchanged")
+
+
 # ---------------- visual ----------------
 func _visual(h, w, L: Dictionary, M: Dictionary) -> void:
 	var root: Node = h.tree.root
@@ -404,23 +477,18 @@ func _visual(h, w, L: Dictionary, M: Dictionary) -> void:
 	root.add_child(lv)
 	lv.build(L)
 	h.ok(lv.model != null and lv.mesh_count > 0, "tower glTF instantiated (%d meshes)" % lv.mesh_count)
-	h.ok(lv.keep_node != null and lv.watch_node != null, "keep and watchtower nodes found")
-	h.ok(lv.cut_tris > 0, "door / passage cut out of the model (%d triangles)" % lv.cut_tris)
-	h.ok(lv.interior != null and lv.interior.get_child_count() > 8, "procedural interior built")
-	h.ok(lv.lights.size() >= 8, "torch lights (%d)" % lv.lights.size())
+	h.eq(lv.cut_tris, 0, "tower glTF drawn whole (no cut-out door or passage)")
+	h.ok(lv.model.find_child("Torre del homenaje", true, false) != null or lv.model.find_child("Torre_del_homenaje", true, false) != null, "the keep is part of the drawn model")
+	h.ok(lv.find_child("KeepInterior", true, false) == null, "no procedural keep interior")
+	h.ok(lv.find_children("*", "OmniLight3D", true, false).is_empty(), "no interior torch lights")
+	h.ok(lv.find_children("*", "MeshInstance3D", true, false).all(func(m): return m.is_visible_in_tree()), "nothing of the tower hidden")
+	h.ok(not lv.has_method("update"), "no per-frame keep swap")
 	h.ok(lv.sign_label == null and lv.find_children("*", "Label3D", true, false).is_empty(), "no floating name")
-	var I: Dictionary = L.interior
-	lv.update(Vector3(I.x, float(I.y0) + 1.0, I.z), 0.1)
-	h.ok(lv.inside and not lv.keep_node.visible and not lv.watch_node.visible, "inside: the glTF keep and watchtowers hide")
-	h.ok(lv.lights.all(func(l): return l.visible), "inside: torches lit")
-	lv.update(Vector3(float(I.x) + 300.0, 0, I.z), 0.1)
-	h.ok(not lv.inside and lv.keep_node.visible and lv.watch_node.visible, "outside: the keep shows again")
-	h.ok(lv.lights.all(func(l): return not l.visible), "far: torch lights off")
 	lv.free()
 	var tv = LandmarkVisual.new()
 	root.add_child(tv)
 	tv.build(M)
-	h.ok(tv.model != null and tv.mesh_count > 0 and tv.interior == null, "town glTF instantiated (%d meshes)" % tv.mesh_count)
+	h.ok(tv.model != null and tv.mesh_count > 0, "town glTF instantiated (%d meshes)" % tv.mesh_count)
 	tv.free()
 	var props = WorldProps.new()
 	root.add_child(props)

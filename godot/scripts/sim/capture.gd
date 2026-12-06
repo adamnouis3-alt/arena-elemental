@@ -10,6 +10,9 @@
 ## Sleeping (rec.st "ko"): no action, not a target (world.gd plist / coop plist_remotes, mobs skip it),
 ##   wakes after KO_T s or when freed. The player sees "Inconsciente…" (hud.gd) and lies down.
 ## Drag ("drag"): the captor (o.carry) walks home at DRAG_SPD × its speed, the sleeper DRAG_BACK m behind it.
+##   The route is the camp grid's distance field (nav_grid.gd, budgeted A* from the door) so a palisade is
+##   walked around instead of pushed. The home camp's gate stays open for that faction while anyone is
+##   carrying (camps.gd camp_vis) and shuts again when the drag ends.
 ##   If the captor dies, is staggered (duel.gd stun) or drags longer than DRAG_MAX s the sleeper drops there
 ##   (still asleep at least DROP_KO s); a same-faction armed ally within PICKUP_R picks a dropped sleeper up.
 ## Prison ("jail"): on arrival the captive is put in a cell (cell_for: a ring of CELL_POSTS colliders of radius
@@ -18,6 +21,8 @@
 ##   ESC_NOISE_R), someone outside holds E RESCUE_T s, the jailer (the captor) dies or leaves, or after JAIL_T s
 ##   ("Encuentras un hueco…"). Caged pets also leave after JAIL_T; caged wild animals stay until freed and are
 ##   then grateful (o.grat: pets.gd tames them at any hp with half the food).
+##   A humanoid mob dragged to a camp (not the player, not a wild animal, not a conquest slave) is not
+##   left in the cell: captive_econ.gd enlists them as a worker, and anyone chained behind them too.
 ## Save/load: captivity is not saved (nor are cells): a loaded game puts you free where you were saved.
 ## Co-op: protocol.gd ents carries "cp" (captive players: id → [st, x, y, z]) and "cl" (cells: [x, y, z, open,
 ##   door angle]); mobs carry AF_SLEEP in ent_row af. A client forcing a door sends {t:"cap", a:"open", i}.
@@ -28,6 +33,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const NpcAI := preload("res://scripts/sim/npc_ai.gd")
+const Nav := preload("res://scripts/sim/nav_grid.gd")
 
 const KO_HP := 0.15
 const KO_P := 0.45
@@ -39,6 +45,7 @@ const HOME_R := 350.0
 const DRAG_SPD := 0.6
 const DRAG_BACK := 1.3
 const DRAG_MAX := 120.0
+const DRAG_AHEAD := 0.85 # m probed ahead so a drag doesn't step into a post while the grid is still building
 const PICKUP_R := 10.0
 const CELL_R := 1.8
 const CELL_POSTS := 12
@@ -94,6 +101,8 @@ static func _mob_rec(w, r: Dictionary):
 ## knocked the target out instead, else Combat.hit_target's result.
 static func mob_strike(w, o: Dictionary, tgt: Dictionary, d: float, nx: float, nz: float) -> String:
 	if int(o.get("parts", 0)) & 2: # no weapon arm (dismember.gd): the swing lands nothing
+		return ""
+	if tgt.has("pos") and not load("res://scripts/sim/reach.gd").vertical_ok(o, tgt): # out of vertical reach (a flyer overhead)
 		return ""
 	if try_knockout(w, o, tgt, d):
 		return "ko"
@@ -200,16 +209,12 @@ static func home_for(w, o: Dictionary):
 		var L: Dictionary = TG.tower(w)
 		if L.is_empty():
 			return null
-		var ps: Array = TG.posts(L)
-		if ps.size() < 3:
+		if not L.has("keep"):
 			return null
-		var k: Vector2 = TG.keep_xz(L)
-		var p: Vector3 = ps[2]
-		var x: float = p.x + (k.x - p.x) * 0.25
-		var z: float = p.z + (k.y - p.z) * 0.25
-		if JS.hypot(x - o.pos.x, z - o.pos.z) > HOME_R:
+		var p: Vector3 = TG.prison(L) # the courtyard (the keep is solid)
+		if JS.hypot(p.x - o.pos.x, p.z - o.pos.z) > HOME_R:
 			return null
-		return {"key": "torre", "x": x, "z": z, "y": p.y, "camp": -1}
+		return {"key": "torre", "x": p.x, "z": p.z, "y": p.y, "camp": -1}
 	var best = null
 	var bd := HOME_R
 	for c in w.camps:
@@ -268,7 +273,7 @@ static func make_cell(w, key: String, x: float, y: float, z: float, door_a: floa
 		"open": false, "open_t": 0.0, "occ": "", "jailer": ""}
 	for k in CELL_POSTS:
 		var a := door_a + (k - (DOOR_POSTS - 1) * 0.5) * TAU / CELL_POSTS
-		var col: Dictionary = w.cols.add_col(x + sin(a) * CELL_R, z + cos(a) * CELL_R, POST_R)
+		var col: Dictionary = w.cols.add_col_h(x + sin(a) * CELL_R, z + cos(a) * CELL_R, POST_R, 3.2, y) # cell bars (collision.gd heights)
 		c.cols.append(col)
 		if k < DOOR_POSTS:
 			c.door.append(col)
@@ -319,6 +324,10 @@ static func free_rec(w, r: Dictionary, why: String = "") -> void:
 			if not e.tame and String(r.st) == "jail" and not NpcAI.is_humanoid(e.kind):
 				e.grat = true
 				e.angry = 0.0
+			elif String(e.get("bond", "")) == "peon": # a worker set free stays a worker
+				e.angry = 0.0
+				e.aw = 0.0
+				e.aws = 0
 			elif NpcAI.is_humanoid(e.kind): # a knocked-out humanoid wakes up alarmed
 				e.aw = NpcAI.ALERT
 				e.aws = 2
@@ -381,6 +390,8 @@ static func _tick_rec(w, r: Dictionary, dt: float) -> void:
 			var cell := cell_for(w, r.home)
 			if JS.hypot(cap.pos.x - float(cell.x), cap.pos.z - float(cell.z)) < ARRIVE_R + CELL_R:
 				jail(w, r, cell)
+		"line":
+			load("res://scripts/sim/captive_econ.gd").step_link(w, r, dt)
 		"jail":
 			r.jt = float(r.jt) - dt
 			var cell2 = cells(w)[int(r.cell)] if int(r.cell) >= 0 and int(r.cell) < cells(w).size() else null
@@ -413,6 +424,8 @@ static func _release_cell_of(w, r: Dictionary) -> void:
 
 
 static func _pickup(w, r: Dictionary):
+	if bool(r.get("line", false)): # a chained follower is not a second drag
+		return null
 	var p: Vector3 = r.pos
 	var fac := ""
 	var home: Dictionary = r.home
@@ -486,6 +499,11 @@ static func jail(w, r: Dictionary, cell: Dictionary) -> void:
 		w.msg(MSG_JAIL)
 	elif String(r.type) == "m":
 		var e = w.find_ent(String(r.id))
+		# Camp humanoids go to work (captive_econ.gd). Animals, the player, conquest slaves and the
+		# Torre Oscura's courtyard (camp -1) stay on the cell path.
+		if e != null and NpcAI.is_humanoid(e.kind) and not e.tame and String(e.get("bond", "")) != "esclavo" and int(cell.get("camp", -1)) >= 0:
+			load("res://scripts/sim/captive_econ.gd").enlist(w, r, cell)
+			return
 		if e != null:
 			e.cap = "jail"
 			e.af = int(e.get("af", 0)) & ~NpcAI.AF_SLEEP
@@ -606,10 +624,12 @@ static func net_open(w, i: int) -> void:
 
 
 # ======================================================================= dragging / hunting steer (npc_ai.gd)
-static func carry_steer(w, o: Dictionary, spd: float, _dt: float) -> Array:
+## Homeward step while dragging. Follows the camp grid around walls; the home gate is held open.
+static func carry_steer(w, o: Dictionary, spd: float, dt: float) -> Array:
 	var r = rec_of(w, String(o.carry))
 	if r == null or String(r.captor) != String(o.id) or r.home == null:
 		o.carry = null
+		o.erase("drag_wp")
 		return [0.0, 0.0, 0.0]
 	var c := cell_for(w, r.home)
 	var dx: float = float(c.x) - o.pos.x
@@ -619,8 +639,123 @@ static func carry_steer(w, o: Dictionary, spd: float, _dt: float) -> Array:
 	o.gd = false
 	if l < 0.5:
 		return [0.0, 0.0, 0.0]
-	o.face = atan2(dx, dz)
-	return [dx / l, dz / l, spd * DRAG_SPD]
+	if String(o.get("drag_id", "")) != String(r.id):
+		o.drag_id = String(r.id)
+		o.erase("drag_wp")
+	_hold_home_gate(w, r.home)
+	var aim := _drag_dir(w, o, c, dt)
+	if aim.length() < 0.01:
+		return [0.0, 0.0, 0.0]
+	o.face = atan2(aim.x, aim.y)
+	return [aim.x, aim.y, spd * DRAG_SPD]
+
+
+## Snap the home camp's gate open for this frame. camp_vis (later in the same step) keeps it open
+## while gate_hold is set, then clears the flag so the gate can shut once the drag is over.
+static func _hold_home_gate(w, home: Dictionary) -> void:
+	var i := int(home.get("camp", -1))
+	if i < 0 or i >= w.camps.size():
+		return
+	var c: Dictionary = w.camps[i]
+	c.gate_hold = true
+	c.gate = 0.0
+	for g in c.get("gcols", []):
+		g.off = true
+
+
+static func _camp_of(w, cell: Dictionary):
+	var i := int(cell.get("camp", -1))
+	if i < 0 or i >= w.camps.size():
+		return null
+	return w.camps[i]
+
+
+## A walkable point just outside the cell door (the door faces the camp centre). The cell ring itself
+## is solid to the grid, so the field must start out here or it never leaves the cage.
+static func _cell_approach(cell: Dictionary) -> Vector2:
+	var door := door_pos(cell)
+	var out := door - Vector2(float(cell.x), float(cell.z))
+	var ol := out.length()
+	if ol < 0.01:
+		return door
+	return door + out / ol * 1.6
+
+
+static func _ahead_blocked(w, o: Dictionary, dir: Vector2) -> bool:
+	if dir.length() < 0.01:
+		return true
+	return w.cols.blocked(o.pos.x + dir.x * DRAG_AHEAD, o.pos.z + dir.y * DRAG_AHEAD, 0.5)
+
+
+## Direction to walk this frame: the grid's next waypoint, else a straight step, else the gate.
+static func _drag_dir(w, o: Dictionary, cell: Dictionary, dt: float) -> Vector2:
+	var moved := JS.hypot(o.pos.x - float(o.get("drag_px", o.pos.x)), o.pos.z - float(o.get("drag_pz", o.pos.z)))
+	if moved < 0.2 * dt:
+		o.drag_stuck = float(o.get("drag_stuck", 0.0)) + dt
+	else:
+		o.drag_stuck = 0.0
+	o.drag_px = o.pos.x
+	o.drag_pz = o.pos.z
+	if float(o.drag_stuck) > 0.4:
+		o.erase("drag_wp")
+		o.drag_stuck = 0.0
+	var to := Vector2(float(cell.x) - o.pos.x, float(cell.z) - o.pos.z)
+	var l := to.length()
+	if l < 0.01:
+		return Vector2.ZERO
+	var straight := to / l
+	var camp = _camp_of(w, cell)
+	if camp != null:
+		var goal := _cell_approach(cell)
+		var G := Nav.camp_grid(w, camp)
+		var on: bool = Nav.usable(G)
+		if bool(G.ready):
+			var F: Dictionary = Nav.field(w, G, "jail:" + String(cell.key), Vector3(goal.x, float(cell.y), goal.y))
+			if on and Nav.can_spend(w, 30):
+				var d := Nav.dist_at(G, F, o.pos.x, o.pos.z)
+				if d >= 0:
+					var wp := Nav.waypoint(w, G, F, o.pos.x, o.pos.z)
+					if wp != Vector2.INF:
+						o.drag_wp = wp
+		var cached = o.get("drag_wp")
+		if cached is Vector2:
+			var wp2: Vector2 = cached
+			var v := wp2 - Vector2(o.pos.x, o.pos.z)
+			var vl := v.length()
+			if vl < 0.55:
+				o.erase("drag_wp")
+			elif not _ahead_blocked(w, o, v / vl):
+				return v / vl
+			else:
+				o.erase("drag_wp")
+	if not _ahead_blocked(w, o, straight):
+		return straight
+	return _drag_fallback(w, o, camp, straight)
+
+
+## Wall in the way and the grid has no waypoint yet: outside, make for the gate; otherwise slide.
+static func _drag_fallback(w, o: Dictionary, camp, straight: Vector2) -> Vector2:
+	var via := straight
+	if camp != null:
+		var outside: bool = JS.hypot(o.pos.x - float(camp.x), o.pos.z - float(camp.z)) > float(camp.get("R", 20.0)) - 1.2
+		if outside and camp.has("gate_pos"):
+			var g := Vector2(float(camp.gate_pos.x) - o.pos.x, float(camp.gate_pos.z) - o.pos.z)
+			var gl := g.length()
+			if gl > 1.4:
+				via = g / gl
+				if not _ahead_blocked(w, o, via):
+					return via
+	var tx := Vector2(-via.y, via.x)
+	var best := Vector2.ZERO
+	var bs := -1e9
+	for cand in [via, tx, -tx]:
+		if cand.length() < 0.01 or _ahead_blocked(w, o, cand):
+			continue
+		var s: float = cand.dot(via)
+		if s > bs:
+			bs = s
+			best = cand
+	return best
 
 
 static func hunt_pick(w, o: Dictionary) -> void:

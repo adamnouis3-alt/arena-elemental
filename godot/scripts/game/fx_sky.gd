@@ -9,19 +9,68 @@
 ## tint (1.02,1,.97) as a 1D colour-correction ramp). Not mappable: the vignette (1-dot(d,d)*.55), the
 ## exact UnrealBloom kernel, and the grade's order (Godot applies adjustments after tone mapping too, but
 ## its contrast/saturation formulas are its own).
+## Estilo anime (toon_kit.gd activo): cielo celeste degradado con cúmulos procedurales de borde nítido (en el
+## propio shader del cielo, sin sprites), atardecer naranja-rosa, noche azul-violeta; agua turquesa con espuma
+## en la orilla y brillos duros; post-proceso de apply_anime_post() (ACES con punto blanco alto: no quema).
 extends Node3D
 
 const Weather := preload("res://scripts/sim/weather.gd")
 const Replay := preload("res://scripts/game/fx_replay.gd")
 const K := preload("res://scripts/game/fx_kit.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Toon := preload("res://scripts/game/toon_kit.gd")
 
 const SKY_SHADER := """
 shader_type sky;
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float day = 1.0;
+uniform float anime = 0.0;
+uniform float ct = 0.0; // deriva de las nubes (s)
+uniform float cover = 0.5; // cobertura de nubes (0 despejado .. 1 cubierto)
+uniform vec3 cloud_col = vec3(1.0);
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.07 + vec2(3.1, 7.7); a *= 0.5; } return s; }
+// cielo anime: degradado limpio, sol de disco nítido, cúmulos con 2 tonos y borde de luz
+vec3 anime_sky(vec3 d, bool cube) {
+	float h = d.y;
+	float t = smoothstep(-0.02, 0.62, h);
+	vec3 zen = mix(vec3(0.03, 0.035, 0.14), vec3(0.06, 0.26, 0.82), day);
+	vec3 hor = mix(vec3(0.09, 0.08, 0.24), vec3(0.50, 0.75, 0.98), day);
+	vec3 c = mix(hor, zen, sqrt(t));
+	float s = max(dot(d, sun_dir), 0.0);
+	float sh = 1.0 - smoothstep(0.0, 0.42, abs(sun_dir.y)); // cerca del ocaso
+	float low = 1.0 - smoothstep(0.0, 0.5, h);
+	c = mix(c, vec3(1.0, 0.46, 0.22), sh * low * (0.35 + 0.55 * pow(s, 3.0)) * 0.85);
+	c = mix(c, vec3(0.86, 0.46, 0.72), sh * smoothstep(0.05, 0.5, h) * (1.0 - t * 0.5) * 0.35);
+	float up = smoothstep(-0.08, 0.02, sun_dir.y);
+	c += vec3(1.0, 0.92, 0.75) * (smoothstep(0.9990, 0.9994, s) * 5.0 + pow(s, 48.0) * 0.35) * up;
+	float m = max(dot(d, -sun_dir), 0.0);
+	c += vec3(0.9, 0.93, 1.0) * (smoothstep(0.9992, 0.9995, m) * 3.0 + pow(m, 90.0) * 0.06) * (1.0 - day);
+	if (!cube && h > 0.0) {
+		vec2 p = d.xz / (h + 0.12) * 1.1 + vec2(ct * 0.012, ct * 0.004);
+		float n = fbm(p);
+		float th = mix(0.66, 0.40, cover) + (vn(p * 14.0) - 0.5) * 0.03; // borde pintado, algo irregular
+		float cm = smoothstep(th, th + 0.025, n) * smoothstep(0.02, 0.16, h);
+		if (cm > 0.0) {
+			float n2 = fbm(p + normalize(sun_dir.xz + vec2(1e-4)) * 0.09);
+			float lit = smoothstep(-0.01, 0.01, n - n2 + 0.015); // lado del sol
+			float rim = 1.0 - smoothstep(th + 0.02, th + 0.06, n); // borde fino del cúmulo
+			float body = smoothstep(th, th + 0.25, n); // núcleo algo más oscuro que el borde iluminado
+			vec3 cl = cloud_col * mix(vec3(0.70, 0.74, 0.92), vec3(1.0), lit) * mix(1.0, 0.93, body * (1.0 - lit));
+			cl = mix(cl, cl * vec3(1.15, 0.72, 0.62), sh * 0.7 * (1.0 - lit * 0.5)); // ocaso: panza naranja-rosa
+			cl += vec3(1.0, 0.97, 0.9) * rim * lit * 0.35 * day;
+			c = mix(c, cl, cm);
+		}
+	}
+	return mix(c, c * 0.6, smoothstep(0.0, -0.25, h));
+}
 void sky() {
 	vec3 d = normalize(EYEDIR);
+	if (anime > 0.5) {
+		COLOR = anime_sky(d, AT_CUBEMAP_PASS);
+	} else {
 	float h = d.y;
 	float t = smoothstep(-0.05, 0.55, h);
 	vec3 c = mix(mix(vec3(0.03, 0.05, 0.1), vec3(0.72, 0.84, 0.95), day), mix(vec3(0.004, 0.008, 0.025), vec3(0.16, 0.38, 0.8), day), t);
@@ -33,6 +82,7 @@ void sky() {
 	c += vec3(0.85, 0.9, 1.0) * (pow(m, 2500.0) * 12.0 + pow(m, 80.0) * 0.08) * (1.0 - day);
 	c = mix(c, c * 0.55, smoothstep(0.0, -0.25, h));
 	COLOR = c;
+	}
 }
 """
 
@@ -61,6 +111,56 @@ void fragment() {
 }
 """
 
+## Agua anime: turquesa clara (más clara en lo poco profundo), espuma blanca en la orilla (profundidad de la
+## escena) y en crestas, brillos duros del sol en 2 bandas.
+const WATER_ANIME_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
+uniform vec4 water_col : source_color = vec4(0.10, 0.62, 0.72, 0.82);
+uniform vec4 shallow_col : source_color = vec4(0.42, 0.90, 0.86, 0.6);
+uniform float t = 0.0;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wp.xz * 0.35 + vec2(t * 0.42, t * 0.25);
+	float e = 0.15;
+	float h0 = vn(p) + 0.5 * vn(p * 2.3 + 7.0);
+	float hx = vn(p + vec2(e, 0.0)) + 0.5 * vn((p + vec2(e, 0.0)) * 2.3 + 7.0);
+	float hz = vn(p + vec2(0.0, e)) + 0.5 * vn((p + vec2(0.0, e)) * 2.3 + 7.0);
+	vec3 n = normalize(vec3((h0 - hx) * 1.2, 1.0, (h0 - hz) * 1.2));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// profundidad del agua bajo este píxel (OpenGL: z de -1 a 1)
+	float zd = texture(depth_tex, SCREEN_UV).r;
+	vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, zd * 2.0 - 1.0, 1.0);
+	float dep = max(VERTEX.z - vp.z / vp.w, 0.0);
+	float sh = 1.0 - smoothstep(0.0, 3.5, dep);
+	float fn = vn(wp.xz * 1.3 + vec2(t * 0.6, -t * 0.3));
+	float foam = step(0.62, (1.0 - smoothstep(0.0, 0.75, dep)) + fn * 0.35);
+	float crest = smoothstep(0.83, 0.86, h0 / 1.5 + fn * 0.2) * 0.6;
+	vec4 wc = mix(water_col, shallow_col, sh);
+	// cáusticas estilizadas: red de líneas claras que se mueve (dos capas de crestas de ruido)
+	vec2 q = wp.xz * 0.55;
+	float ra = 1.0 - abs(vn(q + vec2(t * 0.21, t * 0.13)) * 2.0 - 1.0);
+	float rb = 1.0 - abs(vn(q * 1.37 + vec2(-t * 0.17, t * 0.19) + 5.3) * 2.0 - 1.0);
+	float cau = smoothstep(0.86, 0.93, max(ra, rb)) * (0.35 + 0.65 * sh);
+	wc.rgb += vec3(0.22, 0.3, 0.28) * cau;
+	ALBEDO = mix(wc.rgb, vec3(0.97, 1.0, 1.0), max(foam, crest));
+	ALPHA = mix(wc.a, 0.95, foam);
+	EMISSION = vec3(0.18, 0.2, 0.2) * max(foam, crest);
+	ROUGHNESS = 0.3;
+}
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(0.45, 0.68, smoothstep(0.0, 0.1, ndl)) * ATTENUATION;
+	vec3 hv = normalize(LIGHT + VIEW);
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * smoothstep(0.985, 0.99, max(dot(NORMAL, hv), 0.0)) * 1.6 * ATTENUATION;
+}
+"""
+
 var sky_mat: ShaderMaterial
 var stars: MeshInstance3D
 var star_mat: StandardMaterial3D
@@ -71,6 +171,7 @@ var water_mat: ShaderMaterial
 var water_node: MeshInstance3D = null
 var _wt := 0.0
 var _env: Environment = null
+var _anime := false # estilo anime al montar el cielo (Toon.active())
 const BLOOM_STRENGTH := 0.45
 const BLOOM_RADIUS := 0.5
 const BLOOM_THRESHOLD := 0.88
@@ -110,10 +211,36 @@ static func apply_post(env: Environment, wet: float = 0.0) -> void:
 		env.adjustment_color_correction = gt
 
 
+## Post-proceso del estilo anime. El ACES de Godot multiplica la entrada por 1,8: un gris claro (0,3 lineal) al sol
+## ya salía casi blanco (el suelo de la plaza se quemaba). Exposición 0,72 (≈ ACES de three.js), punto blanco alto,
+## glow solo en lo realmente brillante y más saturación (ACES apaga el color).
+const ANIME_EXPOSURE := 0.72
+const ANIME_WHITE := 5.0
+const ANIME_SAT := 1.12
+const ANIME_CONTRAST := 1.04
+
+
+static func apply_anime_post(env: Environment, wet: float = 0.0) -> void:
+	if env == null:
+		return
+	apply_post(env, wet)
+	env.tonemap_exposure = ANIME_EXPOSURE
+	env.tonemap_white = ANIME_WHITE
+	env.fog_sky_affect = 0.2 # el cielo anime ya lleva su bruma en el horizonte; la niebla no lo tapa
+	env.glow_intensity = 0.32
+	env.glow_strength = 0.9
+	env.glow_hdr_threshold = 1.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN # el halo aclara sin pasar de blanco
+	for i in 7:
+		env.set_glow_level(i, 1.0 if i >= 1 and i <= 4 else 0.0)
+	env.adjustment_contrast = ANIME_CONTRAST
+	env.adjustment_saturation = ANIME_SAT - wet * GRADE_SAT_WET
+
+
 ## grade.uniforms.uWet.value = w (updateWeather ~2269)
 func set_wet(wet: float) -> void:
 	if _env != null:
-		_env.adjustment_saturation = GRADE_SAT - wet * GRADE_SAT_WET
+		_env.adjustment_saturation = (ANIME_SAT if _anime else GRADE_SAT) - wet * GRADE_SAT_WET
 
 
 func setup(main) -> void:
@@ -152,20 +279,28 @@ func setup(main) -> void:
 	moon.light_energy = 0.0
 	moon.shadow_enabled = false
 	add_child(moon)
+	_anime = Toon.active()
+	if _anime: # anime: las nubes van en el shader del cielo; estrellas algo mayores
+		clouds.visible = false
+		star_mat.point_size = 2.2
 	if main != null and "env" in main and main.env != null:
 		_env = main.env
-		apply_post(_env)
+		if _anime:
+			apply_anime_post(_env)
+		else:
+			apply_post(_env)
 	# cielo del juego de referencia
 	if main != null and "env" in main and main.env != null and main.env.sky != null:
 		sky_mat = ShaderMaterial.new()
 		var sh := Shader.new()
 		sh.code = SKY_SHADER
 		sky_mat.shader = sh
+		sky_mat.set_shader_parameter("anime", 1.0 if _anime else 0.0)
 		main.env.sky.sky_material = sky_mat
 	# agua
 	water_mat = ShaderMaterial.new()
 	var ws := Shader.new()
-	ws.code = WATER_SHADER
+	ws.code = WATER_ANIME_SHADER if _anime else WATER_SHADER
 	water_mat.shader = ws
 	if main != null:
 		for ch in main.get_children():
@@ -197,8 +332,13 @@ func update(w, dt: float, cam_pos: Vector3) -> void:
 	var sd: Vector3 = sk.sun_dir
 	moon.look_at_from_position(w.P.pos - sd * 110, w.P.pos, Vector3.UP if absf(sd.y) < 0.99 else Vector3.RIGHT)
 	moon.light_energy = float(sk.moon_intensity) / 3.1
+	var wet: float = float(w.get_meta("wx").w) if w.has_meta("wx") else 0.0 # read only: never creates weather state
 	if _env != null:
-		set_wet(float(w.get_meta("wx").w) if w.has_meta("wx") else 0.0) # read only: never creates weather state
+		set_wet(wet)
+	if _anime and sky_mat != null: # cúmulos del cielo anime: color del ciclo, más cubierto con lluvia
+		sky_mat.set_shader_parameter("ct", _wt)
+		sky_mat.set_shader_parameter("cover", 0.42 + wet * 0.5)
+		sky_mat.set_shader_parameter("cloud_col", Vector3(cc.r, cc.g, cc.b).lerp(Vector3(0.62, 0.64, 0.7), wet * 0.6))
 	_wt += dt
 	water_mat.set_shader_parameter("t", _wt)
 	if water_node != null:

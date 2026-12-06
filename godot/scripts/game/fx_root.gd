@@ -63,6 +63,7 @@ var _melee := false
 var _melee_glow := ""
 var _fus_p = null
 var wild = null # wild_fx.gd: dragon fire, fire patches, carcasses, howls
+var _last_pts: Array = []
 
 
 func _init() -> void:
@@ -157,13 +158,24 @@ func _update_lights(dt: float) -> void:
 
 # ---------------- transient effects ----------------
 ## function shockwave(p,color,r1,dur)
+## Anime: anillo del color (aditivo) con un filo blanco fino por fuera; se abre rápido y frena (ease-out).
 func shockwave(p: Vector3, c: String, r1: float, dur: float) -> void:
-	var m := K.basic(K.hdr(c, 2), 1.0, false, true)
+	var m := K.basic(K.hdr(c, 1.25), 1.0, false, true) # con alfa: el color se lee sobre hierba y suelo claro
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var n := K.put(self, K.ring_g(), m, Vector3(p.x, Terrain.ground(p.x, p.z) + 0.08, p.z), 0.0, false)
-	trans.append({"k": "shock", "node": n, "t": 0.0, "dur": dur, "r1": r1})
+	if not FxSpells._geo.has("shockW"):
+		FxSpells._geo.shockW = K.ring(0.985, 1.012, 64, 1, 0.0, TAU, Callable(), true)
+	var wm := K.basic(Color(2.2, 2.2, 2.2), 1.0, true, true)
+	K.put(n, FxSpells._geo.shockW, wm, Vector3(0, 0.01, 0), 0.0, false)
+	trans.append({"k": "shock", "node": n, "t": 0.0, "dur": dur, "r1": r1, "wm": wm})
 	stats.shockwaves += 1
+
+
+## Destello en forma de estrella (impactos): crece deprisa, gira un poco y se apaga. shape 0/1/2 como K.flare.
+func star_flash(p: Vector3, c: Color, s: float, dur: float = 0.22, shape: float = 1.0) -> void:
+	var n := K.flare(self, c, p, s * 0.4, 1.0, shape)
+	trans.append({"k": "star", "node": n, "t": 0.0, "dur": dur, "s": s, "spin": rng.randf() * TAU})
 
 
 func _floater(p: Vector3, n, e: String) -> void:
@@ -174,15 +186,35 @@ func _floater(p: Vector3, n, e: String) -> void:
 	lb.modulate = Color(Magic.color(e)) if (els.has(e) or Magic.EL.has(e)) else Color.WHITE
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lb.fixed_size = true
-	lb.pixel_size = 0.0011
-	lb.font_size = 36
-	lb.outline_size = 8
-	lb.outline_modulate = Color(0, 0, 0, 0.6)
+	# anime: cifras gruesas con borde oscuro del mismo tono, más grandes cuanto más daño; saltan al salir
+	var big := (n is float or n is int) and float(n) >= 40
+	lb.pixel_size = 0.0013 if big else 0.0011
+	lb.font = _floater_font()
+	lb.font_size = 44
+	lb.outline_size = 16
+	var mc: Color = lb.modulate
+	lb.outline_modulate = Color.from_hsv(mc.h, minf(1.0, mc.s * 1.2 + 0.2), 0.16, 0.95) if mc.s > 0.1 else Color(0.08, 0.06, 0.12, 0.95)
 	lb.no_depth_test = true
+	lb.render_priority = 10
+	lb.outline_render_priority = 9
 	lb.position = p + Vector3((rng.randf() - 0.5) * 0.8, 1.2, (rng.randf() - 0.5) * 0.8)
+	lb.scale = Vector3.ONE * 1.8
 	add_child(lb)
-	trans.append({"k": "floater", "node": lb, "t": 0.0, "dur": 1.0})
+	trans.append({"k": "floater", "node": lb, "t": 0.0, "dur": 1.0, "vx": (rng.randf() - 0.5) * 0.8})
 	stats.floaters += 1
+
+
+static var _ffont: Font = null
+
+
+## Letra de los números de daño: negrita del sistema (si no hay, la de Godot).
+static func _floater_font() -> Font:
+	if _ffont == null:
+		var sf := SystemFont.new()
+		sf.font_names = PackedStringArray(["Arial Black", "Segoe UI Black", "Impact", "Verdana", "DejaVu Sans"])
+		sf.font_weight = 900
+		_ffont = sf
+	return _ffont
 
 
 ## function slashFx(o,f,T,big,sd,glow)
@@ -232,11 +264,25 @@ func _slash(o: Vector3, f: float, T: String, big: bool, sd: float, glow: String)
 		elif T == "elfica": # arcos fluidos en diagonal
 			g2.rotation.z = sd * 0.38
 	mi.basis = K.euler_xyz(rot.x, rot.y, rot.z) * Basis.from_scale(scl)
+	# anime: filo blanco nítido en el borde exterior del arco
+	var ekey := "slashE%.2f" % ln
+	if not FxSpells._geo.has(ekey):
+		var ef := func(x: float, y: float) -> float:
+			var u := clampf((atan2(y, x) + ln / 2) / ln, 0, 1)
+			return pow(sin(u * PI), 1.5) * (1.0 if ln > 6 else 0.2 + 0.8 * u)
+		FxSpells._geo[ekey] = K.ring(0.95, 1.0, 48, 1, -ln / 2, ln, ef)
+	var em := K.basic(Color(2.0, 2.0, 2.0), 0.9, true, true)
+	em.vertex_color_use_as_albedo = true
+	var edge := MeshInstance3D.new()
+	edge.mesh = FxSpells._geo[ekey]
+	edge.material_override = em
+	edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(edge)
 	for i in (14 if glow != "" else 6):
 		var a: float = f + (parts.r() - 0.5) * ln
 		var rr: float = r * (0.6 + parts.r() * 0.4)
 		parts.emit(Vector3(o.x + sin(a) * rr, g.position.y + (parts.r() - 0.5) * 0.6, o.z + cos(a) * rr), Vector3(sin(a) * 2, parts.r(), cos(a) * 2), 0.35, col * 0.4, 0.18, 0)
-	trans.append({"k": "slash", "node": g, "mi": mi, "mat": m, "t": 0.0, "dur": 0.32 if full else 0.2, "full": full})
+	trans.append({"k": "slash", "node": g, "mi": mi, "mat": m, "em": em, "t": 0.0, "dur": 0.32 if full else 0.2, "full": full})
 	stats.slashes += 1
 	if T == "mandoble" and big:
 		var c := o + Vector3(sin(f), 0, cos(f)) * 1.8
@@ -271,14 +317,29 @@ func _update_trans(dt: float) -> void:
 		var keep := t < dur
 		match e.k:
 			"shock":
-				e.node.scale = Vector3.ONE * (0.5 + float(e.r1) * k)
-				e.node.material_override.albedo_color.a = maxf(0, 1 - k)
+				var ke := 1.0 - pow(1.0 - minf(k, 1.0), 3.0)
+				e.node.scale = Vector3.ONE * (0.5 + float(e.r1) * ke)
+				e.node.material_override.albedo_color.a = maxf(0, 1 - k) * maxf(0, 1 - k)
+				e.wm.albedo_color.a = maxf(0, 1 - k * 1.3)
 			"floater":
-				e.node.position.y += dt * 1.2
-				e.node.modulate.a = maxf(0, 1 - t)
+				# salta grande y se asienta (0,15 s), sube frenando y se desvanece al final
+				var pk := clampf(t / 0.15, 0, 1)
+				e.node.scale = Vector3.ONE * lerpf(1.8, 1.0, 1.0 - pow(1.0 - pk, 2.0))
+				e.node.position.y += dt * (2.4 * maxf(0.2, 1.0 - t))
+				e.node.position.x += dt * float(e.get("vx", 0.0))
+				var al := clampf((1.0 - t) / 0.35, 0, 1)
+				e.node.modulate.a = al
+				e.node.outline_modulate.a = al * 0.95
 				keep = t <= 1
+			"star":
+				var ks := 1.0 - pow(1.0 - minf(k, 1.0), 2.0)
+				e.node.scale = Vector3.ONE * float(e.s) * (0.4 + 0.6 * ks)
+				var smt := e.node.material_override as ShaderMaterial
+				smt.set_shader_parameter("alpha", maxf(0, 1 - k * k))
+				smt.set_shader_parameter("spin", float(e.spin) + k * 0.6)
 			"slash":
 				e.mat.albedo_color.a = maxf(0, 0.85 * (1 - k))
+				e.em.albedo_color.a = maxf(0, 0.9 * (1 - k * 1.2))
 				e.mi.basis = e.mi.basis * Basis.from_scale(Vector3.ONE * (1 + dt * 1.2))
 				if e.full:
 					e.node.rotation.y -= dt * 14
@@ -332,16 +393,25 @@ func _event(w, ev: Dictionary) -> void:
 			var p: Vector3 = ev.p
 			var r: float = ev.r
 			var c: String = load("res://scripts/data/magic_data.gd").color(String(ev.e))
-			parts.burst(p, K.hdr(c, 2.2), 90, r * 3.2, 0.55, 0.7)
-			parts.burst(p, Color.WHITE, 20, r * 2, 0.3, 0.4)
+			var e := String(ev.e)
+			var esh: int = FxSpells.el_shape(e)
+			parts.burst(p, K.hdr(c, 2.2), 70, r * 3.2, 0.55, 0.7, -6.0 if e == "tierra" else 0.0, esh if esh != 1 else -1)
+			parts.burst(p, K.hdr(c, 1.8), 20, r * 2.4, 0.4, 0.6, 0.0, 1)
+			parts.burst(p, Color(1.6, 1.6, 1.6), 20, r * 4, 0.22, 0.35, 0.0, 4) # chispas alargadas
+			if e == "fuego" or e == "tierra" or e == "oscuridad": # humo estilizado que sube
+				parts.burst(p, K.hdr(c, 0.45) if e != "tierra" else Color("#8a7a62") * 0.8, 10, r * 0.8, 0.9, 0.9, 2.0, 5)
 			flash(p, Color(c), 22, 0.45)
 			shockwave(p, c, r * 1.6, 0.45)
+			star_flash(p, K.hdr(c, 1.6), clampf(r * 2.6, 3.0, 16.0), 0.3, 2.0 if r > 3 else 1.0)
+			star_flash(p, K.hdr(c, 1.2), clampf(r * 1.6, 2.5, 10.0), 0.4, 0.0)
 			add_shake(0.35)
 		"strike":
 			var s: Vector3 = ev.p
 			flash(s + Vector3(0, 3, 0), Color("#fff4c0"), 40, 0.4)
-			parts.burst(s, K.hdr("#fff2a0", 2.5), 70, 14, 0.35, 0.5, -6)
-			shockwave(s, "#ffe14a", 6, 0.4)
+			parts.burst(s, K.hdr("#d8ecff", 2.5), 50, 14, 0.3, 0.45, -6, 4)
+			parts.burst(s, K.hdr("#7ab4ff", 2.2), 20, 10, 0.35, 0.4, 0, 1)
+			shockwave(s, "#7ab4ff", 6, 0.4)
+			star_flash(s + Vector3(0, 0.5, 0), K.hdr("#7ab4ff", 1.6), 8.0, 0.25, 1.0)
 			add_shake(0.5)
 		"flash":
 			var fp: Array = FLASHES.get(String(ev.c).to_lower(), [18.0, 0.5])
@@ -359,10 +429,24 @@ func _event(w, ev: Dictionary) -> void:
 		"chain":
 			_chain(ev.a, ev.b, String(ev.c))
 		"block":
-			parts.burst(ev.p, K.hdr("#ffe8a0", 2), 14, 4, 0.2, 0.3)
+			parts.burst(ev.p, K.hdr("#ffe8a0", 2), 14, 6, 0.2, 0.3, 0.0, 4)
+			star_flash(ev.p, K.hdr("#ffe8a0", 1.4), 1.6, 0.16)
+		# ---- magia: destello al lanzar, escudo que se levanta y que recibe golpes ----
+		"cast":
+			var mc: String = load("res://scripts/data/magic_data.gd").color(String(ev.e))
+			star_flash(ev.o, K.hdr(mc, 1.6), 1.4 + 0.6 * int(ev.get("tier", 0)), 0.18, 1.0)
+		"shield":
+			spells.shield_pop()
+			var sp: Vector3 = w.P.pos + Vector3(0, 1.0, 0)
+			var shc: String = load("res://scripts/data/magic_data.gd").color(String(ev.e))
+			star_flash(sp, K.hdr(shc, 1.4), 4.5, 0.3, 2.0)
+			shockwave(w.P.pos, shc, 3.5, 0.45)
+		"shield_hit":
+			spells.shield_hit()
 		# ---- duel.gd (Oathless-style guard/kick; not in the reference) ----
 		"parry":
 			if bool(ev.get("perfect", false)):
+				star_flash(ev.p, K.hdr("#8ee8ff", 1.6), 3.2, 0.25, 2.0)
 				parts.burst(ev.p, K.hdr("#fff6c8", 3.0), 34, 7, 0.22, 0.35)
 				parts.burst(ev.p, K.hdr("#8ee8ff", 2.2), 12, 3, 0.3, 0.45)
 				flash(ev.p, Color("#fff0c0"), 18, 0.25)
@@ -388,16 +472,17 @@ func _event(w, ev: Dictionary) -> void:
 			parts.burst(ev.p, K.hdr("#ffe14a", 2.2), 24, 3, 0.25, 0.7, 2)
 			shockwave(ev.p, "#ffe14a", 2.2, 0.4)
 			stats.duel += 1
+		"feint": # Q feint (melee.gd): the drawn-back swing pulled in, a faint grey whisk at the chest
+			parts.burst(ev.p + Vector3(0, 1.3, 0), K.hdr("#d8d4cc", 1.2), 10, 2.2, 0.15, 0.25)
+			stats.duel += 1
 		"wind":
 			# a melee creature winds up (duel.gd telegraph): red ring under it until the blow + a glint
 			_tele(ev.x, ev.z, ev.r, ev.d, "#ff4a3a")
 			parts.burst(ev.p, K.hdr("#ff6a4a", 2.4), 6, 1.2, 0.25, 0.3)
 			stats.duel += 1
 		"die":
-			var c := String(ev.c)
-			parts.burst(ev.p, Color("#9a938a"), 50, 8, 0.5, 1, -14)
-			parts.burst(ev.p, K.hdr(c, 1.6), 30, 6, 0.4, 0.8)
-			flash(ev.p, Color(c), 20, 0.5)
+			# the body falls and stays (main.gd _sync_corpses): only a little dust where it drops, no flash
+			parts.burst(ev.p - Vector3(0, 0.6, 0), Color("#9a938a"), 16, 2.5, 0.35, 0.6, -6)
 		"slash":
 			_slash(ev.p, ev.f, String(ev.w), bool(ev.big), float(ev.get("sd", 1)), String(ev.get("glow", "")))
 		"tame":
@@ -406,6 +491,9 @@ func _event(w, ev: Dictionary) -> void:
 			var p: Vector3 = ev.p
 			parts.burst(p + Vector3(0, 0.2, 0), K.hdr("#d6efe9", 0.7), 18, 3, 0.3, 0.4)
 			shockwave(p, "#d6efe9", 1.5, 0.3)
+		"vault", "climb", "leap", "droll": # free-run (freerun.gd): a puff of dust where the move starts / lands
+			var p: Vector3 = ev.p
+			parts.burst(p + Vector3(0, 0.15, 0), K.hdr("#b9ae9a", 0.5), 12 if ev.k == "climb" else 16, 2.2, 0.28, 0.4)
 		"dash":
 			var p: Vector3 = ev.p
 			parts.burst(p + Vector3(0, 0.9, 0), K.hdr("#e6fff8", 0.6), 24, 5, 0.3, 0.35)
@@ -475,7 +563,8 @@ func _event_list(w, events: Array) -> void:
 			_fus_p = ev.p
 		elif k == "floater" and _melee and _is_weapon_hit(events, i):
 			_fus_p = null
-			parts.burst(ev.p, K.hdr(_melee_glow if _melee_glow != "" else "#ffffff", 1.5), 10, 4, 0.25, 0.3)
+			parts.burst(ev.p, K.hdr(_melee_glow if _melee_glow != "" else "#ffffff", 1.5), 10, 6, 0.22, 0.3, 0.0, 4)
+			star_flash(ev.p, K.hdr(_melee_glow if _melee_glow != "" else "#fff4d8", 1.4), 2.0, 0.16, 1.0)
 			stats.hit_bursts += 1
 		_event(w, ev)
 
@@ -496,11 +585,21 @@ func _is_weapon_hit(events: Array, i: int) -> bool:
 func _chain(a: Vector3, b: Vector3, c: String) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	FxSpells.bolt_mesh(st, spells.bolt_pts(a, b, 8, 1.4), 0.05)
+	_last_pts = spells.bolt_pts(a, b, 8, 1.4)
+	FxSpells.bolt_mesh(st, _last_pts, 0.05)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = K.basic(K.hdr(c, 2.5), 1.0, false, true)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# anime: núcleo blanco fino dentro del rayo de color
+	var st2 := SurfaceTool.new()
+	st2.begin(Mesh.PRIMITIVE_TRIANGLES)
+	FxSpells.bolt_mesh(st2, _last_pts, 0.022)
+	var core := MeshInstance3D.new()
+	core.mesh = st2.commit()
+	core.material_override = K.basic(Color(4, 4, 4), 1.0, false, true)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(core)
 	add_child(mi)
 	trans.append({"k": "chain", "node": mi, "t": 0.0, "dur": 0.18})
 	stats.chains += 1
@@ -554,6 +653,7 @@ func update(w, dt: float, events: Array) -> void:
 			build_camps(w)
 	_event_list(w, events)
 	_wild_fx(w, dt, events)
+	load("res://scripts/game/shadow_rider_visual.gd").fx_update(self, w, dt, events) # jinetes de la sombra: miedo, golpe, manchas
 	spells.sync(w, dt)
 	_fus_aura(w, dt)
 	_sync_orbs(w)

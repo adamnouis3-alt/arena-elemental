@@ -45,6 +45,9 @@ var fire_patches: Array = [] # {x,y,z,r,t,tick}
 var pins: Array = [] # víctimas derribadas / inmovilizadas / agarradas (afflictions.gd)
 var afflictions := {} # id de víctima -> {bleed, poison} (afflictions.gd)
 var fauna := true # false: lobos/osos/ciervos con la IA salvaje de la referencia (tests de paridad)
+## Global pace for creatures and enemies (not pets or recruits). The reference speeds (6-8 m/s chasing) were
+## faster than the player walking (5.4); .75 keeps a chase below the sprint. Parity tests set 1.0.
+var mob_pace := 0.75
 # seeded world (worldgen.gd)
 var flower_count := 0
 var ruins: Array = []
@@ -68,7 +71,7 @@ var ui_open := false
 ## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
 var spawning := true
 ## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
-var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false, "use": false}
+var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "crouch": false, "guard": false, "use": false}
 var msgs: Array = [] # player-facing Spanish messages, newest last
 var events: Array = [] # visual-effect requests for the scene layer: {k:..., ...}
 var stats := {"kills": {}, "tamed": 0}
@@ -141,7 +144,9 @@ func plist() -> Array:
 	# Barrera de sombra (spells.gd): oculto, los enemigos no te ven ni te alcanzan sus orbes
 	var hid: bool = P.shield != null and bool(P.shield.get("hid", false))
 	# captive (capture.gd: asleep, dragged or in a cell): not a target
-	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and String(P.cap) == "", "local": true}]
+	# in a cell: a target again only while forcing the door (capture.gd escape: the guards come for you)
+	var free: bool = String(P.cap) == "" or (String(P.cap) == "jail" and float(P.esc_t) > 0)
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and free, "local": true}]
 	var cn = Coop.of(self)
 	if cn:
 		a.append_array(cn.plist_remotes())
@@ -180,6 +185,7 @@ func sim(dt: float) -> void:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
 		Capture.tick(self, dt) # captives: sleep, drag home, cells (host); cell doors (everyone)
+		load("res://scripts/sim/captive_econ.gd").tick(self, dt) # camps chain other races home and set them to work
 		Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)
 		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
 		TowerGuard.tick(self, dt) # Torre Oscura guardians (tower_guard.gd), same checks
@@ -188,9 +194,12 @@ func sim(dt: float) -> void:
 		Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
 		load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
 		load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
+		load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
 		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
 		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
+		load("res://scripts/sim/siege.gd").safe_tick(self, dt) # muros, arietes y la guarnición que se queda (siege.gd)
 		load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
+		load("res://scripts/sim/npc_life.gd").safe_tick(self, dt) # vida de los PNJ: necesidades, monturas, veteranos, espías (npc_life.gd)
 		Combat.update_orbs(self, dt)
 		Projectiles.tick(self, dt) # thrown weapons, arrows, javelins (projectiles.gd; not in the reference)
 		if _camps != null: # campVis + arrows run even with AI off, as in the reference

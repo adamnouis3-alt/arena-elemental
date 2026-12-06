@@ -2,17 +2,19 @@
 ##  - health bar (mkBarSprite/drawBar): 128×18 canvas, black .6 frame, fill o.col × hp/max; shown while
 ##    (barT>0 or tame) and hp<max and not dead and not boss. Mobs: y = cy*2+.55, width 1.3; golems: y 3.15, width 1.7.
 ##  - name label (mobLabel): "Nv L · name" (white, or rarity colour if rar>0) over "Rareza · tier" (rarity
-##    colour), black outline; non-boss mobs only, y = cy*2+.95; visible when not tame, not dead and < 28 m.
+##    colour), black outline; non-boss mobs only, y = cy*2+.95; visible when not tame, not dead and < TAG_RANGE (12 m).
 ##  - rarity glow (rar ≥ 3): additive glow sprite, rarity colour, opacity .32, size 2.4 at y = cy.
 ##  - pet label (mkLabel(petLabel)): "Tu lobo" / "Lobo de Ana" on a dark plate, y = (sc ? cy : o.cy)*2+.85.
-##  - duel.gd (not in the reference): yellow posture bar just under the health bar (o.posture / 100; full and
-##    orange while posture-broken, o.pbrk), and a red "!" over the head while a melee blow winds up (o.wind),
-##    growing and turning white in the perfect-parry instant.
+##  - duel_ai.gd (not in the reference): a swordsman's yellow stamina bar just under the health bar while it is
+##    below full (o.ml.st / 100; orange while staggered or guard-broken), and a red "!" over the head while a
+##    melee blow winds up (o.wind), growing and turning white in the perfect-parry instant.
 ## Canvas sprites become Sprite3D/Label3D (billboard, no depth test, drawn on top like renderOrder 10/11).
 extends Node3D
 
 const Ref := preload("res://scripts/data/ref_data.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
+## Name / level tags only show up close (they were readable from 28 m and through walls, cluttering camps).
+const TAG_RANGE := 12.0
 
 var bar: Sprite3D
 var bar_img: Image
@@ -49,6 +51,8 @@ static func tier_of(l: int) -> String:
 
 ## mobName(o)
 static func mob_name(o: Dictionary) -> String:
+	if String(o.get("vn", "")) != "": # veteranos con nombre y el orco curtido (npc_life.gd, spy_ops.gd)
+		return String(o.vn)
 	var dn: String = load("res://scripts/sim/dungeon_sim.gd").ent_name(o) # dungeon bosses have their own names
 	if dn != "":
 		return dn
@@ -72,8 +76,8 @@ func _label(size: int, outline: int) -> Label3D:
 	l.fixed_size = false
 	l.pixel_size = 0.0058
 	l.font_size = size
-	l.outline_size = outline
-	l.outline_modulate = Color(0, 0, 0, 0.75)
+	l.outline_size = outline + 2 # contorno grueso azul noche, como los rótulos de anime
+	l.outline_modulate = Color(0.07, 0.06, 0.18, 0.9)
 	l.render_priority = 11
 	l.outline_render_priority = 10
 	add_child(l)
@@ -160,31 +164,61 @@ static func _glow_tex() -> ImageTexture:
 	return _glow
 
 
+## Estilo anime de las barras: marco azul noche redondeado, pista oscura, relleno con brillo arriba y una
+## línea blanca suave encima. Mismas medidas y mismo relleno que drawBar (2 px de margen, 124 px útiles).
+const FRAME := Color(0.07, 0.06, 0.16, 0.88)
+const TRACK := Color(0.2, 0.2, 0.32, 0.92)
+
+
+## Recorta las esquinas (radio r) del rectángulo entero de la imagen: quedan transparentes.
+static func _round_corners(img: Image, r: int) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in h:
+		for x in w:
+			if x >= r and x < w - r:
+				continue
+			var p := Vector2(x + 0.5, y + 0.5)
+			var c := Vector2(clampf(p.x, r, w - r), clampf(p.y, r, h - r))
+			if p.distance_to(c) > r:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+
+
+## Barra redondeada: marco, pista y relleno (rows y0..y0+hh-1) con brillo en las `hi` filas de arriba.
+static func _anime_bar(img: Image, f: float, col: Color, hh: int, hi: int) -> void:
+	img.fill(FRAME)
+	img.fill_rect(Rect2i(2, 2, 124, hh), TRACK)
+	var wpx := int(124 * f)
+	if wpx > 0:
+		img.fill_rect(Rect2i(2, 2, wpx, hh), col)
+		img.fill_rect(Rect2i(2, 2, wpx, hi), col.lerp(Color.WHITE, 0.45))
+		img.fill_rect(Rect2i(2, 2 + hh - 1, wpx, 1), col.darkened(0.25))
+	_round_corners(img, mini(5, img.get_height() / 2))
+
+
 ## drawBar(o)
 func _draw_bar(o: Dictionary) -> void:
 	var f: float = clampf(float(o.hp) / maxf(1.0, float(o.max)), 0.0, 1.0)
 	if absf(f - _bar_frac) < 0.002:
 		return
 	_bar_frac = f
-	bar_img.fill(Color(0, 0, 0, 0.6))
-	var wpx := int(124 * f)
-	if wpx > 0:
-		bar_img.fill_rect(Rect2i(2, 2, wpx, 14), Color(String(o.col)))
+	_anime_bar(bar_img, f, Color(String(o.col)), 14, 5)
 	bar_tex.update(bar_img)
 
 
-## Posture bar (duel.gd): yellow fill o.posture/POSTURE_MAX; full orange while posture-broken.
+## Stamina bar of a swordsman (duel_ai.gd o.ml.st / 100); orange while it reels.
+static func _ml_st(o: Dictionary) -> float:
+	return float(o.ml.st) if o.has("ml") else 100.0
+
+
 func _draw_post(o: Dictionary) -> void:
-	var brk: bool = float(o.get("pbrk", 0.0)) > 0
-	var f: float = 1.0 if brk else clampf(float(o.get("posture", 0.0)) / 100.0, 0.0, 1.0)
+	var brk: bool = float(o.get("stun", 0.0)) > 0
+	var f: float = clampf(_ml_st(o) / 100.0, 0.0, 1.0)
 	if absf(f - _post_frac) < 0.004 and brk == _post_brk:
 		return
 	_post_frac = f
 	_post_brk = brk
-	post_img.fill(Color(0, 0, 0, 0.6))
-	var wpx := int(124 * f)
-	if wpx > 0:
-		post_img.fill_rect(Rect2i(2, 2, wpx, 6), Color("#ff8a2a") if brk else Color("#ffd23a"))
+	_anime_bar(post_img, f, Color("#ff8a2a") if brk else Color("#ffd23a"), 6, 2) # filas 4-6: color exacto
 	post_tex.update(post_img)
 
 
@@ -195,7 +229,7 @@ func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
 	if show_bar:
 		_draw_bar(o)
 	if post != null:
-		var show_post: bool = not o.dead and not o.tame and (float(o.get("posture", 0.0)) > 0.5 or float(o.get("pbrk", 0.0)) > 0)
+		var show_post: bool = not o.dead and not o.tame and _ml_st(o) < 99.5
 		post.visible = show_post
 		if show_post:
 			_draw_post(o)
@@ -238,7 +272,7 @@ func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
 		lbl1.modulate = Color(String(R.c)) if rr else Color("#f4efe6")
 		lbl2.text = "%s · %s" % [R.n, tier_of(lv)]
 		lbl2.modulate = Color(String(R.c))
-	var near := JS.hypot(o.pos.x - ppos.x, o.pos.z - ppos.z) < 28
+	var near := JS.hypot(o.pos.x - ppos.x, o.pos.z - ppos.z) < TAG_RANGE
 	var vis: bool = not o.tame and not o.dead and near
 	lbl1.visible = vis
 	lbl2.visible = vis

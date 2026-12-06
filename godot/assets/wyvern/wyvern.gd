@@ -197,16 +197,25 @@ func hit_flash(intensity: float, tint: String) -> void:
 			if mesh_node.mesh == null:
 				continue
 			for i in mesh_node.mesh.get_surface_count():
-				var source := mesh_node.get_active_material(i) as StandardMaterial3D
-				if source == null:
+				var source := mesh_node.get_active_material(i)
+				# StandardMaterial3D (estilo clásico) o el material toon del estilo anime (ShaderMaterial con emisión)
+				var toon: bool = source is ShaderMaterial and source.shader != null and source.shader.code.contains("uniform float emission_energy")
+				if not (source is StandardMaterial3D or toon):
 					continue
 				if not unique.has(source):
-					var copy := source.duplicate() as StandardMaterial3D
+					var copy: Material = source.duplicate()
 					unique[source] = copy
-					_flash_surfaces.append({"local": copy, "base": source})
+					_flash_surfaces.append({"local": copy, "base": source, "toon": toon})
 				mesh_node.set_surface_override_material(i, unique[source])
 	_flashing = intensity > 0.0
 	for entry in _flash_surfaces:
+		if entry.toon:
+			var lt: ShaderMaterial = entry.local
+			var bt: ShaderMaterial = entry.base
+			lt.set_shader_parameter("emission", Color(tint) if _flashing else bt.get_shader_parameter("emission"))
+			lt.set_shader_parameter("emission_energy", 4.0 * intensity if _flashing else bt.get_shader_parameter("emission_energy"))
+			lt.set_shader_parameter("use_emission_tex", false if _flashing else bt.get_shader_parameter("use_emission_tex"))
+			continue
 		var local: StandardMaterial3D = entry.local
 		var base: StandardMaterial3D = entry.base
 		local.emission_enabled = true if _flashing else base.emission_enabled

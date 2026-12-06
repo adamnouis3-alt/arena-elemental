@@ -222,10 +222,10 @@ func run(h) -> void:
 	P.adm.rar = -1
 
 	# ---- rarity / categories / bag ----
-	h.eq(Inv.rar("vacio"), 3, "vacio legendary")
+	h.eq(Inv.rar("vacio"), 4, "vacio legendary (6 rarezas: weapon_tiers.gd)")
 	h.eq(Inv.rar("madera"), 0, "madera common")
-	h.eq(Inv.itipo("katana"), "Arma cuerpo a cuerpo · Poco común", "katana type line")
-	h.eq(Inv.itipo("madera"), "Material · Común", "madera type line")
+	h.eq(Inv.itipo("katana"), "Arma cuerpo a cuerpo · Normal", "katana type line (la básica es Normal)")
+	h.eq(Inv.itipo("madera"), "Material · Normal", "madera type line")
 	h.eq(Inv.itipo("nucleo"), "Trofeo de jefe · Legendario", "trophy type line")
 	h.eq(Inv.itipo("h_rayo"), "Hechizo de fusión · Raro", "spell type line")
 	h.eq(Inv.icat("pocion"), "con", "potion consumable")
@@ -239,7 +239,8 @@ func run(h) -> void:
 	P.inv.daga = 1
 	P.inv.mandoble = 1
 	P.inv.chispa = 1
-	h.eq(Inv.bag(P), ["mandoble", "daga", "chispa", "pocion", "oro", "madera"], "bag order: eq, mag, con, mat; rarity desc")
+	# dagas y mandoble son los dos Normal (weapon_tiers.gd): empate → orden de ITEMS
+	h.eq(Inv.bag(P), ["daga", "mandoble", "chispa", "pocion", "oro", "madera"], "bag order: eq, mag, con, mat; rarity desc")
 	h.eq(Inv.bag(P, "mat"), ["oro", "madera"], "bag filter")
 	h.eq(Inv.bag_pad(6), 18, "pad to 24 cells")
 	h.eq(Inv.bag_pad(25), 7, "pad to a multiple of 8")

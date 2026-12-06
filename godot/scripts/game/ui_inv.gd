@@ -49,10 +49,11 @@ func _init() -> void:
 	offset_right = 500
 	offset_top = -330
 	offset_bottom = 330
-	var sb := Kit.box(Color("#160f24"), Color("#6a4c96"), 14, 1, 0)
-	sb.shadow_color = Color(150 / 255.0, 80 / 255.0, 230 / 255.0, 0.3)
+	var sb := Kit.panel(Color(0.075, 0.06, 0.17, 0.94), 16, 0, Color(Kit.A_GOLD, 0.6)) # panel anime: borde dorado y halo violeta
+	sb.shadow_color = Color(150 / 255.0, 80 / 255.0, 230 / 255.0, 0.35)
 	sb.shadow_size = 24
 	add_theme_stylebox_override("panel", sb)
+	Kit.ornate(self, 16) # esquinas doradas, degradado y filigrana
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
@@ -67,7 +68,7 @@ func _init() -> void:
 	hm.add_theme_constant_override("margin_bottom", 10)
 	hm.add_child(head)
 	v.add_child(hm)
-	head.add_child(Kit.label("Inventario", 24, Color("#d9b8ff"), true))
+	head.add_child(Kit.label("Inventario", 26, Color("#ffe6a8"), true))
 	lvinfo = HBoxContainer.new()
 	lvinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lvinfo.add_theme_constant_override("separation", 12)
@@ -106,7 +107,7 @@ func _init() -> void:
 
 func _hline() -> ColorRect:
 	var r := ColorRect.new()
-	r.color = Color(160 / 255.0, 120 / 255.0, 220 / 255.0, 0.25)
+	r.color = Color(Kit.A_GOLD, 0.28)
 	r.custom_minimum_size.y = 1
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return r
@@ -122,7 +123,7 @@ func update(w_) -> void:
 	var P = w.P
 	Civs.check_trade(w) # el comercio se cierra al alejarte del mercader
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig()]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -178,7 +179,7 @@ func refresh_inv(w_) -> void:
 	for tb in tabs_now:
 		var on: bool = t == tb[0]
 		var b := Kit.button(tb[1] + ("  " + counts[tb[0]] if counts[tb[0]] != "" else ""),
-			Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.3) if on else Color(0, 0, 0, 0), Color(170 / 255.0, 120 / 255.0, 240 / 255.0, 0.45) if on else Color(0, 0, 0, 0),
+			Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.42) if on else Color(0, 0, 0, 0), Color(Kit.A_GOLD, 0.75) if on else Color(0, 0, 0, 0),
 			Color.WHITE if on else Color("#a898c0"), 14, 38)
 		b.name = "tab_" + tb[0]
 		var id: String = tb[0]
@@ -201,7 +202,7 @@ func refresh_inv(w_) -> void:
 		"trade": _trade_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig()]
 
 
 func set_tab(id: String) -> void:
@@ -223,7 +224,7 @@ func select(k) -> void:
 # ---------------- small builders ----------------
 func _box(pad: int = 12) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Kit.box(Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Color(160 / 255.0, 120 / 255.0, 220 / 255.0, 0.22), 12, 1, pad))
+	p.add_theme_stylebox_override("panel", Kit.box(Color(0.1, 0.08, 0.22, 0.55), Color(160 / 255.0, 120 / 255.0, 220 / 255.0, 0.3), 12, 1, pad))
 	return p
 
 
@@ -434,8 +435,15 @@ func _cell(k: String) -> Button:
 	b.custom_minimum_size = Vector2(64, 64)
 	var bg: Color = Color(1, 1, 1, 0.07) if r < 2 else Kit.RB[r] * Color(1, 1, 1, 0.22)
 	var border: Color = Color.WHITE if sel == k else Kit.RB[r]
-	b.add_theme_stylebox_override("normal", Kit.box(bg, border, 10, 2 if sel == k else 1, 0))
-	b.add_theme_stylebox_override("hover", Kit.box(bg.lightened(0.1), PURPLE, 10, 1, 0))
+	var nb := Kit.box(bg, Kit.A_GOLD if sel == k else border, 12, 2 if sel == k else 1, 0)
+	if sel == k: # casilla elegida: borde dorado con halo
+		nb.shadow_color = Color(Kit.A_GOLD, 0.45)
+		nb.shadow_size = 7
+	b.add_theme_stylebox_override("normal", nb)
+	var hb := Kit.box(bg.lightened(0.12), PURPLE.lightened(0.2), 12, 2, 0)
+	hb.shadow_color = Color(PURPLE, 0.4)
+	hb.shadow_size = 5
+	b.add_theme_stylebox_override("hover", hb)
 	b.add_theme_stylebox_override("pressed", Kit.box(bg, Color.WHITE, 10, 2, 0))
 	b.icon = Kit.ico(k)
 	b.expand_icon = true
@@ -600,8 +608,9 @@ func _craft_tab() -> void:
 	var grp := [["Pociones", "Se fabrican en cualquier sitio", func(r): return not EQUIP.has(r.k) and r.get("st") == null],
 		["Hechizos", "En la mesa arcana de la aldea · luego fusiónalos con un arma desde la mochila", func(r): return r.get("st") == "arcana"],
 		["Equipo básico", "Se fabrica en cualquier sitio", func(r): return EQUIP.has(r.k) and r.get("st") == null],
-		["Forja", "Necesitas estar junto a una forja (la del pueblo o una tuya)", func(r): return r.get("st") == "forja" and Inv.rar(r.k) < 3],
-		["Legendarias", "Forja + trofeo de jefe", func(r): return r.get("st") == "forja" and Inv.rar(r.k) == 3],
+		["Forja", "Necesitas estar junto a una forja (la del pueblo o una tuya)", func(r): return r.get("st") == "forja" and not r.get("up", false) and Inv.rar(r.k) < 4],
+		["Mejorar armas", "Forja + el arma de la rareza anterior (en la mochila, no equipada). Las míticas no se forjan: solo caen de criaturas míticas, únicas y jefes", func(r): return r.get("up", false)],
+		["Legendarias", "Forja + trofeo de jefe", func(r): return r.get("st") == "forja" and not r.get("up", false) and Inv.rar(r.k) >= 4],
 		["Élfico", "Banco élfico: en el santuario élfico o junto a un mercader élfico", func(r): return r.get("st") == "elfica"]]
 	var ne: bool = load("res://scripts/sim/elf_gear.gd").near_bench(w)
 	for g in grp:
@@ -838,6 +847,24 @@ func _trade_tab() -> void:
 		body.add_child(g2)
 	else:
 		body.add_child(Kit.label("No tienes nada que vender.", 13, Color("#7a6c94")))
+	var CE = load("res://scripts/sim/captive_econ.gd")
+	var raw_c = m.get("captives", [])
+	var caps: Array = raw_c if raw_c is Array else []
+	var near_peon = CE.peon_near(w, 8.0)
+	if caps.size() > 0 or near_peon != null:
+		body.add_child(_sec("Cautivos"))
+		var cg := GridContainer.new()
+		cg.columns = 2
+		cg.add_theme_constant_override("h_separation", 9)
+		cg.add_theme_constant_override("v_separation", 9)
+		if caps.size() > 0:
+			var bc := _act_button("Comprar cautivo", "buy_captive", _buy_captive)
+			bc.disabled = coins < CE.BUY
+			cg.add_child(_card(Kit.ico("scroll"), 0, "Cautivo", "Precio %d monedas" % CE.BUY, [], coins >= CE.BUY, bc))
+		if near_peon != null:
+			var bs := _act_button("Vender cautivo", "sell_captive", _sell_captive)
+			cg.add_child(_card(Kit.ico("scroll"), 0, "Vender cautivo", "Te dan %d monedas" % CE.SELL, [], true, bs))
+		body.add_child(cg)
 	var h := Kit.label("Las criaturas y los cofres dan monedas de oro. Los mercados son zona neutral: aquí nadie te ataca.", 12, Color("#8a7ca4"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
@@ -846,3 +873,23 @@ func _trade_tab() -> void:
 func _trade(k: String, buy: bool) -> void:
 	Civs.trade(w, k, buy)
 	refresh_inv(w)
+
+
+func _buy_captive() -> void:
+	load("res://scripts/sim/captive_econ.gd").buy(w)
+	refresh_inv(w)
+
+
+func _sell_captive() -> void:
+	load("res://scripts/sim/captive_econ.gd").sell(w)
+	refresh_inv(w)
+
+
+## Captive stock and a worker standing at the stall: the trade tab rebuilds when either changes.
+func _ce_sig() -> String:
+	var m = Civs.trade_m(w)
+	var caps := ""
+	if m != null:
+		caps = str(m.get("captives", []))
+	var near: bool = load("res://scripts/sim/captive_econ.gd").peon_near(w, 8.0) != null
+	return caps + str(near)

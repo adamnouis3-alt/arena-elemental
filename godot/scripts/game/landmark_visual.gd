@@ -1,32 +1,19 @@
 ## Visual of a landmark placed by scripts/world/landmarks.gd (not in the reference): the Torre Oscura or the
 ## Salón de la Colina. Instantiates the landmark's glTF (assets/capitals/) with Landmarks.model_transform(L),
-## removes the triangles of the shared cuts (data/landmark_walk.json "cuts": the passage through the
-## watchtowers and the keep's door, the same cuts the walk bake used), casts shadows, and adds the apron
-## ramp at the entrance. No floating name: the HUD shows the place name when the player walks in.
+## removes the triangles of the shared cuts (data/landmark_walk.json "cuts", the same cuts the walk bake used;
+## none at present), casts shadows, and adds the apron ramp at the entrance, the side ramps and the stone
+## foundation under the low side. No floating name: the HUD shows the place name when the player walks in.
 ##
-## Torre Oscura: the keep's interior (tower_interior.gd geometry, keep-local frame) is always built: walls
-## (octagon, faces turned inward so they are see-through from outside), hall floor, upper floors, the
-## spiral ramp, balustrade, pillars, the throne, torches with lights (lit while a player is near). While the
-## local player is inside the keep (TowerInterior.inside), the glTF 'Torre del homenaje' and 'Torres de
-## vigia' are hidden so the camera sees the interior; outside, the glTF hides the interior except through
-## the door.
+## Torre Oscura: exterior-only. The glTF is drawn whole (no cut-out door, no procedural interior, nothing
+## hidden or swapped while the player is near): the keep and the watchtowers are solid, as in the walk bake.
 extends Node3D
 
 const Landmarks := preload("res://scripts/world/landmarks.gd")
-const TI := preload("res://scripts/world/tower_interior.gd")
 const T := preload("res://scripts/world/terrain.gd")
-
-const KEEP_NODE := "Torre del homenaje"
-const WATCH_NODE := "Torres de vigia"
-const LIGHT_R := 80.0
+const BV := preload("res://scripts/game/build_visual.gd") # texturas pintadas
 
 var L: Dictionary = {}
 var model: Node3D = null
-var keep_node: Node3D = null
-var watch_node: Node3D = null
-var interior: Node3D = null
-var lights: Array = []
-var inside := false
 var mesh_count := 0
 var surface_count := 0
 var cut_tris := 0
@@ -35,9 +22,6 @@ var sign_label: Label3D = null # no floating names (user request)
 
 var _stone: StandardMaterial3D
 var _floor: StandardMaterial3D
-var _iron: StandardMaterial3D
-var _red: StandardMaterial3D
-var _flame: StandardMaterial3D
 
 
 func build(rec: Dictionary) -> void:
@@ -58,39 +42,80 @@ func build(rec: Dictionary) -> void:
 			if inst.mesh != null:
 				surface_count += inst.mesh.get_surface_count()
 				_apply_cuts(inst, cuts)
-		keep_node = _find(KEEP_NODE)
-		watch_node = _find(WATCH_NODE)
+				_restyle(inst)
 	_apron()
 	_ramps()
 	_foundation()
-	if rec.has("interior"):
-		interior = _build_interior(rec.interior)
-		add_child(interior)
 
 
-## Node of the model by its glTF name (the importer may keep it on the MeshInstance3D or its parent).
-func _find(n: String) -> Node3D:
-	if model == null:
-		return null
-	var x := model.find_child(n, true, false)
-	if x == null:
-		x = model.find_child(n.replace(" ", "_"), true, false)
-	return x as Node3D
+# ---------------- estilo anime: colores de los materiales del glTF ----------------
+## Nombre del material del glTF → [albedo, emisión (o null), energía]. Torre: piedra pizarra violeta, hierro
+## plateado, vanos y cristales que brillan en violeta. Salón de la Colina: hierba lima, piedra cálida, madera
+## rojiza, tejados bermellón y oro.
+const PALETTE := {
+	"torre_oscura": {"Stone_Black": ["#2e2846"], "Stone_Basalt": ["#4a4068"], "Iron": ["#9a9ab8"],
+		"Deep_Recess": ["#241634", "#6a28c8", 0.9], "Fire_Emissive": ["#c890ff", "#a040ff", 3.0]},
+	"salon_colina": {"Grass": ["#7cc850"], "Earth": ["#b08058"], "Stone_Grey": ["#c8b8a0"], "Wood": ["#8a4e2a"],
+		"Wood_Carved": ["#c87c3a"], "Thatch": ["#d84a30"], "Deep_Recess": ["#2a1c18"], "Leaf": ["#3cb860"],
+		"Gold": ["#ffc84a", "#ff9a20", 0.5]},
+}
+## Textura pintada de cada material del glTF: [tipo de build_visual.tex, metros por repetición].
+const TEXK := {"Stone_Black": ["piedra", 4.0], "Stone_Basalt": ["piedra", 3.0], "Iron": ["oro", 2.0], "Stone_Grey": ["piedra", 2.5],
+	"Wood": ["madera", 2.0], "Wood_Carved": ["madera", 1.5], "Thatch": ["tejas", 2.5], "Gold": ["oro", 1.0], "Grass": ["suave", 8.0],
+	"Earth": ["suave", 5.0], "Leaf": ["suave", 3.0]}
+var _restyled := {} # material original → copia recoloreada
 
 
-## Per frame: swap the glTF keep for the interior while the local player is inside; torches near only.
-func update(pos: Vector3, _dt: float) -> void:
-	if L.has("interior"):
-		var ins := TI.inside(L.interior, pos)
-		if ins != inside:
-			inside = ins
-			if keep_node != null:
-				keep_node.visible = not ins
-			if watch_node != null:
-				watch_node.visible = not ins
-		var near := Vector2(pos.x - float(L.interior.x), pos.z - float(L.interior.z)).length() < LIGHT_R
-		for l in lights:
-			l.visible = near
+func _restyle(inst: MeshInstance3D) -> void:
+	var pal: Dictionary = PALETTE.get(String(L.get("k", "")), {})
+	if pal.is_empty() or inst.mesh == null:
+		return
+	_planar_uv(inst, float(L.get("s", 1.0)))
+	for i in inst.mesh.get_surface_count():
+		var m := inst.mesh.surface_get_material(i) as StandardMaterial3D
+		if m == null or not pal.has(m.resource_name):
+			continue
+		if not _restyled.has(m):
+			var e: Array = pal[m.resource_name]
+			var n := m.duplicate() as StandardMaterial3D
+			n.albedo_color = Color(e[0])
+			if e.size() > 1:
+				n.emission_enabled = true
+				n.emission = Color(e[1])
+				n.emission_energy_multiplier = float(e[2])
+			if TEXK.has(m.resource_name):
+				var tk: Array = TEXK[m.resource_name]
+				BV.textured(n, String(tk[0]), Vector2.ONE / float(tk[1]))
+			_restyled[m] = n
+		inst.set_surface_override_material(i, _restyled[m])
+
+
+## El glTF no trae UV: se proyectan en plano según la normal de cada vértice (en metros del mundo, escala s),
+## para que las texturas pintadas tengan el mismo tamaño en todo el modelo.
+func _planar_uv(inst: MeshInstance3D, s: float) -> void:
+	var src := inst.mesh
+	if src.get_surface_count() == 0 or src.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] != null:
+		return
+	var out := ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arr := src.surface_get_arrays(si)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var uv := PackedVector2Array()
+		uv.resize(vs.size())
+		for i in vs.size():
+			var p := vs[i] * s
+			var n := ns[i].abs()
+			if n.y >= n.x and n.y >= n.z:
+				uv[i] = Vector2(p.x, p.z)
+			elif n.x >= n.z:
+				uv[i] = Vector2(p.z, -p.y)
+			else:
+				uv[i] = Vector2(p.x, -p.y)
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(si, src.surface_get_material(si))
+	inst.mesh = out
 
 
 # ---------------- cuts ----------------
@@ -144,16 +169,9 @@ func _apply_cuts(inst: MeshInstance3D, cuts: Array) -> void:
 
 # ---------------- materials ----------------
 func _mats() -> void:
-	_stone = _m(Color("#1d1a22"), 0.92)
-	_floor = _m(Color("#2a2530"), 0.85)
-	_iron = _m(Color("#2c2e35"), 0.45)
-	_iron.metallic = 0.5
-	_red = _m(Color("#5e0f12"), 0.7)
-	_flame = _m(Color("#ff8a2a"), 0.5)
-	_flame.emission_enabled = true
-	_flame.emission = Color("#ff6a1a")
-	_flame.emission_energy_multiplier = 3.0
-	_flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# estilo anime (amigo): piedra pizarra violeta
+	_stone = _m(Color("#3a3052"), 0.92)
+	_floor = _m(Color("#4a3e64"), 0.85)
 
 
 static func _m(c: Color, rough: float) -> StandardMaterial3D:
@@ -161,18 +179,6 @@ static func _m(c: Color, rough: float) -> StandardMaterial3D:
 	m.albedo_color = c
 	m.roughness = rough
 	return m
-
-
-func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, ry: float = 0.0) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation.y = ry
-	parent.add_child(mi)
-	return mi
 
 
 # ---------------- foundation under the low side ----------------
@@ -222,7 +228,7 @@ func _foundation() -> void:
 	mi.multimesh = mm
 	var mat := _stone.duplicate() as StandardMaterial3D
 	if String(L.k) == Landmarks.TOWN_KEY:
-		mat.albedo_color = Color("#5a564e")
+		mat.albedo_color = Color("#a89880")
 	mi.material_override = mat
 	mi.name = "Foundation"
 	add_child(mi)
@@ -255,7 +261,7 @@ func _apron() -> void:
 	var mat := _floor.duplicate() as StandardMaterial3D
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if String(L.k) == Landmarks.TOWN_KEY:
-		mat.albedo_color = Color("#5a564e")
+		mat.albedo_color = Color("#b8a888")
 	mi.material_override = mat
 	mi.name = "Apron"
 	add_child(mi)
@@ -298,241 +304,3 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	for v in [a, b, c, a, c, d]:
 		st.set_normal(n)
 		st.add_vertex(v)
-
-
-# ---------------- the keep's interior (keep-local frame) ----------------
-func _build_interior(I: Dictionary) -> Node3D:
-	var root := Node3D.new()
-	root.name = "KeepInterior"
-	root.position = Vector3(float(I.x), float(I.y0), float(I.z))
-	root.rotation.y = float(I.rot)
-	var wall_mat := _stone.duplicate() as StandardMaterial3D # inward faces only: see-through from outside
-	var two := _floor.duplicate() as StandardMaterial3D
-	two.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var stone2 := _stone.duplicate() as StandardMaterial3D
-	stone2.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# walls: octagon, door in the front face, closed above DOOR_H
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var ap := TI.R_WALL
-	var cr := ap / cos(PI / 8)
-	for f in 8:
-		var a0 := f * PI / 4 - PI / 8
-		var a1 := a0 + PI / 4
-		var p0 := Vector3(sin(a0) * cr, 0, cos(a0) * cr)
-		var p1 := Vector3(sin(a1) * cr, 0, cos(a1) * cr)
-		if f == 0: # front face: jambs and the wall above the door
-			var dl := Vector3(-TI.DOOR_HALF, 0, ap)
-			var dr := Vector3(TI.DOOR_HALF, 0, ap)
-			_wall_in(st, p0, dl, -0.3, TI.TOP_H) # p0 is on the -x side? (a0 < 0 → x < 0)
-			_wall_in(st, dr, p1, -0.3, TI.TOP_H)
-			_wall_in(st, dl, dr, TI.DOOR_H, TI.TOP_H)
-		else:
-			_wall_in(st, p0, p1, -0.3, TI.TOP_H)
-	var walls := MeshInstance3D.new()
-	walls.name = "Walls"
-	walls.mesh = st.commit()
-	walls.material_override = wall_mat
-	root.add_child(walls)
-	# hall floor, ceiling (inward) and the floors
-	var oct := func(y: float, up: bool) -> void:
-		var s2 := SurfaceTool.new()
-		s2.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for f in 8:
-			var a0 := f * PI / 4 - PI / 8
-			var a1 := a0 + PI / 4
-			var p0 := Vector3(sin(a0) * cr, y, cos(a0) * cr)
-			var p1 := Vector3(sin(a1) * cr, y, cos(a1) * cr)
-			var c := Vector3(0, y, 0)
-			var n := Vector3.UP if up else Vector3.DOWN
-			for v in ([c, p1, p0] if up else [c, p0, p1]):
-				s2.set_normal(n)
-				s2.add_vertex(v)
-		var mi := MeshInstance3D.new()
-		mi.mesh = s2.commit()
-		mi.material_override = _floor if up else _stone
-		root.add_child(mi)
-	oct.call(0.03, true)
-	oct.call(TI.TOP_H, false)
-	for k in [1, 2]:
-		var disc := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = TI.R_RAIL + 0.4
-		cm.bottom_radius = TI.R_RAIL + 0.4
-		cm.height = 0.4
-		cm.radial_segments = 32
-		disc.mesh = cm
-		disc.material_override = _floor
-		disc.position.y = float(TI.LV[k]) - 0.2
-		disc.name = "Floor%d" % k
-		root.add_child(disc)
-	root.add_child(_top_floor(two))
-	root.add_child(_ramp(stone2))
-	root.add_child(_rail())
-	for q in TI.PILLARS:
-		var p := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = TI.PILLAR_R
-		cm.bottom_radius = TI.PILLAR_R * 1.15
-		cm.height = TI.TOP_H
-		cm.radial_segments = 10
-		p.mesh = cm
-		p.material_override = _stone
-		p.position = Vector3(q.x, TI.TOP_H * 0.5, q.y)
-		root.add_child(p)
-	_throne(root)
-	_torches(root)
-	# iron grate over the door (the door column is closed above DOOR_H)
-	_box(root, Vector3(TI.DOOR_HALF * 2, 3.0, 0.2), Vector3(0, TI.DOOR_H + 1.5, ap + 0.4), _iron)
-	for sd in [-1.0, 1.0]: # open door leaves against the jambs
-		_box(root, Vector3(0.18, TI.DOOR_H - 0.2, TI.DOOR_HALF - 0.4), Vector3(sd * (TI.DOOR_HALF - 0.15), (TI.DOOR_H - 0.2) * 0.5, ap - (TI.DOOR_HALF - 0.4) * 0.5), _iron)
-	return root
-
-
-## Quad from a to b (y0..y1) facing the keep's centre.
-static func _wall_in(st: SurfaceTool, a: Vector3, b: Vector3, y0: float, y1: float) -> void:
-	var A := Vector3(a.x, y0, a.z)
-	var B := Vector3(b.x, y0, b.z)
-	var C := Vector3(b.x, y1, b.z)
-	var D := Vector3(a.x, y1, a.z)
-	var mid := (A + C) * 0.5
-	var n := (B - A).cross(D - A).normalized()
-	if n.dot(-Vector3(mid.x, 0, mid.z)) < 0:
-		for v in [A, C, B, A, D, C]:
-			st.set_normal(-n)
-			st.add_vertex(v)
-	else:
-		for v in [A, B, C, A, C, D]:
-			st.set_normal(n)
-			st.add_vertex(v)
-
-
-## Top floor: whole octagon except the stairwell of the ramp's last quarter turn.
-func _top_floor(mat: Material) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var y := float(TI.LV[3])
-	var steps := 96
-	var cr := TI.R_WALL / cos(PI / 8)
-	for i in steps:
-		var a0 := TI.A0 + i * TAU / steps
-		var a1 := TI.A0 + (i + 1) * TAU / steps
-		var tm := TI.turn_t((a0 + a1) * 0.5)
-		var r0 := (TI.R_RAIL + 0.4) if tm > TI.STAIRWELL else _oct_r(a0, cr)
-		var r1 := (TI.R_RAIL + 0.4) if tm > TI.STAIRWELL else _oct_r(a1, cr)
-		var c := Vector3(0, y, 0)
-		var p0 := Vector3(sin(a0) * r0, y, cos(a0) * r0)
-		var p1 := Vector3(sin(a1) * r1, y, cos(a1) * r1)
-		for v in [c, p1, p0]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.name = "TopFloor"
-	return mi
-
-
-## Radius of a regular octagon (circumradius cr, flat faces at 0, 45, ... degrees) at angle a.
-static func _oct_r(a: float, cr: float) -> float:
-	var ap := cr * cos(PI / 8)
-	var rel := fposmod(a + PI / 8, PI / 4) - PI / 8
-	return ap / cos(rel)
-
-
-## Spiral ramp: three turns, top surface at the sim height, 0.4 m slab.
-func _ramp(mat: Material) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 90
-	var ro := TI.R_WALL - 0.05
-	var ri := TI.R_RAIL
-	for k in 3:
-		for i in n:
-			var t0 := float(i) / n
-			var t1 := float(i + 1) / n
-			var a0 := TI.A0 + t0 * TAU
-			var a1 := TI.A0 + t1 * TAU
-			var h0 := (k + t0) * TI.TURN
-			var h1 := (k + t1) * TI.TURN
-			var ro0 := minf(ro, _oct_r(a0, TI.R_WALL / cos(PI / 8)) - 0.05)
-			var ro1 := minf(ro, _oct_r(a1, TI.R_WALL / cos(PI / 8)) - 0.05)
-			var i0 := Vector3(sin(a0) * ri, h0, cos(a0) * ri)
-			var i1 := Vector3(sin(a1) * ri, h1, cos(a1) * ri)
-			var o0 := Vector3(sin(a0) * ro0, h0, cos(a0) * ro0)
-			var o1 := Vector3(sin(a1) * ro1, h1, cos(a1) * ro1)
-			var dn := Vector3(0, -0.4, 0)
-			_quad(st, i0, o0, o1, i1) # top
-			_quad(st, i0 + dn, i1 + dn, o1 + dn, o0 + dn) # underside
-			_quad(st, i0 + dn, i0, i1, i1 + dn) # inner edge
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.name = "Ramp"
-	return mi
-
-
-## Balustrade on r = R_RAIL at every level (gaps as in the sim: the landing at the back everywhere, the door
-## side open on the hall and the top floor).
-func _rail() -> Node3D:
-	var root := Node3D.new()
-	root.name = "Rail"
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.62, 1.0, 0.22)
-	mm.mesh = bm
-	var xs: Array = []
-	var n := int(ceil(TAU * TI.R_RAIL / 0.6))
-	for k in 4:
-		for i in n:
-			var a := i * TAU / n
-			if absf(wrapf(a - TI.A0, -PI, PI)) < TI.GAP_BACK:
-				continue
-			if (k == 0 or k == 3) and absf(wrapf(a, -PI, PI)) < TI.GAP_FRONT:
-				continue
-			xs.append(Transform3D(Basis(Vector3.UP, a + PI / 2), Vector3(sin(a) * TI.R_RAIL, float(TI.LV[k]) + 0.5, cos(a) * TI.R_RAIL)))
-	mm.instance_count = xs.size()
-	for i in xs.size():
-		mm.set_instance_transform(i, xs[i])
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.material_override = _iron
-	root.add_child(mi)
-	return root
-
-
-func _throne(root: Node3D) -> void:
-	var t := Node3D.new()
-	t.name = "Throne"
-	t.position = Vector3(TI.THRONE.x, 0, TI.THRONE.y)
-	root.add_child(t)
-	_box(t, Vector3(3.4, 0.35, 3.0), Vector3(0, 0.175, 0), _stone) # dais
-	_box(t, Vector3(1.6, 0.6, 1.2), Vector3(0, 0.65, 0.1), _iron) # seat
-	_box(t, Vector3(1.4, 0.12, 1.0), Vector3(0, 1.0, 0.12), _red) # cushion
-	_box(t, Vector3(1.7, 3.4, 0.3), Vector3(0, 2.05, -0.55), _iron) # back
-	for sd in [-1.0, 1.0]:
-		_box(t, Vector3(0.22, 0.5, 1.2), Vector3(sd * 0.8, 1.2, 0.1), _iron) # arms
-		_box(t, Vector3(0.25, 1.1, 0.25), Vector3(sd * 0.75, 4.1, -0.55), _iron) # spikes
-		_box(t, Vector3(0.35, 0.5, 0.35), Vector3(sd * 1.4, 0.6, 0.9), _iron) # braziers
-		_box(t, Vector3(0.25, 0.35, 0.25), Vector3(sd * 1.4, 1.0, 0.9), _flame)
-
-
-## Wall torches: two per level on the side walls, each with a light (lit only while a player is near).
-func _torches(root: Node3D) -> void:
-	for k in 4:
-		for a in [PI / 2, -PI / 2, PI / 4 * 3, -PI / 4 * 3]:
-			if k > 0 and absf(a) > PI / 2: # upper floors: two torches
-				continue
-			var r := TI.R_WALL - 0.25
-			var p := Vector3(sin(a) * r, float(TI.LV[k]) + 2.5, cos(a) * r)
-			_box(root, Vector3(0.14, 0.5, 0.14), p, _iron)
-			_box(root, Vector3(0.2, 0.28, 0.2), p + Vector3(0, 0.38, 0), _flame)
-			var l := OmniLight3D.new()
-			l.light_color = Color("#ff8a3a")
-			l.light_energy = 1.6
-			l.omni_range = 11.0
-			l.position = p + Vector3(0, 0.6, 0) - Vector3(sin(a), 0, cos(a)) * 0.4
-			l.visible = false
-			root.add_child(l)
-			lights.append(l)

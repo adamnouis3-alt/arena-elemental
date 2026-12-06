@@ -152,7 +152,7 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 		for q in w.targets():
 			if not q.alive or o.hit_s.has(q.id):
 				continue
-			if JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < float(o.r) + 1.2 and gp.y - q.pos.y < 5.5:
+			if JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < float(o.r) + 1.2 and absf(gp.y - q.pos.y) < 5.5: # not someone far above
 				o.hit_s[q.id] = true
 				Combat.hit_target(w, q, WYV_SWOOP_DMG, o.cdx * 2.5, o.cdz * 2.5)
 				_grab(w, o, q)

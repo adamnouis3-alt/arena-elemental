@@ -14,6 +14,8 @@
 ##   raid size          = clamp(3 + 2·holdings, 4, 12)
 ##   raid interval      = clamp(720 / (0.5 + 0.5·holdings), 240, 1200) s
 ## A race left with no holdings takes its home back after REBUILD_T s ("reconstruyen").
+## A camp taken in a real fight leaves survivors: one slave in the camp, one exile outside. They do not
+## fight. When that race rebuilds its home, those people take up arms again.
 ##
 ## PATROLS: each camp of a race runs one patrol along route(w, i, k): out of the gate, a lobe towards a
 ## hostile neighbour (alternating between the two nearest each lap, so neighbours' patrols meet half way)
@@ -28,10 +30,13 @@
 ## FIGHTS between mobs (never between friendly factions): enemy_for() picks the nearest hostile mob within
 ## ENGAGE_R, spreading attackers (score + 2.5 per attacker already on it) and preferring whoever attacks it.
 ## A hostile mob that is not driven by this module yet (a camp guard, an orc warband) is marked o.rwd and
-## fights back. strike(): the target's guard (duel.gd mob_guarding / gob_esc shield) blocks 80 % and builds
-## posture (stuns), else knockback; kill(): drops loot (players can loot after) but gives no XP.
-## Players: a patrol still attacks players it perceives (goblin_ai.gd through npc_ai.gd perception), unless
-## the player is fighting its enemies: hurting a race's foe in a battle makes that race an ally for ALLY_T s.
+## fights back. Swordsmen duel each other the Oathless way (duel_ai.gd: parries, chambers, ripostes); strike()
+## lands a blow that got through (gob_esc's shield takes 70 %), else knockback; kill(): drops loot (players can
+## loot after) but gives no XP.
+## Players: a patrol that is not already fighting another race still attacks players it perceives
+## (goblin_ai.gd). A side busy with a mob fight does not all turn: a player blow (phurt, hp lost
+## outside strike()) peels the ones who were hit and the nearest others, about half, and the rest
+## stay on the foe. Hurting a race's enemy still makes that other race an ally for ALLY_T s.
 ##
 ## RAIDS: every raid interval a race sends a war band from its holding nearest to the weakest hostile camp
 ## within RAID_RANGE m. The band marches abstractly and materialises near players like a patrol; at the
@@ -96,6 +101,8 @@ const GS_REGEN := 0.004
 const WALLS := 1.3
 const REBUILD_T := 600.0
 const ALLY_T := 120.0
+const PEEL_T := 15.0 # s a player blow keeps some of a busy side coming for the player
+const PEEL_R := 70.0
 const RETREAT_K := 0.4
 const MAX_FAIL := 3
 const ROLES := ["gue", "esc", "exp", "gue", "esc", "exp", "gue", "gue", "esc", "exp", "gue", "esc"]
@@ -276,6 +283,9 @@ static func set_owner(w, i: int, race: String, how: String = "raid") -> void:
 	if i < 0 or i >= (s.own as Array).size():
 		return
 	var was := String(s.own[i])
+	var freed := 0
+	if how == "rebuild":
+		freed = _free_survivors(w, i, race)
 	s.own[i] = race
 	s.gs[i] = 0.45 if how != "" else float(s.gs[i])
 	_apply_own(w, i, race)
@@ -292,6 +302,8 @@ static func set_owner(w, i: int, race: String, how: String = "raid") -> void:
 	var txt := ""
 	if how == "rebuild":
 		txt = "%s recuperan %s" % [cap_first(the_pl(race)), camp_name(w, i)]
+		if freed > 0:
+			txt += " y los exiliados vuelven a las armas"
 	elif race == "colina":
 		txt = "¡La colina ha conquistado %s!" % camp_name(w, i)
 	else:
@@ -677,6 +689,13 @@ static func say(w, o: Dictionary, text: String) -> void:
 static func ai(w, o: Dictionary, dt: float, t: float, night: bool):
 	if o.has("rec"):
 		return _rec().ai(w, o, dt, t)
+	# Already fighting another race: a player blow peels some of this side, not the whole group.
+	if Ref.mob(o.kind).has("gob") and peeling(w, o):
+		o.wt = 99.0
+		var rp = load("res://scripts/sim/goblin_ai.gd").gob_ai(w, o, dt, t, night)
+		if rp is Array and rp.size() >= 4 and rp[3] != null:
+			o.pose = 1 if String(o.get("st", "")) == "slam" else (1 if float(o.get("sw", 0.0)) > 0.05 else (2 if o.get("aim", false) else 0))
+			return [rp[0], rp[1], rp[2], rp[3], false]
 	var e = enemy_for(w, o, dt)
 	if e != null:
 		if o.has("rwd"):
@@ -700,6 +719,94 @@ static func ai(w, o: Dictionary, dt: float, t: float, night: bool):
 	return null
 
 
+## True when o should leave a mob fight and come for the player. The group stays on its foe
+## until someone in it lost hp outside strike() (phurt). Then the victims and the nearest
+## others, about half, peel. One blow does not turn the whole patrol.
+static func peeling(w, o: Dictionary) -> bool:
+	var grp := _peel_group(w, o)
+	if grp.is_empty():
+		return false
+	var now: float = float(w.T)
+	var fighting := false
+	var hurt: Array = []
+	for e in grp:
+		if _peel_foe_live(w, e):
+			fighting = true
+		if now - float(e.get("phurt", -1e9)) < PEEL_T:
+			hurt.append(e)
+	if not fighting or hurt.is_empty():
+		return false
+	var q = _peel_player(w, o)
+	if q == null:
+		return false
+	var cap: int = _peel_cap(grp.size(), hurt.size())
+	var ids: Array = []
+	for e in hurt:
+		ids.append(String(e.id))
+	if ids.size() < cap:
+		var rest: Array = []
+		for e in grp:
+			if now - float(e.get("phurt", -1e9)) >= PEEL_T:
+				rest.append(e)
+		rest.sort_custom(func(a, b):
+			var da: float = JS.hypot(a.pos.x - q.pos.x, a.pos.z - q.pos.z)
+			var db: float = JS.hypot(b.pos.x - q.pos.x, b.pos.z - q.pos.z)
+			return da < db
+		)
+		for e in rest:
+			if ids.size() >= cap:
+				break
+			ids.append(String(e.id))
+	var on: bool = ids.has(String(o.id))
+	if on and now - float(o.get("phurt", -1e9)) >= PEEL_T and float(o.angry) < 8.0:
+		o.angry = 8.0 # nearest ally, not the one who was struck
+	return on
+
+
+static func _peel_cap(n: int, hurt_n: int) -> int:
+	if n <= 1:
+		return 1
+	var half: int = int(ceil(float(n) / 2.0))
+	return maxi(hurt_n, mini(n, maxi(2, half)))
+
+
+static func _peel_foe_live(w, e: Dictionary) -> bool:
+	var id := String(e.get("rwe", ""))
+	if id == "":
+		return false
+	var f = w.find_ent(id)
+	return f != null and not f.gone and not f.dead
+
+
+static func _peel_group(w, o: Dictionary) -> Array:
+	if o.has("rwp"):
+		return members(w, String(o.rwp))
+	var fac := fac_of(o)
+	var out: Array = [o]
+	for e in w.ents:
+		if e == o or e.gone or e.dead or fac_of(e) != fac:
+			continue
+		if not (e.has("rwd") or e.has("rwp")):
+			continue
+		if JS.hypot(e.pos.x - o.pos.x, e.pos.z - o.pos.z) > 22.0:
+			continue
+		out.append(e)
+	return out
+
+
+static func _peel_player(w, o: Dictionary):
+	var best = null
+	var bd := PEEL_R
+	for q in w.targets():
+		if not q.alive:
+			continue
+		var d: float = JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
+		if d < bd:
+			bd = d
+			best = q
+	return best
+
+
 static func _ally_skip(w, o: Dictionary) -> bool:
 	var a: Dictionary = st(w).ally
 	return float(a.get(fac_of(o), -1e9)) > w.T and w.T - float(o.get("phurt", -1e9)) > 15.0
@@ -708,6 +815,8 @@ static func _ally_skip(w, o: Dictionary) -> bool:
 static func _target_ok(e: Dictionary) -> bool:
 	if e.get("folk", false) or e.get("boss", false) or e.kind == "golem":
 		return false
+	if String(e.get("bond", "")) == "esclavo" or String(e.get("bond", "")) == "peon" or String(e.get("exile", "")) != "":
+		return false # slaves, camp workers and exiles are not fighters
 	if e.tame and not e.has("rec"):
 		return false # players' pets stay out of race wars
 	if e.has("hill_guard") and not e.has("rwg"):
@@ -783,12 +892,15 @@ static func fight(w, o: Dictionary, e: Dictionary, dt: float, t: float) -> Array
 	var mz := dz / l
 	var sp := spd if l > reach - 0.2 else 0.0
 	var D = _duel()
-	if float(o.atk) > 0 and float(o.atk) <= float(D.WINDUP) and l < reach + float(D.WIND_SLACK):
+	var duelist: bool = load("res://scripts/sim/duel_ai.gd").owns(o) # swordsmen duel (duel_ai.gd via npc_ai.gd steer)
+	if duelist:
+		pass
+	elif float(o.atk) > 0 and float(o.atk) <= float(D.WINDUP) and l < reach + float(D.WIND_SLACK):
 		o.wind = float(o.atk)
 	elif o.get("tame", false):
 		o.wind = 0.0
 	var arm_ok: bool = (int(o.get("parts", 0)) & 2) == 0
-	if l < reach and float(o.atk) <= 0 and absf(e.pos.y - o.pos.y) < 2.2 and arm_ok and float(o.get("flee", 0.0)) <= 0:
+	if not duelist and l < reach and float(o.atk) <= 0 and absf(e.pos.y - o.pos.y) < 2.2 and arm_ok and float(o.get("flee", 0.0)) <= 0:
 		o.atk = float(def.get("cd", 1.2)) * (1.4 if float(o.get("slow", 0.0)) > 0 else 1.0)
 		o.sw = 1.0
 		o.pose = 1
@@ -796,7 +908,7 @@ static func fight(w, o: Dictionary, e: Dictionary, dt: float, t: float) -> Array
 		strike(w, o, e, float(o.get("dm", def.get("dmg", 8.0))), dx / l, dz / l)
 		o.kx = float(o.kx) - dx / l * 1.5
 		o.kz = float(o.kz) - dz / l * 1.5
-	else:
+	elif not duelist:
 		o.pose = 1 if float(o.sw) > 0.05 else 0
 	var N = _npc()
 	if not N.drives(o):
@@ -823,15 +935,10 @@ static func strike(w, o: Dictionary, e: Dictionary, dmg: float, nx: float, nz: f
 	var from: Vector3 = o.pos
 	var near_p := JS.hypot(w.P.pos.x - e.pos.x, w.P.pos.z - e.pos.z) < 45
 	var c := Vector3(e.pos.x, e.pos.y + float(e.cy), e.pos.z)
-	if D.mob_guarding(e, from) or D.shield_up(e, from):
-		dmg *= float(D.MOB_BLOCK_MULT)
-		e.sw = 0.0
-		D.add_posture(w, e, float(D.POSTURE_BLOCKED) + 6.0)
+	if D.shield_up(e, from): # gob_esc's shield (a swordsman's own guard was already checked: duel_ai.gd receive)
+		dmg *= 0.3
 		if near_p:
 			w.fx({"k": "block", "p": c})
-		if String(e.get("stance", "")) == "cau" and not D.is_stunned(e): # cold counter (npc_ai.gd)
-			e.atk = minf(float(e.atk), float(D.WINDUP) + 0.05)
-			e.press = true
 	else:
 		e.kx = float(e.kx) + nx * 2.5
 		e.kz = float(e.kz) + nz * 2.5
@@ -868,6 +975,8 @@ static func kill(w, e: Dictionary, killer: Dictionary) -> void:
 	var s := st(w)
 	s.kills[kf] = int(s.kills.get(kf, 0)) + 1
 	var nm: String = C.mob_name(e)
+	if camp != null:
+		_camps().on_leader_down(w, e) # leader's death weakens the camp before the body is removed (camps.gd)
 	_mobs().remove_ent(w, e)
 	if JS.hypot(w.P.pos.x - c.x, w.P.pos.z - c.z) < 60 and w.T - float(w.get_meta("rw_kmsg", -9.0)) > 1.5:
 		w.set_meta("rw_kmsg", w.T)
@@ -1109,6 +1218,9 @@ static func _raid_tick(w, s: Dictionary, r: Dictionary, dt: float) -> void:
 				_end_raid(w, s, r, "%s: el ataque de %s ha fracasado" % [cap_first(camp_name(w, to)), the_pl(race)])
 				s.gs[to] = maxf(0.25, float(s.gs[to]) - 0.2)
 			return
+		# A siege band (siege.gd, r.sg) marches, deploys and breaches. Anything else keeps the old assault.
+		if load("res://scripts/sim/siege.gd").raid_phys(w, s, r, m, dt):
+			return
 		r.n = m.size()
 		var L: Dictionary = m[0]
 		r.x = L.pos.x
@@ -1142,13 +1254,13 @@ static func _raid_tick(w, s: Dictionary, r: Dictionary, dt: float) -> void:
 			if bool(c.pop) and near_player(w, float(c.x), float(c.z), 130.0):
 				# players at the camp: the band arrives for real
 				r.wi = (r.pts as Array).size() - 1
-				materialize(w, r, race, int(r.n), int(r.lvl), true)
+				load("res://scripts/sim/siege.gd").materialize(w, r, race, int(r.n), int(r.lvl))
 				r.st = "assault"
 			else:
 				resolve(w, r)
 			return
 		if w.spawning and near_player(w, float(r.x), float(r.z), MAT_R):
-			materialize(w, r, race, int(r.n), int(r.lvl), true)
+			load("res://scripts/sim/siege.gd").materialize(w, r, race, int(r.n), int(r.lvl))
 
 
 static func _advance_raid(r: Dictionary, dt: float) -> void:
@@ -1173,7 +1285,7 @@ static func _advance_raid(r: Dictionary, dt: float) -> void:
 static func _defenders(w, i: int) -> int:
 	var n := 0
 	for e in w.ents:
-		if not e.gone and not e.dead and e.get("camp") != null and int(e.camp) == i and String(e.get("cap", "")) == "" and not e.has("rwp"):
+		if not e.gone and not e.dead and e.get("camp") != null and int(e.camp) == i and String(e.get("cap", "")) == "" and not e.has("rwp") and String(e.get("bond", "")) != "esclavo" and String(e.get("bond", "")) != "peon":
 			n += 1
 	return n
 
@@ -1188,10 +1300,12 @@ static func _defender_lost(w, i: int, _kf: String) -> void:
 			return
 
 
-## Physical conquest: survivors of the old garrison flee, the band becomes the new garrison.
+## Physical conquest: the band becomes the garrison. One survivor of the old race stays as a slave,
+## another leaves in exile. Both take up arms again if that race rebuilds this home.
 static func conquer(w, r: Dictionary) -> void:
 	var s := st(w)
 	var to: int = int(r.to)
+	var was := owner(w, to)
 	var c: Dictionary = w.camps[to]
 	for e in w.ents.duplicate():
 		if not e.gone and e.get("camp") != null and int(e.camp) == to:
@@ -1205,9 +1319,115 @@ static func conquer(w, r: Dictionary) -> void:
 		o.angry = 0.0
 	c.alarm = 0.0
 	c.king_out = false
+	c.lead_dead = false # the fear belonged to the garrison that just lost; the new owners are not broken
 	c.cleared = false
 	set_owner(w, to, String(r.race), "raid")
 	_end_raid(w, s, r, "")
+	_survivors(w, to, was, String(r.race))
+
+
+## One slave inside the camp and one exile outside. Only a physical conquer calls this, so
+## resolve() keeps its single world-RNG draw. mk_mob still rolls facing and swing timing.
+static func _survivors(w, i: int, was: String, now: String) -> void:
+	if was == "" or was == now or not RACES.has(was):
+		return
+	for e in w.ents:
+		if not e.gone and String(e.get("bond", "")) == "esclavo" and String(e.get("bond_race", "")) == was and e.get("camp") != null and int(e.camp) == i:
+			return
+	var c: Dictionary = w.camps[i]
+	var kind := kind_for(was, "gue")
+	var lvl := maxi(1, int(c.lvl))
+	var M = _mobs()
+	var hx := float(c.hall.x)
+	var hz := float(c.hall.z)
+	var slave: Dictionary = M.mk_mob(w, kind, hx, hz, null, {"lvl": lvl, "rar": 0})
+	slave.bond = "esclavo"
+	slave.bond_race = was
+	slave.camp = i
+	slave.angry = 0.0
+	slave.home = {"x": hx, "z": hz}
+	slave.hp = slave.max
+	var gx := float(c.x)
+	var gz := float(c.z)
+	var gp = c.get("gate_pos")
+	if gp is Vector3:
+		gx = gp.x
+		gz = gp.z
+	elif gp is Dictionary:
+		gx = float(gp.get("x", c.x))
+		gz = float(gp.get("z", c.z))
+	var dx := gx - float(c.x)
+	var dz := gz - float(c.z)
+	var gl := JS.hypot(dx, dz)
+	if gl < 0.5:
+		dx = 1.0
+		dz = 0.0
+		gl = 1.0
+	var exile: Dictionary = M.mk_mob(w, kind, gx + dx / gl * 10.0, gz + dz / gl * 10.0, null, {"lvl": lvl, "rar": 0})
+	exile.exile = was
+	exile.exil = {"x": float(c.x), "z": float(c.z)}
+	exile.angry = 0.0
+	exile.camp = null
+	if JS.hypot(w.P.pos.x - float(c.x), w.P.pos.z - float(c.z)) < 90.0:
+		w.msg("Algunos de %s quedan como esclavos. Otros huyen al exilio." % the_pl(was))
+
+
+## Rebuild: slaves and exiles of this race at the retaken home become fighters again. Returns how many.
+static func _free_survivors(w, i: int, race: String) -> int:
+	var c: Dictionary = w.camps[i]
+	var home := {"x": float(c.x), "z": float(c.z)}
+	var n := 0
+	for e in w.ents:
+		if e.gone or e.dead:
+			continue
+		var back := false
+		if String(e.get("exile", "")) == race:
+			e.erase("exile")
+			e.erase("exil")
+			back = true
+		elif String(e.get("bond", "")) == "esclavo" and String(e.get("bond_race", "")) == race:
+			e.erase("bond")
+			e.erase("bond_race")
+			back = true
+		if back:
+			e.camp = i
+			e.home = home
+			e.angry = 0.0
+			e.rwe = ""
+			e.erase("rwd")
+			e.erase("rwp")
+			n += 1
+	return n
+
+
+## Slave stands in the camp. Exile walks away from it, then stops. Neither attacks.
+static func survivor_steer(w, o: Dictionary, _dt: float) -> Array:
+	o.angry = 0.0
+	o.atk = maxf(float(o.get("atk", 0.0)), 1.0)
+	o.sw = 0.0
+	if String(o.get("exile", "")) != "":
+		var fr = o.get("exil")
+		var fx: float = float(o.pos.x) + 1.0
+		var fz: float = float(o.pos.z)
+		if fr is Dictionary:
+			fx = float(fr.x)
+			fz = float(fr.z)
+		var dx: float = float(o.pos.x) - fx
+		var dz: float = float(o.pos.z) - fz
+		var l := JS.hypot(dx, dz)
+		if l > 80.0 or l < 0.05:
+			return [0.0, 0.0, 0.0, null, true]
+		o.face = atan2(dx, dz)
+		return [dx / l, dz / l, 3.2, null, false]
+	var h = o.get("home")
+	if h is Dictionary:
+		var dx2: float = float(h.x) - float(o.pos.x)
+		var dz2: float = float(h.z) - float(o.pos.z)
+		var l2 := JS.hypot(dx2, dz2)
+		if l2 > 2.2:
+			o.face = atan2(dx2, dz2)
+			return [dx2 / l2, dz2 / l2, 2.0, null, false]
+	return [0.0, 0.0, 0.0, null, true]
 
 
 ## Abstract settlement of a raid with ONE world-RNG draw. Returns {win, p, roll}.
@@ -1232,6 +1452,8 @@ static func resolve(w, r: Dictionary) -> Dictionary:
 		for o in members(w, String(r.id)):
 			_mobs().remove_ent(w, o)
 		_end_raid(w, s, r, "%s resiste el ataque de %s" % [cap_first(camp_name(w, to)), the_pl(race)])
+	# The wall shows the fight. No extra world-RNG draw (siege.gd hashes the raid id).
+	load("res://scripts/sim/siege.gd").on_resolve(w, r, win)
 	return {"win": win, "p": p, "roll": roll}
 
 
@@ -1241,6 +1463,7 @@ static func win_chance(w, race: String, n: int, to: int) -> float:
 	var own := owner(w, to)
 	var atk := float(n) * float(UNIT.get(race, 1.0)) * power(w, race)
 	var dfn := gar * float(st(w).gs[to]) * float(UNIT.get(own, 1.0)) * power(w, own) * WALLS
+	dfn *= load("res://scripts/sim/siege.gd").home_factor(w, to) # garrison only, while that camp's band is away
 	return atk / maxf(0.01, atk + dfn)
 
 

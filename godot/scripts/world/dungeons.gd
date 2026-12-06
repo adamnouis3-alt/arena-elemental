@@ -295,10 +295,10 @@ static func _install(w, D: Dictionary) -> void:
 	for sd in [-1.0, 1.0]:
 		for k in 3:
 			var p: Vector2 = e + s * sd * (2.3 + k * 0.7) - f * (0.2 + k * 0.9)
-			D.scols.append(w.cols.add_col(p.x, p.y, 0.8, null, -1, false))
+			D.scols.append(w.cols.add_col_h(p.x, p.y, 0.8, 4.0)) # door frame / rocks on the hillside (collision.gd heights)
 	for k in 3:
 		var p: Vector2 = e - f * (2.6 + k * 1.1) + s * (k - 1) * 1.4
-		D.scols.append(w.cols.add_col(p.x, p.y, 1.4, null, -1, false))
+		D.scols.append(w.cols.add_col_h(p.x, p.y, 1.4, 5.0))
 	var cave := {"x0": float(D.ox), "x1": float(D.ox) + N * C, "z0": float(D.oz), "z1": float(D.oz) + N * C,
 		"y0": float(D.y0) - 40.0, "y1": float(D.y0) + TOP, "D": D,
 		"floor": func(x: float, z: float) -> float: return floor_y(D, x, z),

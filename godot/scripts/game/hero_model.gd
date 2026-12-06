@@ -4,8 +4,10 @@
 ## Usage: var h = HeroModel.new(); add_child(h.build("#a01828")); h.set_el("#ff6a2b");
 ##        h.set_gear(P.eq.arma, P.eq.baculo, P.hand); h.anim(s, t)
 ## where `s` is animHero's state object: {hs, ground, swim, fly, climb, cast, ride, atk, drawn, dead}.
-## Duel poses (duel.gd, not in the reference), from optional keys: guard (bool: weapon raised across the
-## body), kick (0..1 progress of a kick, absent/negative = none), stun (bool: reeling after a guard break).
+## Duel poses (duel.gd / melee.gd, not in the reference), from optional keys: guard (bool: weapon raised across
+## the body), kick (0..1 progress of a kick, absent/negative = none), stun (bool: reeling after a guard break, a
+## hit or a parried swing), feint (1→0: a cancelled windup snapping back to the guard). Swings: atk.p is the
+## pose progress melee.gd pose_p maps the windup / release / recovery onto, so long windups read clearly.
 ## Mobility / feel (player_sim.gd, not in the reference), all optional: roll (0..1 dodge-roll progress),
 ## mantle (0..1 ledge pull-up), slide (bool, slope slide), land (0..1 landing dip), hurt (0..1 hit
 ## reaction, decaying), turn (rad/s, banks into turns), sprint (bool, deeper lean), dead_t (s since death:
@@ -27,6 +29,14 @@ extends RefCounted
 const MM := preload("res://scripts/game/mob_models.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const FreerunPose := preload("res://scripts/game/freerun_pose.gd") # vault / climb / leap poses (freerun.gd)
+const Face := preload("res://scripts/game/anime_face.gd")
+const Tex := preload("res://scripts/game/anime_tex.gd")
+const Toon := preload("res://scripts/game/toon_kit.gd")
+const HeroVrm := preload("res://scripts/game/hero_vrm.gd")
+const WeaponLook := preload("res://scripts/game/weapon_look.gd")
+const HEAD_R := 0.158 # cabeza anime: más grande y redonda que la de mkHero (.138)
+const CAPE_SCL := Vector3(0.9, 0.8, 1) # capa algo más estrecha y corta: se ven las botas y los faldones
 
 var g: Node3D
 var body: Node3D
@@ -78,6 +88,8 @@ static func limit_twist(tw: float) -> float:
 	if a <= TWIST_SOFT:
 		return tw
 	return signf(tw) * (TWIST_SOFT + (TWIST_LIM - TWIST_SOFT) * tanh((a - TWIST_SOFT) / (TWIST_LIM - TWIST_SOFT)))
+var vrm = null # hero_vrm.gd: modelo VRoid del estilo anime (se monta en el primer anim dentro del árbol)
+var _vrm_tried := false
 
 
 static func _m(c: Color, r := 0.7, metal := 0.0) -> StandardMaterial3D:
@@ -96,6 +108,8 @@ static func _node(nm: String, pos: Vector3, parent: Node3D) -> Node3D:
 static func _add(mesh: Mesh, m: Material, pos: Vector3, p: Node3D, rot := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
 	var o := MeshInstance3D.new()
 	o.rotation_order = EULER_ORDER_XYZ
+	if m is BaseMaterial3D and m.has_meta("uv"): # material con textura (anime_tex.gd): la malla necesita UV
+		mesh = Tex.uv(mesh, String(m.get_meta("uv")))
 	o.mesh = mesh
 	o.material_override = m
 	o.position = pos
@@ -105,131 +119,148 @@ static func _add(mesh: Mesh, m: Material, pos: Vector3, p: Node3D, rot := Vector
 	return o
 
 
+## Aspecto anime (no está en la referencia): cabeza grande y redonda con cara pintada (anime_face.gd), pelo
+## castaño en mechones con flequillo, abrigo largo crema con ribetes dorados sobre túnica turquesa, esclavina y
+## forro de la capa del color del jugador (line_col), botas y guantes de cuero. Pivotes, nombres y animaciones
+## son los de mkHero.
 func build(line_col := "#a01828") -> Node3D:
 	g = Node3D.new()
 	g.name = "Hero"
 	g.scale = Vector3.ONE * 1.35
 	body = _node("Body", Vector3(0, 0.5, 0), g)
 	var lc := Color(line_col)
-	var lcl := lc.srgb_to_linear()
-	var skin := _m(MM.hexc(0xdcb89c), 0.6)
-	var blk := _m(MM.hexc(0x16141a), 0.75)
-	var coat := _m(MM.hexc(0x1e1b24), 0.7)
-	var grey := _m(MM.hexc(0x4a4652), 0.7)
-	var leather := _m(MM.hexc(0x4a3020), 0.6)
-	var brass := _m(MM.hexc(0x9a8a6a), 0.35, 0.8)
-	var hair := _m(MM.hexc(0x0e0c12), 0.5)
+	var skin_c := MM.hexc(0xf2c9ab)
+	# materiales con texturas procedurales (anime_tex.gd): tela con pliegues, cuero con costuras, metal con
+	# reflejo pintado y pelo con degradado y banda de brillo
+	var skin := Tex.mat(skin_c, Tex.skin(), "sph", 0.6)
+	var coat := Tex.mat(MM.hexc(0xf0e4cc), Tex.cloth(6), "y") # abrigo crema
+	var coat2 := Tex.mat(MM.hexc(0xf0e4cc), Tex.cloth(9), "y") # faldones: doble cara
+	coat2.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var tunic := Tex.mat(MM.hexc(0x2a8496), Tex.cloth(4), "y", 0.65) # túnica turquesa
+	var tunic2 := Tex.mat(MM.hexc(0x2a8496), Tex.cloth(4), "y", 0.65)
+	tunic2.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var pants := Tex.mat(MM.hexc(0x3c4a82), Tex.cloth(3), "y", 0.75)
+	var leather := Tex.mat(MM.hexc(0x9a6038), Tex.leather(), "y", 0.6)
+	var leather_t := Tex.mat(MM.hexc(0x9a6038), Tex.leather(), "z", 0.6)
+	var boot := Tex.mat(MM.hexc(0x74482e), Tex.leather(), "y", 0.6)
+	var gold_c := MM.hexc(0xe8b94a)
+	var gold := Tex.mat(Color.WHITE, Tex.metal(gold_c), "y", 0.35, 0.5)
+	var gold_t := Tex.mat(Color.WHITE, Tex.metal(gold_c), "z", 0.35, 0.5) # aros y bordes (toros)
+	var gold2 := Tex.mat(Color.WHITE, Tex.metal(gold_c), "y", 0.35, 0.5)
+	gold2.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var team := Tex.mat(lc, Tex.cloth(10), "sph") # esclavina del color del jugador
+	var hair_c := MM.hexc(0x84482e)
+	var hair_cap := Tex.mat(Color.WHITE, Tex.hair(hair_c, true), "sph", 0.5) # casquete con la banda de brillo
+	var hair_back := Tex.mat(Color.WHITE, Tex.hair(hair_c, false), "sph", 0.5)
+	var hair := Tex.mat(Color.WHITE, Tex.hair(hair_c, false), "y", 0.5)
+	var hair2 := Tex.mat(Color.WHITE, Tex.hair(hair_c.lightened(0.12), false), "y", 0.5) # mechones con reflejo
 	elm = _m(Color.WHITE, 0.3, 0.6)
 	elm.emission_enabled = true
 	elm.emission = Color.WHITE
 	elm.emission_energy_multiplier = 1.6
-	# piernas: pantalón, botas altas con correas y rodilleras
+	# piernas largas: pantalón, botas altas de cuero con vuelta y hebilla dorada
 	leg_l = _node("LegL", Vector3(-0.075, -0.08, 0), body)
 	leg_r = _node("LegR", Vector3(0.075, -0.08, 0), body)
 	for L in [leg_l, leg_r]:
-		_add(MM.capsule(0.058, 0.14, 4, 8, false), blk, Vector3(0, -0.1, 0), L)
-		_add(MM.cyl(0.062, 0.056, 0.24, 10, false, 0.0, TAU, false), coat, Vector3(0, -0.29, 0), L)
-		_add(MM.box(0.11, 0.055, 0.19), blk, Vector3(0, -0.415, 0.03), L)
-		_add(MM.box(0.075, 0.08, 0.03), brass, Vector3(0, -0.17, 0.055), L, Vector3(-0.2, 0, 0))
-		for y in [-0.24, -0.34]:
-			_add(MM.torus(0.062, 0.009, 4, 12, TAU, false), leather, Vector3(0, y, 0), L, Vector3(PI / 2, 0, 0))
-	# torso: abrigo negro de cuello alto, panel gris, cinturones con bolsas
-	_add(MM.cyl(0.15, 0.18, 0.42, 16, false, 0.0, TAU, false), coat, Vector3(0, 0.16, 0), body)
-	_add(MM.box(0.07, 0.36, 0.02), grey, Vector3(0.03, 0.16, 0.162), body)
-	for y in [0.26, 0.1]:
-		_add(MM.box(0.31, 0.022, 0.02), grey, Vector3(0, y, 0.155), body)
-	var coat2 := coat.duplicate() as StandardMaterial3D
-	coat2.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var tails := _add(MM.cyl(0.18, 0.25, 0.28, 16, true, 0.32, TAU - 0.64, false), coat2, Vector3(0, -0.12, 0), body)
+		_add(MM.capsule(0.05, 0.17, 4, 8, false), pants, Vector3(0, -0.09, 0), L)
+		_add(MM.cyl(0.057, 0.047, 0.25, 10, false, 0.0, TAU, false), boot, Vector3(0, -0.3, 0), L)
+		_add(MM.cyl(0.066, 0.06, 0.05, 10, false, 0.0, TAU, false), leather, Vector3(0, -0.185, 0), L)
+		_add(MM.box(0.09, 0.05, 0.17), boot, Vector3(0, -0.418, 0.028), L)
+		_add(MM.torus(0.053, 0.007, 4, 12, TAU, false), gold_t, Vector3(0, -0.31, 0), L, Vector3(PI / 2, 0, 0))
+	# torso esbelto: abrigo abierto por delante sobre la túnica, ribetes dorados, cinturón con hebilla y bolsa
+	_add(MM.cyl(0.128, 0.11, 0.4, 16, false, 0.0, TAU, false), coat, Vector3(0, 0.19, 0), body)
+	_add(MM.box(0.08, 0.38, 0.02), tunic, Vector3(0, 0.19, 0.114), body)
+	for s in [-1, 1]:
+		_add(MM.box(0.014, 0.38, 0.024), gold, Vector3(s * 0.047, 0.19, 0.115), body)
+	_add(MM.torus(0.118, 0.017, 5, 20, TAU, false), leather_t, Vector3(0, 0.03, 0), body, Vector3(PI / 2, 0, 0))
+	_add(MM.box(0.046, 0.04, 0.014), gold, Vector3(0, 0.03, 0.134), body)
+	_add(MM.box(0.055, 0.065, 0.04), leather, Vector3(0.12, -0.02, 0.05), body, Vector3(0, 0.5, 0))
+	var tails := _add(MM.cyl(0.122, 0.235, 0.36, 16, true, 0.5, TAU - 1.0, false), coat2, Vector3(0, -0.17, 0), body)
 	tails.name = "CoatTails"
-	_add(MM.torus(0.172, 0.018, 5, 20, TAU, false), leather, Vector3(0, -0.01, 0), body, Vector3(PI / 2, 0, 0))
-	_add(MM.torus(0.19, 0.014, 5, 20, TAU, false), leather, Vector3(0, -0.07, 0), body, Vector3(PI / 2 + 0.12, 0, 0))
-	for xz in [[-0.15, 0.08], [0.15, 0.08], [-0.17, -0.05]]:
-		_add(MM.box(0.06, 0.07, 0.04), leather, Vector3(xz[0], -0.04, xz[1]), body)
-	_add(MM.box(0.04, 0.04, 0.01), brass, Vector3(0, -0.01, 0.18), body)
-	# collar: `.material.side=DoubleSide` changes the shared blk material
-	_add(MM.cyl(0.105, 0.1, 0.11, 14, true, 0.0, TAU, false), blk, Vector3(0, 0.43, 0), body)
-	blk.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# capa corta sobre los hombros y broche (brilla con el color del elemento)
-	_add(MM.sphere(0.25, 18, 10, 0.0, TAU, 0.0, PI * 0.45, false), coat, Vector3(0, 0.27, 0), body, Vector3.ZERO, Vector3(1, 0.85, 0.92))
-	_add(MM.torus(0.03, 0.009, 6, 14, TAU, false), brass, Vector3(-0.06, 0.36, 0.17), body)
-	var brooch := _add(MM.octa(0.022), elm, Vector3(-0.06, 0.36, 0.18), body)
+	_add(MM.cyl(0.238, 0.238, 0.03, 16, true, 0.5, TAU - 1.0, false), gold2, Vector3(0, -0.336, 0), body)
+	_add(MM.cyl(0.082, 0.074, 0.09, 14, true, 0.0, TAU, false), tunic2, Vector3(0, 0.43, 0), body)
+	# esclavina corta sobre los hombros con borde dorado y broche (brilla con el color del elemento)
+	_add(MM.sphere(0.19, 18, 10, 0.0, TAU, 0.0, PI * 0.42, false), team, Vector3(0, 0.31, 0), body, Vector3.ZERO, Vector3(1.08, 0.7, 0.95))
+	_add(MM.torus(0.184, 0.009, 5, 24, TAU, false), gold_t, Vector3(0, 0.343, 0), body, Vector3(PI / 2, 0, 0), Vector3(1.08, 0.95, 1))
+	_add(MM.torus(0.026, 0.008, 6, 14, TAU, false), gold_t, Vector3(0, 0.36, 0.172), body)
+	var brooch := _add(MM.octa(0.028), elm, Vector3(0, 0.36, 0.18), body)
 	brooch.name = "Brooch"
-	_add(MM.sphere(0.1, 10, 8, 0.0, TAU, 0.0, PI * 0.5, false), coat, Vector3(0, 0.4, -0.11), body, Vector3(-0.9, 0, 0))
-	# capa larga rasgada: negra por fuera, forro de color por dentro y degradado rojizo abajo
+	# capa larga rasgada: azul con pliegues, ribete y cenefa dorada bordada; forro del color del jugador
 	cape = _node("Cape", Vector3(0, 0.38, -0.15), body)
-	var cm := _cape_mesh(lcl)
 	var outer := StandardMaterial3D.new()
 	outer.vertex_color_use_as_albedo = true
+	outer.albedo_texture = Tex.cape(MM.hexc(0x4a6cc4), MM.hexc(0x2c4592), gold_c)
 	outer.roughness = 0.85
-	outer.cull_mode = BaseMaterial3D.CULL_FRONT # side: BackSide
-	var co := _add(cm, outer, Vector3.ZERO, cape)
+	var lining := _m(lc.lightened(0.1), 0.8)
+	lining.albedo_texture = Tex.cloth(5) # la capa ya trae UV propias (no lleva meta "uv")
+	var co := _add(_cape_mesh(true), outer, Vector3.ZERO, cape)
 	co.name = "CapeOuter"
-	var inner := _m(Color(lcl * 0.55).linear_to_srgb(), 0.8)
-	var ci := _add(cm, inner, Vector3.ZERO, cape)
+	co.set_meta("no_outline", true)
+	co.scale = CAPE_SCL
+	var ci := _add(_cape_mesh(false), lining, Vector3.ZERO, cape)
 	ci.name = "CapeLining"
+	ci.set_meta("no_outline", true)
+	ci.scale = CAPE_SCL
 	ci.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# brazos: mangas, brazales y guantes sin dedos
+	# brazos: hombro abullonado, manga crema, puño vuelto turquesa con aro dorado y guante de cuero
 	arm_l = _node("ArmL", Vector3(-0.2, 0.33, 0), body)
 	arm_r = _node("ArmR", Vector3(0.2, 0.33, 0), body)
 	for a in [arm_l, arm_r]:
-		_add(MM.capsule(0.05, 0.18, 4, 8, false), coat, Vector3(0, -0.12, 0), a)
-		_add(MM.cyl(0.056, 0.05, 0.11, 10, false, 0.0, TAU, false), blk, Vector3(0, -0.25, 0), a)
-		_add(MM.torus(0.055, 0.008, 4, 10, TAU, false), leather, Vector3(0, -0.22, 0), a, Vector3(PI / 2, 0, 0))
-		_add(MM.torus(0.052, 0.008, 4, 10, TAU, false), brass, Vector3(0, -0.28, 0), a, Vector3(PI / 2, 0, 0))
-		_add(MM.sphere(0.048, 10, 8, 0.0, TAU, 0.0, PI, false), blk, Vector3(0, -0.33, 0), a)
-	# cabeza: piel clara, ojos gris violeta, cejas serias y pelo negro despeinado
-	_add(MM.cyl(0.045, 0.05, 0.08, 8, false, 0.0, TAU, false), skin, Vector3(0, 0.44, 0), body)
-	var head := _add(MM.sphere(0.138, 24, 16, 0.0, TAU, 0.0, PI, false), skin, Vector3(0, 0.565, 0), body, Vector3.ZERO, Vector3(1, 1.05, 1))
+		_add(MM.sphere(0.06, 12, 8, 0.0, TAU, 0.0, PI, false), coat, Vector3(0, -0.015, 0), a)
+		_add(MM.capsule(0.043, 0.17, 4, 8, false), coat, Vector3(0, -0.13, 0), a)
+		_add(MM.cyl(0.056, 0.05, 0.06, 10, false, 0.0, TAU, false), tunic, Vector3(0, -0.235, 0), a)
+		_add(MM.torus(0.054, 0.007, 4, 12, TAU, false), gold_t, Vector3(0, -0.208, 0), a, Vector3(PI / 2, 0, 0))
+		_add(MM.sphere(0.045, 10, 8, 0.0, TAU, 0.0, PI, false), boot, Vector3(0, -0.31, 0), a, Vector3.ZERO, Vector3(0.95, 1.1, 1))
+	# cabeza grande y redonda con cara anime (ojos turquesa)
+	_add(MM.cyl(0.036, 0.042, 0.08, 8, false, 0.0, TAU, false), skin, Vector3(0, 0.45, 0), body)
+	var hc := Vector3(0, 0.585, 0.005)
+	var hs := Vector3(0.95, 1.0, 0.96)
+	var head := _add(MM.sphere(HEAD_R, 24, 16, 0.0, TAU, 0.0, PI, false), skin, hc, body, Vector3.ZERO, hs)
 	head.name = "Head"
-	var eye := _m(MM.hexc(0x6a6290), 0.3)
-	var pup := MM.basic_hex(0x14101c)
-	var wht := MM.basic_hex(0xeeeaf4)
-	for s in [-1, 1]:
-		_add(MM.sphere(0.03, 10, 8, 0.0, TAU, 0.0, PI, false), wht, Vector3(s * 0.052, 0.562, 0.118), body, Vector3.ZERO, Vector3(1, 0.62, 0.42))
-		_add(MM.sphere(0.022, 10, 8, 0.0, TAU, 0.0, PI, false), eye, Vector3(s * 0.052, 0.562, 0.126), body, Vector3.ZERO, Vector3(1, 0.85, 0.45))
-		_add(MM.sphere(0.011, 6, 5, 0.0, TAU, 0.0, PI, false), pup, Vector3(s * 0.052, 0.562, 0.134), body)
-		_add(MM.box(0.05, 0.009, 0.01), hair, Vector3(s * 0.05, 0.598, 0.128), body, Vector3(0, 0, s * 0.28))
-	_add(MM.sphere(0.152, 20, 12, 0.0, TAU, 0.0, PI * 0.56, false), hair, Vector3(0, 0.585, -0.015), body, Vector3(-0.18, 0, 0))
+	Face.add(body, hc, HEAD_R, hs, MM.hexc(0x1fa89c), hair_c.darkened(0.45), skin_c)
+	# pelo: casquete, volumen de la nuca, flequillo en mechones, mechones laterales y de atrás, y un mechón rebelde
+	_add(MM.sphere(0.168, 20, 12, 0.0, TAU, 0.0, PI * 0.52, false), hair_cap, Vector3(0, 0.6, -0.01), body, Vector3(-0.25, 0, 0), Vector3(0.97, 1, 1))
+	_add(MM.sphere(0.155, 16, 10, 0.0, TAU, 0.0, PI, false), hair_back, Vector3(0, 0.53, -0.06), body, Vector3.ZERO, Vector3(1.02, 1, 0.8))
 	var hr := JS.mulberry(31)
 	for i in 9:
-		var x := -0.12 + i * 0.03
-		var rx := 2.55 + hr.next() * 0.25
-		var rz := x * 2.4 + (hr.next() - 0.5) * 0.35
-		var l := 0.15 + hr.next() * 0.05
-		_spike(hair, Vector3(x, 0.625 - absf(x) * 0.25, 0.122 - absf(x) * 0.12), rx, rz, l, 0.03)
+		var t := i / 8.0 - 0.5
+		var x := t * 0.24
+		var l := 0.095 + (0.02 if i % 2 == 1 else 0.0) + (0.012 if i == 4 else 0.0)
+		var by := 0.695 - absf(t) * 0.04
+		var z := 0.005 + 0.96 * sqrt(maxf(0.0, HEAD_R * HEAD_R - x * x - (by - l * 0.5 - hc.y) * (by - l * 0.5 - hc.y))) + 0.01
+		_spike(hair2 if i % 2 == 1 else hair, Vector3(x, by - l * 0.45, z), PI - 0.32, t * 0.7 + (hr.next() - 0.5) * 0.15, l, 0.027, Vector3(1, 1, 0.5))
 	for s in [-1, 1]:
-		for i in 3:
-			_spike(hair, Vector3(s * 0.138, 0.6 - i * 0.05, 0.03 - i * 0.04), 0.2, s * (2.4 + hr.next() * 0.3), 0.12, 0.032)
-	for i in 9:
-		var a := (i / 8.0 - 0.5) * 2.4
-		var y := 0.6 + hr.next() * 0.04
-		var rx := -2 - hr.next() * 0.35
-		var l := 0.14 + hr.next() * 0.05
-		_spike(hair, Vector3(sin(a) * 0.12, y, -0.1 - cos(a) * 0.04), rx, -a * 0.5, l, 0.04)
-	for i in 4:
-		var rx := -0.9 + (hr.next() - 0.5) * 0.5
-		var rz := (hr.next() - 0.5) * 0.9
-		_spike(hair, Vector3(-0.05 + i * 0.033, 0.7, -0.02), rx, rz, 0.09, 0.03)
+		_spike(hair, Vector3(s * 0.138, 0.55, 0.065), PI - 0.08, s * 0.1, 0.2, 0.034, Vector3(1, 1, 0.6))
+		_spike(hair2, Vector3(s * 0.15, 0.54, -0.01), PI - 0.02, s * 0.16, 0.22, 0.038, Vector3(1, 1, 0.6))
+	for i in 7:
+		var a := (i / 6.0 - 0.5) * 2.4
+		var l := 0.15 + hr.next() * 0.05
+		_spike(hair if i % 2 == 0 else hair2, Vector3(sin(a) * 0.13, 0.6 + hr.next() * 0.04, -0.07 - cos(a) * 0.08), -2.3 - hr.next() * 0.3, -a * 0.5, l, 0.042)
+	for i in 3:
+		_spike(hair, Vector3(-0.05 + i * 0.05, 0.73, -0.04), -0.7 + (hr.next() - 0.5) * 0.4, (i - 1) * 0.5, 0.1, 0.035)
+	_spike(hair2, Vector3(0.012, 0.775, 0.03), 0.5, -0.45, 0.11, 0.013)
 	parts = MM.part_count(g)
 	orb = MM.glow_sprite(Color.WHITE, 1.0, 1.0, Vector3(0, -0.36, 0.05), arm_r, "GlowOrb")
 	orb.scale = Vector3.ONE * 0.35
 	return g
 
 
-## spike(x,y,z,rx,rz,l=.13,r=.035): ConeGeometry(r,l,5) hair, rotation (rx,0,rz)
-func _spike(hair: Material, p: Vector3, rx: float, rz: float, l: float, r: float) -> void:
-	_add(MM.cone(r, l, 5, false, false), hair, p, body, Vector3(rx, 0, rz))
+## Mechón de pelo: ConeGeometry(r,l,5) con rotación (rx,0,rz); scl aplasta el mechón como una hoja.
+func _spike(hair: Material, p: Vector3, rx: float, rz: float, l: float, r: float, scl := Vector3.ONE) -> void:
+	_add(MM.cone(r, l, 5, false, false), hair, p, body, Vector3(rx, 0, rz), scl)
 
 
-## PlaneGeometry(.52,1,6,10).translate(0,-.5,0) with the torn hem (mulberry(77)), curved back and
-## the vertex-colour gradient; smooth normals (computeVertexNormals).
-static func _cape_mesh(lc: Color) -> ArrayMesh:
+## PlaneGeometry(.52,1,6,10).translate(0,-.5,0) con el bajo rasgado (mulberry(77)) y curvada hacia atrás.
+## UV del plano (u a lo ancho, v de arriba abajo) para la textura de la capa (anime_tex.gd) y colores por
+## vértice casi blancos que oscurecen un poco el bajo (oclusión suave).
+## flip: caras y normales invertidas (la cara de fuera, sin depender de CULL_FRONT, que el toon no respeta).
+static func _cape_mesh(flip: bool) -> ArrayMesh:
 	var d := MM.plane_data(0.52, 1.0, 6, 10)
 	var v: PackedVector3Array = d[0]
-	var idx: PackedInt32Array = d[2]
+	var idx: PackedInt32Array = (d[2] as PackedInt32Array).duplicate()
 	var cc := PackedColorArray()
 	var r0 := JS.mulberry(77)
+	var uvs := PackedVector2Array()
 	for i in v.size():
 		var x := v[i].x
 		var y := v[i].y - 0.5
@@ -237,9 +268,10 @@ static func _cape_mesh(lc: Color) -> ArrayMesh:
 		var yy := y
 		if k > 0.85:
 			yy += (r0.next() * 0.22) * ((k - 0.85) / 0.15)
-		var red := JS.smooth(0.45, 1, k) * 0.55
 		v[i] = Vector3(x, yy, -x * x * 1.1 - k * 0.08)
-		cc.append(Color(0.08 + lc.r * red, 0.07 + lc.g * red * 0.6, 0.09 + lc.b * red * 0.7))
+		var sh := 1.0 - 0.12 * JS.smooth(0.3, 1.0, k) - 0.08 * x * x / 0.0676
+		cc.append(Color(sh, sh, sh))
+		uvs.append(Vector2(float(i % 7) / 6.0, floorf(i / 7.0) / 10.0))
 	var n := PackedVector3Array()
 	n.resize(v.size())
 	for i in range(0, idx.size(), 3):
@@ -250,8 +282,17 @@ static func _cape_mesh(lc: Color) -> ArrayMesh:
 		for k in 3:
 			n[idx[i + k]] += fn
 	for i in n.size():
-		n[i] = n[i].normalized()
-	return MM.commit(v, n, idx, false, cc)
+		n[i] = n[i].normalized() * (-1.0 if flip else 1.0)
+	if flip:
+		for i in range(0, idx.size(), 3):
+			var t := idx[i + 1]
+			idx[i + 1] = idx[i + 2]
+			idx[i + 2] = t
+	var arr := MM.commit(v, n, idx, false, cc).surface_get_arrays(0)
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 ## setEl: elm colour/emissive and the hand orb follow the element colour.
@@ -267,6 +308,12 @@ func set_el(c: String) -> void:
 
 ## wMesh(id): grip at the origin, blade towards +y.
 static func w_mesh(id: String) -> Node3D:
+	# Anime style: the Blender weapon of each rarity (assets/armas/<id>.glb, tools/blender/armas.py).
+	# Classic style keeps the clean Oathless models below.
+	if Toon.active():
+		var glb := WeaponLook.model(id)
+		if glb != null:
+			return glb
 	var wp: Dictionary = Ref.t("WPN")
 	var sf: Dictionary = Ref.t("STF")
 	var W: Dictionary = wp.get(id, {})
@@ -280,6 +327,8 @@ static func w_mesh(id: String) -> Node3D:
 	g.set_meta("t", t)
 	if t == "arco": # the bow (ranged_models.gd, from Oathless; projectiles.gd)
 		return load("res://scripts/game/ranged_models.gd").dress_hero_bow(g)
+	if int(W.get("flail", 0)) == 1: # mayal sombrío: haft + simulated chain (flail_chain.gd, shadow_kinds.gd)
+		return load("res://scripts/game/flail_chain.gd").dress_hero_flail(g)
 	if t == "elfica": # espadas élficas (elf_gear_models.gd)
 		return load("res://scripts/game/elf_gear_models.gd").dress_blade(g, id)
 	# Oathless weapon models (oath_weapons.gd) for the WPN weapons; this builder stays as the fallback
@@ -296,9 +345,9 @@ static func w_mesh(id: String) -> Node3D:
 		steel.emission_enabled = true
 		steel.emission = Color(glow)
 		steel.emission_energy_multiplier = 0.55
-	var dark := MM.std(MM.hexc(0x18161c), 0.6, 0.4)
+	var dark := MM.std(MM.hexc(0x5a3a28), 0.6, 0.2) # astil de madera
 	var gold := MM.std(MM.hexc(0xb8903c), 0.3, 0.9)
-	var wrap := MM.std(MM.hexc(0x141016), 0.9, 0.0)
+	var wrap := MM.std(MM.hexc(0x2c2a4a), 0.9, 0.0) # empuñadura índigo
 	var gem := MM.basic_lin(Color(glow if glow != "" else "#5a8aff").srgb_to_linear() * 2.2)
 	if t == "katana" or t == "daga":
 		var dg := t == "daga"
@@ -358,6 +407,7 @@ static func w_mesh(id: String) -> Node3D:
 		var tip := _add(MM.octa(0.04), gem, Vector3(0, 0.86, 0), g)
 		tip.name = "Tip"
 		MM.glow_sprite(Color(glow) if glow != "" else Color.WHITE, 0.8, 0.35, Vector3(0, 0.86, 0), g)
+	WeaponLook.dress(g, id) # armas por rareza: colores, adornos y brillos (weapon_look.gd)
 	return g
 
 
@@ -427,6 +477,17 @@ func set_gear(arma, baculo, hnd: String) -> void:
 		arm_r.add_child(s_hand)
 	hand = hnd
 	wt = String(W.t) if not W.is_empty() else "puno"
+	_vrm_back_gear()
+
+
+## Con el VRM el pivote del cuerpo sube a la cadera: las armas de la espalda bajan lo mismo.
+func _vrm_back_gear() -> void:
+	if vrm == null:
+		return
+	for n in [w_back, s_back]:
+		if n != null and not n.has_meta("vrm_y"):
+			n.set_meta("vrm_y", true)
+			n.position.y -= vrm.hip_g - 0.5
 
 
 # ------------------------------------------------------------------------------------------ animHero
@@ -521,8 +582,11 @@ func anim(s: Dictionary, t: float) -> void:
 			sway_x = sin(ph) * 0.012 * wk
 			twist_x = -sin(ph) * lerpf(0.08, 0.13, run_k) # shoulders counter the hips
 			arm_zx = lerpf(0.04, 0.1, run_k)
-			if bool(s.get("sprint", false)) and hs > 8:
-				lean = 0.3
+			if bool(s.get("sprint", false)) and hs > 8: # sprint / free-run: deeper lean, harder arm pump
+				lean = 0.3 + 0.08 * JS.smooth(9.5, 11.5, hs)
+				aL *= 1.2
+				aR = -aL
+				arm_zx = 0.14
 	if idle:
 		var br := sin(t * 2.6) # same phase as the reference's idle bob
 		arm_zx = 0.05 + 0.025 * br
@@ -822,6 +886,19 @@ func anim(s: Dictionary, t: float) -> void:
 		aR = -0.35 * k
 		aLz = 0.3 * k
 		aRz = -0.3 * k
+	elif float(s.get("feint", -1.0)) >= 0.0 and A == null and not dead:
+		# feint (melee.gd, Q): the drawn-back blade is pulled in short and snapped back to the guard
+		var fk := clampf(float(s.get("feint")), 0.0, 1.0)
+		var jerk := sin(fk * PI)
+		aR = lerpf(-1.3, -2.4, fk * fk) + 0.25 * jerk
+		aRz = lerpf(0.55, -0.3, fk)
+		aL = -0.9
+		aLz = -0.35
+		twist = 0.25 - 0.3 * jerk
+		lean = -0.08 * jerk
+		lL = -0.25
+		lR = 0.25 * jerk
+		hx = 1.4
 	elif bool(s.get("stun", false)) and A == null and not dead:
 		# reeling: slumped, arms low, swaying
 		lean = -0.22
@@ -846,14 +923,20 @@ func anim(s: Dictionary, t: float) -> void:
 		lL = lerpf(lL, -0.35, rk)
 		lR = lerpf(lR, 0.25, rk)
 		hx = 2.0
-	if bool(s.get("sneak", false)) and not dead and ride == "" and not swim and not fly and A == null and not guard:
-		# sneaking (npc_ai.gd perception, key N): crouched low, leaning in, short careful steps
-		lean = maxf(lean, 0.42)
-		by -= 0.13
-		lL = lL * 0.55 - 0.45
-		lR = lR * 0.55 - 0.15
-		aL = minf(aL, -0.45)
-		aR = minf(aR, -0.35)
+	if bool(s.get("sneak", false)) and not dead and ride == "" and not swim and not fly and A == null and not guard and ground:
+		# crouch / sneak (Shift, npc_ai.gd perception): low silhouette, leaning in, crouched split stance;
+		# walking, short careful steps around it with the arms low and forward
+		var cw := minf(1.0, hs / 2.0)
+		var cp := sin(ph)
+		lean = maxf(lean, 0.45)
+		by = 0.35 + absf(cp) * 0.02 * cw
+		lL = lerpf(-0.85, -0.3 + cp * 0.6, cw)
+		lR = lerpf(0.4, -0.3 - cp * 0.6, cw)
+		aL = -0.55 - cp * 0.25 * cw
+		aR = -0.45 + cp * 0.25 * cw
+		arm_zx = 0.12
+		roll_z = cp * 0.04 * cw
+		twist_x = 0.0
 	if A != null or guard or kick_p >= 0:
 		arm_zx = 0.0 # attack / duel poses keep their exact arm angles
 	if v2 and not dead:
@@ -950,6 +1033,12 @@ func anim(s: Dictionary, t: float) -> void:
 			by = cy - 0.25 * cos(th)
 			bz = -0.25 * sin(th)
 			head_r = Vector3(0.7 * tuck, 0, 0)
+		if FreerunPose.wants(s): # free-run vault / climb / gap leap (freerun_pose.gd)
+			var fc := {"lL": lL, "lR": lR, "aL": aL, "aR": aR, "aLz": aLz, "aRz": aRz, "lean": lean, "by": by, "bz": bz,
+				"twist": twist, "twist_x": twist_x, "roll_z": roll_z, "arm_zx": arm_zx, "leg_zx": leg_zx, "head_r": head_r}
+			FreerunPose.move(s, t, fc)
+			lL = fc.lL; lR = fc.lR; aL = fc.aL; aR = fc.aR; aLz = fc.aLz; aRz = fc.aRz; lean = fc.lean; by = fc.by; bz = fc.bz
+			twist = fc.twist; twist_x = fc.twist_x; roll_z = fc.roll_z; arm_zx = fc.arm_zx; leg_zx = fc.leg_zx; head_r = fc.head_r
 	# ---- swing shaping, combo blending (v2) ----
 	var dts := t - _lt if _lt >= 0.0 else 0.0
 	_lt = t
@@ -982,7 +1071,7 @@ func anim(s: Dictionary, t: float) -> void:
 			_upper = twist
 			hip_tw = twist
 		# combo flow: blend into / out of each swing instead of snapping
-		var key := "" if A == null else "%s%s" % [A.get("w", ""), A.get("side", 1)]
+		var key := "" if A == null else "%s%s%s%s" % [A.get("w", ""), A.get("side", 1), A.get("st", ""), A.get("n", "")] # a morph or the next combo swing blends
 		if key != _last_atk:
 			_last_atk = key
 			_blend = BLEND_T
@@ -1071,7 +1160,45 @@ func anim(s: Dictionary, t: float) -> void:
 	else:
 		cape.rotation.y = 0.0
 		_cape_on = false
+	# estilo anime: el modelo VRoid (hero_vrm.gd) copia la pose de los pivotes
+	if vrm == null and not _vrm_tried and g.is_inside_tree():
+		_vrm_tried = true
+		if Toon.active() and HeroVrm.available():
+			vrm = HeroVrm.new()
+			vrm.attach(self)
+			_vrm_back_gear()
+	if vrm != null:
+		vrm.pose(self, s, t)
 
+
+
+## First-person view (main.gd, V): the body stays drawn so the player sees their own arms and weapon
+## swing (the same poses as third person), but everything at eye height that would fill the screen is
+## hidden: head, face, hair, helmet (head pivot), collar, neck and cape. Hidden parts still cast shadows.
+var first_person := false
+func set_first_person(on: bool) -> void:
+	if on == first_person or body == null:
+		return
+	first_person = on
+	_ensure_head()
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var hide: Array = [head_p, cape, leg_l, leg_r] # legs: the viewmodel is lifted (main.gd FP_RAISE)
+	for c in body.get_children():
+		if c is MeshInstance3D and ((c as MeshInstance3D).position.y >= 0.38 or (c as MeshInstance3D).position.y < -0.05):
+			hide.append(c) # collar, neck, back of the shoulder cape; coat tails and lower belt
+	for n in hide:
+		_shadow_only(n, mode, on)
+
+
+func _shadow_only(n: Node, mode: int, on: bool) -> void:
+	if n is GeometryInstance3D:
+		var gi := n as GeometryInstance3D
+		if n.name == "CapeLining" and not on:
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			gi.cast_shadow = mode
+	for c in n.get_children():
+		_shadow_only(c, mode, on)
 
 
 ## Moves the meshes above the neck (head, face, hair, and anything already worn there) under a

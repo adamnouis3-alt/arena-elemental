@@ -4,8 +4,8 @@
 ##
 ## tick(w, dt) — call every sim step (world.gd sim(), after Orcs.spawn_tick). Host-only (Coop.auth), nothing
 ## with /ai off or w.spawning == false. Every CHECK s: if a player is within NEAR m of the keep, every guard
-## post (posts(L): two on the apron at the foot of the outer stair, two in the courtyard inside the gate, four in the
-## keep's hall round the throne) without a living guardian gets one (zone level + LVL_BONUS, at least
+## post (posts(L): two on the apron at the foot of the outer stair, two in the courtyard inside the gate, two at
+## the foot of the keep's stair and two in the courtyard wings; the keep itself is solid, landmarks.gd) without a living guardian gets one (zone level + LVL_BONUS, at least
 ## MIN_LVL), standing on the post's floor (w.ground_at from the post height: mobs.gd keeps them on the
 ## collision surfaces). Guardians are tagged o.guard = post index and o.camp stays null, so Mobs.spawn_tick's
 ## far despawn removes them when everyone leaves; they come back next visit.
@@ -18,7 +18,6 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
-const TI := preload("res://scripts/world/tower_interior.gd")
 
 const KIND := "caballero_espectral"
 const NEAR := 95.0 # < 140 m (Mobs.spawn_tick far despawn) minus the farthest post (~42 m from the keep)
@@ -28,8 +27,9 @@ const CHECK := 3.0
 const LVL_BONUS := 4
 const MIN_LVL := 8
 const META_T := "tower_guard_t"
-## hall posts, keep-local metres (tower_interior.gd frame: +z = door); the throne is at (0, -5.4)
-const HALL_POSTS := [Vector2(5.4, 0.6), Vector2(-5.4, 0.6), Vector2(2.6, -3.4), Vector2(-2.6, -3.4)]
+## courtyard posts, model x,z of the tower glTF (open courtyard floor, model y COURT_Y): inside the gate, at the
+## foot of the keep's stair, in the wings
+const COURT_POSTS := [Vector2(14, 96), Vector2(-14, 96), Vector2(24, 80), Vector2(-24, 80), Vector2(50, 92), Vector2(-50, 92)]
 
 
 ## The tower record (landmarks.gd), or {}.
@@ -37,29 +37,32 @@ static func tower(w) -> Dictionary:
 	return Landmarks.tower(w)
 
 
-## Guard posts Vector3(x, floor y, z): two on the apron at the foot of the outer stair, two in the courtyard inside
-## the gate, four in the keep's hall.
+## Guard posts Vector3(x, floor y, z): two on the apron at the foot of the outer stair, six in the courtyard.
 static func posts(L: Dictionary) -> Array:
-	if L.is_empty() or not L.has("interior"):
+	if L.is_empty() or not L.has("keep"):
 		return []
 	var out: Array = []
 	for sd in [-1.0, 1.0]: # on the apron, either side of the way up (the tower stands on a crag)
 		var p: Vector2 = Landmarks.to_world(L, sd * 8.0, 154.0)
 		var fy: float = Landmarks.apron_h(L, p.x, p.y) if L.has("apron") else -1e9
 		out.append(Vector3(p.x, fy if fy > -1e8 else Terrain.ground(p.x, p.y), p.y))
-	for sd in [-1.0, 1.0]:
-		var p: Vector2 = Landmarks.to_world(L, sd * 14.0, 96.0)
-		out.append(Vector3(p.x, Landmarks.world_y(L, Landmarks.COURT_Y), p.y))
-	var I: Dictionary = L.interior
-	for q in HALL_POSTS:
-		var p: Vector2 = TI.to_world(I, q.x, q.y)
-		out.append(Vector3(p.x, float(I.y0), p.y))
+	for q in COURT_POSTS:
+		var p: Vector2 = Landmarks.to_world(L, q.x, q.y)
+		var fy: float = Landmarks.walk_floor(L, p.x, p.y)
+		out.append(Vector3(p.x, fy if fy > -1e8 else Landmarks.world_y(L, Landmarks.COURT_Y), p.y))
 	return out
 
 
 ## Centre of the keep (world x, z).
 static func keep_xz(L: Dictionary) -> Vector2:
-	return Vector2(float(L.interior.x), float(L.interior.z))
+	return Vector2(float(L.keep.x), float(L.keep.z))
+
+
+## Where the tower keeps prisoners (capture.gd home_for): the courtyard between the gate posts.
+static func prison(L: Dictionary) -> Vector3:
+	var p: Vector2 = Landmarks.to_world(L, 0.0, 96.0)
+	var fy: float = Landmarks.walk_floor(L, p.x, p.y)
+	return Vector3(p.x, fy if fy > -1e8 else Landmarks.world_y(L, Landmarks.COURT_Y), p.y)
 
 
 static func is_guard(o: Dictionary) -> bool:
@@ -70,7 +73,7 @@ static func tick(w, dt: float) -> void:
 	if not Coop.auth(w) or w.P.adm.noai:
 		return
 	var L := tower(w)
-	if L.is_empty() or not L.has("interior"):
+	if L.is_empty() or not L.has("keep"):
 		return
 	behave(w)
 	if not w.spawning:

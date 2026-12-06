@@ -8,9 +8,10 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
+const Freerun := preload("res://scripts/sim/freerun.gd") # Espacio esprint / carrera libre, Mayús agacharse
 
 static var _last_space := -1e9
-const SNEAK_SPD := 0.5 # sneaking (P.sneak, key N): half walking speed
+const SNEAK_SPD := 0.5 # sneaking (P.sneak, Shift held / N toggles: freerun.gd): half walking speed
 ## Mobility (not in the reference; the reference speeds, jump, dash and stamina costs are unchanged):
 const TURN_RATE := 11.0 # rad/s: while running on the ground the heading swings toward the input (no snap)
 const TURN_MIN_HS := 2.0 # below this speed (or reversing) the reference's direct lerp applies
@@ -19,6 +20,7 @@ const ROLL_IFRAME := 0.3 # i-frames from the start of a ground roll (the dash's 
 const SLIDE_SLOPE := 1.0 # terrain steeper than this (rise/run ≈ 45°) slides you down unless you climb
 const SLIDE_ACC := 14.0
 const SLIDE_MAX := 12.0
+const GLIDE_PRESS := 1.8 # m/s kept into a face you are pushing on (below TURN_MIN_HS); a jump can still mantle
 const LAND_VY := 5.0 # landing faster than this (m/s down) dips the body (land_t / land_k)
 const LAND_T := 0.3
 const MANTLE_MAX := 1.6 # ledge height (above the ground you jumped from) you can pull yourself onto
@@ -26,14 +28,9 @@ const MANTLE_T := 0.45
 const MANTLE_ST := 6.0
 
 
-## Toggles sneaking (npc_ai.gd: much harder to see and hear).
+## Toggles sneaking (npc_ai.gd: much harder to see and hear). Key N; Shift holds it (freerun.gd).
 static func toggle_sneak(w) -> void:
-	var P = w.P
-	if P.dead > 0 or P.fly or P.swim or P.mount != null or String(P.cap) == "ko" or String(P.cap) == "drag":
-		P.sneak = false
-		return
-	P.sneak = not P.sneak
-	w.msg("Te agachas: sigilo" if P.sneak else "Dejas de agacharte")
+	Freerun.toggle_crouch(w)
 
 
 ## wishDir(): [forward, strafe] from input
@@ -56,6 +53,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	P.cast_t -= dt
 	P.roll_t = maxf(0, P.roll_t - dt)
 	P.land_t = maxf(0, P.land_t - dt)
+	Freerun.timers(P, dt)
 	if P.dead > 0:
 		P.mantle = null
 		P.roll_t = 0
@@ -73,7 +71,10 @@ static func update_player(w, dt: float, _t: float) -> void:
 	if load("res://scripts/sim/afflictions.gd").player_tick(w, dt): # pinned / knocked down / grabbed by a creature
 		return
 	if P.mantle != null:
-		_mantle_tick(w, dt)
+		if P.mantle.has("pts"): # free-run vault / mantle / climb (freerun.gd)
+			Freerun.move_tick(w, dt)
+		else:
+			_mantle_tick(w, dt)
 		Duel.tick_player(w, dt)
 		Combat.update_atk(w, dt)
 		return
@@ -86,26 +87,33 @@ static func update_player(w, dt: float, _t: float) -> void:
 	var wl := JS.hypot(wx, wz)
 	var dx := wx / wl if wl > 1 else wx
 	var dz := wz / wl if wl > 1 else wz
+	var dx_in := dx # stick, before the momentum turn bends it (wall glide must follow the stick)
+	var dz_in := dz
 	var hv := Vector2(P.vel.x, P.vel.z)
 	if wl > 0.1 and P.on_ground and not P.fly and not P.swim and P.dash_t <= 0 and hv.length() > TURN_MIN_HS:
-		# smoother turning: swing the heading toward the input at TURN_RATE (a reversal still skids through 0)
+		# swing the heading toward the input at TURN_RATE, including a full reversal: skidding through 0
+		# there made a 180° turn feel like the character had stopped and stopped answering
 		var cur := hv.angle()
 		var want := Vector2(dx, dz).angle()
 		var da := wrapf(want - cur, -PI, PI)
-		if absf(da) < 2.4:
-			var mx := TURN_RATE * dt * (1.0 if P.mount == null else 0.7)
-			var rot := clampf(da, -mx, mx)
-			var ang := cur + rot
-			var m := Vector2(dx, dz).length()
-			dx = cos(ang) * m
-			dz = sin(ang) * m
-			hv = hv.rotated(rot) # carry the momentum round the turn
-			P.vel.x = hv.x
-			P.vel.z = hv.y
+		var mx := Freerun.turn_rate(P, TURN_RATE) * dt * (1.0 if P.mount == null else 0.7)
+		var rot := clampf(da, -mx, mx)
+		var ang := cur + rot
+		var m := Vector2(dx, dz).length()
+		dx = cos(ang) * m
+		dz = sin(ang) * m
+		hv = hv.rotated(rot) # carry the momentum round the turn
+		P.vel.x = hv.x
+		P.vel.z = hv.y
 	var ctl: bool = w.playing and not w.ui_open
 	var shift: bool = (ctl and w.input.run) or P.run
 	var up: bool = ctl and w.input.up
 	var down: bool = ctl and w.input.down
+	Freerun.crouch_tick(w, ctl) # Shift held: crouch (freerun.gd)
+	if ctl and shift and wl > 0.1 and P.st > 2 and Freerun.try_move(w, dx, dz): # sprinting into an obstacle: vault / climb
+		Duel.tick_player(w, dt)
+		Combat.update_atk(w, dt)
+		return
 	var g0: float = Terrain.ground(P.pos.x, P.pos.z)
 	P.swim = not P.fly and g0 < -0.9 and P.pos.y < -0.6
 	if P.swim and P.mount != null:
@@ -113,14 +121,15 @@ static func update_player(w, dt: float, _t: float) -> void:
 		w.msg("Tu montura no nada")
 	var want_run := false
 	var vel: Vector3 = P.vel
+	var move_spd := 0.0 # commanded horizontal speed this tick (0 while flying); wall glide uses it
 	if P.fly:
 		var pt: float = P.pitch - 0.18
 		var cp := cos(pt)
 		var spt := sin(pt)
-		var boost: bool = shift and P.mp > 1
+		var boost: bool = shift and P.mp > 1 and wl > 0.1 # Space held while moving: turbo (hovering: Space rises)
 		var spd := 22.0 if boost else 12.0
 		var vx := sin(a) * cp * fw - cos(a) * st
-		var vy := -spt * fw + (1.0 if up else 0.0) - (1.0 if down else 0.0)
+		var vy := -spt * fw + (1.0 if up and not boost else 0.0) - (1.0 if down else 0.0)
 		var vz := cos(a) * cp * fw + sin(a) * st
 		var l := JS.hypot3(vx, vy, vz)
 		if l > 1:
@@ -139,7 +148,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 			w.msg("Sin maná: dejas de volar")
 		P.climb = false
 	else:
-		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim
+		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not (g0 < -0.9 and P.pos.y < 0.0) # no sprint bobbing at the water line
+		want_run = Freerun.winded(P, want_run, shift and wl > 0.1) # out of breath: walk until FR_REST stamina (no 2-stamina flicker)
 		var speed: float
 		if P.swim:
 			speed = 3.4
@@ -151,8 +161,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 			if P.atk != null:
 				atk_mul = 0.4 if (P.atk.w == "mandoble" or P.atk.w == "hacha") else 0.75
 			if want_run or P.swim or P.fly or P.mount != null:
-				P.sneak = false # running / swimming / riding ends the sneak
-			speed = (10.0 if want_run else (5.4 * SNEAK_SPD if P.sneak else 5.4)) * P.spd_mul() * atk_mul * Duel.move_mul(P)
+				Freerun.stand(P) # running / swimming / riding ends the sneak
+			var fr_mul := Freerun.sprint_mul(P, dt, want_run) # a held sprint builds momentum (freerun.gd)
+			speed = (RUN_SPD * fr_mul if want_run else (5.4 * SNEAK_SPD if P.sneak else 5.4)) * P.spd_mul() * atk_mul * Duel.move_mul(P)
 			if P.chan != null: # cargando un hechizo (spells.gd): media velocidad
 				speed *= 0.5
 		P.climb = false
@@ -162,13 +173,18 @@ static func update_player(w, dt: float, _t: float) -> void:
 			var g1 := Terrain.ground(nx, nz)
 			var sl := Terrain.slope_at(nx, nz)
 			if sl > 1.15 and g1 > g0 + 0.05 and g1 >= P.pos.y - 0.1:
-				if P.st > 1 and P.mount == null:
+				if P.st > 1 and P.mount == null and not P.fr_tired:
 					P.climb = true
 					speed = 2.6
 					P.st -= 14 * dt
 				else:
 					speed = 0
+					if P.mount == null:
+						P.fr_tired = true # out of breath on the climb: rest to Freerun.FR_REST (no 0 / 2.6 stutter)
+		move_spd = speed
 		P.slide = false
+		if want_run and not P.climb and Freerun.try_leap(w, dx, dz): # sprinting off an edge over a gap: leap
+			vel = P.vel
 		var sdn := Vector2.ZERO
 		if P.on_ground and not P.climb and not P.swim and P.mount == null and P.dash_t <= 0:
 			sdn = _slide_dir(w, P, dx, dz)
@@ -177,8 +193,11 @@ static func update_player(w, dt: float, _t: float) -> void:
 			# sliding down a steep slope: gravity along the fall line, little control, no stamina regen trick
 			var sl0 := Terrain.slope_at(P.pos.x, P.pos.z)
 			var acc := SLIDE_ACC * minf(1.0, 0.35 + (sl0 - SLIDE_SLOPE))
-			vel.x += sdn.x * acc * dt + dx * speed * 0.6 * dt
-			vel.z += sdn.y * acc * dt + dz * speed * 0.6 * dt
+			# the stick steers toward 0.6 of the move speed (it used to accumulate every frame, so walking across a
+			# steep patch shot you sideways at SLIDE_MAX) and gravity pulls down the fall line (terminal acc / 1.5)
+			var ks := minf(1, dt * 1.5)
+			vel.x = JS.lerp_js(vel.x, dx * speed * 0.6, ks) + sdn.x * acc * dt
+			vel.z = JS.lerp_js(vel.z, dz * speed * 0.6, ks) + sdn.y * acc * dt
 			var hl := JS.hypot(vel.x, vel.z)
 			if hl > SLIDE_MAX:
 				vel.x *= SLIDE_MAX / hl
@@ -188,7 +207,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.x = JS.lerp_js(vel.x, dx * speed, k2)
 			vel.z = JS.lerp_js(vel.z, dz * speed, k2)
 		if P.swim:
-			vel.y = JS.lerp_js(vel.y, 3.0 if up else (-0.75 - P.pos.y) * 3, minf(1, dt * 4))
+			# Space held rises to the surface and stays there (it is also the sprint key now: no bobbing out of the
+			# water and back at running speed)
+			vel.y = JS.lerp_js(vel.y, 3.0 if up and P.pos.y < -0.7 else (-0.75 - P.pos.y) * 3, minf(1, dt * 4))
 		else:
 			vel.y -= (8.0 if P.dash_t > 0 else 22.0) * dt
 		if P.climb:
@@ -198,21 +219,34 @@ static func update_player(w, dt: float, _t: float) -> void:
 	elif not P.climb and P.dash_t <= 0 and not P.grd: # no regen behind a raised guard (duel.gd)
 		P.st = minf(P.mst(), P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
 	var pos: Vector3 = P.pos + vel * dt
-	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38, pos.y) # pos.y: dungeon walls underground (dungeons.gd)
+	var want_xz := Vector2(pos.x, pos.z)
+	# pos.y: dungeon walls underground (dungeons.gd) and collider heights (collision.gd: flying over a camp or
+	# the hill town is free; the body is taller on a mount)
+	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38, pos.y, 1.8 if P.mount == null else 2.6)
 	p2 = w.cols.push_boxes_xz(p2.x, p2.y, 0.38, pos.y, 1.8)
 	pos.x = JS.clampf_js(p2.x, -Terrain.HALF + 10, Terrain.HALF - 10)
 	pos.z = JS.clampf_js(p2.y, -Terrain.HALF + 10, Terrain.HALF - 10)
 	pos.y = minf(pos.y, 190)
 	if not P.fly and w.cols.ledge_blocked(pos.x, pos.z, pos.y) and _try_mantle(w, dx, dz, pos):
 		return # jumping into a low ledge (<= MANTLE_MAX): pull up onto it (_mantle_tick)
-	if not P.fly and w.cols.ledge_blocked(pos.x, pos.z, pos.y): # terrace face: slide along it
-		if not w.cols.ledge_blocked(pos.x, P.pos.z, pos.y):
-			pos.z = P.pos.z
-		elif not w.cols.ledge_blocked(P.pos.x, pos.z, pos.y):
-			pos.x = P.pos.x
+	if not P.fly and w.cols.ledge_blocked(pos.x, pos.z, pos.y): # terrace face: slide along it, up to the lip
+		var yb := pos.y
+		var x_free: bool = not w.cols.ledge_blocked(pos.x, P.pos.z, yb)
+		var z_free: bool = not w.cols.ledge_blocked(P.pos.x, pos.z, yb)
+		if x_free:
+			pos.z = _free_coord(w, pos.x, P.pos.z, pos.z, yb, true)
+		elif z_free:
+			pos.x = _free_coord(w, pos.z, P.pos.x, pos.x, yb, false)
 		else:
-			pos.x = P.pos.x
-			pos.z = P.pos.z
+			# corner: both axes enter the face. Stop at the lip, not a full step short
+			# (a short step would never reach it, and the jump mantle would miss).
+			var lip := _free_step(w, P.pos, pos)
+			pos.x = lip.x
+			pos.z = lip.y
+	# a rock, post or terrace face used to keep the full into-wall velocity: the body ran in place, and a
+	# graze crawled. Drop the into-wall part; an angled push flows along the surface at the run speed.
+	if not P.fly and not P.swim and not P.slide and P.dash_t <= 0:
+		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
 	var g: float = w.ground_at(pos.x, pos.z, pos.y)
 	if P.fly:
 		if pos.y <= g:
@@ -226,9 +260,11 @@ static func update_player(w, dt: float, _t: float) -> void:
 		var was: bool = P.on_ground
 		if pos.y <= g + 0.02 or (P.on_ground and pos.y - g < 0.35 and vel.y <= 0):
 			pos.y = g
-			if not was and not P.swim and vel.y < -LAND_VY: # landing: body dip (visual), harder falls dip more
+			if not was and not P.swim and vel.y < -LAND_VY and not Freerun.drop_roll(w, vel, shift): # sprinting: roll out
+				# landing: body dip (visual), harder falls dip more
 				P.land_k = clampf((-vel.y - LAND_VY) / 14.0 + 0.25, 0.25, 1.0)
 				P.land_t = LAND_T * (0.7 + 0.6 * P.land_k)
+			P.leap_t = 0.0
 			vel.y = 0
 			P.on_ground = true
 			P.jumps = 0
@@ -327,7 +363,7 @@ static func set_fly(w, on: bool) -> void:
 		P.vel.y = maxf(P.vel.y, 5)
 		if not P.fly_tip:
 			P.fly_tip = true
-			w.msg("¡Vuelas! Espacio sube · Z baja · Mayús turbo")
+			w.msg("¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja")
 	else:
 		P.fly = false
 
@@ -359,16 +395,22 @@ static func dash(w) -> void:
 	P.st -= 18
 	P.face = atan2(dx, dz)
 	P.roll_t = ROLL_T if (P.on_ground or P.coyote > 0) and not P.fly and P.mount == null else 0.0 # C: dodge roll
-	P.sneak = false
+	Freerun.stand(P)
 	w.fx({"k": "dash", "p": P.pos})
 
 
 ## function damagePlayer(d,kx=0,kz=0)
 ## Returns the guard outcome (duel.gd): "" (ignored), "hit", "parry", "perfect", "block" or "break".
 ## Runs on co-op clients too (coop.gd "dmg"), so a client's own guard works there.
+## Sprint speed on foot (Space held), before momentum (freerun.gd sprint_mul); walking is 5.4.
+const RUN_SPD := 12.5
+
+
 static func damage_player(w, d: float, kx: float = 0, kz: float = 0, e: String = "") -> String:
 	var P = w.P
 	if P.dead > 0 or P.dash_t > 0 or P.roll_t > ROLL_T - ROLL_IFRAME or P.adm.god or load("res://scripts/sim/civs.gd").in_safe(w, P.pos.x, P.pos.z): # mercado: zona neutral
+		return ""
+	if String(P.cap) == "jail" and float(P.esc_t) <= 0: # in a cell (capture.gd): left alone unless forcing the door
 		return ""
 	var Sp = load("res://scripts/sim/spells.gd") # escudo elemental: absorbe antes que nada
 	if P.shield != null:
@@ -397,6 +439,12 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0, e: String =
 			die(w)
 		return res
 	P.hp = maxf(0, P.hp - d * (1 - P.armor_k()))
+	if bool(w.get_meta("rng_hit", false)) and P.atk != null: # arrow / thrown hit mid-swing: hurts, no knock-up
+		P.hurt_t = 0.2
+		w.fx({"k": "shake", "a": 0.25})
+		if P.hp <= 0:
+			die(w)
+		return res
 	P.vel.x += kx
 	P.vel.z += kz
 	if not P.fly:
@@ -461,7 +509,80 @@ static func _slide_dir(w, P, dx: float, dz: float) -> Vector2:
 	d = d.normalized()
 	if Vector2(dx, dz).dot(-d) > 0.3: # pushing uphill: the climb rule (or the wall) applies instead
 		return Vector2.ZERO
+	# braced against something downhill (a rock, a wall, a landmark ledge): you rest on it and keep normal control
+	# (the slide used to pin you there at SLIDE_MAX with no way out: the "stuck, doesn't respond" report)
+	var bx: float = P.pos.x + d.x * 0.5
+	var bz: float = P.pos.z + d.y * 0.5
+	if w.cols.blocked(bx, bz, 0.38, P.pos.y + 0.05) or w.cols.ledge_blocked(bx, bz, P.pos.y) \
+			or w.cols.push_boxes_xz(bx, bz, 0.38, P.pos.y, 1.8).distance_to(Vector2(bx, bz)) > 1e-3:
+		return Vector2.ZERO
 	return d
+
+
+## Collision shaved the horizontal step (want → got). Drop the into-surface part of `vel` so the body does
+## not sprint in place against a rock, post or terrace, and put back the along-surface part of the stick if
+## the shave ate it (a graze used to crawl). Head-on keeps only GLIDE_PRESS into the face: enough for a jump
+## to reach a ledge and mantle, not a full run. Letting go of the stick stops. The along-surface speed is the
+## stick's own sideways part, not a boost, so you don't race off the end of a wall. Terrain slides and
+## dashes are left alone.
+static func _glide(vel: Vector3, want: Vector2, got: Vector2, dx: float, dz: float, move_spd: float) -> Vector3:
+	var corr := want - got
+	var clen := corr.length()
+	if clen < 0.008:
+		return vel
+	var n_into := corr / clen
+	var vh := Vector2(vel.x, vel.z)
+	var into := vh.dot(n_into)
+	if into <= 0.2:
+		return vel
+	var tangent := vh - n_into * into
+	var wish := Vector2(dx, dz)
+	var wl := wish.length()
+	if wl >= 0.1 and move_spd >= 0.5:
+		var wish_t := wish - n_into * wish.dot(n_into)
+		var want_t := wish_t.length() / wl * move_spd
+		if want_t > tangent.length() + 0.15 and wish_t.length() > 1e-4:
+			tangent = wish_t / wish_t.length() * want_t
+	var kept := minf(into, GLIDE_PRESS) if wl >= 0.1 else 0.0
+	var slid := tangent + n_into * kept
+	vel.x = slid.x
+	vel.z = slid.y
+	return vel
+
+
+## Furthest value of one axis between a0 and a1 that stays off a ledge. fix_x: `fixed` is x, the axis is z.
+static func _free_coord(w, fixed: float, a0: float, a1: float, y: float, fix_x: bool) -> float:
+	var lo := 0.0
+	var hi := 1.0
+	var best := 0.0
+	for _i in 8:
+		var mid := (lo + hi) * 0.5
+		var a := lerpf(a0, a1, mid)
+		var blocked: bool = w.cols.ledge_blocked(fixed, a, y) if fix_x else w.cols.ledge_blocked(a, fixed, y)
+		if blocked:
+			hi = mid
+		else:
+			best = mid
+			lo = mid
+	return lerpf(a0, a1, best)
+
+
+## Furthest point along frm → pos that stays off a ledge. Used when a corner blocks both axes.
+static func _free_step(w, frm: Vector3, pos: Vector3) -> Vector2:
+	var lo := 0.0
+	var hi := 1.0
+	var best := 0.0
+	var y := pos.y
+	for _i in 8:
+		var mid := (lo + hi) * 0.5
+		var p := frm.lerp(pos, mid)
+		if w.cols.ledge_blocked(p.x, p.z, y):
+			hi = mid
+		else:
+			best = mid
+			lo = mid
+	var out := frm.lerp(pos, best)
+	return Vector2(out.x, out.z)
 
 
 ## Starts a mantle when an airborne player runs into a landmark ledge (Collision.ledge_blocked) no higher
@@ -486,7 +607,7 @@ static func _try_mantle(w, dx: float, dz: float, pos: Vector3) -> bool:
 	if absf(ahead - top) > 0.35:
 		return false
 	var b := Vector3(P.pos.x + dx * 0.75, top, P.pos.z + dz * 0.75)
-	if absf(float(w.cols.ledge_top(b.x, b.z)) - top) > 0.35 or w.cols.blocked(b.x, b.z, 0.3):
+	if absf(float(w.cols.ledge_top(b.x, b.z)) - top) > 0.35 or w.cols.blocked(b.x, b.z, 0.3, top):
 		return false
 	P.mantle = {"t": 0.0, "dur": MANTLE_T, "a": P.pos, "b": b}
 	P.vel = Vector3.ZERO

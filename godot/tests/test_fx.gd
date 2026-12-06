@@ -339,7 +339,7 @@ func _test_events(h, w, fx) -> void:
 	w.fx({"k": "die", "p": c, "c": "#ff0000"})
 	w.fx({"k": "burst", "p": c, "c": "#c8302a"})
 	frame(h, w, fx, 0.0, "die")
-	h.eq(fx.parts.parts.size(), n0 + 80 + 20, "die (50+30) + trap burst (20) particles")
+	h.eq(fx.parts.parts.size(), n0 + 16 + 20, "die (16 dust: the body stays, main.gd corpses) + trap burst (20) particles")
 	w.fx({"k": "win", "n": "Lobo Alfa"})
 	frame(h, w, fx, DT, "win")
 	h.eq(w.last_msg(), "¡Lobo Alfa derrotado!", "bossFx win message")

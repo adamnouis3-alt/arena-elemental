@@ -5,6 +5,7 @@ extends Node3D
 
 const HeroModel := preload("res://scripts/game/hero_model.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const Freerun := preload("res://scripts/sim/freerun.gd")
 
 var model # HeroModel
 var legs: Array[Node3D] = []
@@ -17,7 +18,8 @@ var _blk := 0.0 # block recoil (1 → 0 in BLK_T)
 var _pry := 0.0 # parry deflection (1 → 0 in PRY_T)
 const BLK_T := 0.28
 const PRY_T := 0.22
-## Hit-stop (main.gd slows the whole sim for this long after a connecting blow): seconds per event
+## Hit-stop (only the local player's own swing clock and pose slow down for this long, melee.gd tick; the world
+## sim and the player's movement keep full speed): seconds per event
 const HS_HIT := 0.055
 const HS_BIG := 0.085
 const HS_PARRY := 0.07
@@ -25,7 +27,7 @@ const HS_PERFECT := 0.11
 const HS_BREAK := 0.09
 const HS_KICK := 0.06
 const HS_BLOCK := 0.04
-const HS_SCALE := 0.06 # sim speed during the hit-stop
+const HS_SCALE := 0.06 # speed of the player's swing clock during the hit-stop
 
 
 ## col: coat colour ("#a01828" for the local hero; co-op remotes use PAL[hashS(id)])
@@ -47,7 +49,9 @@ static func state_of(P) -> Dictionary:
 		return d
 	var st := {"hs": P.hs, "ground": P.on_ground, "swim": P.swim, "fly": P.fly, "climb": P.climb, "cast": P.cast_t > 0,
 		"ride": P.mount.kind if P.mount != null else "", "atk": P.atk, "drawn": P.draw_t > 0,
-		"guard": P.grd, "kick": (1.0 - P.kick_t / 0.5) if P.kick_t > 0 else -1.0, "stun": P.stun > 0,
+		"guard": P.grd, "kick": (1.0 - P.kick_t / 0.7) if P.kick_t > 0 else -1.0, # duel.gd KICK_DUR
+		"stun": P.stun > 0 or float(P.get("stg") if P.get("stg") != null else 0.0) > 0, # guard broken / reeling (melee.gd)
+		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
 		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false}
 	# mobility / feel (player_sim.gd; absent on co-op proxies)
 	if P.get("roll_t") != null:
@@ -55,14 +59,20 @@ static func state_of(P) -> Dictionary:
 		st.v2 = true
 		if float(P.roll_t) > 0:
 			st.roll = 1.0 - float(P.roll_t) / ROLL_T
+		elif float(P.fr_roll) > 0: # free-run drop roll (freerun.gd): same somersault
+			st.roll = 1.0 - float(P.fr_roll) / ROLL_T
 		if P.mantle != null:
 			st.mantle = clampf(float(P.mantle.t) / float(P.mantle.dur), 0.0, 1.0)
+			if P.mantle.has("k"): # free-run move: vault / mantle / climb pose (freerun_pose.gd)
+				st.fr = String(P.mantle.k)
+		if float(P.leap_t) > 0 and not P.on_ground:
+			st.leap = true
 		st.slide = bool(P.slide)
 		if float(P.land_t) > 0:
 			st.land = float(P.land_k) * clampf(float(P.land_t) / 0.3, 0.0, 1.0)
 		if float(P.hurt_t) > 0:
 			st.hurt = clampf(float(P.hurt_t) / 0.6, 0.0, 1.0)
-		st.sprint = float(P.hs) > 8.0 and (bool(P.run) or float(P.hs) > 9.5) and P.on_ground
+		st.sprint = float(P.hs) > 8.0 and (bool(P.run) or float(P.fr_t) > 0.0 or float(P.hs) > 9.5) and P.on_ground
 		if not P.on_ground and not P.swim and not P.fly and not P.climb:
 			st.vy = float(P.vel.y)
 		if P.grd:
@@ -74,6 +84,8 @@ static func state_of(P) -> Dictionary:
 			var back := -(fwd.dot(Vector2(P.vel.x, P.vel.z)))
 			if back > 2.0:
 				st.kb = clampf((back - 2.0) / 6.0, 0.0, 1.0)
+	elif P is Dictionary and int(P.get("fr", 0)) > 0: # co-op proxy: the remote's free-run move (main.gd _sync_remotes)
+		Freerun.pose_keys(int(P.fr), float(P.get("fk", 0.0)), st)
 	return st
 
 
@@ -108,6 +120,18 @@ func anim(P, t: float, _dt: float) -> void:
 		if _pry > 0:
 			st.pry = _pry
 	model.anim(st, t)
+	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
+		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
+
+
+## First-person idle guard (main.gd 1p viewmodel): the weapon arm comes forward and up so the blade
+## stays on screen between swings; blocks, swings and parries keep their own poses (model.anim above).
+const FP_GUARD := Vector3(-1.05, 0.0, 0.32)
+var _fp_k := 0.0
+func _fp_guard(dt: float) -> void:
+	_fp_k = minf(1.0, _fp_k + dt * 6.0)
+	var a: Node3D = model.arm_r
+	a.rotation = a.rotation.lerp(FP_GUARD, _fp_k)
 
 
 ## Reacts to this frame's sim events (main.gd, before they are cleared): a blow stopped on the hero's
@@ -126,35 +150,37 @@ func feel(events: Array, P) -> void:
 			_blk = 1.0
 
 
-## Hit-stop length for this frame's events (0 = none): a melee swing of the hero that connects (a damage
-## number in the same frame), a parry or block on the hero's guard, a guard break, a kick that lands.
-static func hit_stop_for(events: Array, P) -> float:
-	var slash := false
-	var big := false
-	var dmg := false
+## Hit-stop length for this frame's events (0 = none). Only explicit "hstop" events count, and only those whose
+## attacker ("by") or victim ("to") is the local player "P": the player's own blow connecting (melee.gd /
+## combat.gd strike_now), a kick landing, a sword blow on the player or the player's parry / block / broken guard
+## (duel.gd guard_hit). NPC-vs-NPC fights, bleed / burn ticks and remote players' swings never freeze anything.
+static func hit_stop_for(events: Array, _P = null) -> float:
 	var hs := 0.0
 	for ev in events:
-		if ev.get("_net", false):
+		if ev.get("_net", false) or String(ev.get("k", "")) != "hstop":
 			continue
-		match String(ev.k):
-			"slash":
-				slash = true
-				big = big or bool(ev.get("big", false))
-			"floater":
-				var n = ev.get("n")
-				if (typeof(n) == TYPE_INT or typeof(n) == TYPE_FLOAT) and float(n) > 0:
-					dmg = true
-			"parry":
-				if P.grd:
-					hs = maxf(hs, HS_PERFECT if bool(ev.get("perfect", false)) else HS_PARRY)
-			"gbreak":
-				hs = maxf(hs, HS_BREAK)
-			"kick":
-				if bool(ev.get("hit", false)):
-					hs = maxf(hs, HS_KICK)
-			"block":
-				if P.grd and ev.has("p") and (ev.p as Vector3).distance_to(P.pos) < 2.5:
-					hs = maxf(hs, HS_BLOCK)
-	if slash and dmg:
-		hs = maxf(hs, HS_BIG if big else HS_HIT)
+		if String(ev.get("by", "")) != "P" and String(ev.get("to", "")) != "P":
+			continue
+		hs = maxf(hs, float(HS_OF.get(String(ev.get("s", "")), 0.0)))
 	return hs
+
+
+const HS_OF := {"hit": HS_HIT, "big": HS_BIG, "parry": HS_PARRY, "perfect": HS_PERFECT, "break": HS_BREAK,
+	"kick": HS_KICK, "block": HS_BLOCK, "hurt": HS_HIT}
+## At most HS_BUDGET s of hit-stop in any HS_WINDOW s (25 %): a long exchange never turns into a slideshow.
+const HS_BUDGET := 0.25
+const HS_WINDOW := 1.0
+
+
+## Grants a requested hit-stop against the rolling budget. `hist` holds [time, granted] pairs (kept by the
+## caller, main.gd); returns the seconds actually granted (0..req).
+static func hs_grant(hist: Array, now: float, req: float) -> float:
+	while not hist.is_empty() and now - float(hist[0][0]) >= HS_WINDOW:
+		hist.pop_front()
+	var used := 0.0
+	for e in hist:
+		used += float(e[1])
+	var g := clampf(minf(req, HS_BUDGET - used), 0.0, req)
+	if g > 0.0:
+		hist.append([now, g])
+	return g

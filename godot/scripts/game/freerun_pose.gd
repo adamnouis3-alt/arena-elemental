@@ -1,0 +1,89 @@
+## Free-run poses (freerun.gd moves; not in the reference) for HeroModel.anim. Optional state keys:
+##   fr      "vault" | "climb" | "mantle" with mantle = 0..1 progress (a run-mantle keeps HeroModel's pull-up)
+##   leap    bool: long leap over a gap (in the air; vy shapes it like the jump arc)
+## move(s, t, c) changes the pose channels in `c` (HeroModel's locals: lL lR aL aR aLz aRz lean by bz twist
+## twist_x roll_z arm_zx leg_zx head_r) in place. Crouch walk and sprint lean live in HeroModel's locomotion.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+
+
+static func wants(s: Dictionary) -> bool:
+	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
+	return fr == "vault" or fr == "climb" or (bool(s.get("leap", false)) and not bool(s.get("ground", false)))
+
+
+static func move(s: Dictionary, t: float, c: Dictionary) -> void:
+	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
+	var k := clampf(float(s.get("mantle", 0.0)) if s.get("mantle") != null else 0.0, 0.0, 1.0)
+	if fr == "vault":
+		_vault(k, c)
+	elif fr == "climb":
+		_climb(k, t, c)
+	elif bool(s.get("leap", false)) and not bool(s.get("ground", false)):
+		_leap(float(s.get("vy", 0.0)) if s.get("vy") != null else 0.0, c)
+
+
+## Speed vault: plant the left hand on the top, swing the tucked legs over to the side, land running.
+static func _vault(k: float, c: Dictionary) -> void:
+	var plant := JS.smooth(0.0, 0.3, k)
+	var over := JS.smooth(0.15, 0.5, k) * (1.0 - JS.smooth(0.62, 0.95, k))
+	var land := JS.smooth(0.6, 1.0, k)
+	c.aL = lerpf(-1.25 * plant, -0.35, land)
+	c.aLz = 0.3 * over
+	c.aR = lerpf(-0.6 - 1.3 * over, -0.45, land)
+	c.aRz = -0.55 * over
+	c.lL = lerpf(-0.4 - 1.1 * over, -0.55, land)
+	c.lR = lerpf(0.2 - 1.25 * over, 0.3, land)
+	c.leg_zx = 0.32 * over
+	c.lean = lerpf(0.4 + 0.15 * over, 0.22, land)
+	c.roll_z = 0.42 * over
+	c.twist = 0.4 * over
+	c.twist_x = 0.0
+	c.arm_zx = 0.0
+	c.by = 0.5 + 0.04 * over - 0.06 * land * (1.0 - land) * 4.0
+	c.bz = 0.0
+	c.head_r = Vector3(0.12 * over, -0.25 * over, 0.0)
+
+
+## Wall climb: reach up, hand over hand with the knees stepping, then the chest over the top and a step through.
+static func _climb(k: float, t: float, c: Dictionary) -> void:
+	var reach := JS.smooth(0.0, 0.14, k)
+	var cyc := t * 9.0
+	var pull := JS.smooth(0.72, 1.0, k)
+	var hand := sin(cyc) * 0.35 * reach * (1.0 - pull)
+	var knee := sin(cyc) * 0.55 * reach * (1.0 - pull)
+	c.aL = lerpf(lerpf(-0.6, -2.7, reach) + hand, -0.55, pull)
+	c.aR = lerpf(lerpf(-0.6, -2.7, reach) - hand, -0.55, pull)
+	c.aLz = 0.2 * (1.0 - pull)
+	c.aRz = -0.2 * (1.0 - pull)
+	var step := 1.0 - JS.smooth(0.9, 1.0, k)
+	c.lL = lerpf(-0.85 + knee, -1.45, JS.smooth(0.72, 0.86, k)) * step
+	c.lR = lerpf(-0.6 - knee, -0.5, pull) * step
+	c.lean = 0.1 + 0.6 * JS.smooth(0.72, 0.86, k) - 0.6 * JS.smooth(0.88, 1.0, k)
+	c.by = 0.5
+	c.bz = 0.0
+	c.twist = 0.0
+	c.twist_x = 0.0
+	c.roll_z = 0.0
+	c.arm_zx = 0.0
+	c.leg_zx = 0.0
+	c.head_r = Vector3(-0.35 * (1.0 - pull), 0.0, 0.0)
+
+
+## Gap leap: long split stride, front knee driven, arms thrown forward; legs gather as it comes down.
+static func _leap(vy: float, c: Dictionary) -> void:
+	var dn := clampf(-vy / 8.0, 0.0, 1.0)
+	c.lL = lerpf(-1.25, -0.85, dn)
+	c.lR = lerpf(0.8, -0.25, dn)
+	c.aL = lerpf(0.55, -0.9, dn)
+	c.aR = lerpf(-1.7, -1.0, dn)
+	c.aLz = 0.15
+	c.aRz = -0.15
+	c.arm_zx = 0.2 + 0.25 * dn
+	c.leg_zx = 0.0
+	c.lean = lerpf(0.32, 0.05, dn)
+	c.roll_z = 0.0
+	c.twist = 0.0
+	c.twist_x = 0.0
+	c.head_r = Vector3(-0.1 + 0.2 * dn, 0.0, 0.0)

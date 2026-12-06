@@ -28,10 +28,10 @@ const Kit := preload("res://scripts/game/ui_kit.gd")
 
 const TXT := Color("#f1ece4")
 const START_LI := [
-	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Mayús[/b][/color] correr · [color=#ffe08a][b]C[/b][/color] impulso · [color=#ffe08a][b]Espacio[/b][/color] saltar: dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color])",
-	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir · [color=#ffe08a][b]Z[/b][/color] bajar · [color=#ffe08a][b]Mayús[/b][/color] turbo · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
-	"Clic izquierdo: atacar (con espada, [b]mantén[/b] el clic para un golpe potente) · [color=#ffe08a][b]F[/b][/color]: golpe potente con espada, escudo con báculo · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
-	"[b]Duelo:[/b] mantén el [color=#ffe08a][b]clic derecho[/b][/color] (o [color=#ffe08a][b]Ctrl[/b][/color]) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (-70 % de daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear.",
+	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Espacio[/b][/color] mantener: [b]esprintar[/b] (salta obstáculos, trepa paredes y salta huecos solo) · tocar: saltar, dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color]) · [color=#ffe08a][b]Mayús[/b][/color] agacharse · [color=#ffe08a][b]C[/b][/color] impulso",
+	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir (avanzando: turbo) · [color=#ffe08a][b]Mayús[/b][/color] o [color=#ffe08a][b]Z[/b][/color] bajar · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
+	"Clic izquierdo: atacar (con espada, [b]tajo[/b]; [b]mantén[/b] el clic para un golpe potente; rueda arriba [b]golpe descendente[/b], rueda abajo [b]estocada[/b]; otro golpe durante el anterior encadena un [b]combo[/b]; [color=#ffe08a][b]Q[/b][/color] [b]finta[/b]) · [color=#ffe08a][b]F[/b][/color]: golpe potente con espada, escudo con báculo · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
+	"[b]Duelo:[/b] mantén el [color=#ffe08a][b]clic derecho[/b][/color] (o [color=#ffe08a][b]Ctrl[/b][/color]) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (sin daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear: los espadachines también fintan, paran y contraatacan.",
 	"[b]La magia solo funciona con el báculo en la mano.[/b] Con él: [color=#ffe08a][b]1[/b][/color]–[color=#ffe08a][b]8[/b][/color], [color=#ffe08a][b]Q[/b][/color] o rueda cambian el elemento · clic: [b]bola[/b] (10 de maná) · clic derecho: [b]ataque poderoso[/b] (3 s, 33) · [color=#ffe08a][b]R[/b][/color]: [b]ulti[/b] (10 s, todo el maná) · [color=#ffe08a][b]F[/b][/color]: [b]escudo[/b] (2 s, 20). Mientras cargas andas despacio y un golpe lo interrumpe. Cada arma (katana, dagas, espada, lanza, hacha, mandoble) tiene sus propios golpes. Fabrica más en la forja.",
 	"[color=#ffe08a][b]E[/b][/color] talar, picar, recoger, beber y usar la hoguera · [color=#ffe08a][b]Y[/b][/color] comer · [color=#ffe08a][b]T[/b][/color] poción · [color=#ffe08a][b]I[/b][/color] mochila · [color=#ffe08a][b]L[/b][/color] clase y atributos · [color=#ffe08a][b]B[/b][/color] construir",
 	"Vigila el hambre y la sed. Los lobos atacan, los jabalíes se defienden y de noche salen espectros. Junto a una hoguera estás a salvo.",
@@ -39,7 +39,7 @@ const START_LI := [
 	"[b]Aldea[/b] [color=#ffd84a]⌂[/color]: habla con la Maestra Ilia para recibir misiones. Usa su forja para fabricar bastones, armaduras y botas con hierro y oro.",
 	"[b]Biomas:[/b] praderas, desierto con escorpiones y tundra helada con osos. Hay cofres en las ruinas, lluvia, nieve y tormentas.",
 	"[b]Jefes[/b] [color=#ff7a5a]☠[/color]: el Lobo Alfa, el Titán de Magma y el Wyvern de Tormenta, que vuela sobre la tundra.",
-	"[b]Enemigos armados:[/b] luchan en corro, se cubren, esquivan y te rodean si son más; si son menos, algunos huyen y vuelven con ayuda o tocan el [b]cuerno de guerra[/b] (acuden refuerzos y se da la alarma). Pueden dejarte [b]inconsciente[/b] y arrastrarte a una celda: mantén [color=#ffe08a][b]E[/b][/color] en la puerta para forzarla. Solo te notan si te ven u oyen: [color=#ffe08a][b]N[/b][/color] [b]agacharse / sigilo[/b]; un golpe por la espalda a un enemigo desprevenido es un [b]ataque furtivo[/b]. Los tajos potentes pueden [b]cortar miembros[/b] (Opciones → Desmembramiento).",
+	"[b]Enemigos armados:[/b] luchan en corro, se cubren, esquivan y te rodean si son más; si son menos, algunos huyen y vuelven con ayuda o tocan el [b]cuerno de guerra[/b] (acuden refuerzos y se da la alarma). Pueden dejarte [b]inconsciente[/b] y arrastrarte a una celda: mantén [color=#ffe08a][b]E[/b][/color] en la puerta para forzarla. Solo te notan si te ven u oyen: mantén [color=#ffe08a][b]Mayús[/b][/color] para [b]agacharte / sigilo[/b] ([color=#ffe08a][b]N[/b][/color] alterna); un golpe por la espalda a un enemigo desprevenido es un [b]ataque furtivo[/b]. Los tajos potentes pueden [b]cortar miembros[/b] (Opciones → Desmembramiento).",
 	"[b]Reino goblin[/b] [color=#9adf3a]⚔[/color]: campamentos con empalizada, torres con arqueros y trampas. Si te ven dan la alarma, cierran la puerta y al final sale el Rey goblin. Escóndete en el bosque o huye por los túneles ([color=#ffe08a][b]E[/b][/color]).",
 	"[b]Niveles y rarezas:[/b] cada criatura tiene nivel y rareza (de común a única). [b]Hechizos:[/b] consigue esencias, fabrícalos en la mesa arcana de la aldea y fusiónalos con tu arma desde la mochila. [color=#ffe08a][b]º[/b][/color] o [color=#ffe08a][b]F2[/b][/color]: consola de administrador.",
 ]
@@ -228,7 +228,10 @@ func _panel(width: float) -> PanelContainer:
 	p.offset_left = -width / 2
 	p.offset_right = width / 2
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
-	p.add_theme_stylebox_override("panel", Kit.box(Color("#1f2229"), Color("#363a46"), 16, 1, 20))
+	var ps := Kit.panel(Color(0.08, 0.065, 0.18, 0.94), 16, 20) # panel anime: azul-violeta, borde dorado, halo
+	ps.shadow_size = 18
+	p.add_theme_stylebox_override("panel", ps)
+	Kit.ornate(p, 16) # esquinas doradas, degradado y filigrana
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.visible = false
 	add_child(p)
@@ -246,7 +249,7 @@ func _build_quest() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	quest.add_child(v)
-	v.add_child(Kit.label("Maestra Ilia", 26, TXT, true))
+	v.add_child(Kit.label("Maestra Ilia", 26, Color("#ffe6a8"), true))
 	q_greet = _wrap(Kit.label("", 15, Color("#c8b8ff")))
 	v.add_child(q_greet)
 	q_title = Kit.label("", 15, Color("#e9c46a"), true)
@@ -279,7 +282,7 @@ func _build_adm() -> void:
 	adm.anchor_bottom = 0.0
 	adm.offset_top = 24
 	adm.grow_vertical = Control.GROW_DIRECTION_END
-	adm.add_theme_stylebox_override("panel", Kit.box(Color(14 / 255.0, 10 / 255.0, 24 / 255.0, 0.95), Color("#6a4c96"), 16, 1, 14))
+	adm.add_theme_stylebox_override("panel", Kit.panel(Color(14 / 255.0, 10 / 255.0, 30 / 255.0, 0.95), 16, 14, Color("#8a6cc6")))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	adm.add_child(v)
@@ -485,6 +488,7 @@ func pause() -> void:
 		return
 	w.playing = false
 	start.visible = true
+	load("res://scripts/audio/sfx.gd").ui("ui_open") # scripts/audio/sfx.gd
 	var c = _coop()
 	menu.set_paused(true, c != null and c.role() == "host")
 	name_input.visible = false
@@ -655,6 +659,7 @@ func start_game() -> void:
 		menu.show_section("inicio") # stops LAN listening
 	start.visible = false
 	coop_row.visible = false
+	load("res://scripts/audio/sfx.gd").ui("ui_close") # scripts/audio/sfx.gd
 	name_input.visible = false # .card.on .pre{display:none}
 	if w != null:
 		w.playing = true
@@ -848,7 +853,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 	if _duel_tip_t > 0:
 		_duel_tip_t -= dt
 		if _duel_tip_t <= 0:
-			w.msg("Espada con ratón: clic = tajo · rueda arriba = golpe desde arriba · rueda abajo = estocada · mantener clic = golpe potente · clic derecho = guardia · botón central = patada")
+			w.msg("Espada con ratón: clic = tajo · rueda arriba = golpe descendente · rueda abajo = estocada · Q = finta · mantener clic = golpe potente · clic derecho = guardia · botón central = patada")
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
 	hud.refresh(w, prompt, dt)

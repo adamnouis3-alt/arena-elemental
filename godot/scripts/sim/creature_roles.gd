@@ -327,7 +327,7 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 				A.c = true
 			o.y = DROP_H
 			o.vy = 0.0
-		if q != null and d < pr and armed and (not watched(w, q, o) or d < pr * 0.6):
+		if q != null and d < pr and armed and (not watched(w, q, o) or d < pr * 0.6) and not _Reach().airborne(w, q):
 			if hide == "drop":
 				A.st = "drop"
 				o.vy = -1.0
@@ -359,7 +359,7 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 		_reveal(w, o, q)
 		return [0.0, 0.0, 0.0, true]
 	var reach := pr + COVER_AT + float(o.r) # se queda al borde de la maleza
-	var ready := armed and d < reach and not seen and (distracted(w, q, o) or not stalker or d < pr * 0.5)
+	var ready: bool = armed and d < reach and not seen and (distracted(w, q, o) or not stalker or d < pr * 0.5) and not _Reach().airborne(w, q) # no pouncing on a flyer
 	if ready:
 		_start_pounce(w, o, A, q)
 		if hide == "group":
@@ -397,6 +397,10 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 	var mv2 := _seek(o, float(A.cx), float(A.cz), s * SNEAK_SPD, COVER_AT)
 	o.pose = POSE_HIDE
 	return [mv2[0], mv2[1], mv2[2], true]
+
+
+static func _Reach():
+	return load("res://scripts/sim/reach.gd")
 
 
 static func _start_pounce(w, o: Dictionary, A: Dictionary, q) -> void:

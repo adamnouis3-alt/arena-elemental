@@ -17,6 +17,7 @@ extends Node3D
 const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const K := preload("res://scripts/game/fx_kit.gd")
+const BV := preload("res://scripts/game/build_visual.gd") # texturas pintadas (BV.tex / BV.textured)
 
 const TORCH_IDLE := Color("#ffa050")
 const TORCH_ALARM := Color("#ff3020")
@@ -29,6 +30,8 @@ var traps: Array = []
 var tunnels: Array = []
 var rng := RandomNumberGenerator.new()
 var particles = null # fx_particles.gd (optional, set by fx_root)
+var _br_sig := ""
+var _ram_root: Node3D = null
 
 var hide_m: StandardMaterial3D
 var log_m: StandardMaterial3D
@@ -54,14 +57,30 @@ static func stake_angles(c: Dictionary) -> Array:
 	return out
 
 
+## Estilo anime: colores más vivos y cálidos (pieles claras, madera rojiza, estandartes bermellón).
+var gob_ban: StandardMaterial3D # estandarte goblin bordado
+var stripe_m: StandardMaterial3D # franjas de pintura ocre de las chozas goblin
+
+
 func _mats() -> void:
-	hide_m = K.mat(Color("#8a6a48"), 0.95)
-	log_m = K.mat(Color("#5a3e26"), 0.95)
-	bone_m = K.mat(Color("#d8ccb0"), 0.8)
-	rock_m = K.mat(Color("#3e3a35"), 1.0)
-	met_m = K.mat(Color("#56565e"), 0.5, 0.6)
-	red_m = K.mat(Color("#7a1e18"), 0.9)
+	hide_m = K.mat(Color("#c89a62"), 0.95)
+	log_m = K.mat(Color("#7c4c2a"), 0.95)
+	bone_m = K.mat(Color("#f2e6c8"), 0.8)
+	rock_m = K.mat(Color("#6a5e52"), 1.0)
+	met_m = K.mat(Color("#7a7c8a"), 0.5, 0.6)
+	red_m = K.mat(Color("#d8362a"), 0.9)
 	red_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	stripe_m = K.mat(Color("#e0a040"), 0.9)
+	# texturas pintadas: cuero cosido, madera con vetas, sillares, tela
+	BV.textured(hide_m, "piel", Vector2(3, 2))
+	BV.textured(log_m, "madera", Vector2(1, 2))
+	BV.textured(rock_m, "piedra", Vector2(3, 2))
+	BV.textured(met_m, "oro")
+	BV.textured(red_m, "tela")
+	gob_ban = K.mat(Color.WHITE, 0.9)
+	gob_ban.albedo_texture = BV.banner_tex(Color("#d8362a"))
+	gob_ban.cull_mode = BaseMaterial3D.CULL_DISABLED
+	BV.textured(stripe_m, "tela", Vector2(3, 1))
 	dark_m = K.basic(Color("#050404"), 1.0, false, true)
 	stake_g = K.merge([[K.cyl(0.17, 0.2, 3.2, 6), Transform3D(Basis(), Vector3(0, 1.6, 0))],
 		[K.cone(0.17, 0.55, 6), Transform3D(Basis(), Vector3(0, 3.47, 0))]])
@@ -85,21 +104,50 @@ var slate_m: StandardMaterial3D
 var purp_m: StandardMaterial3D
 var bark_m: StandardMaterial3D
 var gold_m: StandardMaterial3D
+# estilo anime: tejados de colores vivos, metales y runas que brillan (emisión, sin luces nuevas)
+var jade_m: StandardMaterial3D # tejados élficos verde jade
+var silver_m: StandardMaterial3D # remates de plata de los elfos oscuros
+var bronze_m: StandardMaterial3D # bronce enano
+var fur_m: StandardMaterial3D # pieles de los orcos
+var rune_v: StandardMaterial3D # runas violetas (elfos oscuros)
+var rune_c: StandardMaterial3D # runas turquesa (enanos)
 
 
 func _civ_mats() -> void:
 	if stone_w != null:
 		return
-	stone_w = K.mat(Color("#e8e4d8"), 0.85)
-	stone_g = K.mat(Color("#8a8680"), 0.85)
-	obs_m = K.emissive(Color("#2a2234"), Color("#14062a"), 1.0, 0.45, 0.3)
-	dark_w = K.mat(Color("#3a2a1e"), 0.85)
-	leaf_m = K.mat(Color("#3a8a3a"), 0.85)
-	hide_d = K.mat(Color("#5a3a2a"), 0.85)
-	slate_m = K.mat(Color("#3a3e48"), 0.85)
-	purp_m = K.emissive(Color("#4a2a6a"), Color("#200a40"), 1.0, 0.85)
-	bark_m = K.mat(Color("#6a5034"), 0.85)
-	gold_m = K.mat(Color("#d8a830"), 0.3, 0.8)
+	stone_w = K.mat(Color("#f6f2e6"), 0.85)
+	stone_g = K.mat(Color("#b4a48c"), 0.85)
+	obs_m = K.emissive(Color("#3c3058"), Color("#1c0838"), 1.0, 0.45, 0.3)
+	dark_w = K.mat(Color("#6e4a2e"), 0.85)
+	leaf_m = K.mat(Color("#52c05a"), 0.85)
+	hide_d = K.mat(Color("#a86e40"), 0.85)
+	slate_m = K.mat(Color("#3a66b8"), 0.85)
+	purp_m = K.emissive(Color("#7a44c4"), Color("#300a62"), 1.0, 0.85)
+	bark_m = K.mat(Color("#8a6038"), 0.85)
+	gold_m = K.mat(Color("#f2c440"), 0.3, 0.8)
+	jade_m = K.mat(Color("#2cb487"), 0.8)
+	silver_m = K.mat(Color("#d4d6ea"), 0.3, 0.7)
+	bronze_m = K.mat(Color("#cf8a3c"), 0.35, 0.7)
+	fur_m = K.mat(Color("#e2d2b0"), 1.0)
+	rune_v = K.basic(Color(1.5, 0.6, 2.8).linear_to_srgb())
+	rune_c = K.basic(Color(0.5, 2.0, 2.6).linear_to_srgb())
+	# texturas pintadas (se multiplican por el color: cada raza conserva su paleta)
+	for e in [[stone_w, "piedra", Vector2(3, 2)], [stone_g, "piedra", Vector2(3, 2)], [obs_m, "piedra", Vector2(2, 3)],
+			[dark_w, "madera", Vector2(1, 2)], [hide_d, "piel", Vector2(3, 2)], [slate_m, "tejas", Vector2(4, 2)],
+			[purp_m, "tejas", Vector2(4, 2)], [bark_m, "madera", Vector2(2, 4)], [gold_m, "oro", Vector2.ONE],
+			[jade_m, "tejas", Vector2(5, 2)], [silver_m, "oro", Vector2.ONE], [bronze_m, "oro", Vector2.ONE],
+			[fur_m, "piel", Vector2(2, 2)], [rune_v, "runa", Vector2(3, 1)], [rune_c, "runa", Vector2(3, 1)], [leaf_m, "suave", Vector2(2, 2)]]:
+		BV.textured(e[0], e[1], e[2])
+
+
+## Banderola en un mástil (decorado, sin colisión): mástil vertical y paño doble cara hacia un lado.
+func _flag(x: float, y: float, z: float, ry: float, cloth: Material, pole: Material, h := 2.4) -> void:
+	K.put(self, K.cyl(0.05, 0.06, h, 5), pole, Vector3(x, y + h / 2, z))
+	var q := QuadMesh.new()
+	q.size = Vector2(1.1, 0.65)
+	K.put(self, q, cloth, Vector3(x + cos(ry) * 0.58, y + h - 0.4, z - sin(ry) * 0.58), ry, false)
+	K.put(self, K.ball(0.1, 6, 4), gold_m if gold_m != null else pole, Vector3(x, y + h + 0.06, z))
 
 
 static func is_civ(c: Dictionary) -> bool:
@@ -162,6 +210,7 @@ func _build_camp(c: Dictionary) -> void:
 	add_child(mi)
 	rec.stakes = angles.size()
 	rec.stake_mm = mm
+	rec.stake_a = angles # segment lookup when a siege breaches the palisade (siege.gd)
 	# puerta
 	var gx := cx + sin(ga) * R
 	var gz := cz + cos(ga) * R
@@ -192,6 +241,11 @@ func _build_camp(c: Dictionary) -> void:
 			var ra := a + r * PI / 2
 			K.put(self, K.box(2.5, 0.5, 0.08), log_m, Vector3(x + sin(ra) * 1.22, y + th + 0.45, z + cos(ra) * 1.22), ra)
 		K.put(self, K.cone(1.95, 1.5, 4), hide_m, Vector3(x, y + th + 3, z), a + PI / 4)
+		_flag(x, y + th + 3.6, z, a, gob_ban, log_m, 1.8) # banderola roja en lo alto
+		for r in 4: # cuernos en las esquinas del tejado
+			var ra := a + PI / 4 + r * PI / 2
+			var hn := K.put(self, K.cone(0.09, 0.7, 5), bone_m, Vector3(x + sin(ra) * 1.45, y + th + 2.45, z + cos(ra) * 1.45))
+			hn.basis = K.euler_xyz(cos(ra) * 0.7, 0, -sin(ra) * 0.7)
 	# chozas
 	var nH := 7 if big else 5
 	for i in nH:
@@ -203,6 +257,11 @@ func _build_camp(c: Dictionary) -> void:
 		if absf(JS.wrap_a(a - (ga + PI))) < 0.5:
 			continue
 		K.put(self, K.cone(2.1, 3, 7), hide_m, Vector3(x, y + 1.4, z), a)
+		K.put(self, K.cyl(1.6, 1.84, 0.32, 7), stripe_m, Vector3(x, y + 0.5, z), a) # franja pintada
+		K.put(self, K.cyl(0.62, 0.78, 0.22, 7), red_m, Vector3(x, y + 2.05, z), a)
+		for k2 in 3: # palos asomando por la punta
+			var st := K.put(self, K.cyl(0.04, 0.05, 1.0, 4), log_m, Vector3(x, y + 3.0, z))
+			st.basis = K.euler_xyz(0.35 * cos(k2 * 2.1), 0, 0.35 * sin(k2 * 2.1))
 		K.put(self, K.disc(0.6, 8, 0, PI), dark_m, Vector3(x - sin(a) * 1.15, y + 0.02, z - cos(a) * 1.15), a + PI, false)
 		var p := K.put(self, K.cyl(0.05, 0.05, 1.6, 5), log_m, Vector3(x - sin(a) * 1.6 + 1, y + 0.8, z - cos(a) * 1.6))
 		_skull(p.position.x, y + 1.7, p.position.z, 0.8)
@@ -216,6 +275,9 @@ func _build_camp(c: Dictionary) -> void:
 		var s := 1.25 if big else 1.0
 		K.put(self, K.cyl(3.3 * s, 3.5 * s, 2.8 * s, 8), log_m, Vector3(x, y + 1.2 * s, z))
 		K.put(self, K.cone(4.3 * s, 3.2 * s, 8), hide_m, Vector3(x, y + 4.1 * s, z))
+		K.put(self, K.cyl(4.36 * s, 4.46 * s, 0.35, 8), stripe_m, Vector3(x, y + 2.55 * s, z)) # alero pintado
+		K.put(self, K.cyl(3.4 * s, 3.6 * s, 0.4, 8), red_m, Vector3(x, y + 0.2, z)) # zócalo rojo
+		_flag(x, y + 5.4 * s, z, a, gob_ban, log_m, 2.6)
 		var dx := x - sin(a) * 3.55 * s
 		var dz := z - cos(a) * 3.55 * s
 		K.put(self, K.box(1.8, 2.3, 0.1), dark_m, Vector3(dx, y + 1.1, dz), a, false)
@@ -224,7 +286,7 @@ func _build_camp(c: Dictionary) -> void:
 			var bz: float = dz - sin(a) * k * 1.4
 			var pm := QuadMesh.new()
 			pm.size = Vector2(0.8, 2.4)
-			K.put(self, pm, red_m, Vector3(bx, y + 2, bz), a, false)
+			K.put(self, pm, gob_ban, Vector3(bx, y + 2, bz), a, false)
 			_skull(bx, y + 3.4, bz, 1.1, a + PI)
 		for k in 5:
 			var hx := sin(k / 5.0 * 6.283) * 1.2
@@ -324,6 +386,7 @@ func update(w, dt: float, t: float, cam = null) -> void:
 					Vector3((r.call() - 0.5) * 0.4, 2 + r.call() * 1.5, (r.call() - 0.5) * 0.4), 0.7, K.hdr(rec.get("fc", "#ff8a3a"), 1.8), 0.45, 0)
 	for tr in traps:
 		tr.sp.position.y = 0.05 if float(tr.tp.t) > 0 else -0.32
+	_siege_vis(w)
 
 
 func torch_color(i: int) -> Color:
@@ -348,8 +411,12 @@ func _build_civ_camp(c: Dictionary) -> void:
 	rng.seed = 31337 + int(c.get("i", 0)) * 104729
 	var rec := {"c": c, "civ": civ, "torches": [], "stake_xf": [], "tc": Color(D.tc), "fc": String(D.fg)}
 	var wm: StandardMaterial3D = {"orco": dark_w, "elfo": stone_w, "delfo": obs_m, "enano": stone_g}[civ]
-	var ban_m := K.mat(Color(D.ban), 0.85)
+	var bc := Color(D.ban) # estandarte más vivo (estilo anime): mismo tono, más saturado y luminoso
+	var vc := Color.from_hsv(bc.h, minf(1.0, bc.s * 1.05), maxf(bc.v, 0.7))
+	var ban_m := K.mat(Color.WHITE, 0.85) # paño bordado: el color va en la textura
+	ban_m.albedo_texture = BV.banner_tex(vc)
 	ban_m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var band_m := BV.textured(K.mat(vc, 0.85), "tela", Vector2(4, 1)) # franjas y aleros pintados del color de la raza
 	# muralla
 	var step: float = {"orco": 1.0, "elfo": 2.0, "delfo": 1.25, "enano": 2.2}[civ] / R
 	var segs: Array = []
@@ -381,6 +448,15 @@ func _build_civ_camp(c: Dictionary) -> void:
 		deco.transform_format = MultiMesh.TRANSFORM_3D
 		deco.mesh = K.ball(0.75, 5, 3)
 		deco.instance_count = segs.size()
+	# remate de la muralla (solo decorado): albardilla dorada élfica, franja de runas enana, punta de plata oscura
+	var trim: MultiMesh = null
+	var trim_m: StandardMaterial3D = null
+	if civ in ["elfo", "enano", "delfo"]:
+		trim = MultiMesh.new()
+		trim.transform_format = MultiMesh.TRANSFORM_3D
+		trim.mesh = {"elfo": K.box(2.16, 0.16, 0.62), "enano": K.box(1.4, 0.16, 1.14), "delfo": K.cone(0.16, 0.9, 4)}[civ]
+		trim.instance_count = segs.size()
+		trim_m = {"elfo": gold_m, "enano": rune_c, "delfo": silver_m}[civ]
 	var tilt := civ == "orco" or civ == "delfo"
 	var given: Array = c.get("wall", [])
 	if given.size() == segs.size() and not given.is_empty(): # civs_gen.gd: the browser's own rr() jitter
@@ -413,6 +489,11 @@ func _build_civ_camp(c: Dictionary) -> void:
 		rec.stake_xf.append(xf)
 		if deco != null:
 			deco.set_instance_transform(i, Transform3D(b * Basis.from_scale(Vector3(1.4, 0.8, 0.7)), Vector3(p.x, py + 2.8, p.y)))
+		if trim != null:
+			if civ == "delfo": # punta de plata que sigue la inclinación y la altura de la púa
+				trim.set_instance_transform(i, Transform3D(xf.basis, xf * Vector3(0, 4.75, 0)))
+			else:
+				trim.set_instance_transform(i, Transform3D(b, xf * Vector3(0, 2.55 if civ == "elfo" else 2.7, 0)))
 	var wmi := MultiMeshInstance3D.new()
 	wmi.name = "CivWall"
 	wmi.multimesh = mm
@@ -423,8 +504,15 @@ func _build_civ_camp(c: Dictionary) -> void:
 		dmi.multimesh = deco
 		dmi.material_override = leaf_m
 		add_child(dmi)
+	if trim != null:
+		var tmi := MultiMeshInstance3D.new()
+		tmi.multimesh = trim
+		tmi.material_override = trim_m
+		tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(tmi)
 	rec.stakes = segs.size()
 	rec.stake_mm = mm
+	rec.stake_a = segs # segment lookup when a siege breaches the wall (siege.gd)
 	# puerta
 	var gp: Vector2 = at.call(ga, R)
 	var gx := gp.x
@@ -439,22 +527,31 @@ func _build_civ_camp(c: Dictionary) -> void:
 		match civ:
 			"enano":
 				K.put(self, K.box(1.6, 6, 1.6), wm, Vector3(px, py + 2.6, pz), ga)
+				K.put(self, K.box(1.85, 0.45, 1.85), bronze_m, Vector3(px, py + 5.75, pz), ga) # capitel de bronce
+				K.put(self, K.box(0.26, 3.4, 1.64), rune_c, Vector3(px, py + 2.9, pz), ga, false) # runas
 			"delfo":
 				K.put(self, K.cone(0.8, 7, 4), wm, Vector3(px, py + 3.2, pz), ga)
+				K.put(self, K.cyl(0.55, 0.6, 0.25, 4), rune_v, Vector3(px, py + 2.0, pz), ga, false) # anillo de runas
+				K.put(self, K.cyl(0.36, 0.4, 0.2, 4), silver_m, Vector3(px, py + 3.6, pz), ga)
 				K.sprite(self, K.glow_material(Color(D.tc), 0.85), Vector3(px, py + 6.4, pz), 1.4)
 			"elfo":
 				K.put(self, K.cyl(0.45, 0.55, 5.6, 10), wm, Vector3(px, py + 2.6, pz))
 				K.put(self, K.ball(1, 5, 3), leaf_m, Vector3(px, py + 5.6, pz))
+				K.put(self, K.cyl(0.52, 0.52, 0.22, 10), gold_m, Vector3(px, py + 4.7, pz)) # anillos dorados
+				K.put(self, K.cyl(0.6, 0.6, 0.22, 10), gold_m, Vector3(px, py + 0.4, pz))
 			_:
 				K.put(self, K.cyl(0.35, 0.42, 5.6, 7), wm, Vector3(px, py + 2.5, pz))
 				for s2 in [-1, 1]:
 					var h2 := K.put(self, K.cone(0.13, 1, 5), bone_m, Vector3(px + tx * s2 * 0.3, py + 5.6, pz + tz * s2 * 0.3))
 					h2.rotation.z = s2 * 0.5
+				K.put(self, K.ball(0.55, 6, 4), fur_m, Vector3(px, py + 5.0, pz)).scale = Vector3(1, 0.6, 1) # piel atada
 		var bq := QuadMesh.new()
 		bq.size = Vector2(0.9, 2.4)
 		K.put(self, bq, ban_m, Vector3(px + sin(ga) * 0.75, py + 3.4, pz + cos(ga) * 0.75), ga, false)
 	K.put(self, K.box(6.2, 0.5, 0.6), wm, Vector3(gx, gy + 5.1, gz), ga)
-	var door_m: StandardMaterial3D = {"elfo": K.mat(Color("#c8b080"), 0.85), "orco": dark_w, "delfo": obs_m, "enano": met_m}[civ]
+	var acc: StandardMaterial3D = {"elfo": gold_m, "enano": bronze_m, "delfo": silver_m, "orco": band_m}[civ]
+	K.put(self, K.box(6.5, 0.18, 0.72), acc, Vector3(gx, gy + 5.42, gz), ga) # remate del dintel
+	var door_m: StandardMaterial3D = {"elfo": K.mat(Color("#e6cc92"), 0.85), "orco": dark_w, "delfo": obs_m, "enano": bronze_m}[civ]
 	rec.door = K.put(self, K.box(4.8, 3.4, 0.3), door_m, Vector3(gx, gy + 1.7 + 3.6, gz), ga)
 	rec.door.scale.y = 0.3
 	rec.gy = gy
@@ -473,24 +570,38 @@ func _build_civ_camp(c: Dictionary) -> void:
 					K.put(self, K.cyl(0.12, 0.15, th + 2.6, 6), dark_w, Vector3(x + o[0], y + (th + 2.6) / 2 - 0.2, z + o[1]))
 				K.put(self, K.box(2.6, 0.24, 2.6), dark_w, Vector3(x, y + th, z), a)
 				K.put(self, K.cone(2, 1.6, 4), hide_d, Vector3(x, y + th + 3, z), a + PI / 4)
+				_flag(x, y + th + 3.5, z, a, ban_m, dark_w, 2.0) # estandarte de guerra
+				for r in 4: # cuernos en las esquinas
+					var ra := a + PI / 4 + r * PI / 2
+					var hn := K.put(self, K.cone(0.1, 0.8, 5), bone_m, Vector3(x + sin(ra) * 1.5, y + th + 2.45, z + cos(ra) * 1.5))
+					hn.basis = K.euler_xyz(cos(ra) * 0.7, 0, -sin(ra) * 0.7)
 			"elfo":
 				K.put(self, K.cyl(0.9, 1.1, th, 10), stone_w, Vector3(x, y + th / 2 - 0.2, z))
 				K.put(self, K.cyl(1.6, 1.4, 0.25, 12), stone_w, Vector3(x, y + th, z))
 				for j in 4:
 					K.put(self, K.cyl(0.07, 0.07, 2.6, 5), gold_m, Vector3(x + sin(j * 1.571 + 0.785) * 1.3, y + th + 1.3, z + cos(j * 1.571 + 0.785) * 1.3))
-				K.put(self, K.cone(2, 2.2, 10), leaf_m, Vector3(x, y + th + 3.4, z))
+				K.put(self, K.cone(2, 2.2, 10), jade_m, Vector3(x, y + th + 3.4, z)) # tejado verde jade
+				K.put(self, K.cyl(2.06, 2.06, 0.16, 10), gold_m, Vector3(x, y + th + 2.35, z)) # alero dorado
+				K.put(self, K.ball(0.2, 8, 5), gold_m, Vector3(x, y + th + 4.55, z))
+				K.put(self, K.cone(0.11, 1.1, 6), gold_m, Vector3(x, y + th + 5.15, z)) # aguja
+				K.put(self, K.cyl(1.0, 1.0, 0.16, 10), gold_m, Vector3(x, y + 2.2, z))
 			"delfo":
 				K.put(self, K.cyl(0.8, 1.3, th, 6), obs_m, Vector3(x, y + th / 2 - 0.2, z))
 				K.put(self, K.cyl(1.6, 1.6, 0.25, 6), obs_m, Vector3(x, y + th, z))
 				for j in 6:
 					var ka := j / 6.0 * 6.283
-					K.put(self, K.cone(0.12, 1.2, 4), obs_m, Vector3(x + sin(ka) * 1.5, y + th + 0.7, z + cos(ka) * 1.5))
+					K.put(self, K.cone(0.12, 1.2, 4), silver_m, Vector3(x + sin(ka) * 1.5, y + th + 0.7, z + cos(ka) * 1.5))
+				K.put(self, K.cyl(0.99, 1.0, 0.2, 6), rune_v, Vector3(x, y + 3.8, z), 0.0, false) # anillos de runas
+				K.put(self, K.cyl(1.15, 1.16, 0.2, 6), rune_v, Vector3(x, y + 1.8, z), 0.0, false)
 				K.put(self, K.octa(0.4), crystal, Vector3(x, y + th + 3.2, z), 0.0, false)
 				K.sprite(self, K.glow_material(Color(D.tc), 0.85), Vector3(x, y + th + 3.2, z), 1.6)
 			_:
 				K.put(self, K.box(2.8, th + 0.2, 2.8), stone_g, Vector3(x, y + th / 2 - 0.1, z))
 				for o in [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]:
 					K.put(self, K.box(0.6, 0.7, 0.6), stone_g, Vector3(x + o[0], y + th + 0.35, z + o[1]))
+				K.put(self, K.box(2.9, 0.3, 2.9), bronze_m, Vector3(x, y + th - 0.45, z)) # cinta de bronce
+				K.put(self, K.box(0.3, 2.4, 2.84), rune_c, Vector3(x, y + th / 2, z), 0.0, false) # runas
+				_flag(x, y + th, z, a, ban_m, bronze_m, 2.6)
 	# casas
 	for i in 6:
 		var a: float = ga + 1.15 + i * (6.283 - 2.3) / 5
@@ -506,6 +617,8 @@ func _build_civ_camp(c: Dictionary) -> void:
 				for s2 in [-1, 1]:
 					var t2 := K.put(self, K.cone(0.1, 1, 5), bone_m, Vector3(x + cos(a) * s2 * 0.3, y + 3.3, z - sin(a) * s2 * 0.3))
 					t2.rotation.z = s2 * 0.5
+				K.put(self, K.cyl(1.8, 1.98, 0.35, 6), band_m, Vector3(x, y + 0.4, z), a) # franja pintada
+				K.put(self, K.ball(0.55, 6, 4), fur_m, Vector3(x, y + 2.5, z)).scale = Vector3(0.95, 0.5, 0.95) # collar de piel
 			"elfo":
 				K.put(self, K.cyl(1.7, 1.9, 2.4, 12), stone_w, Vector3(x, y + 1.1, z))
 				var dome := SphereMesh.new()
@@ -514,16 +627,25 @@ func _build_civ_camp(c: Dictionary) -> void:
 				dome.is_hemisphere = true
 				dome.radial_segments = 12
 				dome.rings = 3
-				K.put(self, dome, leaf_m, Vector3(x, y + 2.3, z))
+				K.put(self, dome, jade_m, Vector3(x, y + 2.3, z)) # cúpula verde jade
+				K.put(self, K.cyl(1.97, 1.97, 0.14, 12), gold_m, Vector3(x, y + 2.32, z)) # alero dorado
+				K.put(self, K.ball(0.18, 8, 5), gold_m, Vector3(x, y + 4.3, z))
+				K.put(self, K.cone(0.1, 0.9, 6), gold_m, Vector3(x, y + 4.8, z))
 				K.sprite(self, K.glow_material(Color(D.tc), 0.6), Vector3(x - sin(a) * 1.95, y + 1.6, z - cos(a) * 1.95), 0.9)
 			"delfo":
 				K.put(self, K.cyl(1.6, 1.9, 2.6, 6), obs_m, Vector3(x, y + 1.2, z), a)
 				K.put(self, K.cone(2, 3.4, 6), purp_m, Vector3(x, y + 4.1, z), a)
+				K.put(self, K.cone(0.1, 1.4, 4), silver_m, Vector3(x, y + 6.3, z)) # aguja de plata
+				K.put(self, K.cyl(2.04, 2.04, 0.14, 6), silver_m, Vector3(x, y + 2.42, z), a)
+				K.put(self, K.cyl(1.66, 1.69, 0.2, 6), rune_v, Vector3(x, y + 2.0, z), a, false) # runas
 				K.sprite(self, K.glow_material(Color(D.tc), 0.7), Vector3(x - sin(a) * 1.95, y + 1.5, z - cos(a) * 1.95), 0.8)
 			_:
 				K.put(self, K.box(3.4, 2.6, 3.4), stone_g, Vector3(x, y + 1.2, z), a)
 				K.put(self, K.cone(2.9, 1.8, 4), slate_m, Vector3(x, y + 3.4, z), a + PI / 4)
 				K.put(self, K.box(0.5, 1.4, 0.5), stone_g, Vector3(x + 1, y + 3.6, z + 0.6))
+				K.put(self, K.ball(0.22, 6, 4), bronze_m, Vector3(x, y + 4.35, z))
+				K.put(self, K.box(3.5, 0.2, 3.5), bronze_m, Vector3(x, y + 2.5, z), a) # cornisa de bronce
+				K.put(self, K.box(1.0, 0.22, 0.06), rune_c, Vector3(x - sin(a) * 1.73, y + 2.0, z - cos(a) * 1.73), a, false) # runas sobre la puerta
 		var dd: float = {"enano": 1.72, "orco": 1.62}.get(civ, 1.93)
 		var dq := QuadMesh.new()
 		dq.size = Vector2(1, 1.7)
@@ -540,6 +662,10 @@ func _build_civ_camp(c: Dictionary) -> void:
 			"orco":
 				K.put(self, K.cyl(3.6, 3.9, 3.4, 8), dark_w, Vector3(x, y + 1.5, z))
 				K.put(self, K.cone(4.8, 3.6, 8), hide_d, Vector3(x, y + 4.9, z))
+				K.put(self, K.cyl(4.84, 4.92, 0.4, 8), band_m, Vector3(x, y + 3.2, z)) # alero rojo
+				K.put(self, K.ball(0.9, 8, 5), fur_m, Vector3(x, y + 6.2, z)).scale = Vector3(1, 0.5, 1)
+				for j in [-1, 1]:
+					_flag(x + cos(a) * j * 4.2, y, z - sin(a) * j * 4.2, a, ban_m, dark_w, 6.5)
 				for j in 6:
 					var ka := j / 6.0 * 6.283
 					var h2 := K.put(self, K.cone(0.14, 1.2, 5), bone_m, Vector3(x + sin(ka) * 1.4, y + 6.6, z + cos(ka) * 1.4))
@@ -547,6 +673,8 @@ func _build_civ_camp(c: Dictionary) -> void:
 			"elfo":
 				rad = 2.4
 				K.put(self, K.cyl(1.7, 2.5, 11, 9), bark_m, Vector3(x, y + 5.2, z))
+				K.put(self, K.cyl(2.5, 2.6, 0.3, 9), gold_m, Vector3(x, y + 0.5, z)) # anillos dorados del árbol
+				K.put(self, K.cyl(2.2, 2.25, 0.22, 9), gold_m, Vector3(x, y + 3.2, z))
 				for q in [[0, 11, 0, 4.5], [2.6, 9.6, 1, 3.2], [-2.4, 9.8, -1.2, 3.4], [0.8, 10, -2.6, 3], [-1, 12.6, 0.6, 3]]:
 					K.put(self, K.ball(q[3], 8, 5), leaf_m, Vector3(x + q[0], y + q[1], z + q[2]))
 				for j in 5:
@@ -554,12 +682,18 @@ func _build_civ_camp(c: Dictionary) -> void:
 			"delfo":
 				rad = 2.8
 				K.put(self, K.cone(4.8, 8, 4), obs_m, Vector3(x, y + 3.6, z), a + PI / 4)
+				K.put(self, K.cyl(3.62, 3.72, 0.25, 4), rune_v, Vector3(x, y + 1.5, z), a + PI / 4, false) # franjas de runas
+				K.put(self, K.cyl(2.12, 2.2, 0.22, 4), rune_v, Vector3(x, y + 4.0, z), a + PI / 4, false)
+				K.put(self, K.cyl(0.0, 0.62, 0.9, 4), silver_m, Vector3(x, y + 7.2, z), a + PI / 4) # punta de plata
 				K.put(self, K.octa(0.7), K.basic(Color(1.8, 0.6, 3.2).linear_to_srgb()), Vector3(x, y + 8.4, z), 0.0, false)
 				K.sprite(self, K.glow_material(Color(D.tc), 0.7), Vector3(x, y + 8.4, z), 4)
 			_:
 				rad = 3.25
 				K.put(self, K.box(7.4, 4.6, 6.4), stone_g, Vector3(x, y + 2, z), a)
 				K.put(self, K.cone(5.2, 2.6, 4), slate_m, Vector3(x, y + 5.6, z), a + PI / 4)
+				K.put(self, K.box(7.6, 0.3, 6.6), bronze_m, Vector3(x, y + 4.35, z), a) # cornisa de bronce
+				K.put(self, K.box(5.0, 0.32, 6.46), rune_c, Vector3(x, y + 3.4, z), a, false) # friso de runas
+				K.put(self, K.ball(0.35, 8, 5), bronze_m, Vector3(x, y + 7.0, z))
 				K.put(self, K.box(0.9, 2.4, 0.9), stone_g, Vector3(x + cos(a) * 2.4, y + 6, z - sin(a) * 2.4))
 				K.sprite(self, K.glow_material(Color("#ff8a3a"), 0.6), Vector3(x + cos(a) * 2.4, y + 7.4, z - sin(a) * 2.4), 1.6)
 		var dx := x - sin(a) * rad
@@ -584,18 +718,23 @@ func _build_civ_camp(c: Dictionary) -> void:
 				rim.name = "MoonFountain"
 				var pool := K.put(self, K.disc(1.75, 20), K.basic(Color(0.5, 1.6, 1.5).linear_to_srgb()), Vector3(cx, y + 0.62, cz), 0.0, false) # rim is a closed cylinder here: water on top
 				pool.rotation.x = -PI / 2
+				K.put(self, K.cyl(1.92, 1.92, 0.12, 20), gold_m, Vector3(cx, y + 0.6, cz)) # borde dorado
 				fy = y + 0.8
 			"delfo":
 				K.put(self, K.cyl(0.5, 0.8, 4.5, 4), obs_m, Vector3(cx, y + 2, cz))
+				K.put(self, K.cyl(0.71, 0.73, 0.2, 4), rune_v, Vector3(cx, y + 1.0, cz), 0.0, false) # runas
+				K.put(self, K.cyl(0.6, 0.62, 0.2, 4), rune_v, Vector3(cx, y + 2.8, cz), 0.0, false)
 				fy = y + 4.8
 			_:
 				K.put(self, K.cyl(1.1, 1.3, 1, 8), stone_g, Vector3(cx, y + 0.4, cz))
+				K.put(self, K.cyl(1.22, 1.24, 0.16, 8), rune_c, Vector3(cx, y + 0.45, cz), 0.0, false) # runas
+				K.put(self, K.cyl(1.14, 1.14, 0.14, 8), bronze_m, Vector3(cx, y + 0.92, cz))
 				K.put(self, K.box(0.8, 0.4, 0.35), met_m, Vector3(cx + 1.8, y + 0.7, cz))
 				fy = y + 1.2
 		rec.fire_glow = K.sprite(self, K.glow_material(Color(D.fg), 0.9), Vector3(cx, fy, cz), 4)
 		rec.fire_pos = Vector3(cx, fy - 0.6, cz)
 	rec.torch_mat = K.glow_material(Color(D.tc), 0.85)
-	var post_m: StandardMaterial3D = {"elfo": gold_m, "enano": met_m}.get(civ, dark_w)
+	var post_m: StandardMaterial3D = {"elfo": gold_m, "enano": bronze_m, "delfo": silver_m}.get(civ, dark_w)
 	for j in 7:
 		var a: float = ga + 0.35 + j * (6.283 - 0.7) / 6
 		var tp: Vector2 = at.call(a, R - 1.8)
@@ -603,3 +742,69 @@ func _build_civ_camp(c: Dictionary) -> void:
 		K.put(self, K.cyl(0.06, 0.08, 2.6, 5), post_m, Vector3(tp.x, y + 1.3, tp.y))
 		rec.torches.append(K.sprite(self, rec.torch_mat, Vector3(tp.x, y + 2.75, tp.y), 1.5))
 	camps.append(rec)
+
+
+## A breached segment drops out of the palisade. The ram is a log the army pushes (siege.gd rams()).
+func _siege_vis(w) -> void:
+	if not w.has_meta("sg") or log_m == null:
+		return
+	var S: Dictionary = w.get_meta("sg")
+	var sig := ""
+	var walls: Dictionary = S.walls
+	for rec0 in camps:
+		var key := str(int(rec0.c.i))
+		var wall = walls.get(key, null)
+		if wall == null:
+			continue
+		sig += key + ":"
+		for k in wall.br:
+			sig += str(int(k)) + ","
+		sig += ";"
+	if sig != _br_sig:
+		_br_sig = sig
+		var SG = load("res://scripts/sim/siege.gd")
+		for rec2 in camps:
+			var angles: Array = rec2.get("stake_a", [])
+			var xfs: Array = rec2.stake_xf
+			var mm: MultiMesh = rec2.stake_mm
+			if mm == null or angles.size() != xfs.size():
+				continue
+			var wall2 = walls.get(str(int(rec2.c.i)), null)
+			var br: Array = wall2.br if wall2 != null else []
+			for i in xfs.size():
+				var xf: Transform3D = xfs[i]
+				if br.has(SG.seg_of(rec2.c, float(angles[i]))):
+					xf.basis = Basis.from_scale(Vector3(0.001, 0.001, 0.001))
+				mm.set_instance_transform(i, xf)
+	var has_ram := not (S.ops as Dictionary).is_empty() or not (S.get("net_rams", []) as Array).is_empty()
+	if not has_ram:
+		if _ram_root != null:
+			_ram_root.queue_free()
+			_ram_root = null
+		return
+	var list: Array = load("res://scripts/sim/siege.gd").rams(w)
+	if list.is_empty():
+		if _ram_root != null:
+			_ram_root.queue_free()
+			_ram_root = null
+		return
+	if _ram_root == null:
+		_ram_root = Node3D.new()
+		_ram_root.name = "Arietes"
+		add_child(_ram_root)
+	while _ram_root.get_child_count() < list.size():
+		var n := MeshInstance3D.new()
+		n.mesh = K.box(1.1, 1.3, 4.6)
+		n.material_override = log_m
+		_ram_root.add_child(n)
+	while _ram_root.get_child_count() > list.size():
+		var last := _ram_root.get_child(_ram_root.get_child_count() - 1)
+		_ram_root.remove_child(last)
+		last.free()
+	for i in list.size():
+		var ram: Dictionary = list[i]
+		var n2 := _ram_root.get_child(i) as MeshInstance3D
+		var y := Terrain.ground(float(ram.x), float(ram.z))
+		n2.position = Vector3(float(ram.x), y + 0.7, float(ram.z))
+		n2.rotation.y = float(ram.hd)
+		n2.visible = String(ram.st) != "wreck"

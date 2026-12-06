@@ -40,9 +40,10 @@ const Coop := preload("res://scripts/net/coop.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
 const BASE := {
-	"guardia_colina": {"hp": 160.0, "hpl": 14.0, "dm": 13.0, "dml": 1.3, "p": 60.0, "n": "guardia"},
-	"herrero_colina": {"hp": 115.0, "hpl": 11.0, "dm": 10.0, "dml": 1.1, "p": 35.0, "n": "herrero"},
-	"aldeano_colina": {"hp": 95.0, "hpl": 10.0, "dm": 8.0, "dml": 1.0, "p": 25.0, "n": "aldeano"},
+	# hired men are helpers, not heroes: well below a camp warrior of the same level (user: "not so strong")
+	"guardia_colina": {"hp": 110.0, "hpl": 9.0, "dm": 9.0, "dml": 0.8, "p": 60.0, "n": "guardia"},
+	"herrero_colina": {"hp": 80.0, "hpl": 7.0, "dm": 7.0, "dml": 0.7, "p": 35.0, "n": "herrero"},
+	"aldeano_colina": {"hp": 65.0, "hpl": 6.0, "dm": 5.5, "dml": 0.6, "p": 25.0, "n": "aldeano"},
 }
 const NAMES := ["Bruno", "Tomás", "Rodrigo", "Gonzalo", "Íñigo", "Martín", "Sancho", "Álvaro", "Diego", "Nuño", "Fermín",
 	"Lope", "Ramiro", "Bernardo", "Pelayo", "Mendo", "Tello", "Vasco", "Gil", "Ordoño"]
@@ -53,12 +54,12 @@ const TALK_R := 3.4
 const OFFER_T := 8.0
 const RESPAWN_T := 300.0
 const TELE := 60.0
-const LEASH := {"seg": 18.0, "esp": 14.0, "atq": 40.0, "casa": 6.0}
+## how far from you (seg) / their post (esp) they will go to fight on their own: short, so an order holds
+const LEASH := {"seg": 9.0, "esp": 6.0, "atq": 40.0, "casa": 4.0}
 const HORN_R := 75.0
 const HORN_CD := 40.0
 const HELP_T := 20.0
 const ARM := {"armcuero": 0.85, "armhierro": 0.7}
-const GUARD_MUL := 0.25
 const MAX_FAIL := 3
 const STUCK_T := 2.0
 const LINES_ORD := {"seg": "¡Te seguimos!", "esp": "Esperamos aquí.", "atq": "¡A por él!", "casa": "Volvemos a la colina."}
@@ -165,7 +166,9 @@ static func _name_for(w, id: String) -> String:
 static func new_id(w, owner: String) -> String:
 	var s := st(w)
 	s.nid = int(s.get("nid", 0)) + 1
-	return "rc%d_%x" % [int(s.nid), hash(owner + str(Time.get_ticks_usec())) & 0xFFFFF]
+	# nid is already unique in this world. Mixing in the clock made every hire a new duel
+	# personality (npc_ai.hrand keys off the id), so the same fight did not repeat.
+	return "rc%d_%x" % [int(s.nid), hash(owner + str(int(s.nid))) & 0xFFFFF]
 
 
 # ======================================================================= interaction (interact.gd)
@@ -608,8 +611,8 @@ static func _ai(w, o: Dictionary, dt: float, t: float) -> Array:
 	o.sw = maxf(0.0, float(o.get("sw", 0.0)) - dt * 2.2)
 	o.pose = 0
 	o.af = int(o.get("af", 0)) & ~(1 | 2 | 4 | 16) | (8 if float(o.get("hornt", 0.0)) > 0 else 0)
-	if w.T - float(R.get("hit", -99.0)) > 5.0:
-		o.hp = minf(float(o.max), float(o.hp) + float(o.max) * 0.03 * dt)
+	if w.T - float(R.get("hit", -99.0)) > 8.0:
+		o.hp = minf(float(o.max), float(o.hp) + float(o.max) * 0.01 * dt)
 	match ord:
 		"esp":
 			return _goto(o, Vector2(float(R.hx), float(R.hz)), spd, float(R.hf), Vector2.ZERO)
@@ -649,8 +652,9 @@ static func _goto(o: Dictionary, tg: Vector2, spd: float, face: float, ov: Vecto
 			o.face = face
 			return [0.0, 0.0, 0.0, null, true]
 		return [ov.x / ov.length(), ov.y / ov.length(), ov.length(), null, false]
-	var top := maxf(spd * 1.5, 10.5) if l > 5.0 else spd * 1.15
-	var want := d / l * minf(top, ov.length() + l * 1.5) + ov * 0.6
+	# your pace plus a gentle catch-up (no jogging past you); only far behind do they hurry
+	var top := maxf(spd * 1.4, ov.length() * 1.15) if l > 10.0 else maxf(spd, ov.length() * 1.05)
+	var want := ov + d / l * minf(l * 0.7, 1.5 if l < 8.0 else spd * 1.3)
 	var wl := want.length()
 	if wl < 0.05:
 		return [0.0, 0.0, 0.0, null, false]
@@ -698,7 +702,7 @@ static func _horn_check(w, o: Dictionary, e: Dictionary) -> void:
 			x.rec.hcd = HORN_CD
 	o.hornt = 1.4
 	var p := Vector3(o.pos.x, o.pos.y + float(o.cy) * 2, o.pos.z)
-	w.fx({"k": "horn", "x": o.pos.x, "z": o.pos.z, "p": p, "r": HORN_R})
+	w.fx({"k": "horn", "x": o.pos.x, "z": o.pos.z, "p": p, "r": HORN_R, "fac": "colina"}) # the hill men's horn
 	load("res://scripts/sim/camps.gd").bmsg(w, o.pos.x, o.pos.z, "¡%s toca el cuerno! Tus hombres acuden" % String(R.nm), 0.1)
 
 
@@ -720,16 +724,7 @@ static func _arrive_home(w, o: Dictionary) -> void:
 static func mitigate(w, o: Dictionary, d: float) -> float:
 	var R: Dictionary = o.rec
 	R.hit = w.T
-	var D = load("res://scripts/sim/duel.gd")
-	var att = w.find_ent(String(o.get("rwby", o.get("rwe", ""))))
-	o.erase("rwby")
-	if att != null and bool(o.get("gd", false)) and float(o.atk) > float(D.WINDUP) and float(o.get("sw", 0.0)) <= float(D.MOB_OPEN_AFTER_SWING) \
-			and float(o.get("flee", 0.0)) <= 0 and (int(o.get("parts", 0)) & 1) == 0:
-		var a := absf(JS.wrap_a(atan2(att.pos.x - o.pos.x, att.pos.z - o.pos.z) - float(o.rot_y)))
-		if a < float(D.MOB_GUARD_ARC):
-			d *= GUARD_MUL
-			if JS.hypot(w.P.pos.x - o.pos.x, w.P.pos.z - o.pos.z) < 45:
-				w.fx({"k": "block", "p": Vector3(o.pos.x, o.pos.y + float(o.cy), o.pos.z)})
+	o.erase("rwby") # his guard, parries and chambers are duel_ai.gd's (receive), before the blow gets here
 	return d * float(ARM.get(String(R.get("arm", "")), 1.0))
 
 

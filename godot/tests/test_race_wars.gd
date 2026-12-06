@@ -1,6 +1,7 @@
 ## Race wars (race_wars.gd, not in the reference): factions and hostility, patrol routes, formation and speech,
 ## fights only between hostile races, deterministic raids with the world RNG, ownership flips (garrison kinds,
-## saves, tolerant loading), strength by holdings, physical conquest, co-op snapshot and the safety guard.
+## saves, tolerant loading), strength by holdings, physical conquest (one slave, one exile, back in arms
+## when that race rebuilds), co-op snapshot and the safety guard.
 extends RefCounted
 
 const World := preload("res://scripts/sim/world.gd")
@@ -9,6 +10,7 @@ const Landmarks := preload("res://scripts/world/landmarks.gd")
 const RW := preload("res://scripts/sim/race_wars.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Camps := preload("res://scripts/sim/camps.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
 const SaveGame := preload("res://scripts/sim/save_game.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
@@ -63,7 +65,9 @@ func run(h) -> void:
 	owner_save_tests(h)
 	patrol_tests(h)
 	fight_tests(h)
+	peel_tests(h) # a blow during a mob fight peels some of that side, not the whole patrol
 	conquest_tests(h)
+	survivor_tests(h) # a taken camp leaves a slave and an exile; a rebuild arms them again
 	coop_tests(h)
 	guard_tests(h)
 	h.finished = true
@@ -335,7 +339,7 @@ func fight_tests(h) -> void:
 	var circled := false
 	var guarded := false
 	var spotted := false
-	for k in 1500:
+	for k in 3600:
 		Mobs.update_mobs(w, DT, k * DT)
 		RW.tick(w, DT)
 		w.T += DT
@@ -391,6 +395,74 @@ func fight_tests(h) -> void:
 	RW._disband(w, pg2)
 
 
+## Two patrols already fighting used to ignore a player blow, or (if the foe was gone) the whole
+## patrol would turn. A blow peels about half of the side that was hit; the rest stay on the foe.
+func peel_tests(h) -> void:
+	var s := RW.st(w)
+	var f := _field()
+	w.P.adm.god = true
+	w.P.pos = Vector3(f.x + 14.0, w.ground_at(f.x + 14.0, f.y, 200.0), f.y)
+	var pg := RW._pat(w, s, 0)
+	pg.x = f.x
+	pg.z = f.y
+	pg.wi = 1
+	var po := RW._pat(w, s, 2)
+	po.x = f.x
+	po.z = f.y + 5.0
+	po.wi = 1
+	var g: Array = RW.materialize(w, pg, "gob", 4, 12, false)
+	var o: Array = RW.materialize(w, po, "orco", 3, 12, false)
+	for e in g + o:
+		e.max = 8000.0
+		e.hp = 8000.0
+		e.rwhp = 8000.0
+	for k in 45:
+		Mobs.update_mobs(w, DT, k * DT)
+		RW.tick(w, DT)
+		w.T += DT
+	var engaged := 0
+	var peeled0 := 0
+	for e in g:
+		if e.gone:
+			continue
+		if String(e.get("rwe", "")) != "":
+			engaged += 1
+		if RW.peeling(w, e):
+			peeled0 += 1
+	h.ok(engaged >= 2, "the patrols are fighting (%d goblins have a foe)" % engaged)
+	h.eq(peeled0, 0, "nobody peels before the player hits")
+	var victim: Dictionary = g[0]
+	var dp0: float = JS.hypot(victim.pos.x - w.P.pos.x, victim.pos.z - w.P.pos.z)
+	Combat.hurt(w, victim, 20.0)
+	for k in 90:
+		Mobs.update_mobs(w, DT, k * DT)
+		RW.tick(w, DT)
+		w.T += DT
+	var peeled := 0
+	var stayed := 0
+	for e in g:
+		if e.gone:
+			continue
+		if RW.peeling(w, e):
+			peeled += 1
+		elif String(e.get("rwe", "")) != "":
+			var near_orc := false
+			for foe in o:
+				if not foe.gone and JS.hypot(foe.pos.x - e.pos.x, foe.pos.z - e.pos.z) < 10.0:
+					near_orc = true
+			if near_orc:
+				stayed += 1
+	h.ok(RW.peeling(w, victim), "the goblin that was hit comes for the player")
+	h.ok(peeled >= 2 and peeled < g.size(), "only some of the patrol peel (%d of %d)" % [peeled, g.size()])
+	h.ok(stayed >= 1, "the rest stay on the orcs")
+	var dp1: float = JS.hypot(victim.pos.x - w.P.pos.x, victim.pos.z - w.P.pos.z)
+	h.ok(dp1 < dp0 - 2.0, "the one that was hit closes in (%.1f → %.1f)" % [dp0, dp1])
+	s.ally.erase("orco")
+	s.ally.erase("gob")
+	RW._disband(w, pg)
+	RW._disband(w, po)
+
+
 ## A war band assaults a populated camp: defenders come out; when the last one falls the camp changes hands
 ## (no "arrasado" from camps.gd, no XP for the player).
 func conquest_tests(h) -> void:
@@ -417,6 +489,17 @@ func conquest_tests(h) -> void:
 			e.hp = 1.0
 			RW.strike(w, band[0], e, 50.0, 1.0, 0.0)
 	h.eq(RW.owner(w, to), "orco", "the orcs took the camp")
+	h.ok(not bool(c.get("lead_dead", false)), "the new owners are not the broken garrison")
+	# A real fight leaves people behind: one slave in the camp, one exile outside. depop removes the slave;
+	# the exile has no camp, so the test removes that body itself before later checks.
+	var slaves: Array = w.ents.filter(func(e): return not e.gone and String(e.get("bond", "")) == "esclavo" and e.get("camp") != null and int(e.camp) == to)
+	var exiles: Array = w.ents.filter(func(e): return not e.gone and String(e.get("exile", "")) == "gob")
+	h.eq(slaves.size(), 1, "one goblin stays as a slave")
+	h.eq(exiles.size(), 1, "one goblin leaves in exile")
+	if slaves.size() == 1 and exiles.size() == 1:
+		h.ok(not RW._target_ok(slaves[0]), "the new garrison does not fight the slave")
+		h.ok(not RW._target_ok(exiles[0]), "nobody hunts the exile")
+	h.ok(w.msgs.any(func(x): return String(x).find("quedan como esclavos") >= 0), "survivor message")
 	h.eq(Camps.kind_for(c, "gue"), "orco_gue", "new garrison kinds")
 	h.ok(band.all(func(e): return e.gone or (e.get("camp") != null and int(e.camp) == to and not e.has("rwp"))), "the band is the new garrison")
 	Camps.update_camps(w, DT)
@@ -425,7 +508,67 @@ func conquest_tests(h) -> void:
 	h.eq((s.raids as Array).filter(func(x): return String(x.id) == "rwr_t").size(), 0, "raid over")
 	h.ok(w.msgs.any(func(x): return String(x).find("Los orcos han conquistado") >= 0), "conquest message")
 	Camps.depop_camp(w, c)
+	for e in w.ents.duplicate():
+		if not e.gone and String(e.get("exile", "")) != "":
+			Mobs.remove_ent(w, e)
 	RW.set_owner(w, to, "gob", "")
+
+
+## Taking the dwarven home in a fight leaves one slave and one exile. After REBUILD_T with no holdings,
+## they take the home back and those two fight for it again.
+func survivor_tests(h) -> void:
+	var s := RW.st(w)
+	var home: int = int(s.home.enano)
+	var c: Dictionary = w.camps[home]
+	if RW.owner(w, home) != "enano":
+		RW.set_owner(w, home, "enano", "")
+	w.P.pos = Vector3(float(c.x) + 40, w.ground_at(float(c.x) + 40, float(c.z), 200), float(c.z))
+	var g := RW.gate_out(w, home, 6.0)
+	var r := {"id": "ex_t", "race": "orco", "fr": 2, "to": home, "n": 3, "n0": 3, "lvl": 20, "pts": [g, g, g, Vector2(c.x, c.z)], "wi": 3,
+		"x": g.x, "z": g.y, "phys": false, "st": "march", "hd": 0.0, "lx": g.x, "lz": g.y, "t0": w.T, "fight": -99.0}
+	s.raids.append(r)
+	RW.conquer(w, r)
+	h.eq(RW.owner(w, home), "orco", "orcs took the dwarven home")
+	h.eq(RW.holdings(w, "enano"), 0, "dwarves hold nothing")
+	var slaves: Array = w.ents.filter(func(e): return not e.gone and String(e.get("bond", "")) == "esclavo" and String(e.get("bond_race", "")) == "enano" and e.get("camp") != null and int(e.camp) == home)
+	var exiles: Array = w.ents.filter(func(e): return not e.gone and String(e.get("exile", "")) == "enano")
+	h.eq(slaves.size(), 1, "one dwarf stays as a slave")
+	h.eq(exiles.size(), 1, "one dwarf leaves in exile")
+	if slaves.is_empty() or exiles.is_empty():
+		s.raids.clear()
+		s.raid_cd.clear()
+		return
+	var slave: Dictionary = slaves[0]
+	var exile: Dictionary = exiles[0]
+	h.eq(String(slave.kind), RW.kind_for("enano", "gue"), "the slave is a dwarf")
+	h.eq(exile.get("camp"), null, "the exile left the camp")
+	var wish: Array = RW.survivor_steer(w, exile, DT)
+	h.ok(float(wish[2]) > 0.0, "the exile walks away")
+	h.eq(wish[3], null, "the exile does not pick a fight")
+	h.ok(w.msgs.any(func(x): return String(x).find("huyen al exilio") >= 0), "exile message")
+	var x0: float = exile.pos.x
+	var z0: float = exile.pos.z
+	var away0: float = JS.hypot(x0 - float(c.x), z0 - float(c.z))
+	w.P.pos = Vector3(float(c.x) + 400, w.ground_at(float(c.x) + 400, float(c.z), 200), float(c.z))
+	for _i in 45:
+		Mobs.update_mobs(w, DT, w.T)
+		w.T += DT
+	h.ok(float(exile.angry) <= 0.0 and not exile.has("rwe"), "the exile never joins the fight")
+	h.ok(JS.hypot(exile.pos.x - float(c.x), exile.pos.z - float(c.z)) > away0 + 0.4, "the exile gets farther from the camp")
+	h.ok(float(slave.angry) <= 0.0 and String(slave.get("bond", "")) == "esclavo", "the slave stays a slave")
+	s.raids.clear()
+	s.raid_cd.clear()
+	w.T += RW.REBUILD_T + 1.0
+	RW._raids(w, s, 0.0)
+	h.eq(RW.owner(w, home), "enano", "dwarves take their home back")
+	h.ok(w.last_msg().find("recuperan") >= 0, "rebuild message: %s" % w.last_msg())
+	h.ok(w.last_msg().find("vuelven a las armas") >= 0, "the exiles are named: %s" % w.last_msg())
+	h.ok(not exile.has("exile") and exile.get("camp") != null and int(exile.camp) == home, "the exile takes up arms at home")
+	h.ok(not slave.has("bond") and slave.get("camp") != null and int(slave.camp) == home, "the slave is freed")
+	Mobs.remove_ent(w, slave)
+	Mobs.remove_ent(w, exile)
+	s.raids.clear()
+	s.raid_cd.clear()
 
 
 func coop_tests(h) -> void:

@@ -12,7 +12,7 @@
 ##   unequip(w,slot)                                   'Te quitas: …', item back to inv
 ##   swap_hand(w)                                      X: arma <-> baculo, 'Empuñas: …'
 ##   fuse(w,k,slot)                                    spell scroll + equipped arma/baculo (FUS_W rarity, levels to 5)
-##   rar(k) / rar_name(k) / icat(k) / itipo(k)         rarity 0..3 (RAR), Común…Legendario, category eq/mag/con/mat, type line
+##   rar(k) / rar_name(k) / icat(k) / itipo(k)         rarity 0..5 (RAR / weapon_tiers), Normal…Mítico, category eq/mag/con/mat, type line
 ##   IDESC / SLOTN / TROF / SLOTS                      description strings, slot names, boss trophies, slot order + labels
 ##   bag(P, fil) -> Array[String]                      owned item ids filtered ('all','eq','con','mag','mat') in panel order
 ##   bag_pad(n) -> int                                 empty cells after n items (max(24, ceil(n/8)*8) - n)
@@ -29,9 +29,12 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 
 ## const RAR={…} (mundo.html ~1724)
-const RAR := {"cristal": 1, "hierro": 1, "oro": 2, "seda": 1, "quitina": 1, "pocion": 1, "elixir": 1, "granpocion": 2, "nucleo": 3, "colmillo": 3, "pluma": 3, "baston": 1, "cetro": 2, "astral": 3, "daga": 1, "katana": 1, "espada": 1, "lanza": 1, "hacha": 1, "mandoble": 2,
-	"carmesi": 3, "escarcha": 3, "vacio": 3, "armcuero": 1, "armhierro": 2, "botas": 1, "chispa": 1, "veneno": 1, "fhielo": 1, "nrayo": 2, "oscura": 2, "h_fuego": 2, "h_rayo": 2, "h_veneno": 2, "h_hielo": 2, "h_oscuro": 2}
-const RNAME := ["Común", "Poco común", "Raro", "Legendario"]
+## 6 rarezas (Normal … Mítico, scripts/data/weapon_tiers.gd): lo que era Legendario (3) pasa a 4; las armas
+## cuerpo a cuerpo toman la rareza de su versión (katana = Normal, katana_r3 = Épico).
+const RAR := {"cristal": 1, "hierro": 1, "oro": 2, "seda": 1, "quitina": 1, "pocion": 1, "elixir": 1, "granpocion": 2, "nucleo": 4, "colmillo": 4, "pluma": 4, "baston": 1, "cetro": 2, "astral": 4,
+	"armcuero": 1, "armhierro": 2, "botas": 1, "chispa": 1, "veneno": 1, "fhielo": 1, "nrayo": 2, "oscura": 2, "h_fuego": 2, "h_rayo": 2, "h_veneno": 2, "h_hielo": 2, "h_oscuro": 2}
+const RNAME := ["Normal", "Poco común", "Raro", "Épico", "Legendario", "Mítico"]
+const WT := preload("res://scripts/data/weapon_tiers.gd")
 ## const IDESC={…} (mundo.html ~1726-1732)
 const IDESC := {"madera": "Material básico. Tala árboles (E) para conseguirla.", "piedra": "Material de construcción. Pica rocas (E).", "bayas": "Fruta de los arbustos. Comer: +10 de hambre y +5 de sed.",
 	"carne": "Cae de los animales. Cruda te quita vida: ásala en una hoguera.", "asado": "Carne asada en la hoguera. Comer: +35 de hambre y +8 de vida.", "cristal": "Cristal mágico. Sale a veces al picar rocas y de los espectros.",
@@ -65,6 +68,9 @@ static func remove(P, k: String, n: int = 1) -> bool:
 
 # ---------------- classification ----------------
 static func rar(k) -> int:
+	var t := WT.tier(k) # armas por rareza (weapon_tiers.gd)
+	if t >= 0:
+		return t
 	return int(RAR.get(k, Ref.t("ITEMS").get(k, {}).get("rar", 0))) # "rar": dungeon_data.gd items
 
 

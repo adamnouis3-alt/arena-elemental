@@ -434,7 +434,7 @@ static func _step(w, S: Dictionary, f: Dictionary, dt: float) -> void:
 				if Coop.auth(w):
 					var v: Vector3 = f.vel
 					var hl := maxf(0.01, Vector2(v.x, v.z).length())
-					_combat().hit_player(w, q, float(f.dmg), v.x / hl * 0.5, v.z / hl * 0.5)
+					_combat().hit_player_ranged(w, q, float(f.dmg), v.x / hl * 0.5, v.z / hl * 0.5)
 				w.fx({"k": "burst", "p": p, "c": "#c8a878"})
 				_end(S, f)
 				if Coop.auth(w): # cae a los pies de quien recibió el golpe
@@ -550,6 +550,7 @@ static func _on_hit_ent(w, S: Dictionary, f: Dictionary, hit: Dictionary) -> voi
 
 ## Dónde queda un vuelo que tocó el suelo (o una pared, `flat`): clavado o tumbado. Solo el anfitrión.
 static func _land(w, _S: Dictionary, f: Dictionary, p: Vector3, flat: bool) -> void:
+	load("res://scripts/audio/sfx.gd").play(w, "thunk" if (bool(f.arrow) or not flat) else "clatter", p + Vector3(0, 0.2, 0), {"pitch": 1.4 if bool(f.arrow) else 1.0}) # scripts/audio/sfx.gd
 	if not Coop.auth(w):
 		return
 	var v: Vector3 = f.vel

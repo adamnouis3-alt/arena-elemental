@@ -6,6 +6,9 @@
 ##    paso), "eat" (comen en la carroña EAT_T s y luego aúllan), "player" (cercan al jugador en un anillo
 ##    que gira y entran a morder de dos en dos). Cazan ciervos y, si son BEAR_PACK o más, osos; una manada
 ##    que pierde la mitad de sus lobos huye. Aúllan al empezar una caza y al terminar de comer.
+##    A pack already stalking, chasing or fleeing does not drop that for the player. A blow
+##    (angry from combat.gd hurt) peels the wolves that were hit plus the nearest others,
+##    about half the pack; the rest keep pk.prey. Roaming packs still go for the player.
 ##  - Ciervos en REBAÑOS de 3-6: pastan juntos, huyen de lobos, osos y jugadores; la alarma corre por el
 ##    rebaño; se cansan tras DEER_STAM s de carrera.
 ##  - Osos: más grandes (wild_kinds.gd), se yerguen y rugen (pose 3) al ver pelea y se defienden de los
@@ -136,7 +139,7 @@ static func spawn_herd(w, x: float, z: float, n: int, opt: Dictionary = {}) -> A
 
 static func new_pack(w) -> Dictionary:
 	var pk := {"id": "p" + str(w.uid()), "alpha": "", "ids": [], "st": "roam", "prey": "", "t": 0.0, "fed": 0.0,
-		"scan": 0.0, "ring": w.r() * TAU, "cx": 0.0, "cz": 0.0, "n0": 0, "tq": ""}
+		"scan": 0.0, "ring": w.r() * TAU, "cx": 0.0, "cz": 0.0, "n0": 0, "tq": "", "peel": []}
 	w.packs[pk.id] = pk
 	return pk
 
@@ -223,7 +226,8 @@ static func _pack_tick(w, pk: Dictionary, dt: float) -> void:
 	pk.t += dt
 	pk.fed = maxf(0.0, float(pk.fed) - dt)
 	pk.ring = fmod(float(pk.ring) + dt * RING_SPIN, TAU)
-	# jugadores: a la vista del alfa (más lejos de noche) o cualquier lobo herido por uno
+	# Players: a roaming pack goes for whoever the alpha sees (farther at night), or anyone
+	# already hurt. A pack busy with a prey (stalk / chase / flee) keeps it; a blow peels some.
 	var Mobs = load("res://scripts/sim/mobs.gd")
 	var tf: Array = Mobs.target_for(w, a)
 	var q = tf[0]
@@ -233,12 +237,18 @@ static func _pack_tick(w, pk: Dictionary, dt: float) -> void:
 		if float(e.angry) > 0:
 			angry = true
 	var rng: float = (36.0 if w.is_night() else 24.0) * NpcAI.animal_sense(w, q)
-	if q != null and (d < rng or (angry and d < 70)) and (pk.st != "eat" or angry or d < 10.0):
+	var busy: bool = pk.st == "stalk" or pk.st == "chase" or pk.st == "flee"
+	if busy:
+		_pack_peel(w, pk, ms, q)
+	elif q != null and (d < rng or (angry and d < 70)) and (pk.st != "eat" or angry or d < 10.0):
 		if pk.st != "player":
 			_set_state(w, pk, "player", a)
 			howl(w, a)
 		pk.tq = q.id
+		pk.peel = []
 		return
+	else:
+		pk.peel = []
 	if pk.st == "player":
 		_set_state(w, pk, "roam", a)
 	var prey = w.find_ent(String(pk.prey)) if pk.prey != "" else null
@@ -289,6 +299,8 @@ static func _set_state(w, pk: Dictionary, st: String, _a: Dictionary) -> void:
 	pk.t = 0.0
 	if st == "roam" or st == "player":
 		pk.prey = ""
+	if st != "stalk" and st != "chase" and st != "flee":
+		pk.peel = []
 	for id in pk.ids:
 		var o = w.find_ent(id)
 		if o != null:
@@ -297,6 +309,40 @@ static func _set_state(w, pk: Dictionary, st: String, _a: Dictionary) -> void:
 
 
 ## Presa más cercana al alfa: ciervos siempre; osos solo para manadas de BEAR_PACK o más.
+## While the pack is on a prey, a player blow (angry > 0; animal fights do not set it) peels
+## the wolves that were hit plus the nearest others, capped at about half the pack.
+static func _pack_peel(w, pk: Dictionary, ms: Array, q) -> void:
+	var hurt: Array = []
+	for e in ms:
+		if float(e.angry) > 0.0:
+			hurt.append(e)
+	if hurt.is_empty() or q == null:
+		pk.peel = []
+		return
+	var n: int = ms.size()
+	var half: int = int(ceil(float(n) / 2.0))
+	var cap: int = 1 if n <= 1 else maxi(hurt.size(), mini(n, maxi(2, half)))
+	var ids: Array = []
+	for e in hurt:
+		ids.append(String(e.id))
+	if ids.size() < cap:
+		var rest: Array = []
+		for e in ms:
+			if float(e.angry) <= 0.0:
+				rest.append(e)
+		rest.sort_custom(func(a, b):
+			var da: float = JS.hypot(a.pos.x - q.pos.x, a.pos.z - q.pos.z)
+			var db: float = JS.hypot(b.pos.x - q.pos.x, b.pos.z - q.pos.z)
+			return da < db
+		)
+		for e in rest:
+			if ids.size() >= cap:
+				break
+			ids.append(String(e.id))
+	pk.peel = ids
+	pk.tq = q.id
+
+
 static func find_prey(w, a: Dictionary, n: int):
 	var best = null
 	var bd := PREY_SCAN
@@ -378,6 +424,9 @@ static func _wolf(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 	var a = w.find_ent(pk.alpha)
 	var is_alpha: bool = a == null or a == o
 	o.eat = false
+	var peel: Array = pk.get("peel", [])
+	if not peel.is_empty() and peel.has(String(o.id)) and String(pk.st) != "player":
+		return _wolf_vs_player(w, o, pk, i, n, dt)
 	match String(pk.st):
 		"player":
 			return _wolf_vs_player(w, o, pk, i, n, dt)
@@ -541,6 +590,7 @@ static func _strike_player(w, o: Dictionary, q, nx: float, nz: float) -> void:
 		o.pose = 1
 		o.pose_t = 0.45
 	var hd: float = (float(o.dm) if float(o.get("dm", 0.0)) > 0 else float(Ref.mob(o.kind).dmg)) * (0.75 if o.poi else 1.0)
+	load("res://scripts/audio/sfx.gd").play(w, "creature", o.pos + Vector3(0, float(o.cy), 0), {"kind": String(o.kind), "what": "bite"}) # scripts/audio/sfx.gd
 	var hres: String = Capture.mob_strike(w, o, q, hd, nx, nz)
 	o.kx -= nx * 2
 	o.kz -= nz * 2
@@ -670,7 +720,13 @@ static func _bear(w, o: Dictionary, dt: float, _t: float, night: bool) -> Array:
 		return [0.0, 0.0, 0.0, true]
 	o.calm = float(o.get("calm", 0.0)) + dt
 	o.wolf_t = maxf(0.0, float(o.get("wolf_t", 0.0)) - dt)
-	# lobos encima: pelea con el más cercano
+	# A player blow (angry; wolf bites do not set it) pulls the bear off a wolf fight.
+	var Mobs = load("res://scripts/sim/mobs.gd")
+	var tf: Array = Mobs.target_for(w, o)
+	var q = tf[0]
+	var d: float = tf[1]
+	var hit: bool = q != null and float(o.angry) > 0.0 and d < 70.0
+	# lobos encima: pelea con el más cercano, salvo que el jugador le haya pegado
 	var wolf = null
 	var wd := BEAR_WOLF_R
 	for e in w.ents:
@@ -682,7 +738,7 @@ static func _bear(w, o: Dictionary, dt: float, _t: float, night: bool) -> Array:
 		if (hunting or (o.wolf_t > 0 and dd < float(o.r) + 3.0)) and dd < wd:
 			wd = dd
 			wolf = e
-	if wolf != null:
+	if wolf != null and not hit:
 		if _rear(w, o, wolf.pos):
 			return [0.0, 0.0, 0.0, true]
 		o.calm = 0.0
@@ -698,12 +754,9 @@ static func _bear(w, o: Dictionary, dt: float, _t: float, night: bool) -> Array:
 		if l > float(o.r) + float(wolf.r) + 0.4:
 			return [dx / l, dz / l, spd * 0.85, true]
 		return [0.0, 0.0, 0.0, true]
-	# jugadores: rango de la referencia (14 de día, 16 de noche), menor si te escondes
-	var Mobs = load("res://scripts/sim/mobs.gd")
-	var tf: Array = Mobs.target_for(w, o)
-	var q = tf[0]
-	var d: float = tf[1]
-	if q != null and (d < (16.0 if night else 14.0) * NpcAI.animal_sense(w, q) or (float(o.angry) > 0 and d < 70)):
+	# jugadores: rango de la referencia (14 de día, 16 de noche), menor si te escondes.
+	# hit: ya le pegaste mientras peleaba con lobos, así que ahora vas tú.
+	if q != null and (d < (16.0 if night else 14.0) * NpcAI.animal_sense(w, q) or hit):
 		if _rear(w, o, q.pos):
 			return [0.0, 0.0, 0.0, true]
 		o.calm = 0.0

@@ -79,7 +79,10 @@ func run(h) -> void:
 	if ov != null:
 		h.eq(ov.lbl1.text, "Nv 1 · Lobo", "mobLabel line 1")
 		h.eq(ov.lbl2.text, "Común · Principiante", "mobLabel line 2 (rarity · tier)")
-		h.ok(ov.lbl1.visible, "label visible within 28 m")
+		h.ok(ov.lbl1.visible, "label visible up close (< 12 m)")
+		ov.update(wolf, wolf.pos + Vector3(20, 0, 0)) # player 20 m away: no world tick
+		h.ok(not ov.lbl1.visible and not ov.lbl2.visible, "label hidden at 20 m (only shown near)")
+		ov.update(wolf, P.pos)
 		h.ok(not ov.bar.visible, "bar hidden at full hp")
 		load("res://scripts/sim/combat.gd").hurt(w, wolf, 5.0)
 		main._process(1 / 60.0)
@@ -104,6 +107,18 @@ func run(h) -> void:
 		h.ok(ov.pet_lbl.visible and ov.pet_lbl.text == "Tu lobo", "pet label 'Tu lobo'")
 		w.mount_press()
 		main._process(1 / 60.0)
+	# a killed enemy leaves its body: it falls over, lies there, then sinks and goes (main.gd _sync_corpses)
+	var bv = main.visuals.get(boar.id)
+	load("res://scripts/sim/combat.gd").hurt(w, boar, 99999.0)
+	main._process(1 / 60.0)
+	h.ok(not main.visuals.has(boar.id) and main.corpses.size() == 1 and is_instance_valid(bv), "killed boar: visual kept as a corpse")
+	for i in 60:
+		main._process(1 / 60.0)
+	if main.corpses.size() == 1:
+		h.ok(absf(bv.rotation.z) > 1.3, "corpse lies on its side after the fall")
+		main.corpses[0].t = main.CORPSE_LIE + main.CORPSE_SINK
+		main._process(1 / 60.0)
+		h.eq(main.corpses.size(), 0, "corpse removed after lying and sinking")
 	P.atk = null
 	main.swap_hand()
 	h.eq(P.hand, "baculo", "X swaps to the staff")
@@ -129,11 +144,11 @@ func run(h) -> void:
 		main._process(1 / 60.0)
 		h.eq(main.piece_nodes.size(), 0, "piece node freed after removal")
 	load("res://scripts/sim/building.gd").toggle_build(w)
-	# V: first-person camera (eye at pos + 1.62 + .15 forward, hero hidden), then back
+	# V: first-person camera (eye at pos + 1.62 + .15 forward, viewmodel: arms + weapon only), then back
 	main.toggle_cam()
 	main._process(1 / 60.0)
 	h.eq(P.cam, "1p", "V switches to first person")
-	h.ok(not main.hero.visible, "hero hidden in first person")
+	h.ok(main.hero.visible and main.hero.model.first_person, "first person: own arms and weapon drawn, head hidden (viewmodel)")
 	h.ok(absf(main.cam.position.y - (P.pos.y + 1.62)) < 0.05, "1p eye height 1.62")
 	main.toggle_cam()
 	main._process(1 / 60.0)

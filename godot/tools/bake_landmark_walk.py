@@ -13,7 +13,8 @@ grid of CELL model units (top-down, x/z of the model frame). Per cell:
     world metres; the floor reached is the cell's walkable height.
 Output per model: grid origin/size, cell size (model units) and F = walkable floor (model y, rounded to
 0.01) or null for cells the flood did not reach, plus O = 1 for cells that hold any geometry (the runtime
-puts wall circles on the edges between walkable cells and occupied, non-walkable ones).
+puts wall circles on the edges between walkable cells and occupied, non-walkable ones) and H = the top of
+the geometry in each cell (camera occlusion).
 landmarks.gd reads this file (Landmarks.walk_data()).
 """
 import json
@@ -36,19 +37,11 @@ MODELS = {
         "scale": 0.25,
         "cell": 4.0,
         "seed": (0.0, 146.0),
-        # cuts shared with the game (landmark_visual.gd removes these triangles from the drawn model too):
-        # a passage through the watchtowers from the courtyard stair to the keep, and the keep's front door
-        # (its deep recess, cut down to the plinth). Boxes test the triangle centroid, model units.
-        "cuts": [
-            {"mesh": "Torres de vigia", "min": [-10.0, 0.0, 36.0], "max": [12.0, 72.0, 76.0]},
-            {"mesh": "Torre del homenaje", "min": [-13.0, 30.0, 30.0], "max": [15.0, 68.0, 46.0]},
-        ],
-        # bake-only cuts: the keep's inside (tower_interior.gd builds the hall, ramp and floors; the keep's
-        # shell keeps its walls) and the watchtower bits inside the keep
-        "bake_cuts": [
-            {"mesh": "Torre del homenaje", "cyl": [1.0, -11.0, 45.0]},
-            {"mesh": "Torres de vigia", "cyl": [1.0, -11.0, 49.0]},
-        ],
+        "min_width": 2,
+        # no cuts: the tower is exterior-only (the keep and the watchtowers stay whole; the walk ends in the
+        # courtyard below the keep's stair). landmark_visual.gd still applies any "cuts" listed here.
+        "cuts": [],
+        "bake_cuts": [],
     },
     "salon": {
         "file": "assets/capitals/salon_colina.gltf",
@@ -212,6 +205,33 @@ def bake(key, M):
             if best is not None:
                 F[n] = best
                 q.append(n)
+    if M.get("min_width", 1) > 1:
+        # drop what is reached only through 1-cell (one wall-circle) pinches: the runtime puts circles on both
+        # sides of such a gap, so it looks open but nobody fits through; the cells behind it are not walkable
+        R = {seed}
+        q = deque([seed])
+        while q:
+            c = q.popleft()
+            i, j = c % nx, c // nx
+            for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                a, b = i + di, j + dj
+                n = b * nx + a
+                if a < 0 or b < 0 or a >= nx or b >= nz or n in R or n not in F or abs(F[n] - F[c]) > stepm:
+                    continue
+                side = [(a + dj, b + di), (a - dj, b - di)]  # the neighbours across the way
+                if not any(0 <= x < nx and 0 <= z < nz and z * nx + x in F and abs(F[z * nx + x] - F[n]) <= stepm for x, z in side):
+                    continue
+                R.add(n)
+                q.append(n)
+        # keep the cells next to the wide region (edge nubs, the pinch itself): no holes in a floor
+        K = set(R)
+        for c in R:
+            i, j = c % nx, c // nx
+            for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (j + dj) * nx + i + di
+                if 0 <= i + di < nx and 0 <= j + dj < nz and n in F and abs(F[n] - F[c]) <= stepm:
+                    K.add(n)
+        F = {c: F[c] for c in K}
     if os.environ.get("BAKE_COL") and key == os.environ.get("BAKE_KEY", key):
         ci_ = int((float(os.environ["BAKE_COL"]) - x0) // cell)
         for j in range(nz):
@@ -235,6 +255,9 @@ def bake(key, M):
         "x0": x0, "z0": z0, "nx": nx, "nz": nz, "cell": cell, "scale": s,
         "F": [round(F[c], 2) if c in F else None for c in range(nx * nz)],
         "O": [1 if c in occ else 0 for c in range(nx * nz)],
+        # H = top of the geometry in the cell (model y, rounded up to 0.1), 0 when empty: the runtime pulls
+        # the camera in front of solid mass (Landmarks.cam_blocked)
+        "H": [math.ceil((max(occ[c]) + 1) * binm * 10) / 10 if c in occ else 0 for c in range(nx * nz)],
         "cuts": M["cuts"],
     }
     print(key, "grid", nx, "x", nz, "walkable", len(F), "occupied", len(occ), file=sys.stderr)

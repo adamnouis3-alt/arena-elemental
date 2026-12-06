@@ -273,6 +273,7 @@ static func interact_other(w) -> void:
 			P.gather_cd = 2.0
 			P.water = minf(100, P.water + 18)
 			w.msg("Bebes el agua del cactus")
+			load("res://scripts/audio/sfx.gd").play(w, "drink", P.pos + Vector3(0, 1.5, 0)) # scripts/audio/sfx.gd
 			_burst(w, P.pos + Vector3(0, 1, 0), "#7fd0ff")
 			return
 		"chest":
@@ -301,6 +302,7 @@ static func interact_other(w) -> void:
 			ex = " · +1 Cristal"
 		P.face = atan2(tg.o.x - P.pos.x, tg.o.z - P.pos.z)
 		_burst(w, Vector3(tg.o.x, P.pos.y + 1.2, tg.o.z), "#8a6038" if k == "tree" else "#9a968e")
+		load("res://scripts/audio/sfx.gd").play(w, "chop" if k == "tree" else "mine", Vector3(tg.o.x, P.pos.y + 1.2, tg.o.z)) # scripts/audio/sfx.gd
 		w.fx({"k": "shake", "a": 0.08})
 		w.msg("+2 %s%s" % [Ref.item_name(item), ex])
 		if o.hp <= 0:
@@ -311,10 +313,12 @@ static func interact_other(w) -> void:
 		P.inv.bayas += 3
 		C.q_event(w, "gather", "bayas", 3)
 		w.msg("+3 Bayas")
+		load("res://scripts/audio/sfx.gd").play(w, "gather", P.pos + Vector3(0, 1, 0)) # scripts/audio/sfx.gd
 		deplete(w, "bush", int(tg.o.i))
 	elif k == "water":
 		P.water = minf(100, P.water + 30)
 		w.msg("Has bebido agua")
+		load("res://scripts/audio/sfx.gd").play(w, "drink", P.pos + Vector3(0, 1.5, 0)) # scripts/audio/sfx.gd
 		_burst(w, P.pos + Vector3(0, 0.3, 0), "#7fd0ff")
 	elif k == "fire":
 		use_fire(w, tg.o)
@@ -328,6 +332,7 @@ static func open_chest(w, c: Dictionary) -> void:
 		return
 	P.chest[int(c.i)] = now_ms(w) + CHEST_MS
 	c.open = true # lid.rotation.x=-1.9 (refreshChests: open while !chestReady)
+	load("res://scripts/audio/sfx.gd").play(w, "chest_open", Vector3(c.x, c.y + 0.5, c.z)) # scripts/audio/sfx.gd
 	var got: Array = []
 	for _k in 3:
 		var e: Array = CHEST_POOL[int(randf() * CHEST_POOL.size())]

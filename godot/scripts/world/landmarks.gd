@@ -11,7 +11,9 @@
 ##  * wall circles on every cell edge between a walkable cell and an occupied / outside / much higher one,
 ##    except the entrance, so the models are entered only by their door;
 ##  * an apron ramp from the entrance down to the terrain (the base sits at the highest ground under it).
-## The keep of the tower has its own interior (tower_interior.gd: hall, ramp, upper floors, throne, chest).
+## The tower is exterior-only: escalinata, gatehouse and the courtyard round the keep are walkable; the keep and
+## the watchtowers are solid (no cut-out door, no interior). L.keep = {x, z, y}: the keep's centre and plinth.
+## The bake also gives H, the top of the geometry per cell: cam_blocked() keeps the camera out of solid mass.
 ## The dark zone is an overlay (dark_k): Terrain.height/biome are untouched; the terrain colour, trees,
 ## bushes, grass and light are tinted by the visual layer.
 ## Records live in w.get_meta("landmarks"); they are not saved, every load / co-op peer rebuilds them.
@@ -19,7 +21,6 @@ extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
 const T := preload("res://scripts/world/terrain.gd")
-const TowerInterior := preload("res://scripts/world/tower_interior.gd")
 
 const WALK_PATH := "res://data/landmark_walk.json"
 
@@ -68,7 +69,8 @@ static func place(w) -> Array:
 	if not L.is_empty():
 		_finish(w, L, TOWER_KEY, TOWER_NAME, TOWER_MODEL, "torre", TOWER_FOOT)
 		L.zone = {"x": L.x, "z": L.z, "r": ZONE_R}
-		L.interior = TowerInterior.add(w, L)
+		var kc := to_world(L, KEEP_C.x, KEEP_C.y)
+		L.keep = {"x": kc.x, "z": kc.y, "y": world_y(L, KEEP_FLOOR)}
 		lst.append(L)
 	var M := find_town_site(w, hg)
 	if not M.is_empty():
@@ -190,8 +192,7 @@ static func pois(w) -> Array:
 	for s in w.golem_spots:
 		out.append([float(s.x), float(s.z), 4.0, false])
 	for c in w.chests:
-		if not c.get("tower", false): # the tower's own chest (tower_interior.gd)
-			out.append([float(c.x), float(c.z), 2.0, false])
+		out.append([float(c.x), float(c.z), 2.0, false])
 	for t in w.tunnels:
 		out.append([float(t.x), float(t.z), 4.0, false])
 	for t in w.traps:
@@ -355,7 +356,7 @@ static var _walk := {}
 
 
 ## The baked walk grid of a model ("torre" / "salon"): x0, z0, nx, nz, cell, F (model y, NAN = not walkable),
-## O (1 = cell holds geometry), cuts.
+## O (1 = cell holds geometry), H (model y of the top of the cell's geometry, 0 when empty), cuts.
 static func walk_data(key: String) -> Dictionary:
 	if _walk.has(key):
 		return _walk[key]
@@ -368,12 +369,16 @@ static func walk_data(key: String) -> Dictionary:
 		var d: Dictionary = all[k]
 		var F := PackedFloat32Array()
 		var O := PackedByteArray()
+		var H := PackedFloat32Array()
 		F.resize(d.F.size())
 		O.resize(d.O.size())
+		H.resize(d.F.size())
+		var hs: Array = d.get("H", [])
 		for i in d.F.size():
 			F[i] = NAN if d.F[i] == null else float(d.F[i])
 			O[i] = int(d.O[i])
-		_walk[k] = {"x0": float(d.x0), "z0": float(d.z0), "nx": int(d.nx), "nz": int(d.nz), "cell": float(d.cell), "scale": float(d.scale), "F": F, "O": O, "cuts": d.get("cuts", [])}
+			H[i] = float(hs[i]) if i < hs.size() else 0.0
+		_walk[k] = {"x0": float(d.x0), "z0": float(d.z0), "nx": int(d.nx), "nz": int(d.nz), "cell": float(d.cell), "scale": float(d.scale), "F": F, "O": O, "H": H, "cuts": d.get("cuts", [])}
 	return _walk.get(key, {})
 
 
@@ -598,14 +603,19 @@ static func add_walk(w, L: Dictionary) -> Array:
 				# Only solid building mass blocks. Open edges and terrace steps have no circle: you can
 				# drop off any ledge, and climbing onto a higher floor is stopped one way only by
 				# Collision.ledge_blocked (player_sim.gd), so there are no invisible walls.
+				var n := -1
 				if a >= 0 and b >= 0 and a < nx and b < nz:
-					var n: int = b * nx + a
+					n = b * nx + a
 					wall = is_nan(F[n]) and O[n] == 1
 				if wall:
 					var e := mc + Vector2(dd.x, dd.y) * cell * 0.5
 					var q := to_world(L, e.x, e.y)
 					if not _near_ramp_top(L, q):
-						made.append(w.cols.add_col(q.x, q.y, r, null, -1, false))
+						# a finite pillar (collision.gd heights): from below the floor / terrain up to the top of the
+						# building mass next to it, so flying over the town is free
+						var base := minf(world_y(L, f), T.ground(q.x, q.y))
+						var top := maxf(world_y(L, float(D.H[n])), world_y(L, f) + 2.5)
+						made.append(w.cols.set_span(w.cols.add_col(q.x, q.y, r, null, -1, false), base - 2.0, top))
 	return made
 
 
@@ -665,6 +675,66 @@ static func covers(L: Dictionary, x: float, z: float, margin: float = 0.0) -> bo
 			if D.O[c] == 1 or not is_nan(D.F[c]):
 				return true
 	return false
+
+
+## Camera occlusion (main.gd _update_cam): true when world point x,y,z is inside a landmark's solid mass (an
+## occupied, non-walkable cell below the top of its geometry) or under a walkable floor. The camera then
+## pulls in towards the player, as underground (dungeons.gd cam_blocked).
+const CAM_PAD := 0.3
+static func cam_blocked(w, x: float, y: float, z: float) -> bool:
+	for L in list(w):
+		if JS.hypot(x - float(L.x), z - float(L.z)) > float(L.r) + 12.0:
+			continue
+		var D := walk_data(String(L.walk))
+		if D.is_empty():
+			continue
+		var ci := _cell_of(D, to_model(L, x, z))
+		if ci.x < 0:
+			continue
+		var c: int = ci.y * int(D.nx) + ci.x
+		var f: float = D.F[c]
+		if not is_nan(f):
+			if y < world_y(L, f) + CAM_PAD:
+				return true
+		elif D.O[c] == 1 and y < world_y(L, float(D.H[c])) + CAM_PAD:
+			return true
+	return false
+
+
+## Old saves (save_game.gd load_game): a position inside a landmark's solid mass (e.g. the tower keep's
+## removed interior) moves to the nearest walkable cell of that landmark; anywhere else pos is returned as is.
+static func rescue(w, pos: Vector3) -> Vector3:
+	for L in list(w):
+		if JS.hypot(pos.x - float(L.x), pos.z - float(L.z)) > float(L.r) + 6.0:
+			continue
+		var D := walk_data(String(L.walk))
+		if D.is_empty():
+			continue
+		var m := to_model(L, pos.x, pos.z)
+		var ci := _cell_of(D, m)
+		if ci.x < 0:
+			continue
+		var c: int = ci.y * int(D.nx) + ci.x
+		if not is_nan(D.F[c]) or D.O[c] == 0 or on_ramp(L, pos.x, pos.z):
+			continue # on a floor, or on open ground
+		if pos.y < T.ground(pos.x, pos.z) + 0.5:
+			continue # on the terrain against the model: not inside it
+		var best := -1
+		var bd := 1e18
+		for j in int(D.nz):
+			for i in int(D.nx):
+				var k: int = j * int(D.nx) + i
+				if is_nan(D.F[k]):
+					continue
+				var dd: float = _cell_center(D, i, j).distance_squared_to(m)
+				if dd < bd:
+					bd = dd
+					best = k
+		if best >= 0:
+			var q := _cell_center(D, best % int(D.nx), best / int(D.nx))
+			var wq := to_world(L, q.x, q.y)
+			return Vector3(wq.x, world_y(L, D.F[best]), wq.y)
+	return pos
 
 
 ## World points of walkable cells of L whose floor is within [ylo, yhi] model units (townsfolk spots,

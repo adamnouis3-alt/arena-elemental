@@ -67,7 +67,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
@@ -294,7 +294,7 @@ func creature_anim(h) -> void:
 func hero(h) -> void:
 	var hm = HeroModel.new()
 	var g: Node3D = hm.build("#a01828")
-	h.eq(hm.parts, 79, "mkHero: 79 parts")
+	h.eq(hm.parts, 65, "héroe anime: 65 piezas (cara, pelo en mechones, abrigo con ribetes)")
 	h.near(g.scale.x, 1.35, 1e-6, "hero scale 1.35")
 	h.near(hm.body.position.y, 0.5, 1e-6, "body y .5")
 	h.ok(hm.arm_r.position.is_equal_approx(Vector3(0.2, 0.33, 0)) and hm.leg_l.position.is_equal_approx(Vector3(-0.075, -0.08, 0)), "arm/leg pivots")
@@ -312,18 +312,23 @@ func hero(h) -> void:
 	for id in wp:
 		hm.set_gear(id, null, "arma")
 		h.ok(hm.w_back != null and hm.w_hand != null, "%s: back + hand weapon" % id)
-		if wexp.has(id): # base weapons: exact part counts; added weapons (dungeon trophies, elven blades): just built
+		if hm.w_hand.get_meta("glb", false): # armas por rareza modeladas en Blender (test_weapon_tiers.gd)
+			h.ok(hm.w_hand.find_child("Blade", true, false) != null, "%s: modelo con hoja" % id)
+		elif wexp.has(id): # base weapons: exact part counts; added weapons (dungeon trophies, elven blades): just built
 			h.eq(MM.part_count(hm.w_hand), int(wexp[id]), "%s: weapon parts" % id)
 		else:
 			h.ok(MM.part_count(hm.w_hand) > 0, "%s: weapon built" % id)
 		h.eq(str(hm.w_hand.get_meta("t")), str(wp[id].t), "%s: weapon type" % id)
 		h.eq(hm.w_hand_l != null, wp[id].t == "daga", "%s: off-hand dagger only for daga" % id)
 		h.eq(hm.wt, str(wp[id].t), "%s: h.wt" % id)
-	hm.set_gear("katana", null, "arma")
+	hm.set_gear("carmesi", null, "arma") # katana de las piezas de wMesh (la katana normal es ya un modelo de Blender)
 	var blade: MeshInstance3D = hm.w_hand.get_node("Blade")
 	var ba: AABB = blade.mesh.get_aabb()
 	h.near(ba.size.y, 0.72, 0.01, "katana blade length .72")
 	h.near(ba.size.z, 0.006 * 1.8, 1e-4, "katana blade thickness (depth .006 + bevel .4·2)")
+	hm.set_gear("katana", null, "arma")
+	var gb: MeshInstance3D = hm.w_hand.find_child("Blade", true, false)
+	h.near(gb.mesh.get_aabb().size.y, 0.72, 0.02, "katana de Blender: hoja de .72 como la de wMesh")
 	h.ok(hm.w_back.position.is_equal_approx(Vector3(0.15, 0.47, -0.22)), "katana on the back at (.15,.47,-.22)")
 	hm.set_gear("daga", null, "arma")
 	h.ok(hm.w_back.position.is_equal_approx(Vector3(0.08, 0.05, -0.2)), "daggers sheathed at the hip")

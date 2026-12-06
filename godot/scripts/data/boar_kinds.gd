@@ -1,7 +1,7 @@
 ## Caballería enana sobre jabalíes de guerra (petición del usuario, no está en la referencia), instalada por
 ## ref_data.gd al FINAL de la cadena, así que sus tipos quedan al FINAL de KINDS (índice de red; nunca reordenar):
 ##   - jabali_acorazado: jabalí de guerra con barda de placas. Montura de los jinetes enanos; si su jinete cae
-##     (muerto o noqueado) se puede domar a cualquier vida y montar con H (Mayús: carga). Más lento que el
+##     (muerto o noqueado) se puede domar a cualquier vida y montar con H (Espacio mantenido: carga). Más lento que el
 ##     caballo a toda velocidad pero mucho más duro (TAME.hp). Lógica: scripts/sim/boar_riders.gd; modelo:
 ##     scripts/game/boar_visual.gd.
 ##   - enano_jinete: el jinete enano (rol gue de la raza enana: moral, cuernos y duelo de npc_ai.gd cuando

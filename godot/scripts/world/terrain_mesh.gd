@@ -17,18 +17,20 @@ static func _lin(r: float, g: float, b: float) -> Color:
 
 
 ## Vertex colour for a point with height h and normal y-component ny (port of the colour loop).
+## Paleta anime (misma receta y mezclas que la referencia, colores más limpios): pradera verde lima, bosque
+## esmeralda, arena clara, roca gris lavanda, desierto dorado, nieve blanco azulado (no blanco puro: no quema).
 static func color_at(x: float, z: float, h: float, ny: float) -> Color:
 	var v := Terrain.fbm(x / 40.0, z / 40.0, 3)
-	var c := _lin(0.25 + v * 0.05, 0.43 + v * 0.06, 0.17)
-	c = c.lerp(_lin(0.36, 0.5, 0.2), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3)))
-	c = c.lerp(_lin(0.74, 0.68, 0.5), 1 - JS.smooth(0.6, 1.8, h))
-	c = c.lerp(_lin(0.4 + v * 0.05, 0.38 + v * 0.05, 0.36), 1 - JS.smooth(0.7, 0.84, ny))
+	var c := _lin(0.2 + v * 0.05, 0.5 + v * 0.07, 0.2 + v * 0.02) # esmeralda
+	c = c.lerp(_lin(0.46 + v * 0.04, 0.68 + v * 0.05, 0.2), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3))) # lima
+	c = c.lerp(_lin(0.84, 0.76, 0.54), 1 - JS.smooth(0.6, 1.8, h)) # arena de la orilla
+	c = c.lerp(_lin(0.5 + v * 0.05, 0.48 + v * 0.05, 0.52 + v * 0.04), 1 - JS.smooth(0.7, 0.84, ny)) # roca
 	var dw := Terrain.des_w(x, z)
 	var sw := Terrain.sno_w(x, z)
-	c = c.lerp(_lin(0.86 + v * 0.04, 0.72 + v * 0.04, 0.47), dw * JS.smooth(0.5, 1.5, h))
-	c = c.lerp(_lin(0.6, 0.58, 0.52), sw * 0.5)
-	c = c.lerp(_lin(0.93, 0.95, 1), maxf(JS.smooth(46, 56, h + v * 6), sw * JS.smooth(1.2, 3, h) * JS.smooth(0.1, 0.6, v + 0.5)) * JS.smooth(0.55, 0.75, ny))
-	c = c.lerp(_lin(0.5, 0.46, 0.4), 1 - JS.smooth(Terrain.PLAZA, Terrain.PLAZA + 8, JS.hypot(x, z)))
+	c = c.lerp(_lin(0.9 + v * 0.04, 0.79 + v * 0.04, 0.54), dw * JS.smooth(0.5, 1.5, h))
+	c = c.lerp(_lin(0.62, 0.64, 0.62), sw * 0.5)
+	c = c.lerp(_lin(0.86, 0.9, 0.97), maxf(JS.smooth(46, 56, h + v * 6), sw * JS.smooth(1.2, 3, h) * JS.smooth(0.1, 0.6, v + 0.5)) * JS.smooth(0.55, 0.75, ny))
+	c = c.lerp(_lin(0.6, 0.53, 0.44), 1 - JS.smooth(Terrain.PLAZA, Terrain.PLAZA + 8, JS.hypot(x, z))) # empedrado
 	return c
 
 
@@ -88,6 +90,159 @@ static func build(seg: int = SEG) -> ArrayMesh:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # winding not verified visually yet
 	m.surface_set_material(0, mat)
 	return m
+
+
+# ---------------- estilo anime: textura pintada y material del terreno ----------------
+static var _detail: ImageTexture = null
+static var _detail_img: Image = null
+static var _rock: ImageTexture = null
+static var _anime_mat: ShaderMaterial = null
+const DN := 256
+
+
+static func _noise_img(seed_: int, freq: float, kind: int = FastNoiseLite.TYPE_SIMPLEX_SMOOTH, ret: int = -1) -> PackedByteArray:
+	var f := FastNoiseLite.new()
+	f.seed = seed_
+	f.noise_type = kind
+	f.frequency = freq
+	if ret >= 0:
+		f.cellular_return_type = ret
+		f.cellular_jitter = 0.9
+	var im := f.get_seamless_image(DN, DN)
+	im.convert(Image.FORMAT_L8)
+	return im.get_data()
+
+
+## Textura de detalle pintada a mano por código (256², sin costuras, cacheada). Canales:
+## R hierba a pinceladas (trazos claros y oscuros sobre manchas), G roca con caras planas y grietas suaves,
+## B arena con ondas de viento y granos, A manchas grandes (sombras azules de la nieve, variación de tono).
+static func detail_texture() -> ImageTexture:
+	if _detail != null:
+		return _detail
+	var base := _noise_img(7, 0.018)
+	var blob := _noise_img(19, 0.006)
+	var cval := _noise_img(5, 0.028, FastNoiseLite.TYPE_CELLULAR, FastNoiseLite.RETURN_CELL_VALUE)
+	var cedge := _noise_img(5, 0.028, FastNoiseLite.TYPE_CELLULAR, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	var fine := _noise_img(3, 0.22)
+	var n := DN * DN
+	var gr := PackedFloat32Array()
+	gr.resize(n)
+	for i in n:
+		gr[i] = 0.35 + base[i] / 255.0 * 0.3
+	# pinceladas: trazos cortos y finos en dos direcciones dominantes (claros = luz en las puntas, oscuros = huecos)
+	var g := RandomNumberGenerator.new()
+	g.seed = 1207
+	for s in 2600:
+		var x0 := g.randf() * DN
+		var y0 := g.randf() * DN
+		var ang := (0.9 if s % 2 == 0 else 2.3) + g.randf_range(-0.35, 0.35)
+		var ln := g.randf_range(4.0, 11.0)
+		var val := g.randf_range(0.78, 1.0) if g.randf() < 0.55 else g.randf_range(0.05, 0.25)
+		var dx := cos(ang)
+		var dy := sin(ang)
+		for k in int(ln):
+			var a := 0.75 * (1.0 - absf(k / ln - 0.5) * 1.4) # el trazo se afina en los extremos
+			var px := posmod(int(x0 + dx * k), DN)
+			var py := posmod(int(y0 + dy * k), DN)
+			var j := py * DN + px
+			gr[j] = lerpf(gr[j], val, a)
+	var img := Image.create_empty(DN, DN, false, Image.FORMAT_RGBA8)
+	var data := PackedByteArray()
+	data.resize(n * 4)
+	for i in n:
+		var x := i % DN
+		var y := i / DN
+		var e := cedge[i] / 255.0
+		var rock := (0.42 + cval[i] / 255.0 * 0.4 + (base[i] / 255.0 - 0.5) * 0.15) * clampf(0.35 + e * 6.0, 0.35, 1.0)
+		var wave := sin((x / float(DN) * 10.0 + y / float(DN) * 3.0 + base[i] / 255.0 * 1.6) * TAU) * 0.5 + 0.5
+		var sand := 0.45 + wave * 0.3 + (fine[i] / 255.0 - 0.5) * 0.35
+		data[i * 4] = int(clampf(gr[i], 0.0, 1.0) * 255.0)
+		data[i * 4 + 1] = int(clampf(rock, 0.0, 1.0) * 255.0)
+		data[i * 4 + 2] = int(clampf(sand, 0.0, 1.0) * 255.0)
+		data[i * 4 + 3] = blob[i]
+	img.set_data(DN, DN, false, Image.FORMAT_RGBA8, data)
+	_detail_img = img.duplicate()
+	img.generate_mipmaps()
+	_detail = ImageTexture.create_from_image(img)
+	return _detail
+
+
+## Roca pintada (canal G de la textura de detalle, aclarado para multiplicar el color de cada roca).
+static func rock_texture() -> ImageTexture:
+	if _rock != null:
+		return _rock
+	detail_texture()
+	var src := _detail_img
+	var img := Image.create_empty(DN, DN, false, Image.FORMAT_RGB8)
+	for y in DN:
+		for x in DN:
+			var v := 0.55 + src.get_pixel(x, y).g * 0.55
+			img.set_pixel(x, y, Color(v, v, minf(v * 1.03, 1.0)))
+	img.generate_mipmaps()
+	_rock = ImageTexture.create_from_image(img)
+	return _rock
+
+
+const ANIME_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
+uniform float plaza_r = 32.0;
+varying vec3 wp;
+varying vec3 wn;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = NORMAL; }
+void fragment() {
+	vec3 c = COLOR.rgb;
+	vec4 d1 = texture(detail, wp.xz * 0.11);
+	vec4 d2 = texture(detail, wp.xz * 0.027 + vec2(0.37, 0.61));
+	vec2 sp = abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy;
+	vec4 dr = texture(detail, sp * 0.085);
+	float slope = 1.0 - smoothstep(0.72, 0.86, wn.y);
+	float grass = clamp((c.g - max(c.r, c.b)) * 8.0, 0.0, 1.0) * (1.0 - slope);
+	float lum = dot(c, vec3(0.3, 0.59, 0.11));
+	float snow = smoothstep(0.5, 0.65, lum) * smoothstep(-0.06, 0.0, c.b - c.r);
+	float sand = clamp((c.r - c.b) * 5.0, 0.0, 1.0) * (1.0 - grass) * (1.0 - snow);
+	float plaza = 1.0 - smoothstep(plaza_r, plaza_r + 7.0, length(wp.xz));
+	// hierba: pinceladas (las claras tiran a lima) + manchas grandes de tono
+	vec3 gc = c * mix(0.8, 1.15, d1.r) * mix(0.9, 1.07, d2.a) + vec3(0.025, 0.035, -0.01) * smoothstep(0.78, 0.95, d1.r);
+	vec3 rc = c * mix(0.7, 1.14, dr.g);
+	vec3 sc = c * mix(0.93, 1.04, d1.b) * mix(0.95, 1.04, d2.a);
+	vec3 nc = mix(c * vec3(0.74, 0.82, 1.0), c, smoothstep(0.35, 0.65, d1.a * 0.4 + d2.a * 0.6)); // nieve: sombras azules
+	vec3 cob = c * mix(0.72, 1.1, texture(detail, wp.xz * 0.16).g); // empedrado alrededor de la plaza
+	vec3 col = c * mix(0.84, 1.1, d1.g);
+	col = mix(col, sc, sand);
+	col = mix(col, gc, grass);
+	col = mix(col, nc, snow);
+	col = mix(col, cob, plaza);
+	col = mix(col, rc, slope);
+	ALBEDO = col;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+}
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float b1 = smoothstep(0.0, 0.05, ndl);
+	float b2 = smoothstep(0.42, 0.47, ndl);
+	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
+	float lit = b1 * sh;
+	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade_tint * 0.3, vec3(mix(0.42, 0.68, b2)), lit) * fall;
+}
+"""
+
+
+## Material del terreno en estilo anime (ShaderMaterial propio: el Converter no lo toca). Mismos colores de
+## vértice (biomas, zona oscura) con la textura pintada encima y luz en bandas como toon_kit.
+static func anime_material() -> ShaderMaterial:
+	if _anime_mat == null:
+		var sh := Shader.new()
+		sh.code = ANIME_SHADER
+		_anime_mat = ShaderMaterial.new()
+		_anime_mat.shader = sh
+		_anime_mat.set_shader_parameter("detail", detail_texture())
+		_anime_mat.set_shader_parameter("plaza_r", Terrain.PLAZA)
+	return _anime_mat
 
 
 # ---------------- dark zone overlay (not in the reference) ----------------

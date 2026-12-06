@@ -51,13 +51,13 @@ func _count_meshes(n: Node) -> int:
 	return c
 
 
-## mkMage: 2 legs x 2, skirt, torso, belt, cape, 2 arm sleeves, 2 hands, neck, head, hair cap, bun,
-## circlet, 2 eyes = 19 meshes + the orb sprite.
+## mkMage anime: 38 piezas (piernas, túnica con ribetes, mangas acampanadas, cara, melena en mechones,
+## moño y diadema) + el sprite del orbe.
 func _test_mage(h) -> void:
 	var m = MageModel.new()
 	var g: Node3D = m.build("#7a3aa0")
-	h.eq(m.parts, 19, "mkMage mesh count (without the orb)")
-	h.eq(_count_meshes(g), 20, "mkMage meshes + orb sprite")
+	h.eq(m.parts, 38, "mkMage mesh count (without the orb)")
+	h.eq(_count_meshes(g), 39, "mkMage meshes + orb sprite")
 	h.near(g.scale.x, 1.35, 1e-6, "mage group scale 1.35")
 	h.near(m.body.position.y, 0.5, 1e-6, "body y .5")
 	h.ok(m.leg_l.position.is_equal_approx(Vector3(-0.08, -0.08, 0)) and m.leg_r.position.is_equal_approx(Vector3(0.08, -0.08, 0)), "legs at ±.08,-.08")

@@ -44,6 +44,9 @@ static func tables() -> Dictionary:
 		load("res://scripts/sim/elf_gear.gd").install(_t)
 		# jinetes enanos (petición del usuario): Jabalí acorazado y Jinete enano al FINAL de KINDS (boar_kinds.gd)
 		load("res://scripts/data/boar_kinds.gd").install(_t)
+		# jinetes de la sombra (petición del usuario): corcel, jinete y heraldo al FINAL de KINDS (shadow_kinds.gd)
+		load("res://scripts/data/shadow_kinds.gd").install(_t)
+		load("res://scripts/data/weapon_tiers.gd").install(_t) # armas por rareza (Normal … Mítico)
 	return _t
 
 

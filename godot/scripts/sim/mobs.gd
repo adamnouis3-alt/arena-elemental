@@ -16,6 +16,9 @@ const Capture := preload("res://scripts/sim/capture.gd") # knockout, drag, priso
 const Wildlife := preload("res://scripts/sim/wildlife.gd") # wolf packs, deer herds, bears (not in the reference)
 const Flyers := preload("res://scripts/sim/flyers.gd") # wyvern / black dragon flight + fire breath (not in the reference)
 const Roles := preload("res://scripts/sim/creature_roles.gd") # size by level, stalkers / ambushers / territorial (not in the reference)
+const DuelAI := preload("res://scripts/sim/duel_ai.gd") # swordsmen duel like Oathless (melee.gd rules)
+const Tactics := preload("res://scripts/sim/tactics.gd") # unreachable targets: cover / detours; camp sieges (not in the reference)
+const Reach := preload("res://scripts/sim/reach.gd") # vertical melee reach vs flying targets (not in the reference)
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -122,6 +125,11 @@ static func owner_of(w, o: Dictionary):
 	return null
 
 
+## Tamed mounts that never go hunting on their own: they follow you and carry you (user: a tamed horse
+## should not attack).
+const CALM_PETS := ["caballo", "corcel_sombrio"]
+
+
 static func _is_pet_prey(e: Dictionary) -> bool:
 	var k: String = e.kind
 	if e.get("folk", false): # peaceful townsfolk (town_folk.gd)
@@ -132,6 +140,26 @@ static func _is_pet_prey(e: Dictionary) -> bool:
 
 
 ## function updateMobs(dt,t)
+## Water (surface at y 0). Creatures used to treat ground below -0.4 as a wall, so rivers and lakes cut the
+## map into islands nobody left. Now anyone with somewhere to be (a target, an owner, a march, a patrol, a
+## home to return to) wades and swims across at SWIM_SP. An idle wanderer still turns back at deep water,
+## so herds do not drift into lakes, but it may wade the shallows.
+const WADE := -0.4
+const DEEP := -1.2
+const SWIM_SP := 0.55
+
+static func swims(o: Dictionary, tgt, g: float) -> bool:
+	if g >= DEEP:
+		return true # shallows: anyone wades
+	if tgt != null or o.tame or o.has("rec") or o.has("rwp") or bool(o.get("sgx", false)):
+		return true
+	if String(o.get("bond", "")) != "" or String(o.get("cap", "")) != "":
+		return true
+	return false
+
+static func swim_sink(o: Dictionary) -> float:
+	return clampf(float(o.get("cy", 0.8)) * 1.1, 0.35, 1.3)
+
 static func update_mobs(w, dt: float, t: float) -> void:
 	var night: bool = w.is_night()
 	if w.P.adm.noai:
@@ -141,6 +169,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				o.bar_t -= dt
 				o.mv = 0
 		return
+	Tactics.frame(w, dt) # nav grids within a frame budget + camp siege check (tactics.gd)
 	for o in w.ents.duplicate():
 		if o.gone or o.kind == "golem":
 			continue
@@ -164,12 +193,15 @@ static func update_mobs(w, dt: float, t: float) -> void:
 		o.bar_t -= dt
 		o.angry = maxf(0, o.angry - dt)
 		if not o.tame:
-			Duel.tick_mob(w, o, dt) # stun/posture timers + wind-up telegraph (duel.gd)
+			Duel.tick_mob(w, o, dt) # stun timers + wind-up telegraph of timed blows (duel.gd)
 		var npc: bool = NpcAI.drives(o)
 		if npc and not Duel.is_stunned(o):
 			NpcAI.perceive(w, o, dt) # vision cone, line of sight, hearing → o.aws (npc_ai.gd)
 		if String(o.get("rides", "")) != "": # dwarf rider in the saddle of an armoured boar (boar_riders.gd)
 			load("res://scripts/sim/boar_riders.gd").rider_tick(w, o, dt, t)
+			continue
+		if String(o.get("srd", "")) != "": # spectral rider in the saddle of a shadow steed (shadow_riders.gd)
+			load("res://scripts/sim/shadow_riders.gd").rider_tick(w, o, dt, t)
 			continue
 		if jawed and o.pose_t > 0:
 			o.pose_t = maxf(0, o.pose_t - dt)
@@ -182,8 +214,33 @@ static func update_mobs(w, dt: float, t: float) -> void:
 		var pet_face := false
 		var d := 0.0
 		# race wars / hill-town recruits (race_wars.gd, recruits.gd): [mx, mz, sp, tgt, face] or null (own AI)
-		var rwr = load("res://scripts/sim/race_wars.gd").ai(w, o, dt, t, night) if (o.has("rec") or o.has("rwp") or o.has("rwd") or o.has("rwg")) and (o.tame or not Duel.is_stunned(o)) else null
-		if rwr is Array and rwr.size() >= 5:
+		# vida propia de los PNJ (npc_life.gd): necesidades, objetivos, monturas que esperan, espías; null = su IA
+		var life_r = load("res://scripts/sim/npc_life.gd").ctl(w, o, dt, t) if (o.has("lf") or o.has("ltie")) and not o.tame and not Duel.is_stunned(o) else null
+		var peon := String(o.get("bond", "")) == "peon"
+		var passive := peon or String(o.get("bond", "")) == "esclavo" or String(o.get("exile", "")) != ""
+		# A camp worker (captive_econ.gd) works. A conquest slave or exile still just stands or walks away.
+		# A siege body keeps its rank (siege.gd). o.sgx means that steer is the whole step.
+		var sg_r = null
+		if not peon and (o.has("sg") or o.has("sgh") or o.has("sgf")):
+			sg_r = load("res://scripts/sim/siege.gd").ai(w, o, dt, t)
+		var rwr = null
+		if peon:
+			rwr = load("res://scripts/sim/captive_econ.gd").steer(w, o, dt)
+		elif passive:
+			rwr = load("res://scripts/sim/race_wars.gd").survivor_steer(w, o, dt)
+		elif sg_r is Array:
+			rwr = sg_r
+		elif life_r == null and (o.has("rec") or o.has("rwp") or o.has("rwd") or o.has("rwg")) and (o.tame or not Duel.is_stunned(o)):
+			rwr = load("res://scripts/sim/race_wars.gd").ai(w, o, dt, t, night)
+		if peon:
+			life_r = null # a worker does not live their own agenda
+		if life_r is Array and life_r.size() >= 4:
+			mx = life_r[0]
+			mz = life_r[1]
+			sp = life_r[2]
+			pet_face = bool(life_r[3])
+			o.eng = false
+		elif rwr is Array and rwr.size() >= 5:
 			mx = rwr[0]
 			mz = rwr[1]
 			sp = rwr[2]
@@ -210,7 +267,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				gp.y = Terrain.ground(gp.x, gp.z)
 			var best = null
 			var bd := 22.0
-			if dw < 30:
+			if dw < 30 and not (o.kind in CALM_PETS):
 				for e in w.ents:
 					if e == o or e.tame or e.dead or e.gone or e.kind == "golem":
 						continue
@@ -249,11 +306,12 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				if dw > 4:
 					var dx2: float = ow.pos.x - gp.x
 					var dz2: float = ow.pos.z - gp.z
-					sp = minf(float(def.spd) * 1.7, dw * 1.4)
+					# a calm trot after you; only far behind do they run (user: pets were too fast)
+					sp = minf(float(def.spd) * (1.5 if dw > 14 else 0.9), (dw - 3.0) * 1.0 + 1.0)
 					mx = dx2 / dw
 					mz = dz2 / dw
 		elif Duel.is_stunned(o):
-			# staggered / kicked / posture broken (duel.gd): no AI, no attacks, only knockback
+			# staggered / kicked / guard broken (duel.gd): no AI, no attacks, only knockback
 			o.sw = 0.0
 			o.eng = true
 			if o.get("gob", false):
@@ -290,6 +348,12 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				mz = br[1]
 				sp = br[2]
 				pet_face = br[3]
+			elif o.kind == "corcel_sombrio" and load("res://scripts/sim/shadow_riders.gd").drives(o): # shadow riders (shadow_riders.gd)
+				var sr: Array = load("res://scripts/sim/shadow_riders.gd").ai(w, o, dt, t)
+				mx = sr[0]
+				mz = sr[1]
+				sp = sr[2]
+				pet_face = sr[3]
 			elif def.has("gob"):
 				var res: Array = Gob.gob_ai(w, o, dt, t, night)
 				mx = res[0]
@@ -320,7 +384,21 @@ static func update_mobs(w, dt: float, t: float) -> void:
 					# humanoids notice you through npc_ai.gd perceive (angry while alert); animals by range,
 					# shorter against a sneaking player
 					var rmul: float = (0.0 if o.has("aws") else 1.0) if npc else NpcAI.animal_sense(w, q)
-					if d < RNG.get(o.kind, 0.0) * rmul or (o.angry > 0 and d < 70):
+					# 3D, looking up costs (reach.gd): a high, far flyer is lost
+					var dv: float = Reach.sight_dist(gp + Vector3(0, float(o.cy), 0), q.pos + Vector3(0, 0.9, 0))
+					# Busy hunting an animal (o.prey): sight only lifts angry to 0.6. A blow sets 15.
+					var hunting: bool = o.get("prey") != null and float(o.angry) <= 1.0
+					if hunting and npc and int(o.get("aws", 0)) >= 2 and dv < NpcAI.HUNT_DROP_R:
+						hunting = false # you walked right up to them: the hunt can wait
+						o.prey = null
+					# Animals take a moment to notice you (NpcAI.animal_notice: line of sight, height, a short delay)
+					var rr: float = RNG.get(o.kind, 0.0) * rmul
+					if not npc and rr > 0.0 and o.angry <= 0:
+						rr *= NpcAI.high_mul(gp.y + float(o.cy), q.pos.y, Terrain.ground(q.pos.x, q.pos.z))
+					var sees: bool = dv < rr and (npc or NpcAI.animal_notice(w, o, q, dv, rr, dt))
+					if not npc and dv >= rr: # out of range: forgets slowly (animal_notice handles the in-range case)
+						o.ntc = maxf(0.0, float(o.get("ntc", 0.0)) - dt)
+					if not hunting and (sees or (o.angry > 0 and dv < 70)):
 						tgt = q
 				if (o.kind == "ciervo" or o.kind == "caballo") and sp > 0:
 					pass
@@ -345,14 +423,17 @@ static func update_mobs(w, dt: float, t: float) -> void:
 					else:
 						if d > o.r + 1:
 							sp = float(def.spd)
+						if d < o.r + 4.0 and Reach.out_of_reach(w, o, tgt):
+							sp = 0.0 # flying out of reach: wait under it looking up (no circling)
 						mx = dx4 / l4
 						mz = dz4 / l4
-						if d < o.r + 1.4 and o.atk <= 0 and absf(tgt.pos.y - gp.y) < 2.2:
+						if d < o.r + 1.4 and o.atk <= 0 and Reach.vertical_ok(o, tgt) and not (npc and DuelAI.owns(o)): # swordsmen: duel_ai.gd
 							o.atk = float(def.cd)
 							if jawed:
 								o.pose = 1
 								o.pose_t = 0.36
 							var hd: float = (o.dm if o.dm else float(def.dmg)) * (0.75 if o.poi else 1.0)
+							load("res://scripts/audio/sfx.gd").play(w, "creature", gp + Vector3(0, float(o.cy), 0), {"kind": String(o.kind), "what": "attack"}) # scripts/audio/sfx.gd
 							var hres: String = Capture.mob_strike(w, o, tgt, hd, dx4 / l4, dz4 / l4) # may knock out (capture.gd)
 							o.kx -= dx4 / l4 * 2
 							o.kz -= dz4 / l4 * 2
@@ -367,16 +448,26 @@ static func update_mobs(w, dt: float, t: float) -> void:
 						mx = sin(o.wh)
 						mz = cos(o.wh)
 						sp = 1.5 if o.kind == "espectro" else 1.7
-		if npc and not Duel.is_stunned(o): # circle / guard / dodge / flee / horn / drag (npc_ai.gd)
+		if life_r is Array:
+			pass # npc_life.gd lleva o.af (dormido) y el paso tranquilo
+		elif npc and not Duel.is_stunned(o) and not passive and not bool(o.get("sgx", false)): # circle / guard / dodge / flee / horn / drag (npc_ai.gd). A rank (o.sgx) already has its step.
 			var st: Array = NpcAI.steer(w, o, tgt, mx, mz, sp, dt, t)
 			mx = st[0]
 			mz = st[1]
 			sp = st[2]
+			var ts: Array = Tactics.steer(w, o, tgt, mx, mz, sp, dt) # no bumping into walls: path / cover / siege slots
+			mx = ts[0]
+			mz = ts[1]
+			sp = ts[2]
 		elif npc:
 			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
 		if o.slow > 0:
 			sp *= 0.45
+		if o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < WADE:
+			sp *= SWIM_SP # wading / swimming across a river or lake
 		sp *= float(o.get("spm", 1.0)) # tamaño por nivel (creature_roles.gd)
+		if not o.tame and not o.has("rec"):
+			sp *= w.mob_pace # ritmo global: los enemigos no corren más que el jugador al esprintar
 		var k := minf(1, dt * 6)
 		o.vx = JS.lerp_js(o.vx, mx * sp, k)
 		o.vz = JS.lerp_js(o.vz, mz * sp, k)
@@ -399,17 +490,20 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				if fd < 5 and fd > 0.01:
 					gp.x = f.x + fx_ / fd * 5
 					gp.z = f.z + fz / fd * 5
-		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7)
+		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7, gp.y, maxf(1.2, float(o.get("cy", 0.8)) * 2.0)) # collider heights (collision.gd)
 		p2 = w.cols.push_boxes_xz(p2.x, p2.y, o.r * 0.7, gp.y, 1.5)
 		gp.x = JS.clampf_js(p2.x, -Terrain.HALF + 12, Terrain.HALF - 12)
 		gp.z = JS.clampf_js(p2.y, -Terrain.HALF + 12, Terrain.HALF - 12)
-		if o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < -0.4:
+		var g_to: float = Terrain.ground(gp.x, gp.z)
+		if o.kind != "espectro" and g_to < WADE and not swims(o, tgt, g_to):
 			gp.x = ox
 			gp.z = oz
 			o.wh += PI
 			o.vx *= -0.3
 			o.vz *= -0.3
-		if o.kind != "espectro": # landmark terraces (no invisible walls there): creatures keep to their level
+			g_to = Terrain.ground(gp.x, gp.z)
+		o.swim = o.kind != "espectro" and g_to < WADE
+		if o.kind != "espectro" and not o.swim: # landmark terraces (no invisible walls there): creatures keep to their level
 			var feet: float = gp.y - o.y
 			if w.cols.ledge_blocked(gp.x, gp.z, feet) or w.ground_at(gp.x, gp.z, feet) < feet - 1.2:
 				gp.x = ox
@@ -423,6 +517,8 @@ static func update_mobs(w, dt: float, t: float) -> void:
 			o.vy = 0.0
 		if o.kind == "espectro":
 			gp.y = JS.lerp_js(gp.y, maxf(Terrain.ground(gp.x, gp.z), 0) + 0.9 + sin(t * 2 + o.wob) * 0.25 + o.y, minf(1, dt * 3))
+		elif o.swim:
+			gp.y = maxf(Terrain.ground(gp.x, gp.z), -swim_sink(o)) + o.y # head and shoulders above the surface
 		else:
 			gp.y = w.ground_at(gp.x, gp.z, gp.y) + o.y
 		if o.perch != null:
@@ -533,7 +629,8 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 			mz = dz0 / l0
 			sp = float(def.spd)
 			o.face = atan2(dx0, dz0)
-		o.hp = minf(o.max, o.hp + o.max * 0.08 * dt)
+		if w.T - float(o.get("lhit", -1e9)) > 8.0: # PNJ cazándolo (npc_life.gd): no se cura en plena cacería
+			o.hp = minf(o.max, o.hp + o.max * 0.08 * dt)
 	else:
 		var dx: float = tgt.pos.x - gp.x
 		var dz: float = tgt.pos.z - gp.z
@@ -616,7 +713,7 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 					o.atk = 0.8
 			else:
 				o.face = atan2(dx, dz)
-				if d < o.r + 2.2 and o.atk <= 0:
+				if d < o.r + 2.2 and o.atk <= 0 and Reach.vertical_ok(o, tgt):
 					o.atk = 0.9 if enr else 1.2
 					Combat.hit_target(w, tgt, 20 if enr else 16, dx / l, dz / l)
 				elif d > 7 and d < 32 and o.ccd <= 0 and o.atk <= 0:

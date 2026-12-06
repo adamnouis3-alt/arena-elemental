@@ -5,6 +5,7 @@
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
+const NpcAI := preload("res://scripts/sim/npc_ai.gd")
 const World := preload("res://scripts/sim/world.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
@@ -62,6 +63,7 @@ func fresh(night := false) -> Object:
 	var w = World.new()
 	w.spawning = false
 	w.fauna = false # IA salvaje de la referencia; la fauna nueva (manadas, osos) está en test_wildlife.gd
+	w.mob_pace = 1.0 # reference speeds
 	w.day_t = NIGHT_T if night else DAY_T
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
@@ -80,6 +82,7 @@ func mob_at(w, kind: String, d: float) -> Dictionary:
 	w.P.pos = Vector3(pp.x, Terrain.ground(pp.x, pp.y), pp.y)
 	var o := Mobs.mk_mob(w, kind, spot.x, spot.y, null, {"lvl": 1, "rar": 0})
 	o.wt = 1000.0
+	o.ntc = 10.0 # already noticed the player (npc_ai.gd animal_notice); the noticing tests reset it
 	o.wmove = false
 	o.atk = 50.0
 	return o
@@ -126,9 +129,19 @@ func _sight_ranges(h) -> void:
 		var R: float = c[2]
 		var w = fresh(night)
 		var o := mob_at(w, kind, R - 1.0)
-		step(w, 1)
 		var tag := "%s %s" % [kind, "night" if night else "day"]
-		if kind == "espectro":
+		o.ntc = 0.0
+		step(w, 1)
+		h.near(toward(w, o), 0.0, 1e-9, "%s takes a moment to notice at %s (npc_ai.gd animal_notice)" % [tag, str(R - 1)])
+		o.ntc = 10.0 # already noticed
+		o.vx = 0.0
+		o.vz = 0.0
+		var eye := Vector3(o.pos.x, o.pos.y + maxf(0.9, float(o.cy) * 1.6), o.pos.z)
+		var clear: bool = NpcAI.los(w, eye, w.P.pos + Vector3(0, 1.6, 0))
+		step(w, 1)
+		if not clear and kind != "espectro": # a rise in the ground between them: hidden (npc_ai.gd animal_notice)
+			h.near(toward(w, o), 0.0, 1e-9, "%s: ground between, does not see you at %s" % [tag, str(R - 1)])
+		elif kind == "espectro":
 			h.ok(toward(w, o) > 0.1, "%s chases at %s (< %s)" % [tag, str(R - 1), str(R)])
 		else:
 			h.near(toward(w, o), spd(kind) * DT * 6, 1e-4, "%s chases at %s (< %s): vel = lerp(0,spd,dt*6)" % [tag, str(R - 1), str(R)])
@@ -136,6 +149,19 @@ func _sight_ranges(h) -> void:
 		o = mob_at(w, kind, R + 1.0)
 		step(w, 1)
 		h.near(JS.hypot(o.vx, o.vz), 0.0, 1e-9, "%s ignores the player at %s (> %s)" % [tag, str(R + 1), str(R)])
+	# noticing: within ANIMAL_NOTICE s at the edge of the range; a wall in between, or flying high, hides you
+	var wn = fresh()
+	var on := mob_at(wn, "lobo", 20.0)
+	on.ntc = 0.0
+	step(wn, int(NpcAI.ANIMAL_NOTICE / DT) + 2)
+	h.ok(toward(wn, on) > 0.1, "lobo notices and chases within %.1f s" % NpcAI.ANIMAL_NOTICE)
+	wn = fresh()
+	on = mob_at(wn, "lobo", 20.0)
+	on.ntc = 0.0
+	wn.cols.add_col((on.pos.x + wn.P.pos.x) * 0.5, (on.pos.z + wn.P.pos.z) * 0.5, 1.5)
+	step(wn, 120)
+	h.near(JS.hypot(on.vx, on.vz), 0.0, 1e-9, "a wall between: the wolf does not see you")
+	h.ok(NpcAI.high_mul(0.0, 30.0) < 0.25 and NpcAI.high_mul(0.0, 5.0) == 1.0, "flying high above: hard to notice (high_mul)")
 	# jabali: never aggressive unless angry
 	var w = fresh()
 	var o := mob_at(w, "jabali", 3.0)
@@ -368,7 +394,8 @@ func _timers_and_pushes(h) -> void:
 	q.wmove = false
 	Mobs.update_mobs(w, DT, 0)
 	h.near(JS.hypot(q.pos.x - fp.x, q.pos.z - fp.y), 5.0, 1e-4, "creature pushed to 5 m from a fire")
-	# water: a step into ground<-.4 is undone and the heading flips
+	# water: an idle wanderer's step into deep water (below Mobs.DEEP) is undone and the heading flips.
+	# Shallows are waded and anyone with a target swims (tests/test_water.gd).
 	var shore := Vector2.INF
 	var dirv := Vector2.ZERO
 	for i in 20000:
@@ -380,7 +407,7 @@ func _timers_and_pushes(h) -> void:
 			continue
 		for k in 8:
 			var b := k * TAU / 8
-			if Terrain.ground(x + sin(b) * 1.5, z + cos(b) * 1.5) < -0.45:
+			if Terrain.ground(x + sin(b) * 3.0, z + cos(b) * 3.0) < Mobs.DEEP - 0.05:
 				shore = Vector2(x, z)
 				dirv = Vector2(sin(b), cos(b))
 				break
@@ -393,8 +420,8 @@ func _timers_and_pushes(h) -> void:
 		s.wt = 1000.0
 		s.wmove = false
 		s.wh = 1.0
-		s.kx = dirv.x * 90.0 # 1.5 m in one frame
-		s.kz = dirv.y * 90.0
+		s.kx = dirv.x * 180.0 # 3 m in one frame, into deep water
+		s.kz = dirv.y * 180.0
 		Mobs.update_mobs(w, DT, 0)
 		h.near(s.pos.x, shore.x, 1e-4, "step into water undone (x)")
 		h.near(s.pos.z, shore.y, 1e-4, "step into water undone (z)")

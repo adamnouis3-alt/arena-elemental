@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
+	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")
@@ -134,6 +134,12 @@ func _ai(h) -> void:
 	o.wmove = false
 	o.atk = 50.0
 	o.rot_y = atan2(dir.x, dir.y) # npc_ai.gd perception: orcs must see you (it faces the player)
+	for i in 90: # npc_ai.gd: it takes about a second to notice you ("?" then "!")
+		w.sim(DT)
+		Orcs.spawn_tick(w, DT)
+		if int(o.get("aws", 0)) >= 2:
+			break
+	o.pos = Vector3(spot.x, o.pos.y, spot.y) # measure the chase from the same 12 m
 	var d0 := JS.hypot(w.P.pos.x - o.pos.x, w.P.pos.z - o.pos.z)
 	for i in 30:
 		w.sim(DT)
@@ -142,7 +148,7 @@ func _ai(h) -> void:
 	h.ok(o.angry > 0, "orc within AGGRO is kept angry by orcs.gd")
 	h.ok(d1 < d0 - 1.0, "orc chases the player (%.2f → %.2f m)" % [d0, d1])
 	h.ok(o.mv > 3.0, "orc runs at speed (mv %.2f)" % o.mv)
-	# attack: once in reach with the cooldown ready, it hits the player and resets atk to cd
+	# attack: once in reach it duels (duel_ai.gd) and lands a blow after a readable windup
 	o.atk = 0.0
 	var hp0: float = w.P.hp
 	var hit := false
@@ -153,7 +159,7 @@ func _ai(h) -> void:
 			hit = true
 			break
 	h.ok(hit, "orc reaches and hits the player (hp %.1f → %.1f)" % [hp0, w.P.hp])
-	h.ok(float(o.atk) > float(Ref.mob("orco").cd) - 0.1, "atk reset to MOB.orco.cd after the hit")
+	h.ok(o.has("ml") and int(o.ml.get("swings", 0)) >= 1, "the blow came out of a duel swing (windup, release)")
 	# out of range (40 m) and not angry: no chase
 	var w2 = _world(false, spot + dir * 40)
 	var o2: Dictionary = Mobs.mk_mob(w2, "orco", spot.x, spot.y, null, {"lvl": 1, "rar": 0})

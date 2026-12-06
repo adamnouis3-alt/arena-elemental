@@ -94,7 +94,7 @@ func _walk_run(h) -> void:
 	w.input.fw = 1.0
 	w.input.run = true
 	step(w, 120)
-	h.near(P.hs, 10.0, 1e-4, "run speed 10")
+	h.near(P.hs, PlayerSim.RUN_SPD, 1e-4, "run speed (player_sim.gd RUN_SPD)")
 	h.near(P.st, 100.0 - 16.0 * 2.0, 1e-6, "run stamina drain 16/s")
 	h.near(P.food, 100.0 - 2.0 * 100.0 / 720.0 * 1.5, 1e-6, "running food drain x1.5")
 	h.near(P.water, 100.0 - 2.0 * 100.0 / 540.0 * 1.5, 1e-6, "running water drain x1.5")
@@ -119,7 +119,7 @@ func _walk_run(h) -> void:
 	P.run = true
 	w.input.fw = 1.0
 	step(w, 120)
-	h.near(P.hs, 10.0, 1e-4, "P.run acts as Shift")
+	h.near(P.hs, PlayerSim.RUN_SPD, 1e-4, "P.run acts as Shift")
 	# boots: spdMul 1.15 (mundo.html 719)
 	w = fresh()
 	P = w.P
@@ -129,7 +129,7 @@ func _walk_run(h) -> void:
 	h.near(P.hs, 5.4 * 1.15, 1e-4, "boots: walk 5.4*1.15")
 	w.input.run = true
 	step(w, 120)
-	h.near(P.hs, 10.0 * 1.15, 1e-4, "boots: run 10*1.15")
+	h.near(P.hs, PlayerSim.RUN_SPD * 1.15, 1e-4, "boots: run speed x1.15")
 	# attacking slows: mandoble/hacha .4, other weapons .75
 	for pair in [["mandoble", 0.4], ["hacha", 0.4], ["katana", 0.75]]:
 		w = fresh()
@@ -205,7 +205,7 @@ func _double_jump_and_fly(h) -> void:
 	h.eq(P.jumps, 2, "setFly: jumps=2")
 	h.ok(P.vel.y >= 5.0, "setFly: vel.y >= 5")
 	h.eq(P.fly_tip, true, "flyTip set")
-	h.eq(w.last_msg(), "¡Vuelas! Espacio sube · Z baja · Mayús turbo", "first flight tip message")
+	h.eq(w.last_msg(), "¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja", "first flight tip message")
 	# second flight in the same session: no tip again
 	PlayerSim.set_fly(w, false)
 	var nm: int = w.msgs.size()

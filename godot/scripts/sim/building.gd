@@ -146,10 +146,10 @@ static func add_piece(w, p) -> void:
 			"h": func(hx: float, hz: float) -> float: return y + JS.clampf_js(((hx - x) * d.x + (hz - z) * d.y) / 3 + 0.5, 0, 1) * 3 + 0.12}
 		q.c = Vector3(x, y + 1.5, z)
 	elif type == "forja":
-		q.col = w.cols.add_col(x, z, 1, "forja")
+		q.col = w.cols.set_h(w.cols.add_col(x, z, 1, "forja"), 1.8, y) # heights: collision.gd
 		q.c = Vector3(x, y + 0.5, z)
 	else: # hoguera
-		q.col = w.cols.add_col(x, z, 0.55, "fire")
+		q.col = w.cols.set_h(w.cols.add_col(x, z, 0.55, "fire"), 0.9, y)
 		w.fires.append(q)
 		q.c = Vector3(x, y + 0.3, z)
 	if q.box != null:

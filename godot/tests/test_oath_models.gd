@@ -94,6 +94,10 @@ func _weapons(h) -> void:
 	for id in wp:
 		var t: String = wp[id].t
 		var g := HM.w_mesh(id)
+		if int(wp[id].get("flail", 0)) == 1: # the shadow flail keeps its own chain model (flail_chain.gd)
+			h.ok(g.has_meta("flail") and not g.has_meta("oath"), "%s: own flail model" % id)
+			g.free()
+			continue
 		if not OW.BY_TYPE.has(t): # fists, bows... keep their own builders
 			h.ok(not g.has_meta("oath"), "%s: no Oathless model" % id)
 			g.free()

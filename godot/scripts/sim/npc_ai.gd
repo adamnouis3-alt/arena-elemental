@@ -3,16 +3,14 @@
 ## caballero_espectral): those still pick targets and land the blows; this file reshapes the movement and
 ## timing of every armed humanoid (faction(kind) != ""), never of animals or townsfolk (o.folk).
 ##
-## 1. Duel behaviour (melee roles gue / exp / esc / rey): far away they approach (flanking when they
-##    outnumber you); within reach + ENGAGE_PAD they circle at sword range (strafe side o.sdir, spacing from
-##    allies) and only step in when their blow is due and an "attack token" is free (PRESS_MAX per stance), so
-##    a group does not stack on one point. The blow always comes with duel.gd's wind-up telegraph: while out of
-##    reach the attack timer is held at WINDUP. Guard (o.gd, read by duel.gd mob_guarding) is rolled every
-##    decision by stance; the player's kick still breaks it (duel.gd gbrk). Against the local player's swing they
-##    may dodge (back/side step, DODGE_P by stance). A blocked swing gives the cautious ones a quick counter.
+## 1. Duel behaviour (melee roles gue / exp / esc / rey): a group takes places around the target and closes
+##    on that spoke (duel_ai.gd). Close in, that file fights the duel (spacing, strafing, reading the
+##    wind-up to parry / chamber / dodge, feints, morphs, mixed attacks, combos, ripostes, backing off when
+##    tired). Cautious: one of them attacks. Even: two. When they outnumber the target: three. The others
+##    hold the ring. A solid hit that leaves them wounded, still above a rout, steps them back for a moment.
 ## 2. Morale every DECIDE_T s: allies (same faction, alive, within MORALE_R) / enemies (players and pets within
-##    MORALE_R) → stance "agr" (≥ AGR_RATIO: rush, fewer guards, more tokens, flanking), "cau" (≤ CAU_RATIO
-##    or hp < LOW_HP: more guard, wider ring, one token, waits for openings) or "even". Cautious, hurt or
+##    MORALE_R) → stance "agr" (≥ AGR_RATIO: rush, three may press), "cau" (≤ CAU_RATIO
+##    or hp < LOW_HP: more guard, one presses, the rest wait) or "even". Cautious, hurt or
 ##    timid (o.wob-derived bravery) non-leaders flee for FLEE_T s and then rally allies within RALLY_R and
 ##    come back angry. A mob that lost its weapon arm (dismember.gd) always flees.
 ## 3. Horns: leaders (role rey / orco_jefe) and the first mob of a faction to fight in an area (o.hornb)
@@ -41,23 +39,17 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const DECIDE_T := 0.3
 const MORALE_R := 20.0
 const ENGAGE_PAD := 4.5
-const RING_PAD := 1.1
 const SEP_R := 2.0
-const CIRCLE_SPD := {"agr": 0.7, "even": 0.55, "cau": 0.45}
 const AGR_RATIO := 1.5
 const CAU_RATIO := 0.75
 const LOW_HP := 0.35
 const FLEE_HP := 0.3
+const HURT_LINE := 0.55 # a blow down to here, still above a rout, steps them back (duel_ai.gd)
+const YIELD_T := 1.35
 const TIMID := 0.35
 const FLEE_T := 6.0
 const NOFLEE_T := 25.0
 const RALLY_R := 45.0
-const PRESS_LEAD := 0.5
-const PRESS_MAX := {"agr": 3, "even": 2, "cau": 1}
-const GUARD_P := {"agr": 0.35, "even": 0.75, "cau": 0.95}
-const DODGE_P := {"agr": 0.1, "even": 0.3, "cau": 0.5}
-const DODGE_T := 0.35
-const DODGE_PUSH := 7.0
 const FLANK := 0.45
 const RUSH_MUL := 1.12
 const WINDUP := 0.45 # duel.gd WINDUP
@@ -77,12 +69,12 @@ const PERIPH_MUL := 0.3
 const BEHIND_MUL := 0.12
 const NIGHT_MUL := 0.6
 const FOG_MUL := 0.45
-const SNEAK_MUL := 0.35
+const SNEAK_MUL := 0.22
 const RUN_MUL := 1.15
 const ALERT_RANGE_MUL := 1.5
 const SUSP := 0.35
 const ALERT := 1.0
-const AW_GAIN := 2.4
+const AW_GAIN := 0.55 # seen up close: "?" in ~0.5 s, "!" in ~1 s; at range ~2 s
 const AW_DECAY := 0.12
 const NOISE := {"sneak": 1.5, "walk": 4.0, "run": 14.0, "fight": 18.0, "cast": 20.0}
 const SHOUT_R := 18.0
@@ -122,6 +114,8 @@ static func info(kind: String) -> Dictionary:
 		r = {"fac": civ if civ != "" else "gob", "role": String(def.gob)}
 	elif def.has("human"): # men of the Salón de la Colina (oath_kinds.gd): swordsmen when they fight as recruits
 		r = {"fac": "colina", "role": "gue"}
+	elif def.has("npc_fac"): # data-driven (shadow_kinds.gd: jinete_espectral / heraldo_sombra, faction "sombra")
+		r = {"fac": String(def.npc_fac), "role": String(def.get("npc_role", "gue"))}
 	_info[kind] = r
 	return r
 
@@ -203,6 +197,7 @@ static func steer(w, o: Dictionary, tgt, mx: float, mz: float, sp: float, dt: fl
 	if tgt == null:
 		o.press = false
 		o.stance = "even"
+		_da().idle(o, dt)
 		if o.ai_t <= 0:
 			o.ai_t = DECIDE_T
 			_hunt_pick(w, o)
@@ -219,62 +214,27 @@ static func steer(w, o: Dictionary, tgt, mx: float, mz: float, sp: float, dt: fl
 			res = _flee(w, o, tgt, spd, dt)
 			_flags(o)
 			return res
-	if not is_melee(o.kind) or (int(o.get("parts", 0)) & 2):
+	if not _da().owns(o):
 		_flags(o)
 		return res
-	var gp: Vector3 = o.pos
-	var dx: float = tgt.pos.x - gp.x
-	var dz: float = tgt.pos.z - gp.z
-	var l := JS.hypot(dx, dz)
-	if l < 0.01:
-		l = 0.01
-	var ux := dx / l
-	var uz := dz / l
-	var gob: bool = o.get("gob", false)
-	var reach: float = float(o.r) + (1.35 if gob else 1.4)
+	# the duel itself (Oathless DuelAI): spacing, strafing, reading the wind-up, feints, combos, ripostes
+	var far := res
 	var st: String = String(o.get("stance", "even"))
-	# the blow is due only with a readable wind-up: hold the timer while out of telegraph reach
-	if l > reach + float(D.WIND_SLACK) and float(o.atk) < WINDUP:
-		o.atk = WINDUP
-	if bool(o.get("press", false)) and float(o.atk) > WINDUP + PRESS_LEAD + 0.3:
-		o.press = false # just swung: back to the ring
-	_dodge_check(w, o, tgt, l, ux, uz, reach, st)
-	if float(o.dodge) > 0:
-		return [0.0, 0.0, 0.0]
-	var nx := 0.0
-	var nz := 0.0
-	var s := 0.0
-	if bool(o.get("press", false)):
-		nx = ux
-		nz = uz
-		s = spd * (RUSH_MUL if st == "agr" else 1.0) if l > reach - 0.3 else 0.0
-	elif l > reach + ENGAGE_PAD:
-		var a := 0.0
-		if st == "agr" and l > 8:
-			a = FLANK * float(o.sdir)
-		nx = ux * cos(a) + uz * sin(a)
-		nz = -ux * sin(a) + uz * cos(a)
-		s = spd * (RUSH_MUL if st == "agr" else (0.85 if st == "cau" else 1.0))
-	else:
-		# circle at sword range; the attack timer cannot run out while circling
-		o.atk = maxf(float(o.atk), WINDUP + 0.05)
-		var R := reach + RING_PAD + (0.8 if st == "cau" else (-0.4 if st == "agr" else 0.0))
-		var rad := clampf((l - R) * 0.8, -1.0, 1.0)
-		var tg: float = float(o.sdir) * 0.85
-		nx = ux * rad - uz * tg
-		nz = uz * rad + ux * tg
-		s = spd * float(CIRCLE_SPD.get(st, 0.55))
-	var sep := _separation(o)
-	nx += sep.x
-	nz += sep.y
-	var nl := JS.hypot(nx, nz)
-	if nl > 0.001:
-		nx /= nl
-		nz /= nl
-	else:
-		s = 0.0
+	var dx: float = tgt.pos.x - o.pos.x
+	var dz: float = tgt.pos.z - o.pos.z
+	var l := JS.hypot(dx, dz)
+	if l > 8.0 and st == "agr" and l > 0.01: # outnumbering: come at it from the side
+		var a := FLANK * float(o.sdir)
+		var ux := dx / l
+		var uz := dz / l
+		far = [ux * cos(a) + uz * sin(a), -ux * sin(a) + uz * cos(a), spd * RUSH_MUL]
+	res = _da().fight(w, o, tgt, dt, far)
 	_flags(o)
-	return [nx, nz, s]
+	return res
+
+
+static func _da():
+	return load("res://scripts/sim/duel_ai.gd")
 
 
 ## Push away from allies closer than SEP_R (list captured at the last decision).
@@ -290,28 +250,6 @@ static func _separation(o: Dictionary) -> Vector2:
 			var k := (SEP_R - el) / SEP_R * 2.5
 			v += Vector2(ex / el * k, ez / el * k)
 	return v
-
-
-static func _dodge_check(w, o: Dictionary, tgt, l: float, ux: float, uz: float, reach: float, st: String) -> void:
-	var P = w.P
-	if not tgt.get("local", false) or P.atk == null:
-		o.dk = false
-		return
-	if bool(o.get("dk", false)) or float(o.dodge) > 0 or l > reach + 2.2 or float(P.atk.get("p", 0.0)) > 0.45:
-		return
-	o.dk = true # one roll per swing
-	if absf(JS.wrap_a(atan2(-ux, -uz) - float(P.face))) > 1.0:
-		return
-	if load("res://scripts/sim/duel.gd").is_stunned(o) or bool(o.get("gd", false)) and st != "agr" and hrand(o, int(o.get("ai_n", 0)) * 5 + 3) < 0.5:
-		return # a raised guard takes the blow instead
-	if hrand(o, int(o.get("ai_n", 0)) * 5 + 4) >= float(DODGE_P.get(st, 0.3)):
-		return
-	o.dodge = DODGE_T
-	var sd: float = float(o.sdir)
-	o.kx += (-ux * 0.8 - uz * sd * 0.6) * DODGE_PUSH
-	o.kz += (-uz * 0.8 + ux * sd * 0.6) * DODGE_PUSH
-	o.gd = false
-	w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.3, o.pos.z), "n": "Esquiva", "e": ""})
 
 
 # ======================================================================= decisions
@@ -362,6 +300,8 @@ static func _decide(w, o: Dictionary, tgt) -> void:
 		st = "agr"
 	elif ratio <= CAU_RATIO or hpf < LOW_HP:
 		st = "cau"
+	if _camp_broken(w, o):
+		st = "cau" # leader dead: the camp stays scared until it is repopulated (camps.gd)
 	var no_arm: bool = (int(o.get("parts", 0)) & 2) != 0 and is_melee(o.kind)
 	if no_arm:
 		st = "cau"
@@ -375,23 +315,25 @@ static func _decide(w, o: Dictionary, tgt) -> void:
 		if no_arm or (st == "cau" and (hpf < FLEE_HP or (timid and ratio <= 0.5))):
 			start_flee(w, o, tgt)
 			return
-	# guard intent; a lost off arm cannot guard (dismember.gd)
-	o.gd = hrand(o, n * 5 + 1) < float(GUARD_P.get(st, 0.75)) and (int(o.get("parts", 0)) & 1) == 0
 	if hrand(o, n * 5 + 2) < 0.12:
 		o.sdir = -float(o.get("sdir", 1.0))
-	# attack token: step in when the blow is due and few allies are already pressing
-	if not bool(o.get("press", false)) and float(o.atk) <= WINDUP + PRESS_LEAD and pressing < int(PRESS_MAX.get(st, 2)):
-		var opening := true
-		if st == "cau" and tgt.get("local", false):
-			var P = w.P
-			opening = (P.atk == null and not P.grd) or P.stun > 0 or hrand(o, n * 5 + 6) < 0.3
-		o.press = opening
+
+
+## True when this mob's camp lost its leader and still has fighters (camps.gd lead_dead).
+static func _camp_broken(w, o: Dictionary) -> bool:
+	if o.get("camp") == null:
+		return false
+	var i := int(o.camp)
+	if i < 0 or i >= w.camps.size():
+		return false
+	return bool(w.camps[i].get("lead_dead", false))
 
 
 static func start_flee(w, o: Dictionary, tgt) -> void:
 	o.flee = FLEE_T
 	o.press = false
-	o.gd = false
+	if o.has("ml"):
+		_da().interrupt(o)
 	if tgt != null:
 		o.fth = {"x": tgt.pos.x, "z": tgt.pos.z}
 	w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.3, o.pos.z), "n": "¡Huye!", "e": ""})
@@ -400,7 +342,6 @@ static func start_flee(w, o: Dictionary, tgt) -> void:
 static func _flee(w, o: Dictionary, tgt, spd: float, dt: float) -> Array:
 	o.flee = float(o.flee) - dt
 	o.press = false
-	o.gd = false
 	o.atk = maxf(float(o.atk), WINDUP + 0.1)
 	if tgt != null:
 		o.fth = {"x": tgt.pos.x, "z": tgt.pos.z}
@@ -487,7 +428,7 @@ static func blow_horn(w, o: Dictionary) -> int:
 	fcd[fac] = w.T
 	w.set_meta("horn_fcd", fcd)
 	var p := Vector3(o.pos.x, o.pos.y + float(o.cy) * 2, o.pos.z)
-	w.fx({"k": "horn", "x": o.pos.x, "z": o.pos.z, "p": p, "r": HORN_R})
+	w.fx({"k": "horn", "x": o.pos.x, "z": o.pos.z, "p": p, "r": HORN_R, "fac": fac}) # fac: each race's own horn (samples.gd)
 	var Camps = load("res://scripts/sim/camps.gd")
 	Camps.bmsg(w, o.pos.x, o.pos.z, HORN_MSG, 0.15)
 	var n := alert_allies(w, o, HORN_R, 30.0)
@@ -551,8 +492,8 @@ static func _idle(w, o: Dictionary, mx: float, mz: float, sp: float, spd: float,
 				watch = atan2(gp.x - float(c.x), gp.z - float(c.z))
 			elif o.has("guard") and o.has("home"):
 				var L: Dictionary = load("res://scripts/sim/tower_guard.gd").tower(w)
-				if not L.is_empty() and L.has("interior"):
-					watch = atan2(gp.x - float(L.interior.x), gp.z - float(L.interior.z))
+				if not L.is_empty() and L.has("keep"):
+					watch = atan2(gp.x - float(L.keep.x), gp.z - float(L.keep.z))
 			if watch != null:
 				o.watch = watch
 		if watch != null and o.get("perch") == null and not o.get("king", false):
@@ -569,6 +510,8 @@ static func _hunt_pick(w, o: Dictionary) -> void:
 ## Per frame for driven mobs, before their AI (mobs.gd). Throttled to PERC_T.
 static func perceive(w, o: Dictionary, dt: float) -> void:
 	o.pt = float(o.get("pt", 0.0)) - dt
+	if o.has("dst"):
+		o.dst = maxf(0.0, float(o.dst) - DST_DECAY * dt)
 	if not o.has("aws"):
 		o.aws = 0
 	if not o.has("aw"):
@@ -631,6 +574,52 @@ static func _keep_alert(o: Dictionary) -> void:
 		o.angry = maxf(float(o.angry), 0.6) # the existing AIs chase angry mobs' targets within 70 m
 
 
+## A blow on o: its own people close by saw it. Those who were not busy come (angry above 1). A hunter
+## (o.prey) mostly keeps its hunt, wary; it drops the prey and comes when it is close to the player or the
+## victim, when the player is inside its camp, when there has been too much trouble (DISTURB blows seen
+## recently, o.dst decays in perceive), or for about BLOW_PULL of them. Before this only the one hit reacted.
+const BLOW_SEEN_R := 16.0
+const HUNT_DROP_R := 5.0 # a hunter who sees you this close drops the hunt (mobs.gd, goblin_ai.gd)
+const BLOW_NEAR_P := 10.0
+const BLOW_NEAR_V := 6.0
+const DISTURB := 3.0
+const DST_DECAY := 0.2 # per second
+const BLOW_PULL := 0.4
+
+static func blow_seen(w, o: Dictionary) -> void:
+	var fac := faction(o.kind)
+	if fac == "":
+		return
+	for e in w.ents:
+		if e == o or e.gone or e.dead or e.tame or e.get("folk", false) or faction(e.kind) != fac:
+			continue
+		if String(e.get("bond", "")) != "" or String(e.get("cap", "")) != "" or e.has("rwp"):
+			continue # workers, captives, and war bands (race_wars.gd peels its own) stay out of it
+		var dv: float = JS.hypot(e.pos.x - o.pos.x, e.pos.z - o.pos.z)
+		if dv >= BLOW_SEEN_R:
+			continue
+		e.dst = float(e.get("dst", 0.0)) + 1.0
+		e.aw = maxf(float(e.get("aw", 0.0)), ALERT)
+		e.aws = 2
+		if e.get("prey") != null and not _drops_hunt(w, e, dv):
+			continue # stays on its prey, but alert
+		e.angry = maxf(float(e.angry), 3.0)
+		e.prey = null
+
+
+static func _drops_hunt(w, e: Dictionary, dv: float) -> bool:
+	var P = w.P
+	if JS.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < BLOW_NEAR_P or dv < BLOW_NEAR_V:
+		return true
+	if float(e.get("dst", 0.0)) >= DISTURB:
+		return true
+	if e.get("camp") != null and int(e.camp) >= 0 and int(e.camp) < w.camps.size():
+		var c = w.camps[int(e.camp)]
+		if JS.hypot(P.pos.x - float(c.x), P.pos.z - float(c.z)) < float(c.get("R", 20.0)) + 4.0:
+			return true
+	return hrand(e, 9100 + int(float(e.dst) * 7.0)) < BLOW_PULL
+
+
 ## Shout: allies within SHOUT_R that can hear become alert too.
 static func _shout(w, o: Dictionary) -> void:
 	var fac := faction(o.kind)
@@ -649,7 +638,9 @@ static func sense(w, o: Dictionary, q: Dictionary) -> float:
 	var gp: Vector3 = o.pos
 	var dx: float = q.pos.x - gp.x
 	var dz: float = q.pos.z - gp.z
-	var d := JS.hypot(dx, dz)
+	# 3D distance with a "looking up" penalty (reach.gd): a flyer high up and far away goes unseen / is lost,
+	# one hovering close overhead is still seen
+	var d: float = load("res://scripts/sim/reach.gd").sight_dist(gp + Vector3(0, float(o.cy) * 1.6, 0), q.pos + Vector3(0, 1.2, 0))
 	if d > 60:
 		return 0.0
 	var aws: int = int(o.get("aws", 0))
@@ -661,6 +652,8 @@ static func sense(w, o: Dictionary, q: Dictionary) -> float:
 			ang = 0.0 # alert and close: they keep track all around
 	if ang > CONE:
 		rng *= PERIPH_MUL if ang < PERIPH else BEHIND_MUL
+	if aws < 2: # they don't look up: someone flying high above is hard to notice
+		rng *= high_mul(gp.y + float(o.cy) * 1.6, q.pos.y, Terrain.ground(q.pos.x, q.pos.z))
 	var g := 0.0
 	if d < rng and los(w, gp + Vector3(0, float(o.cy) * 1.6, 0), q.pos + Vector3(0, 1.2, 0)):
 		g = 1.0 + (1.0 - d / rng) * 1.5
@@ -684,6 +677,8 @@ static func sight(w, o: Dictionary) -> float:
 	if fac != "torre":
 		var dk: float = load("res://scripts/world/landmarks.gd").dark_k(w, o.pos.x, o.pos.z)
 		s *= 1.0 - FOG_MUL * dk
+	if o.get("lsl", false): # dormido (npc_life.gd): solo le despierta el ruido o alguien encima
+		s *= 0.15
 	return s
 
 
@@ -695,7 +690,7 @@ static func stealth_mul(w, q: Dictionary) -> float:
 	if q.get("local", false):
 		var P = w.P
 		if P.sneak:
-			m *= SNEAK_MUL
+			m *= SNEAK_MUL * (0.7 if P.hs < 0.5 else 1.0) # crouched and still: harder yet
 		elif P.hs > 7.5:
 			m *= RUN_MUL
 		m *= 1.0 - P.skv("sig") * 0.08 # Sigilo
@@ -798,6 +793,31 @@ static func on_death(w, o: Dictionary) -> void:
 	w.set_meta("bodies", keep)
 
 
+## Sight range factor for a target high above the viewer's eyes: full up to HIGH_FREE m, down to
+## 1 - HIGH_CUT at HIGH_FULL m and above (nobody scans the sky).
+const HIGH_FREE := 6.0
+const HIGH_FULL := 18.0
+const HIGH_CUT := 0.8
+## Height = above the viewer's eyes AND above the ground under the target (a hilltop is not "the sky").
+static func high_mul(eye_y: float, q_y: float, ground_y := -INF) -> float:
+	var hgt := minf(q_y - eye_y, q_y - ground_y)
+	return 1.0 - HIGH_CUT * clampf((hgt - HIGH_FREE) / (HIGH_FULL - HIGH_FREE), 0.0, 1.0)
+
+
+## Animals (mobs.gd generic branch): within range they need a clear line of sight and a short while to
+## notice you (o.ntc): ANIMAL_NOTICE s at the edge of their range, about a third of that up close.
+const ANIMAL_NOTICE := 0.9
+static func animal_notice(w, o: Dictionary, q, d: float, rng: float, dt: float) -> bool:
+	var eye := Vector3(o.pos.x, o.pos.y + maxf(0.9, float(o.cy) * 1.6), o.pos.z)
+	if d > 3.0 and not los(w, eye, q.pos + Vector3(0, 1.6, 0)): # your head over a bump is enough
+		o.ntc = maxf(0.0, float(o.get("ntc", 0.0)) - dt)
+		return false
+	o.ntc = float(o.get("ntc", 0.0)) + dt
+	if d < 4.0: # right beside it: no delay
+		return true
+	return float(o.ntc) >= ANIMAL_NOTICE * clampf(d / maxf(rng, 0.01), 0.35, 1.0)
+
+
 ## Generic-branch range multiplier for animals (mobs.gd RNG table): sneaking players are noticed closer.
 static func animal_sense(w, q) -> float:
 	if q == null or not q.get("local", false):
@@ -811,13 +831,9 @@ static func unaware(o: Dictionary) -> bool:
 
 
 # ======================================================================= visuals state
+## Guard raised (duel_ai.gd fighter state).
 static func guard_up(o: Dictionary) -> bool:
-	var D = _dm()
-	if not D.is_duelist(o) or not bool(o.get("gd", true)) or (int(o.get("parts", 0)) & 1):
-		return false
-	if D.is_stunned(o) or D.guard_broken(o) or not (o.get("eng", false) or float(o.get("angry", 0.0)) > 0):
-		return false
-	return float(o.atk) > WINDUP and float(o.get("sw", 0.0)) <= float(D.MOB_OPEN_AFTER_SWING)
+	return o.has("ml") and bool(o.ml.g)
 
 
 static func _flags(o: Dictionary) -> void:
@@ -840,4 +856,6 @@ static func _flags(o: Dictionary) -> void:
 	elif aws == 2:
 		f |= AF_ALERT
 	f |= int(o.get("af", 0)) & AF_SLEEP
+	if float(o.get("flee", 0.0)) <= 0:
+		f |= _da().af_bits(o) # swing phase / type / side, stagger, feint (duel_ai.gd)
 	o.af = f

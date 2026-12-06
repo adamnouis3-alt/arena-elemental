@@ -307,7 +307,7 @@ func order_tests(h) -> void:
 	RC.key(w, KEY_O, Vector3.ZERO)
 	RC.key(w, KEY_1, Vector3.ZERO)
 	h.ok(men.all(func(o): return String(o.rec.ord) == "seg"), "1: follow")
-	_sim(150)
+	_sim(240) # ~18 m back at a hurried walk (they no longer sprint after you)
 	for o in men:
 		h.ok(JS.hypot(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z) < 6.0, "%s is back at the player's side" % o.rec.nm)
 	# attack my target: a wolf ahead
@@ -320,14 +320,18 @@ func order_tests(h) -> void:
 	h.ok(RC.order(w, "atq", Vector3(0, 0, 1)), "3: attack my target")
 	h.ok(men.all(func(o): return String(o.rec.tid) == String(wolf.id)), "they all go for it")
 	var hit := false
-	for k in 600:
+	for k in 1200: # they walk up and duel it (duel_ai.gd)
 		_sim(1)
 		if wolf.gone or wolf.dead or float(wolf.hp) < hp0:
 			hit = true
 		if wolf.gone or wolf.dead:
 			break
 	h.ok(hit, "the wolf is attacked")
-	_sim(300)
+	for k in 1200: # they duel (duel_ai.gd): windups, pauses between exchanges
+		if wolf.gone or wolf.dead:
+			break
+		_sim(1)
+	_sim(60)
 	h.ok(wolf.gone or wolf.dead, "the wolf falls")
 	h.ok(men.all(func(o): return String(o.rec.ord) == "seg"), "target down: back to following")
 
@@ -350,7 +354,9 @@ func fight_tests(h) -> void:
 	var stance := false
 	var guarded := false
 	var php: float = w.P.hp
-	for k in 1800:
+	# Duel timing follows the man's id. A cautious pair needs more than a minute to drop two
+	# of these goblins, so keep going until two are down (the check below) or the cap.
+	for k in 3000:
 		w.P.hp = php # the player just stands there
 		_sim(1)
 		for o in men:
@@ -360,7 +366,8 @@ func fight_tests(h) -> void:
 				stance = true
 			if int(o.get("af", 0)) & 1:
 				guarded = true
-		if gobs.all(func(g): return g.gone or g.dead):
+		var down := gobs.filter(func(g): return g.gone or g.dead).size()
+		if down >= 2 and gobs.all(func(g): return g.gone or g.dead or float(g.hp) < float(g.max)):
 			break
 	h.ok(engaged, "the men engage the goblins")
 	h.ok(stance, "duel AI stances")
@@ -401,18 +408,20 @@ func level_gear_tests(h) -> void:
 	RC.give_gear(w, o)
 	h.ok(w.msgs.any(func(x): return String(x).find("No tienes armas") >= 0), "nothing better to give")
 	h.near(RC.mitigate(w, o, 100.0), 85.0, 0.01, "leather armour: 15% less")
-	# guard up, facing the attacker
+	# he duels (duel_ai.gd): his guard up, facing the attacker, stops the blow before mitigate
 	var a := {"x": o.pos.x, "z": o.pos.z + 2.0}
 	var foe: Dictionary = Mobs.mk_mob(w, "gob_gue", a.x, a.z, null, {"lvl": 1, "rar": 0})
 	foe.pos = Vector3(a.x, o.pos.y, a.z)
 	o.rot_y = 0.0
-	o.gd = true
-	o.atk = 1.0
-	o.sw = 0.0
 	o.flee = 0.0
-	o.rwby = String(foe.id)
-	h.near(RC.mitigate(w, o, 100.0), 100.0 * RC.GUARD_MUL * 0.85, 0.01, "a blocked blow (guard and armour)")
-	o.gd = false
+	var DuelAI = load("res://scripts/sim/duel_ai.gd")
+	h.ok(DuelAI.owns(o), "an armed recruit duels")
+	var gm: Dictionary = DuelAI.st(o)
+	gm.ph = "" # a windup left over from the fight would chamber this blow instead of blocking it
+	gm.g = true
+	gm.gt = 1.0
+	h.eq(String(DuelAI.receive(w, o, {"pos": foe.pos, "ty": "sl", "sd": 1.0, "dmg": 10.0}).res), "block", "a blow on his raised guard is blocked")
+	gm.g = false
 	Mobs.remove_ent(w, foe)
 	var hp0: float = o.hp
 	Pets.pet_hurt(w, o, 20.0)
@@ -489,6 +498,14 @@ func home_tests(h) -> void:
 	var o: Dictionary = _men()[0]
 	var id := String(o.id)
 	h.ok(JS.hypot(w.P.pos.x - float(L.x), w.P.pos.z - float(L.z)) > 140.0, "the player is far from town")
+	# The fight only requires two of the three goblins down. "casa" still engages whoever is
+	# left in reach, so drop that leftover before checking the walk home.
+	for e in w.ents.duplicate():
+		if not e.gone and not e.dead and not e.tame and e.kind == "gob_gue":
+			Mobs.remove_ent(w, e)
+	o.rwe = ""
+	o.rec.tid = ""
+	o.rec.nof = 0.0
 	RC.order(w, "casa")
 	var d0 := JS.hypot(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z)
 	var L2 := Vector2(float(L.x), float(L.z))

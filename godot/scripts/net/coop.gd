@@ -266,8 +266,8 @@ func update_remotes(dt: float) -> void:
 		r.face += JS.wrap_a(r.tf - r.face) * k
 		if r.atk != null:
 			r.atk.t += dt
-			r.atk.p = r.atk.t / r.atk.dur
-			if r.atk.p >= 1:
+			r.atk.p = load("res://scripts/sim/melee.gd").pose_p(r.atk) if r.atk.has("wu") else r.atk.t / r.atk.dur
+			if r.atk.t >= r.atk.dur:
 				r.atk = null
 
 
@@ -555,6 +555,9 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			r.wb = m.wb if m.get("wb") is String and (Ref.t("STF") as Dictionary).has(m.wb) else null
 			r.hd = "baculo" if Protocol.truthy(m.get("hd")) else "arma"
 			r.dr = Protocol.truthy(m.get("dr"))
+			r.fr = clampi(Protocol.ival(m.get("fr")), 0, 5) # free-run pose (freerun.gd): code, progress, when
+			r.fk = clampf(Protocol.num(m.get("fk")), 0.0, 1.0)
+			r.fk_at = Time.get_ticks_msec()
 			var el := Protocol.ival(m.get("el"), -1)
 			if r.el != el and el >= 0 and el < (load("res://scripts/data/magic_data.gd").ELEMS as Array).size():
 				r.el = el
@@ -579,12 +582,13 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var rr = remotes.get(from if H else String(m.get("id", "")))
 			var W: Dictionary = Ref.wpn(String(m.get("w", "")))
 			if rr != null and not W.is_empty():
-				var sp: Dictionary = Ref.t("ATK")[W.t][1 if Protocol.truthy(m.get("big")) else 0]
+				# Chivalry 2 / Oathless swing (melee.gd): windup, release, recovery; "fe" is a feint (cancel)
 				var sd := Protocol.ival(m.get("sd"))
-				rr.atk = {"w": W.t, "t": 0.0, "dur": float(sp.d), "big": Protocol.truthy(m.get("big")), "side": sd if sd else 1, "p": 0.0}
-				if m.get("st") is String and m.st in ["ov", "pk"]:
-					rr.atk.st = m.st
-					rr.atk.dur = float(sp.d) * float(load("res://scripts/sim/combat.gd").STYLES[m.st].dur)
+				var stl: String = String(m.st) if m.get("st") is String else ""
+				if stl == "fe":
+					rr.atk = null
+				else:
+					rr.atk = load("res://scripts/sim/melee.gd").remote_atk(String(W.t), Protocol.truthy(m.get("big")), sd, stl)
 				rr.dr = true
 			if H:
 				_relay(m, from)
@@ -705,6 +709,8 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			load("res://scripts/sim/race_wars.gd").on_msg(w, m, from, self)
 		"rec": # hombres de la colina reclutados (recruits.gd): hire / orders / gear / spawn requests, replies
 			load("res://scripts/sim/recruits.gd").on_msg(w, m, from, self)
+		"sg": # asedios: murallas, rampas y arietes (siege.gd; host → clients)
+			load("res://scripts/sim/siege.gd").on_msg(w, m, from, self)
 
 
 ## if(H)bcast({...m,id:from},from)
@@ -763,7 +769,7 @@ func boss_fx(m: Dictionary) -> void:
 			if k == "boom" and near:
 				w.fx({"k": "shake", "a": 0.8, "_net": true})
 		"horn": # npc_ai.gd war horn (the message comes as its own "msg" bfx)
-			w.fx({"k": "horn", "x": x, "z": z, "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z), "r": Protocol.num(m.get("r"), 75.0), "_net": true})
+			w.fx({"k": "horn", "x": x, "z": z, "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z), "r": Protocol.num(m.get("r"), 75.0), "fac": String(m.get("fac", "")), "_net": true})
 		"sever": # dismember.gd: blood + the same falling piece
 			w.fx({"k": "sever", "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 1, z), "c": String(m.get("c", "#8a0a0a")), "ichor": Protocol.truthy(m.get("ichor")), "_net": true})
 			load("res://scripts/sim/dismember.gd").gib_from_fx(w, m)
@@ -782,6 +788,8 @@ func boss_fx(m: Dictionary) -> void:
 				var sh := Protocol.num(m.get("sh"))
 				if sh:
 					w.fx({"k": "shake", "a": sh, "_net": true})
+		"sombra_shriek", "sombra_slam", "sombra_msg": # jinetes de la sombra (shadow_riders.gd net_fx)
+			load("res://scripts/sim/shadow_riders.gd").net_fx(w, m)
 
 
 ## function applyEnts(m)

@@ -39,6 +39,7 @@ func new_world(spot: Vector2) -> Object:
 	var w = World.new()
 	w.spawning = false
 	w.fauna = false # flujo de la referencia (lobo suelto); las manadas nuevas están en test_wildlife.gd
+	w.mob_pace = 1.0 # reference speeds
 	w.day_t = 0.3 # day
 	w.P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 	return w
@@ -114,13 +115,16 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 	var a := Vector3(spot.x, 0, spot.y) + Vector3(sin(P.yaw) * 6, 0, cos(P.yaw) * 6)
 	var w1: Dictionary = Mobs.mk_mob(w, "lobo", a.x, a.z, null, {"lvl": 1, "rar": 0})
 	h.eq(w1.hp, 55.0, "lobo L1 común hp = MOB.lobo.hp")
+	var carne0: int = int(P.inv.get("carne", 0))
 	var frames := fight(w, w1, func(o): return false)
 	h.ok(w1.gone, "first wolf killed (frames=%d)" % frames)
 	h.eq(w.stats.kills.get("lobo", 0), 1, "kill counted")
 	h.ok(P.xp >= 25 or P.lvl > 1, "XP from wolf (MOB.lobo.xp=25) awarded")
 	print("  A: wolf1 killed in %d frames; player hp %s, lvl %d xp %d" % [frames, P.hp, P.lvl, P.xp])
-	h.ok(w.loot.size() >= 1, "wolf dropped loot")
-	var meat := 0
+	# the meat may already be in the bag (picked up on the spot: the wolf fell within 1.8 m)
+	var got: int = int(P.inv.get("carne", 0)) - carne0
+	h.ok(w.loot.size() >= 1 or got >= 1, "wolf dropped loot")
+	var meat := got
 	for l in w.loot:
 		if l.item == "carne":
 			meat += l.n

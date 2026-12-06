@@ -226,3 +226,221 @@ static func merge(parts: Array) -> ArrayMesh:
 		st.append_from(p[0], 0, p[1])
 	st.generate_normals()
 	return st.commit()
+
+
+# ---------------- estilo anime: shaders de efectos (aditivos, sin sombrear; el Converter no los toca) ----------------
+## Colores de los shaders sin conversión sRGB (como las partículas): un valor > 1 es brillo HDR.
+## Las líneas se blanquean en el centro (pow) para dar el «núcleo blanco con halo de color».
+
+## Destello en cartel (siempre mira a la cámara): 0 resplandor redondo, 1 estrella de 4 puntas, 2 estrella de 8.
+const FLARE_CODE := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 col = vec4(1.0);
+uniform float alpha = 1.0;
+uniform float spin = 0.0;
+uniform float shape = 1.0;
+void vertex() {
+	float s = length(MODEL_MATRIX[0].xyz);
+	float c = cos(spin);
+	float si = sin(spin);
+	vec2 v = vec2(c * VERTEX.x - si * VERTEX.y, si * VERTEX.x + c * VERTEX.y);
+	vec3 wp = MODEL_MATRIX[3].xyz + (INV_VIEW_MATRIX[0].xyz * v.x + INV_VIEW_MATRIX[1].xyz * v.y) * s;
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wp, 1.0);
+}
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float d = length(p);
+	vec2 q = abs(p);
+	float ray = max(0.0, 1.0 - q.x * 9.0 - q.y) + max(0.0, 1.0 - q.y * 9.0 - q.x);
+	if (shape > 1.5) {
+		vec2 r = abs(vec2(p.x + p.y, p.x - p.y) * 0.7071);
+		ray += 0.55 * (max(0.0, 1.0 - r.x * 12.0 - r.y * 1.7) + max(0.0, 1.0 - r.y * 12.0 - r.x * 1.7));
+	}
+	float glow = pow(max(0.0, 1.0 - d), 3.0);
+	float core = smoothstep(0.24, 0.1, d);
+	float s = shape < 0.5 ? glow * 1.3 + core : ray + glow * 0.7 + core;
+	ALBEDO = col.rgb * s + vec3(0.9) * (core + ray * ray * 0.45);
+	ALPHA = clamp(alpha, 0.0, 1.0);
+}
+"""
+
+## Círculo mágico en el suelo (cuadrado XZ de 2×2): anillos, runas que giran, hexagrama y un arco que se llena.
+## Mezcla con alfa (no aditivo) para que el trazo de color se lea también sobre suelo claro a pleno día.
+const CIRCLE_CODE := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 col = vec4(1.0, 0.6, 0.3, 1.0);
+uniform float alpha = 1.0;
+uniform float fill = 1.0;
+uniform float spin = 0.0;
+uniform float runes = 16.0;
+uniform float glow = 0.25;
+float band(float x, float c, float w) {
+	w = max(w, fwidth(x) * 1.2);
+	return smoothstep(w, 0.0, abs(x - c));
+}
+float tri(vec2 q, float a0, float R) {
+	float d0 = dot(q, vec2(cos(a0), sin(a0)));
+	float d1 = dot(q, vec2(cos(a0 + 2.0944), sin(a0 + 2.0944)));
+	float d2 = dot(q, vec2(cos(a0 + 4.1888), sin(a0 + 4.1888)));
+	return band(max(d0, max(d1, d2)), R * 0.5, 0.012);
+}
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float r = length(p);
+	if (r > 1.0) discard;
+	float a = atan(p.y, p.x);
+	float ring = band(r, 0.965, 0.022) + band(r, 0.9, 0.01) + band(r, 0.62, 0.012) + band(r, 0.57, 0.007);
+	// runas entre los anillos (trazos según un hash por casilla)
+	float seg = 6.28318 / runes;
+	float ar = a + spin;
+	float id = floor(ar / seg);
+	float u = fract(ar / seg);
+	float v = (r - 0.66) / 0.2;
+	float h = fract(sin(id * 12.9898) * 43758.5453);
+	float h2 = fract(sin(id * 78.233) * 12543.123);
+	float g = 0.0;
+	if (v > 0.05 && v < 0.95 && u > 0.2 && u < 0.8) {
+		float uu = u - 0.5;
+		float bar = band(uu, 0.0, 0.05) * step(0.35, h2);
+		float b1 = band(v, 0.25 + 0.5 * h, 0.05) * step(abs(uu), 0.24);
+		float b2 = band(v, 0.85, 0.05) * step(h2, 0.6) * step(abs(uu), 0.2);
+		float dg = band(uu, (v - 0.5) * (h2 > 0.5 ? 0.45 : -0.45), 0.045) * step(0.45, h);
+		float dot1 = band(length(vec2(uu * 1.6, v - 0.15)), 0.0, 0.09) * step(h, 0.4);
+		g = max(max(bar, b1), max(max(b2, dg), dot1));
+	}
+	// sello interior: hexagrama que gira al revés
+	float c2 = cos(-spin * 0.7);
+	float s2 = sin(-spin * 0.7);
+	vec2 q = vec2(c2 * p.x - s2 * p.y, s2 * p.x + c2 * p.y);
+	float seal = (tri(q, 1.5708, 0.57) + tri(q, -1.5708, 0.57)) * step(r, 0.6);
+	// arco de carga sobre el anillo exterior y brillo del centro
+	float af = fract((-a + 1.5708) / 6.28318);
+	float arc = band(r, 0.935, 0.03) * step(af, fill);
+	float s = min(ring + g * 0.9 + seal * 0.8, 1.5) + glow * fill * (1.0 - r) * (1.0 - r);
+	float wh = clamp(pow(min(s, 1.0), 4.0) * 0.4 + arc * 0.35, 0.0, 1.0);
+	ALBEDO = mix(col.rgb, vec3(1.25), wh);
+	ALPHA = clamp(s * 0.95 + arc, 0.0, 1.0) * clamp(alpha, 0.0, 1.0);
+}
+"""
+
+## Burbuja (mezcla con alfa): borde fresnel brillante, panal hexagonal suave que ondula y destello al recibir un golpe.
+const SHIELD_CODE := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+uniform vec4 col = vec4(1.0);
+uniform float alpha = 1.0;
+uniform float hex = 1.0;
+uniform float hit = 0.0;
+void fragment() {
+	float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float rim = f * f * f;
+	vec2 uv = UV * vec2(30.0, 15.0);
+	vec2 rr = vec2(1.0, 1.7320508);
+	vec2 a = mod(uv, rr) - rr * 0.5;
+	vec2 b = mod(uv - rr * 0.5, rr) - rr * 0.5;
+	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+	vec2 ag = abs(gv);
+	float hd = 0.5 - max(dot(ag, normalize(rr)), ag.x);
+	float edge = smoothstep(0.07, 0.0, hd) * hex;
+	float wave = 0.45 + 0.55 * sin(UV.y * 18.0 - TIME * 3.0);
+	float s = 0.05 + rim * 1.1 + edge * (0.1 + 0.22 * wave + rim * 0.4) + hit * (0.2 + edge * 0.8);
+	ALBEDO = mix(col.rgb, vec3(1.3), clamp(pow(rim, 4.0) * 0.8 + hit * edge * 0.6, 0.0, 1.0));
+	ALPHA = clamp(s, 0.0, 1.0) * clamp(alpha, 0.0, 1.0);
+}
+"""
+
+
+static func _shader(key: String, code: String) -> Shader:
+	if not _cache.has(key):
+		var s := Shader.new()
+		s.code = code
+		_cache[key] = s
+	return _cache[key]
+
+
+## Destello/estrella en cartel. shape: 0 redondo, 1 estrella de 4 puntas, 2 estrella de 8. Color HDR.
+static func flare_mat(c: Color, alpha: float = 1.0, shape: float = 1.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader("flareS", FLARE_CODE)
+	m.set_shader_parameter("col", c)
+	m.set_shader_parameter("alpha", alpha)
+	m.set_shader_parameter("shape", shape)
+	return m
+
+
+## Círculo mágico (va en un `circle_mesh()` plano de radio 1). fill: arco de carga 0..1.
+static func circle_mat(c: Color, alpha: float = 1.0, runes: int = 16) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader("circleS", CIRCLE_CODE)
+	m.set_shader_parameter("col", c)
+	m.set_shader_parameter("alpha", alpha)
+	m.set_shader_parameter("runes", float(runes))
+	return m
+
+
+## Burbuja fresnel con panal (hex = 0 para solo el borde, p. ej. el agujero negro).
+static func shield_mat(c: Color, alpha: float = 1.0, hex: float = 1.0) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader("shieldS", SHIELD_CODE)
+	m.set_shader_parameter("col", c)
+	m.set_shader_parameter("alpha", alpha)
+	m.set_shader_parameter("hex", hex)
+	return m
+
+
+## Cuadrado 1×1 de los destellos (el shader lo orienta a la cámara).
+static func quad() -> QuadMesh:
+	if not _cache.has("quad1"):
+		var q := QuadMesh.new()
+		q.size = Vector2(1, 1)
+		_cache["quad1"] = q
+	return _cache["quad1"]
+
+
+## Plano XZ de 2×2 (radio 1) para los círculos mágicos.
+static func circle_mesh() -> PlaneMesh:
+	if not _cache.has("plane2"):
+		var p := PlaneMesh.new()
+		p.size = Vector2(2, 2)
+		_cache["plane2"] = p
+	return _cache["plane2"]
+
+
+## Cristal facetado: prisma hexagonal con punta (sombreado plano), base en y=0, alto h.
+static func crystal(r: float, h: float) -> ArrayMesh:
+	var key := "crys%s_%s" % [r, h]
+	if _cache.has(key):
+		return _cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var hb := h * 0.62
+	for i in 6:
+		var a0 := TAU * i / 6.0
+		var a1 := TAU * (i + 1) / 6.0
+		var p0 := Vector3(sin(a0) * r, 0, cos(a0) * r)
+		var p1 := Vector3(sin(a1) * r, 0, cos(a1) * r)
+		var q0 := Vector3(sin(a0) * r * 0.86, hb, cos(a0) * r * 0.86)
+		var q1 := Vector3(sin(a1) * r * 0.86, hb, cos(a1) * r * 0.86)
+		var tip := Vector3(0, h, 0)
+		for v in [p0, q1, p1, p0, q0, q1, q0, tip, q1]: # orden horario visto desde fuera (cara delantera)
+			st.add_vertex(v)
+	st.generate_normals()
+	var m := st.commit()
+	_cache[key] = m
+	return m
+
+
+## Pone un destello en `parent` (tamaño s en metros).
+static func flare(parent: Node, c: Color, pos: Vector3, s: float, alpha: float = 1.0, shape: float = 1.0) -> MeshInstance3D:
+	var o := MeshInstance3D.new()
+	o.mesh = quad()
+	o.material_override = flare_mat(c, alpha, shape)
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	o.extra_cull_margin = 4.0
+	o.position = pos
+	o.scale = Vector3.ONE * s
+	parent.add_child(o)
+	return o

@@ -15,7 +15,11 @@ const SHADOW_ATLAS := [0, 2048, 4096, 8192] # directional shadow atlas size per 
 const MSAA_NAMES := ["No", "2x", "4x", "8x"]
 const MSAA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 const FPS_LIMITS := [0, 30, 60, 120, 144]
+const STYLES := ["anime", "clasico"]
+const STYLE_NAMES := ["Anime", "Clásico"]
 const BASE_FAR := 900.0 # main.gd cam.far
+## Sound bus -> its volume key (Opciones → Sonido).
+const AUDIO_BUSES := {"Música": "vol_music", "Efectos": "vol_sfx", "Ambiente": "vol_ambient", "Interfaz": "vol_ui"}
 
 ## What each quality preset sets (shadows level, render scale, msaa index, glow, view distance multiplier).
 const PRESETS := {
@@ -39,9 +43,16 @@ const SCHEMA := {
 	"fov": ["graficos", 62.0],
 	"show_fps": ["graficos", false],
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
+	"estilo": ["graficos", "anime"], # estilo gráfico: "anime" (cel shading, toon_kit.gd) o "clasico"
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
+	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
 	"volume": ["sonido", 1.0],
+	# buses de scripts/audio/sfx.gd (bajo Master); 0 = silencio
+	"vol_music": ["sonido", 0.5],
+	"vol_sfx": ["sonido", 1.0],
+	"vol_ambient": ["sonido", 0.8],
+	"vol_ui": ["sonido", 0.8],
 }
 
 
@@ -108,6 +119,10 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	s.fov = clampf(float(s.fov), 50.0, 100.0)
 	s.mouse_sens = clampf(float(s.mouse_sens), 0.2, 3.0)
 	s.volume = clampf(float(s.volume), 0.0, 1.0)
+	for k in AUDIO_BUSES:
+		s[AUDIO_BUSES[k]] = clampf(float(s[AUDIO_BUSES[k]]), 0.0, 1.0)
+	if not STYLES.has(s.estilo):
+		s.estilo = "anime"
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):
 		s.quality = detect_quality(s)
 	return s
@@ -193,8 +208,11 @@ static func apply_window(s: Dictionary, window: bool = DisplayServer.get_name() 
 	DisplayServer.window_set_vsync_mode(int(v.vsync))
 
 
+## Master (`volume`) and the four sound buses (Música, Efectos, Ambiente, Interfaz: scripts/audio/sfx.gd).
 static func apply_audio(s: Dictionary, bus: int = 0) -> void:
 	if bus < 0 or bus >= AudioServer.bus_count:
 		return
 	AudioServer.set_bus_volume_db(bus, volume_db(float(s.volume)))
 	AudioServer.set_bus_mute(bus, float(s.volume) <= 0.001)
+	if bus == 0:
+		load("res://scripts/audio/sfx.gd").apply_volumes(s)

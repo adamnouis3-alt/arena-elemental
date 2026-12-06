@@ -88,16 +88,16 @@ static func generate(w) -> void:
 	# colisiones: fuente central y mostradores (como addCol en el navegador)
 	if w.cols != null:
 		for m in M:
-			w.cols.add_col(m.x, m.z, 2.2)
+			w.cols.add_col_h(m.x, m.z, 2.2, 4.0) # heights: collision.gd set_h (flying over is free)
 			for k in 6:
 				var a: float = k / 6.0 * 6.283 + 0.52
 				var cx: float = m.x + sin(a) * 7.9
 				var cz: float = m.z + cos(a) * 7.9
-				w.cols.add_col(cx, cz, 1.1)
-				w.cols.add_col(cx + cos(a), cz - sin(a), 0.8)
-				w.cols.add_col(cx - cos(a), cz + sin(a), 0.8)
+				w.cols.add_col_h(cx, cz, 1.1, 3.2)
+				w.cols.add_col_h(cx + cos(a), cz - sin(a), 0.8, 3.2)
+				w.cols.add_col_h(cx - cos(a), cz + sin(a), 0.8, 3.2)
 			for v in m.mer:
-				w.cols.add_col(v.x, v.z, 0.5)
+				w.cols.add_col_h(v.x, v.z, 0.5, 2.0)
 
 
 static func _clear(w, x: float, z: float, r: float) -> void:
@@ -269,6 +269,9 @@ static func price(k: String) -> int:
 	var ep: int = load("res://scripts/sim/elf_gear.gd").price(k) # equipo élfico (elf_gear.gd)
 	if ep > 0:
 		return ep
+	var WT = load("res://scripts/data/weapon_tiers.gd")
+	if WT.tier(k) > 0 and D.VAL.has(WT.base_of(k)): # armas con rareza: precio de la básica × rareza
+		return WT.price(k, int(D.VAL[WT.base_of(k)]))
 	if D.VAL.has(k):
 		return int(D.VAL[k])
 	return int(D.PRICE_BY_RAR[mini(5, Inv.rar(k))])
