@@ -117,7 +117,8 @@ static func aggro(w) -> void:
 		if o.gone or o.tame or not is_orc(o):
 			continue
 		var tf: Array = Mobs.target_for(w, o)
-		if tf[0] != null and float(tf[1]) < AGGRO:
+		# once npc_ai.gd perception runs (o.aws) only an orc that noticed you (alert) gives chase
+		if tf[0] != null and float(tf[1]) < AGGRO and (not o.has("aws") or int(o.aws) >= 2):
 			o.angry = maxf(float(o.angry), AGGRO_HOLD)
 
 

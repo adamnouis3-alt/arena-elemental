@@ -39,7 +39,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		kx *= 0.1
 		kz *= 0.1
 		lift = 0
-	if o.kind == "gob_esc" and (kx or kz) and float(o.get("gbrk", 0.0)) <= 0: # gbrk: shield knocked aside (duel.gd)
+	if o.kind == "gob_esc" and (kx or kz) and float(o.get("gbrk", 0.0)) <= 0 and (int(o.get("parts", 0)) & 1) == 0: # gbrk: shield knocked aside (duel.gd); no shield arm (dismember.gd)
 		var f: float = o.rot_y
 		var l := JS.hypot(kx, kz)
 		if (kx * sin(f) + kz * cos(f)) / l < -0.35:
@@ -73,6 +73,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 ## function kill(o)
 static func kill(w, o: Dictionary) -> void:
 	var c := g_center(o)
+	load("res://scripts/sim/npc_ai.gd").on_death(w, o) # bodies raise suspicion (npc_ai.gd perception)
 	w.fx({"k": "die", "p": c, "c": o.col})
 	var def: Dictionary = Ref.mob(o.kind)
 	award_xp(w, 35 if o.kind == "golem" else (o.xpv if o.xpv else int(def.xp)), c, o.kind)
@@ -90,7 +91,7 @@ static func kill(w, o: Dictionary) -> void:
 		for _q in w.plist():
 			drop_loot(w, def.trophy, 1, off.call(4 + i * 1.3, 2.5))
 			i += 1
-		var ex = {"wyvern": "nrayo", "titan": "chispa", "alfa": "fhielo"}.get(o.kind)
+		var ex = {"wyvern": "nrayo", "titan": "chispa", "alfa": "fhielo", "dragon_negro": "chispa"}.get(o.kind)
 		if ex:
 			drop_loot(w, ex, 2, off.call(1, 2))
 		if o.get("tmp", false):
@@ -129,6 +130,7 @@ static func kill(w, o: Dictionary) -> void:
 	if ri >= 2 and w.r() < 0.25 * ri:
 		drop_loot(w, "oro" if ri >= 4 else "cristal", ri - 1, Vector3(c.x - 0.8, c.y, c.z - 0.6))
 	load("res://scripts/sim/civs.gd").coin_drop(w, o, c) # monedas de oro (civs.gd, generador propio)
+	load("res://scripts/sim/elf_gear.gd").guard_drop(w, o, c) # equipo élfico de los elfos (generador propio)
 	_mobs().remove_ent(w, o)
 
 
@@ -178,6 +180,10 @@ const STYLES := {
 
 
 static func attack(w, big: bool, style: String = "") -> void:
+	if load("res://scripts/sim/afflictions.gd").mash(w): # pinned by a creature: the click is a struggle
+		return
+	if String(w.P.cap) == "ko" or String(w.P.cap) == "drag": # knocked out (capture.gd)
+		return
 	if w.P.hand == "baculo":
 		if ResourceLoader.exists("res://scripts/sim/spells.gd"):
 			load("res://scripts/sim/spells.gd").cast(w, big)
@@ -197,6 +203,8 @@ static func melee(w, big: bool, style: String = "") -> void:
 		return
 	if P.stun > 0 or P.kick_t > 0: # duel.gd: reeling from a guard break / kicking
 		return
+	if String(P.cap) == "ko" or String(P.cap) == "drag": # knocked out (capture.gd)
+		return
 	var id: String = P.held_w()
 	var W: Dictionary = Ref.wpn(id)
 	var cost: float = float(W.st) * (3.0 if big else float(SS.get("st", 1.0))) * (1.0 - P.skv("agu") * 0.08) # Aguante
@@ -210,7 +218,7 @@ static func melee(w, big: bool, style: String = "") -> void:
 	P.face_t = float(sp.d) + 0.15
 	P.draw_t = 3.0
 	var dash_q = null
-	if big and (W.t == "katana" or W.t == "lanza"):
+	if big and (W.t == "katana" or W.t == "lanza" or W.t == "elfica"): # elfica: estocada con zancada (elf_gear.gd)
 		dash_q = Vector3(snappedf(P.pos.x, 0.01), snappedf(P.pos.y, 0.01), snappedf(P.pos.z, 0.01))
 	P.atk = {"w": W.t, "id": id, "t": 0.0, "dur": float(sp.d) * float(SS.get("dur", 1.0)), "hits": sp.h.duplicate(), "big": big, "side": 1 if P.combo else -1, "q": dash_q, "p": 0.0}
 	if style != "":
@@ -221,8 +229,8 @@ static func melee(w, big: bool, style: String = "") -> void:
 		_duel().end_guard(w)
 	if P.rip_t > 0:
 		_duel().apply_riposte(w)
-	if big and (W.t == "katana" or W.t == "lanza"):
-		var s := 26.0 if W.t == "katana" else 20.0
+	if big and (W.t == "katana" or W.t == "lanza" or W.t == "elfica"):
+		var s := 26.0 if W.t == "katana" else (15.0 if W.t == "elfica" else 20.0)
 		P.vel.x = sin(P.face) * s
 		P.vel.z = cos(P.face) * s
 		P.dash_t = 0.16
@@ -272,7 +280,11 @@ static func melee_params(wid: String, mu: float, big: bool) -> Dictionary:
 	var T: String = W.t
 	var reach := float(W.reach)
 	var arc := 0.45 if T == "lanza" else (1.25 if (T == "hacha" or T == "mandoble") else (0.7 if (T == "daga" or T == "puno") else 1.0))
-	var dmg := float(W.dmg) * (mu if mu else 1.0) * (1.7 if big else 1.0)
+	var dmg := float(W.dmg) * (mu if mu else 1.0) * (float(W.get("bigm", 1.7)) if big else 1.0) # bigm: espadas élficas (elf_gear.gd)
+	if T == "elfica": # arcos fluidos algo más anchos; la potente es una estocada estrecha y larga
+		arc = 0.5 if big else 1.15
+		if big:
+			reach += 1.0
 	var push := 9.0 if (T == "mandoble" or T == "hacha") else 5.0
 	var lift := 5.0 if T == "mandoble" else 0.0
 	if big:
@@ -342,10 +354,16 @@ static func melee_hit(w, m: Dictionary) -> void:
 		var l := JS.hypot(dx, dz)
 		if l == 0:
 			l = 1
-		var sk: Dictionary = _duel().player_strike(w, e, m) # sword-mob guard, posture, stunned bonus
+		m["dmg_est"] = dmg
+		var sk: Dictionary = _duel().player_strike(w, e, m) # sword-mob guard, posture, stunned bonus, sneak attack
+		if sk.get("takedown", false): # silent takedown: knocked out, no damage (capture.gd)
+			continue
 		var dm2: float = dmg * float(sk.d)
 		var pk: float = push * float(sk.k)
+		var hp0: float = float(e.hp)
 		hurt(w, e, dm2, W.get("el", ""), dx / l * pk, dz / l * pk, lift)
+		if Coop.auth(w): # cut limbs (dismember.gd): sharp heavy / overhead blows on humanoids
+			load("res://scripts/sim/dismember.gd").on_hit(w, e, m, T, dm2, hp0, o)
 		if m.has("fe") and Ref.t("FEL").has(m.fe):
 			fus_proc(w, e, dmg, m)
 
@@ -415,20 +433,20 @@ static func status_tick(w, o: Dictionary, dt: float) -> void:
 # ---------------- players / pets as targets ----------------
 ## Returns damage_player's guard outcome for the local player ("hit", "parry", "perfect", "block", "break" or
 ## ""); "" for remote players (their client resolves its own guard) and pets.
-static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float) -> String:
+static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> String:
 	if q.local:
-		return _psim().damage_player(w, d, kx * 6, kz * 6)
+		return _psim().damage_player(w, d, kx * 6, kz * 6, e) # e: elemento (resistencias, elf_gear.gd)
 	var cn = Coop.of(w)
 	if cn:
 		cn.send_dmg(q.id, d, kx, kz)
 	return ""
 
 
-static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float) -> String:
+static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> String:
 	if q.has("pet"):
 		_pets().pet_hurt(w, q.pet, d)
 		return ""
-	return hit_player(w, q, d, kx, kz)
+	return hit_player(w, q, d, kx, kz, e)
 
 
 # ---------------- enemy orbs ----------------
@@ -446,7 +464,7 @@ static func update_orbs(w, dt: float) -> void:
 				continue
 			if Vector3(q.pos.x, q.pos.y + 1.1, q.pos.z).distance_to(ob.pos) < (1.3 if ob.dmg > 10 else 0.95):
 				if Coop.auth(w):
-					hit_player(w, q, ob.dmg, ob.vel.x / 14, ob.vel.z / 14)
+					hit_player(w, q, ob.dmg, ob.vel.x / 14, ob.vel.z / 14, "magia") # orbes de magia (resistencias)
 				w.fx({"k": "burst", "p": ob.pos, "c": ob.c})
 				hit = true
 				break
@@ -459,6 +477,8 @@ static func drop_loot(w, item: String, n: int, c: Vector3) -> void:
 	if not Ref.t("ITEMS").has(item):
 		return
 	var y := maxf(Terrain.ground(c.x, c.z), 0) + 0.5
+	if w.cols.cave_at(c.x, c.z, c.y) != null: # underground (dungeons.gd): on the dungeon floor
+		y = w.ground_at(c.x, c.z, c.y) + 0.5
 	w.loot.append({"id": w.uid(), "item": item, "n": n, "x": c.x, "y": y, "z": c.z, "t": 0.0})
 
 

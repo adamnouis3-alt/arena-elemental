@@ -266,6 +266,9 @@ static func place_name(w, x: float, z: float) -> String:
 
 # ---------------- comercio ----------------
 static func price(k: String) -> int:
+	var ep: int = load("res://scripts/sim/elf_gear.gd").price(k) # equipo élfico (elf_gear.gd)
+	if ep > 0:
+		return ep
 	if D.VAL.has(k):
 		return int(D.VAL[k])
 	return int(D.PRICE_BY_RAR[mini(5, Inv.rar(k))])

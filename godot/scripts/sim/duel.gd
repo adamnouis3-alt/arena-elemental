@@ -87,12 +87,20 @@ const MOB_OPEN_AFTER_SWING := 0.3 # o.sw above this: still recovering from its o
 # ---- wind-up telegraph ----
 const WINDUP := 0.45
 const WIND_SLACK := 0.5
+# ---- sneak attacks (npc_ai.gd perception) ----
+const SNEAK_MULT := 2.5
+const TAKEDOWN_HP := 0.35
 
 const DUELISTS := ["gob_gue", "gob_rey", "orco", "caballero_espectral"]
 const NO_MELEE := ["ciervo", "espectro", "golem", "gob_arq", "gob_cha"]
 
 
 # ======================================================================= player
+## Ventana de parada del jugador: PARRY_WINDOW × WPN.parry del arma en la mano (espadas élficas, elf_gear.gd).
+static func parry_window(P) -> float:
+	return PARRY_WINDOW * load("res://scripts/sim/elf_gear.gd").parry_mul(P)
+
+
 static func guard_held(w) -> bool:
 	return w.playing and not w.ui_open and bool(w.input.get("guard", false))
 
@@ -175,9 +183,10 @@ static func tick_player(w, dt: float) -> void:
 			P.grd_t += dt
 			P.face = P.yaw
 			P.face_t = maxf(P.face_t, 0.12)
-			if P.grd_t > PARRY_WINDOW:
+			var pw := parry_window(P)
+			if P.grd_t > pw:
 				P.st = maxf(0, P.st - BLOCK_HOLD_ST * dt)
-			if (P.grd_t >= PARRY_WINDOW and not held) or P.grd_t >= BLOCK_MAX or (P.grd_t > PARRY_WINDOW and P.st <= 0):
+			if (P.grd_t >= pw and not held) or P.grd_t >= BLOCK_MAX or (P.grd_t > pw and P.st <= 0):
 				end_guard(w)
 	elif P.grd_buf > 0 and held and can_guard(w):
 		raise_guard(w)
@@ -194,8 +203,8 @@ static func guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
 	var ang := absf(JS.wrap_a(atan2(-kx, -kz) - P.face))
 	if ang > GUARD_ARC:
 		return none
-	var in_window: bool = P.grd_t <= PARRY_WINDOW
-	var perfect: bool = P.grd_t <= PERFECT_WINDOW
+	var in_window: bool = P.grd_t <= parry_window(P)
+	var perfect: bool = P.grd_t <= PERFECT_WINDOW * load("res://scripts/sim/elf_gear.gd").parry_mul(P)
 	var drain := PARRY_DRAIN_BASE + d * PARRY_DRAIN_PER_DMG
 	if perfect:
 		drain *= PERFECT_DRAIN_MULT
@@ -241,7 +250,7 @@ static func kick(w) -> void:
 	var P = w.P
 	if not w.playing or w.ui_open or w.bm.on or P.dead > 0 or P.swim or P.fly or P.mount != null:
 		return
-	if P.atk != null or P.stun > 0 or P.kick_t > 0 or P.kick_cd > 0:
+	if P.atk != null or P.stun > 0 or P.kick_t > 0 or P.kick_cd > 0 or String(P.cap) == "ko" or String(P.cap) == "drag":
 		return
 	if P.st < KICK_ST:
 		w.msg("Te falta estamina")
@@ -317,7 +326,12 @@ static func kick_hit(w) -> void:
 # ======================================================================= creatures
 static func is_duelist(o: Dictionary) -> bool:
 	var k: String = o.kind
-	return DUELISTS.has(k) or k.begins_with("orco")
+	if DUELISTS.has(k) or k == "orco" or k == "orco_jefe":
+		return true
+	# race swordsmen (npc_ai.gd roles gue / esc / rey); daggers (exp) dodge instead, gob_esc keeps its own
+	# shield (combat.gd hurt)
+	var N = load("res://scripts/sim/npc_ai.gd")
+	return k != "gob_esc" and N.is_humanoid(k) and ["gue", "esc", "rey"].has(N.role(k))
 
 
 static func has_posture(o: Dictionary) -> bool:
@@ -327,6 +341,9 @@ static func has_posture(o: Dictionary) -> bool:
 ## True if a sword mob would raise its guard against a blow from `from` right now.
 static func mob_guarding(o: Dictionary, from: Vector3) -> bool:
 	if not is_duelist(o) or o.dead or o.tame or o.get("boss", false):
+		return false
+	# npc_ai.gd guard intent (absent: always ready) and dismember.gd: no off arm, no guard
+	if not bool(o.get("gd", true)) or (int(o.get("parts", 0)) & 1) or float(o.get("flee", 0.0)) > 0:
 		return false
 	if float(o.get("stun", 0.0)) > 0 or float(o.get("gbrk", 0.0)) > 0:
 		return false
@@ -339,7 +356,7 @@ static func mob_guarding(o: Dictionary, from: Vector3) -> bool:
 
 ## gob_esc's existing shield (combat.gd hurt) faces this blow and is not broken.
 static func shield_up(o: Dictionary, from: Vector3) -> bool:
-	return o.kind == "gob_esc" and float(o.get("gbrk", 0.0)) <= 0 and _frontal(o, from)
+	return o.kind == "gob_esc" and float(o.get("gbrk", 0.0)) <= 0 and (int(o.get("parts", 0)) & 1) == 0 and _frontal(o, from)
 
 
 static func guard_broken(o: Dictionary) -> bool:
@@ -410,6 +427,19 @@ static func player_strike(w, e: Dictionary, m: Dictionary) -> Dictionary:
 		r.d = STUNNED_DMG_MULT
 	if not Coop.auth(w):
 		return r # creatures belong to the host: only the local number changes
+	# sneak attack (npc_ai.gd perception): an unaware humanoid hit from behind
+	var NpcAI = load("res://scripts/sim/npc_ai.gd")
+	if NpcAI.drives(e) and NpcAI.unaware(e) and not _frontal(e, from):
+		r.d *= SNEAK_MULT
+		w.fx({"k": "floater", "p": c + Vector3(0, 0.5, 0), "n": "¡Ataque furtivo!", "e": ""})
+		var dmg_est: float = float(m.get("dmg_est", 0.0)) * r.d
+		if big or (dmg_est > 0 and float(e.hp) - dmg_est < float(e.max) * TAKEDOWN_HP):
+			r.d = 0.0
+			r.k = 0.0
+			r.takedown = true
+			load("res://scripts/sim/capture.gd").knock_out(w, "m", String(e.id), null, null, load("res://scripts/sim/capture.gd").KO_T_TAKEDOWN)
+			w.fx({"k": "floater", "p": c + Vector3(0, 0.9, 0), "n": "¡Derribo silencioso!", "e": ""})
+			return r
 	if big:
 		var broke := mob_guarding(e, from) or shield_up(e, from)
 		if broke:
@@ -424,6 +454,9 @@ static func player_strike(w, e: Dictionary, m: Dictionary) -> Dictionary:
 		w.fx({"k": "block", "p": c})
 		w.fx({"k": "floater", "p": c + Vector3(0, 0.5, 0), "n": "Bloquea", "e": ""})
 		add_posture(w, e, POSTURE_BLOCKED)
+		if String(e.get("stance", "")) == "cau" and not is_stunned(e): # cold counter-attack (npc_ai.gd)
+			e.atk = minf(float(e.atk), WINDUP + 0.05)
+			e.press = true
 	return r
 
 

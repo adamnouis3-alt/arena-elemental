@@ -34,6 +34,7 @@ var compass: Control
 var cp_labels: Array = []
 var lair_labels: Array = []
 var camp_labels: Array = []
+var dng_labels: Array = [] # dungeons, treasure, bounty board (dungeon_sim.gd marks)
 var vil_label: Label
 var clock: Label
 var clock_place: Label
@@ -49,6 +50,10 @@ var build_panel: PanelContainer
 var build_label: RichTextLabel
 var msg_label: Label
 var hurt: TextureRect
+## capture.gd: the screen dims while knocked out / dragged, with «Inconsciente…»; «Sigilo» while sneaking
+var ko_dim: ColorRect
+var ko_label: Label
+var sneak_label: Label
 var quest_label: RichTextLabel
 var player_name := "Explorador"
 var ui_open := false # set by ui_root: hides #qt while a panel is open
@@ -215,6 +220,31 @@ func _build_center() -> void:
 	hurt.modulate.a = 0.0
 	add_child(hurt)
 	move_child(hurt, 0)
+	ko_dim = ColorRect.new()
+	ko_dim.color = Color(0.02, 0.02, 0.05, 0.0)
+	ko_dim.anchor_right = 1.0
+	ko_dim.anchor_bottom = 1.0
+	ko_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ko_dim)
+	move_child(ko_dim, 1)
+	ko_label = Kit.label("Inconsciente…", 30, Color("#c8d0e8"), true)
+	ko_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ko_label.anchor_left = 0.0
+	ko_label.anchor_right = 1.0
+	ko_label.anchor_top = 0.42
+	ko_label.anchor_bottom = 0.42
+	ko_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ko_label.visible = false
+	add_child(ko_label)
+	sneak_label = Kit.label("Sigilo", 15, Color("#a8d8a0"), true)
+	sneak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sneak_label.anchor_left = 0.0
+	sneak_label.anchor_right = 1.0
+	sneak_label.anchor_top = 0.7
+	sneak_label.anchor_bottom = 0.7
+	sneak_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sneak_label.visible = false
+	add_child(sneak_label)
 
 
 func _build_right() -> void:
@@ -352,6 +382,9 @@ static func place_name(w) -> String:
 	var h := Terrain.ground(x, z)
 	if d < Terrain.PLAZA + 4:
 		return "Santuario de los Elementos"
+	var dn: String = load("res://scripts/sim/dungeon_sim.gd").place_name(w, P.pos) # mazmorras (dungeon_sim.gd)
+	if dn != "":
+		return dn
 	var mk: String = load("res://scripts/sim/civs.gd").place_name(w, x, z) # mercados y territorios
 	if mk != "":
 		return mk
@@ -528,6 +561,12 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	clock.text = clock_text(w)
 	clock_place.text = pn
 	hurt.modulate.a = hurt_alpha(P, Time.get_ticks_msec())
+	var ko: bool = String(P.cap) == "ko" or String(P.cap) == "drag"
+	ko_dim.color.a = JS.lerp_js(ko_dim.color.a, 0.72 if ko else 0.0, minf(1.0, dt * 3.0))
+	ko_label.visible = ko and playing
+	if ko:
+		ko_label.text = "Inconsciente…" + ("\nte arrastran a su prisión" if String(P.cap) == "drag" else "")
+	sneak_label.visible = bool(P.sneak) and playing and not ko
 	prompt_label.text = prompt
 	prompt_panel.visible = prompt != "" and playing
 	_render_res(P)
@@ -581,8 +620,11 @@ func _render_res(P) -> void:
 ## renderBuild(): "1 Hoguera (5 madera, 3 piedra)" chips + key hints, shown while bm.on
 func _render_build(w) -> void:
 	var on: bool = Building.bm(w).on
-	build_panel.visible = on
+	var extra: String = load("res://scripts/sim/builders.gd").hud_text(w) # plano / constructores
+	build_panel.visible = on or extra != ""
 	if not on:
+		if extra != "":
+			build_label.text = "[center]%s[/center]" % extra
 		return
 	var parts: Array = []
 	for r in Building.build_rows(w):
@@ -592,7 +634,7 @@ func _render_build(w) -> void:
 		if not r.can:
 			s = "[color=#f1ece480]%s[/color]" % s
 		parts.append(s)
-	build_label.text = "[center]%s\n%s[/center]" % ["   ".join(parts), Building.HINT_KEYS]
+	build_label.text = "[center]%s\n%s%s[/center]" % ["   ".join(parts), Building.HINT_KEYS, ("\n" + extra) if extra != "" else ""]
 
 
 func build_text(w) -> String:
@@ -659,7 +701,30 @@ func _compass(w) -> void:
 			c.found = true
 		var r := JS.wrap_a(atan2(dx, -dz) - hd)
 		l.text = "⚔ %d m" % int(JS.js_round(d))
+		var tag = load("res://scripts/sim/race_wars.gd").owner_tag(w, i) if w.has_meta("rw") else null # conquered camps (race_wars.gd)
+		if tag is Array and tag.size() == 2:
+			l.text += String(tag[0])
+			l.add_theme_color_override("font_color", Color(String(tag[1])) if String(tag[0]) != "" else Color("#9adf3a"))
 		_place_mark(l, cw, r, c.get("found", false) and absf(r) < 1.25 and d > 30)
+	var mk: Array = load("res://scripts/sim/dungeon_sim.gd").marks(w) # [x, z, symbol, colour, min distance]
+	while dng_labels.size() < mk.size():
+		var l := Kit.label("", 12, Color("#e0a0ff"), true)
+		l.position.y = 5
+		compass.add_child(l)
+		dng_labels.append(l)
+	for i in dng_labels.size():
+		var l: Label = dng_labels[i]
+		if i >= mk.size():
+			l.visible = false
+			continue
+		var m: Array = mk[i]
+		var dx: float = float(m[0]) - P.pos.x
+		var dz: float = float(m[1]) - P.pos.z
+		var d := JS.hypot(dx, dz)
+		var r := JS.wrap_a(atan2(dx, -dz) - hd)
+		l.text = "%s %d m" % [m[2], int(JS.js_round(d))]
+		l.add_theme_color_override("font_color", Color(String(m[3])))
+		_place_mark(l, cw, r, absf(r) < 1.25 and d > float(m[4]))
 
 
 func _place_mark(l: Label, cw: float, r: float, vis: bool) -> void:

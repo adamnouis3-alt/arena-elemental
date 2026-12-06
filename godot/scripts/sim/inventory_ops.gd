@@ -65,7 +65,7 @@ static func remove(P, k: String, n: int = 1) -> bool:
 
 # ---------------- classification ----------------
 static func rar(k) -> int:
-	return int(RAR.get(k, 0))
+	return int(RAR.get(k, Ref.t("ITEMS").get(k, {}).get("rar", 0))) # "rar": dungeon_data.gd items
 
 
 static func rar_name(k) -> String:
@@ -177,6 +177,8 @@ static func _apply(w, k: String) -> String:
 			P.bonus.fly = 1
 		"granpocion":
 			P.hp = P.mhp()
+		"mapa_tesoro": # mazmorras (dungeon_sim.gd): marca el tesoro enterrado en la brújula
+			return load("res://scripts/sim/dungeon_sim.gd").read_map(w)
 	return Ref.t("USE")[k].m
 
 

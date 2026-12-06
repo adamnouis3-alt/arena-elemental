@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://assets/wyvern/wyvern.gd" id="1_dragon"]
+[ext_resource type="PackedScene" path="res://assets/dragon/arena-black-dragon.glb" id="2_dragon"]
+
+[node name="Wyvern" type="Node3D"]
+script = ExtResource("1_dragon")
+
+[node name="Modelo" parent="." instance=ExtResource("2_dragon")]
+rotation = Vector3(0, 3.1415927, 0)

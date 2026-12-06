@@ -1,4 +1,4 @@
-## Townsfolk of the Salón de la Colina (town_folk.gd, not in the reference): dwarves (enano_* kinds) spawned on
+## Townsfolk of the Salón de la Colina (town_folk.gd, not in the reference): humans (the *_colina kinds, oath_skins.gd) spawned on
 ## the town's streets only with a player near, peaceful (no target, no damage to the player, not hurt), and
 ## they stay in town while the sim runs.
 extends RefCounted
@@ -36,7 +36,7 @@ func run(h) -> void:
 	w.P.pos = Vector3(hall.x, Landmarks.walk_floor(L, hall.x, hall.y), hall.y)
 	var made: Array = TF.fill(w, L)
 	h.eq(made.size(), TF.COUNT, "player near: %d townsfolk" % TF.COUNT)
-	h.ok(made.all(func(o): return TF.KINDS.has(o.kind) and o.folk and o.camp == null), "dwarf kinds, folk, no camp")
+	h.ok(made.all(func(o): return TF.KINDS.has(o.kind) and o.folk and o.camp == null), "townsfolk kinds, folk, no camp")
 	var on_floor := 0
 	for o in made:
 		if absf(o.pos.y - Landmarks.walk_floor(L, o.pos.x, o.pos.z)) < 0.5:

@@ -423,6 +423,114 @@ static func apron_h(L: Dictionary, x: float, z: float) -> float:
 	return float(A.y) - maxf(0.0, along) * APRON_SLOPE
 
 
+## Extra ramps (not in the reference): the landmark stands on a foundation above the terrain, so besides
+## the front apron up to RAMPS_MAX more ramps run from open floor edges (no building mass) down to the
+## terrain on other sides, shortest first and at least RAMP_SPREAD apart (angle around the centre).
+const RAMPS_MAX := 5
+const RAMP_LEN_MAX := 60.0
+const RAMP_SPREAD := 0.9
+
+
+static func ramp_h(L: Dictionary, R: Dictionary, x: float, z: float) -> float:
+	var m := to_model(L, x, z)
+	var s: float = float(L.s)
+	var rel := (m - Vector2(float(R.mx), float(R.mz))) * s
+	var dir := Vector2(float(R.dx), float(R.dz))
+	var along := rel.dot(dir)
+	var side := absf(rel.dot(Vector2(dir.y, -dir.x)))
+	if along < -0.5 or along > float(R.len) or side > APRON_HALF:
+		return -1e9
+	return float(R.y) - maxf(0.0, along) * APRON_SLOPE
+
+
+## Model cell (i,j) for a model point, or (-1,-1) outside the bake grid.
+static func _cell_of(D: Dictionary, m: Vector2) -> Vector2i:
+	var i := int(floorf((m.x - float(D.x0)) / float(D.cell)))
+	var j := int(floorf((m.y - float(D.z0)) / float(D.cell)))
+	if i < 0 or j < 0 or i >= int(D.nx) or j >= int(D.nz):
+		return Vector2i(-1, -1)
+	return Vector2i(i, j)
+
+
+static func add_ramps(w, L: Dictionary, D: Dictionary) -> void:
+	var s: float = float(L.s)
+	var cell: float = D.cell
+	var nx: int = D.nx
+	var nz: int = D.nz
+	var F: PackedFloat32Array = D.F
+	var O: PackedByteArray = D.O
+	var c0 := Vector2(float(L.x), float(L.z))
+	var cands: Array = []
+	for j in range(0, nz, 2):
+		for i in range(0, nx, 2):
+			var f: float = F[j * nx + i]
+			if is_nan(f):
+				continue
+			var fy := world_y(L, f)
+			for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var a: int = i + dd.x
+				var b: int = j + dd.y
+				if a >= 0 and b >= 0 and a < nx and b < nz and (not is_nan(F[b * nx + a]) or O[b * nx + a] == 1):
+					continue # not an open edge
+				var dir := Vector2(dd.x, dd.y)
+				var st: Vector2 = _cell_center(D, i, j) + dir * cell * 0.5
+				var ln := 0.0
+				var ok := true
+				while ln <= RAMP_LEN_MAX:
+					var mq: Vector2 = st + dir * (ln / s)
+					var ci := _cell_of(D, mq)
+					if ln > 1.0 and ci.x >= 0 and (not is_nan(F[ci.y * nx + ci.x]) or O[ci.y * nx + ci.x] == 1):
+						ok = false # runs back over the model
+						break
+					var q := to_world(L, mq.x, mq.y)
+					if fy - ln * APRON_SLOPE <= T.ground(q.x, q.y):
+						break
+					ln += 1.0
+				if not ok or ln > RAMP_LEN_MAX or ln < 1.5:
+					continue # unreachable, or already level with the terrain (walk straight in)
+				var wq := to_world(L, st.x, st.y)
+				var wd: Vector2 = to_world(L, st.x + dir.x, st.y + dir.y) - wq
+				if wd.dot(wq - c0) <= 0.0:
+					continue # must point away from the centre
+				cands.append({"mx": st.x, "mz": st.y, "dx": dir.x, "dz": dir.y, "y": fy, "len": ln, "ang": atan2(wq.y - c0.y, wq.x - c0.x)})
+	cands.sort_custom(func(p, q): return float(p.len) < float(q.len))
+	var taken: Array = []
+	if L.has("apron") and float(L.apron.len) > 0.0:
+		var fa := to_world(L, float(L.apron.mx), float(L.apron.mz))
+		taken.append(atan2(fa.y - c0.y, fa.x - c0.x))
+	var ramps: Array = []
+	for R in cands:
+		if ramps.size() >= RAMPS_MAX:
+			break
+		if taken.any(func(a): return absf(JS.wrap_a(float(R.ang) - float(a))) < RAMP_SPREAD):
+			continue
+		taken.append(R.ang)
+		ramps.append(R)
+		var lo := Vector2(1e9, 1e9)
+		var hi := Vector2(-1e9, -1e9)
+		var dir := Vector2(float(R.dx), float(R.dz))
+		var pp := Vector2(dir.y, -dir.x)
+		for sd in [-1.0, 1.0]:
+			for az in [-0.5, float(R.len)]:
+				var mq: Vector2 = Vector2(float(R.mx), float(R.mz)) + (dir * az + pp * sd * APRON_HALF) / s
+				var cq := to_world(L, mq.x, mq.y)
+				lo = Vector2(minf(lo.x, cq.x), minf(lo.y, cq.y))
+				hi = Vector2(maxf(hi.x, cq.x), maxf(hi.y, cq.y))
+		var RR: Dictionary = R
+		w.cols.surfs.append({"x0": lo.x, "x1": hi.x, "z0": lo.y, "z1": hi.y, "h": func(x: float, z: float) -> float: return ramp_h(L, RR, x, z), "lm": L.k})
+	L.ramps = ramps
+
+
+## True on any of the landmark's ramps (front apron or the extra ones).
+static func on_ramp(L: Dictionary, x: float, z: float) -> bool:
+	if L.has("apron") and float(L.apron.len) > 0.0 and apron_h(L, x, z) > -1e8:
+		return true
+	for R in L.get("ramps", []):
+		if ramp_h(L, R, x, z) > -1e8:
+			return true
+	return false
+
+
 static func _cell_center(D: Dictionary, i: int, j: int) -> Vector2:
 	return Vector2(float(D.x0) + (i + 0.5) * float(D.cell), float(D.z0) + (j + 0.5) * float(D.cell))
 
@@ -448,7 +556,6 @@ static func add_walk(w, L: Dictionary) -> Array:
 		hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
 	w.cols.surfs.append({"x0": lo.x, "x1": hi.x, "z0": lo.y, "z1": hi.y, "h": func(x: float, z: float) -> float: return walk_floor(L, x, z), "lm": L.k})
 	# apron: from the stair foot outwards until it meets the terrain
-	var entry: Rect2 = TOWER_ENTRY if String(L.walk) == "torre" else TOWN_ENTRY
 	var footm: Vector2 = TOWER_FOOT_M if String(L.walk) == "torre" else TOWN_FOOT_M
 	var fw := to_world(L, footm.x, footm.y)
 	var fy := walk_floor(L, fw.x, fw.y)
@@ -472,16 +579,11 @@ static func add_walk(w, L: Dictionary) -> Array:
 				alo = Vector2(minf(alo.x, cq.x), minf(alo.y, cq.y))
 				ahi = Vector2(maxf(ahi.x, cq.x), maxf(ahi.y, cq.y))
 		w.cols.surfs.append({"x0": alo.x, "x1": ahi.x, "z0": alo.y, "z1": ahi.y, "h": func(x: float, z: float) -> float: return apron_h(L, x, z), "lm": L.k})
-		var k := 0.0
-		while k <= ln:
-			if fy - k * APRON_SLOPE > T.ground(to_world(L, footm.x, footm.y + k / s).x, to_world(L, footm.x, footm.y + k / s).y) + 0.6:
-				for sd in [-1.0, 1.0]:
-					var q := to_world(L, footm.x + sd * (APRON_HALF + 0.3) / s, footm.y + k / s)
-					made.append(w.cols.add_col(q.x, q.y, 0.45, null, -1, false))
-			k += 0.8
+		# no fence circles along the ramp: stepping off it is a drop, and the ledge rule keeps you from
+		# climbing onto it from the side
+	add_ramps(w, L, D)
 	# wall circles on the edges of the walkable region
 	var r := WALL_R * cell * s
-	var stepm := STEP_WALL / s
 	for j in nz:
 		for i in nx:
 			var c := j * nx + i
@@ -493,20 +595,31 @@ static func add_walk(w, L: Dictionary) -> Array:
 				var a: int = i + dd.x
 				var b: int = j + dd.y
 				var wall := false
-				if a < 0 or b < 0 or a >= nx or b >= nz:
-					wall = not entry.has_point(mc)
-				else:
+				# Only solid building mass blocks. Open edges and terrace steps have no circle: you can
+				# drop off any ledge, and climbing onto a higher floor is stopped one way only by
+				# Collision.ledge_blocked (player_sim.gd), so there are no invisible walls.
+				if a >= 0 and b >= 0 and a < nx and b < nz:
 					var n: int = b * nx + a
-					var fn: float = F[n]
-					if is_nan(fn):
-						wall = O[n] == 1 or not entry.has_point(mc)
-					elif fn - f > stepm:
-						wall = true # one circle per edge: on the lower side's turn
+					wall = is_nan(F[n]) and O[n] == 1
 				if wall:
 					var e := mc + Vector2(dd.x, dd.y) * cell * 0.5
 					var q := to_world(L, e.x, e.y)
-					made.append(w.cols.add_col(q.x, q.y, r, null, -1, false))
+					if not _near_ramp_top(L, q):
+						made.append(w.cols.add_col(q.x, q.y, r, null, -1, false))
 	return made
+
+
+## A wall circle at a ramp's top would close it: keep the full ramp width open there.
+static func _near_ramp_top(L: Dictionary, q: Vector2) -> bool:
+	var m := to_model(L, q.x, q.y)
+	var s: float = float(L.s)
+	for R in L.get("ramps", []):
+		var rel := (m - Vector2(float(R.mx), float(R.mz))) * s
+		var dir := Vector2(float(R.dx), float(R.dz))
+		var along := rel.dot(dir)
+		if along > -2.0 and along < 1.0 and absf(rel.dot(Vector2(dir.y, -dir.x))) < APRON_HALF + 0.6:
+			return true
+	return false
 
 
 ## Removes (like worldgen's clear) the trees, rocks, bushes and cacti under the footprint.
@@ -517,9 +630,9 @@ static func clear_resources(w, L: Dictionary) -> int:
 		var arr: Array = w.cacti if kind == "cactus" else (w.trees if kind == "tree" else (w.rocks if kind == "rock" else w.bushes))
 		for i in arr.size():
 			var o: Dictionary = arr[i]
-			if JS.hypot(float(o.x) - float(L.x), float(o.z) - float(L.z)) > float(L.r) + 8.0:
+			if JS.hypot(float(o.x) - float(L.x), float(o.z) - float(L.z)) > float(L.r) + 8.0 + RAMP_LEN_MAX:
 				continue
-			if not covers(L, float(o.x), float(o.z), 3.0) and not (L.has("apron") and apron_h(L, o.x, o.z) > -1e8):
+			if not covers(L, float(o.x), float(o.z), 3.0) and not on_ramp(L, o.x, o.z):
 				continue
 			o.removed = true
 			var c = o.get("col")

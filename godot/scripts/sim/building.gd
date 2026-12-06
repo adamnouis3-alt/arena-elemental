@@ -30,7 +30,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
 ## renderBuild hint lines (mundo.html ~1588)
-const HINT_KEYS := "Clic: colocar · R: girar · X o clic derecho: quitar · 1–5 o rueda: pieza · B: salir"
+const HINT_KEYS := "Clic: colocar · R: girar · X o clic derecho: quitar · 1–6 o rueda: pieza · P: plano · N: casas · K: constructores · B: salir"
 const HINT_TOUCH := "Atacar: colocar · Potente: girar · Elemento: cambiar pieza · Usar: quitar · Construir: salir"
 const GHOST_OK := Color8(0x6a, 0xff, 0x8a)
 const GHOST_BAD := Color8(0xff, 0x5a, 0x5a)

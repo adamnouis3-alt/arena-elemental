@@ -58,7 +58,11 @@ func round_trip(h) -> void:
 	h.eq(raw.builds, [], "builds [] (no building system / no old builds)")
 	for k in ["pos", "yaw", "inv", "hp", "mp", "food", "water", "spawn", "dayT", "builds", "lvl", "xp", "pets", "bonus", "eq", "q", "chest", "hand", "kit", "fus"]:
 		h.ok(raw.has(k), "save has field " + k)
-	h.eq(raw.size(), 23, "the reference's 20 fields + sk (skills.gd) + at, cls (attributes.gd)")
+	# the reference's 20 fields + sections added by this port (skills, builders, attributes/class, dungeons,
+	# race wars, recruits): nothing else sneaks into the save
+	var extra := ["sk", "bld", "at", "cls", "dng", "rw", "rec"]
+	var unknown: Array = raw.keys().filter(func(k): return not extra.has(k) and not ["pos", "yaw", "inv", "hp", "mp", "food", "water", "spawn", "dayT", "builds", "lvl", "xp", "pets", "bonus", "eq", "q", "chest", "hand", "kit", "fus"].has(k))
+	h.eq(unknown, [], "the reference's 20 fields + %s" % ", ".join(extra))
 
 	var w2 = World.new()
 	h.ok(Save.load_game(w2, PATH), "load_game applied the save")

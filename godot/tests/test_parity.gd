@@ -14,6 +14,11 @@ const Pets := preload("res://scripts/sim/pets.gd")
 const TOL := 1e-9
 
 
+## wild_kinds.gd cambia a propósito estos valores (oso más grande y duro, dragón con más vida); la paridad
+## de la fórmula nivel × rareza se comprueba con los de la referencia.
+const REF_BASE := {"oso": {"hp": 170, "dmg": 20, "xp": 70}}
+
+
 func run(h) -> void:
 	var fx = JSON.parse_string(FileAccess.get_file_as_string("res://data/parity_fixtures.json"))
 	h.ok(typeof(fx) == TYPE_DICTIONARY, "fixtures load")
@@ -50,7 +55,9 @@ func run(h) -> void:
 	# mob stats (level x rarity)
 	var rars: Array = Ref.t("RARS")
 	for row in fx.mob_stats:
-		var s := Mobs.mob_stats(Ref.mob(row.kind), int(row.L), rars[int(row.rar)])
+		var base: Dictionary = Ref.mob(row.kind).duplicate()
+		base.merge(REF_BASE.get(row.kind, {}), true) # valores de la referencia antes de wild_kinds.gd
+		var s := Mobs.mob_stats(base, int(row.L), rars[int(row.rar)])
 		var tag := "%s L%d r%d" % [row.kind, row.L, row.rar]
 		h.eq(s.hp, float(row.hp), "mob hp " + tag)
 		h.near(s.dm, float(row.dm), TOL, "mob dm " + tag)

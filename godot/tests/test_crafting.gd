@@ -17,7 +17,7 @@ func run(h) -> void:
 
 func recipes_table(h) -> void:
 	var R: Array = Cr.recipes()
-	h.eq(R.size(), 24, "24 recipes")
+	h.eq(R.size(), 24 + load("res://scripts/data/ranged_data.gd").RECIPES.size() + load("res://scripts/sim/elf_gear.gd").RECIPES.size(), "24 recipes + the ranged and elven ones appended (ranged_data.gd, elf_gear.gd)")
 	h.eq(R[0].k, "pocion", "recipe 0 pocion")
 	h.eq(R[0].need, {"bayas": 3.0, "cristal": 1.0}, "pocion needs 3 bayas + 1 cristal")
 	h.eq(R[Cr.recipe_index("aprendiz")].get("st"), null, "aprendiz needs no station")

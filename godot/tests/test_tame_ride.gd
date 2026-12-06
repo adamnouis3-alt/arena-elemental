@@ -38,6 +38,7 @@ func flat_spot(h) -> Vector2:
 func new_world(spot: Vector2) -> Object:
 	var w = World.new()
 	w.spawning = false
+	w.fauna = false # flujo de la referencia (lobo suelto); las manadas nuevas están en test_wildlife.gd
 	w.day_t = 0.3 # day
 	w.P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 	return w

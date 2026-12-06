@@ -207,7 +207,7 @@ func run(h) -> void:
 	P.inv.bayas = 3
 	P.inv.cristal = 1
 	ui.refresh(w, "", DT)
-	h.eq(btn(ui, "tab_craft").text, "Fabricar  2", "Fabricar tab count: poción + elixir craftable (okR)")
+	h.eq(btn(ui, "tab_craft").text, "Fabricar  3", "Fabricar tab count: poción + elixir + flechas (madera+piedra, no station) craftable (okR)")
 	h.eq(btn(ui, "craft_0").disabled, false, "poción recipe enabled")
 	btn(ui, "craft_0").pressed.emit()
 	h.eq(int(P.inv.pocion), 1, "Fabricar → +1 poción")

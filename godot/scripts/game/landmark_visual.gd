@@ -61,6 +61,7 @@ func build(rec: Dictionary) -> void:
 		keep_node = _find(KEEP_NODE)
 		watch_node = _find(WATCH_NODE)
 	_apron()
+	_ramps()
 	_foundation()
 	if rec.has("interior"):
 		interior = _build_interior(rec.interior)
@@ -257,6 +258,38 @@ func _apron() -> void:
 		mat.albedo_color = Color("#5a564e")
 	mi.material_override = mat
 	mi.name = "Apron"
+	add_child(mi)
+
+
+## The extra side ramps (Landmarks.add_ramps): same stone slab as the front apron.
+func _ramps() -> void:
+	var rs: Array = L.get("ramps", [])
+	if rs.is_empty():
+		return
+	var s: float = float(L.s)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := Landmarks.APRON_HALF
+	for R in rs:
+		var dir := Vector2(float(R.dx), float(R.dz))
+		var pp := Vector2(dir.y, -dir.x)
+		var ln: float = float(R.len)
+		var corner := func(side: float, along: float, top: bool) -> Vector3:
+			var mq: Vector2 = Vector2(float(R.mx), float(R.mz)) + (dir * along + pp * side) / s
+			var q: Vector2 = Landmarks.to_world(L, mq.x, mq.y)
+			var y: float = float(R.y) - maxf(0.0, along) * Landmarks.APRON_SLOPE
+			return Vector3(q.x, y if top else y - 3.0, q.y)
+		_quad(st, corner.call(-hw, -0.5, true), corner.call(hw, -0.5, true), corner.call(hw, ln, true), corner.call(-hw, ln, true))
+		for sd in [-hw, hw]:
+			_quad(st, corner.call(sd, -0.5, false), corner.call(sd, -0.5, true), corner.call(sd, ln, true), corner.call(sd, ln, false))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := _floor.duplicate() as StandardMaterial3D
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if String(L.k) == Landmarks.TOWN_KEY:
+		mat.albedo_color = Color("#5a564e")
+	mi.material_override = mat
+	mi.name = "Ramps"
 	add_child(mi)
 
 

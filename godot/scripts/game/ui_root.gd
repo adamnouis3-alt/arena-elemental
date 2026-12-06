@@ -39,6 +39,7 @@ const START_LI := [
 	"[b]Aldea[/b] [color=#ffd84a]⌂[/color]: habla con la Maestra Ilia para recibir misiones. Usa su forja para fabricar bastones, armaduras y botas con hierro y oro.",
 	"[b]Biomas:[/b] praderas, desierto con escorpiones y tundra helada con osos. Hay cofres en las ruinas, lluvia, nieve y tormentas.",
 	"[b]Jefes[/b] [color=#ff7a5a]☠[/color]: el Lobo Alfa, el Titán de Magma y el Wyvern de Tormenta, que vuela sobre la tundra.",
+	"[b]Enemigos armados:[/b] luchan en corro, se cubren, esquivan y te rodean si son más; si son menos, algunos huyen y vuelven con ayuda o tocan el [b]cuerno de guerra[/b] (acuden refuerzos y se da la alarma). Pueden dejarte [b]inconsciente[/b] y arrastrarte a una celda: mantén [color=#ffe08a][b]E[/b][/color] en la puerta para forzarla. Solo te notan si te ven u oyen: [color=#ffe08a][b]N[/b][/color] [b]agacharse / sigilo[/b]; un golpe por la espalda a un enemigo desprevenido es un [b]ataque furtivo[/b]. Los tajos potentes pueden [b]cortar miembros[/b] (Opciones → Desmembramiento).",
 	"[b]Reino goblin[/b] [color=#9adf3a]⚔[/color]: campamentos con empalizada, torres con arqueros y trampas. Si te ven dan la alarma, cierran la puerta y al final sale el Rey goblin. Escóndete en el bosque o huye por los túneles ([color=#ffe08a][b]E[/b][/color]).",
 	"[b]Niveles y rarezas:[/b] cada criatura tiene nivel y rareza (de común a única). [b]Hechizos:[/b] consigue esencias, fabrícalos en la mesa arcana de la aldea y fusiónalos con tu arma desde la mochila. [color=#ffe08a][b]º[/b][/color] o [color=#ffe08a][b]F2[/b][/color]: consola de administrador.",
 ]
@@ -464,6 +465,7 @@ func _fill_quest() -> void:
 	if key == _q_key:
 		return
 	_q_key = key
+	(quest.get_child(0).get_child(0) as Label).text = String(q.get("who", "Maestra Ilia")) # the dungeon bounty board too
 	q_greet.text = q.greet
 	q_title.text = q.t
 	q_desc.text = q.d
@@ -705,6 +707,7 @@ func apply_settings() -> void:
 	Settings.apply_window(settings, not headless)
 	Settings.apply_audio(settings)
 	fps_label.visible = bool(settings.show_fps)
+	load("res://scripts/sim/dismember.gd").enabled = bool(settings.get("gore", true)) # Opciones → Desmembramiento
 
 
 ## const myName=()=>($('#nm').value.trim()||'Explorador').slice(0,14)
@@ -754,6 +757,8 @@ func handle_input(e: InputEvent) -> bool:
 			return true
 	if not w.playing or e.echo:
 		return false
+	if (k == KEY_K or k == KEY_L) and w.bm.get("on", false):
+		return false # build mode: K = hire builders, L free (builders.gd)
 	if k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L:
 		if k == KEY_K: # K: árbol de habilidades (skills.gd)
 			w.set_meta("iv_tab", "hab")

@@ -3,6 +3,8 @@
 ## Controls (from the reference's "entrada"): WASD/flechas mover · ratón mirar · clic atacar ·
 ## clic derecho mantener guardia/parada (duel.gd) · F golpe potente · Espacio saltar (x3 volar) · Mayús correr · C esquivar · E usar/domar ·
 ## H montar/bajar · G volar · Z bajar (vuelo) · Esc soltar el ratón.
+## Armas a distancia (projectiles.gd): J lanzar el arma de la mano · U lanzar una arrojadiza · con arco: mantener
+## el clic tensa, soltar dispara (clic derecho destensa).
 ## Con báculo (magic_data.gd): clic bola · clic derecho poderoso · R ulti · F escudo · 1-8 elemento · Y comer.
 extends Node3D
 
@@ -17,6 +19,7 @@ const Building := preload("res://scripts/sim/building.gd")
 const Weather := preload("res://scripts/sim/weather.gd")
 const SaveGame := preload("res://scripts/sim/save_game.gd")
 const BuildVisual := preload("res://scripts/game/build_visual.gd")
+const Builders := preload("res://scripts/sim/builders.gd") # planos y constructores
 const CreatureVisual := preload("res://scripts/game/creature_visual.gd")
 const HeroVisual := preload("res://scripts/game/hero_visual.gd")
 const Hud := preload("res://scripts/game/hud.gd")
@@ -31,6 +34,7 @@ const MenuCamera := preload("res://scripts/game/menu_camera.gd")
 const MobOverlay := preload("res://scripts/game/mob_overlay.gd")
 const Protocol := preload("res://scripts/net/protocol.gd")
 const WorldProps := preload("res://scripts/game/world_props.gd")
+const Projectiles := preload("res://scripts/sim/projectiles.gd") # thrown weapons / bow (not in the reference)
 
 var world
 var cam: Camera3D
@@ -46,6 +50,8 @@ var menu_blend := 0.0
 var menu_look := Vector3.ZERO
 var overlays := {} # ent id -> MobOverlay (hp bar, name/level label, rarity glow, pet label)
 var loot_nodes := {} # loot id -> MeshInstance3D
+var cell_nodes: Array = [] # capture.gd prison cells -> Node3D cage (bars; door bars in meta "door")
+var gib_nodes := {} # dismember.gd fallen limb (Dictionary) -> MeshInstance3D
 var mount_vis = null
 var mount_vis_kind := ""
 var _terrain_task := -1
@@ -59,10 +65,12 @@ var coop # coop.gd (co-op over ENet), created with the generated world
 var fx = null # fx_root.gd: spells, particles, combat effects, camps, sky, water
 var remote_vis := {} # remote player id -> HeroVisual
 var ghost: MeshInstance3D
+var bp_vis: Node3D # blueprints, plan preview, carts (blueprint_visual.gd)
 var rain: CPUParticles3D
 ## Saves read/write user://mundo-save-v2.json; off in headless runs so tests never touch the player's save.
 var saves_enabled := DisplayServer.get_name() != "headless"
 var shake_a := 0.0
+var hit_stop := 0.0 # s left of the hit-stop: the sim runs at HeroVisual.HS_SCALE (hero_visual.gd hit_stop_for)
 var frames := 0
 ## Sword on the mouse (duel.gd, Oathless-style; not in the reference): with a weapon in hand a left click is a
 ## light attack and a left press held >= HEAVY_HOLD s is a heavy attack on release; wheel up = overhead chop,
@@ -92,6 +100,7 @@ func _ready() -> void:
 	fx = FxRoot.new()
 	add_child(fx)
 	fx.setup(self)
+	add_child(load("res://scripts/game/projectile_visual.gd").new(self)) # thrown weapons / bow (projectiles.gd)
 	# terrain is ~6 s of GDScript math: build it off the main thread
 	_terrain_task = WorkerThreadPool.add_task(_build_terrain)
 	# seeded world generation (worldgen.gd, ~6 s) also runs off the main thread; the sim waits for it
@@ -155,12 +164,21 @@ func finish_world(wait: bool) -> void:
 	props.build(world)
 	_tint_terrain()
 	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
+	var dv = load("res://scripts/game/dungeon_visual.gd").new() # dungeon entrances + interiors (dungeon_visual.gd)
+	add_child(dv)
+	dv.setup(self)
+	var rwv = load("res://scripts/game/race_wars_visual.gd") # speech lines, camp banners, O: mando + mapa de guerra
+	if rwv != null:
+		add_child(rwv.new(self))
 
 
 func _build_world() -> void:
 	_gen_world.generate()
 	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
+	load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
 	Landmarks.place(_gen_world) # Torre Oscura + dark zone, Salón de la Colina: floors, walls, cleared props, no rnd draws
+	load("res://scripts/world/dragon_lair.gd").place(_gen_world) # guarida del Dragón Negro, lejos del wyvern
+	load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
 
 
 func _build_terrain() -> void:
@@ -233,6 +251,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		var ms: Vector2 = Settings.mouse_scale(ui.settings) # Opciones → Controles: sensibilidad, invertir Y
 		P.yaw -= e.relative.x * 0.0023 * ms.x
 		P.pitch = JS.clampf_js(P.pitch + e.relative.y * 0.0023 * 0.9 * ms.y, -1.1, 1.25)
+	elif e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and world.P.bow_t >= 0:
+		Projectiles.bow_release(world, cam.global_position, -cam.global_transform.basis.z) # bow: loose the arrow
 	elif e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _lmb_down_ms >= 0:
 		var held := (Time.get_ticks_msec() - _lmb_down_ms) / 1000.0
 		_lmb_down_ms = -1
@@ -243,6 +263,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		if world.bm.on: # build mode: click place, right click remove, wheel piece
+			if Builders.click(world, e.button_index, _aim_plan()): # plano / contratar (builders.gd)
+				return
 			match e.button_index:
 				MOUSE_BUTTON_LEFT: Building.place_build(world)
 				MOUSE_BUTTON_RIGHT: Building.remove_build(world, _aim_build())
@@ -250,6 +272,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				MOUSE_BUTTON_WHEEL_DOWN: Building.wheel(world, 1)
 			return
 		if e.button_index == MOUSE_BUTTON_LEFT:
+			if Projectiles.bow_press(world): # bow in hand: hold to draw, release to shoot (projectiles.gd)
+				return
 			if sword_in_hand():
 				_lmb_down_ms = Time.get_ticks_msec() # attack on release: click = light, hold = heavy
 			else:
@@ -266,6 +290,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				_spells().set_el(world, world.P.el + (1 if up else -1))
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
+			if Builders.key(world, e.physical_keycode, _aim_plan()): # P plano, N plantilla, K constructores
+				return
 			match e.physical_keycode:
 				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6: Building.select_piece(world, e.physical_keycode - KEY_1)
 				KEY_R: Building.rotate(world)
@@ -277,12 +303,18 @@ func _unhandled_input(e: InputEvent) -> void:
 				KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
 				KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			return
+		# O: mando (órdenes a tus hombres de la colina + mapa de guerra); 1-5 mientras está abierto (recruits.gd)
+		if load("res://scripts/sim/recruits.gd").key(world, e.physical_keycode, -cam.global_transform.basis.z) == true:
+			return
 		match e.physical_keycode:
 			KEY_B: Building.toggle_build(world)
 			KEY_SPACE: world.jump_press(Time.get_ticks_msec())
 			KEY_C: world.dash()
 			KEY_H: world.mount_press()
 			KEY_E: world.interact()
+			KEY_J: Projectiles.throw_weapon(world, cam.global_position, -cam.global_transform.basis.z) # lanzar el arma de la mano
+			KEY_U: Projectiles.throw_item(world, cam.global_position, -cam.global_transform.basis.z) # lanzar una arrojadiza
+			KEY_N: load("res://scripts/sim/player_sim.gd").toggle_sneak(world) # agacharse / sigilo (npc_ai.gd)
 			KEY_F: # con báculo: escudo del elemento; con espada: golpe potente
 				if sword_in_hand():
 					world.attack(true)
@@ -316,6 +348,7 @@ func _sync_remotes() -> void:
 		var proxy := {"dead": 1.0 if f & Protocol.F_DEAD else 0.0, "hs": float(r.hs), "on_ground": bool(f & Protocol.F_GROUND),
 			"swim": bool(f & Protocol.F_SWIM), "fly": bool(f & Protocol.F_FLY), "climb": bool(f & Protocol.F_CLIMB),
 			"cast_t": 1.0 if f & Protocol.F_CAST else 0.0, "draw_t": 1.0 if r.dr else 0.0, "atk": null,
+			"sneak": bool(f & Protocol.F_SNEAK),
 			"mount": {"kind": kinds[mk]} if mk >= 0 and mk < kinds.size() else null,
 			"el": int(r.el) if int(r.el) >= 0 else 0, "hand": String(r.hd),
 			"eq": {"arma": r.wa if r.wa != null else "puno", "baculo": r.wb if r.wb != null else "aprendiz"}}
@@ -330,6 +363,13 @@ func _sync_remotes() -> void:
 
 func _aim_build():
 	return Building.aim_build(world, cam.global_position, -cam.global_transform.basis.z)
+
+
+## Plan mode aims at blueprint pieces too (builders.gd).
+func _aim_plan():
+	if not Builders.plan_on(world):
+		return _aim_build()
+	return Builders.aim(world, cam.global_position, -cam.global_transform.basis.z)
 
 
 ## Mirrors built pieces into nodes and moves the build ghost.
@@ -351,6 +391,11 @@ func _sync_build() -> void:
 		Building.update_target(world, _aim_build())
 	else:
 		world.bm.t = null
+	Builders.update_target(world, _aim_plan() if world.bm.on and Builders.plan_on(world) else null)
+	if bp_vis == null:
+		bp_vis = load("res://scripts/game/blueprint_visual.gd").new()
+		add_child(bp_vis)
+	bp_vis.sync(world)
 	BuildVisual.update_ghost(ghost, world.bm.t, Building.ghost(world.bm.t))
 
 
@@ -387,7 +432,7 @@ func swap_hand() -> void:
 
 func _read_keys() -> void:
 	if ui.blocks_game(): # reference clears held keys while a panel is open / paused
-		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false}
+		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false, "use": false}
 		return
 	var fw := 0.0
 	var st := 0.0
@@ -400,6 +445,7 @@ func _read_keys() -> void:
 	world.input.run = Input.is_physical_key_pressed(KEY_SHIFT)
 	world.input.up = Input.is_physical_key_pressed(KEY_SPACE)
 	world.input.down = Input.is_physical_key_pressed(KEY_Z)
+	world.input["use"] = Input.is_physical_key_pressed(KEY_E) # held E: force / open a prison cell (capture.gd)
 	# duel (duel.gd, from Oathless): hold the right mouse button (or Ctrl / the mouse back button) to guard/parry
 	world.input["guard"] = (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not world.bm.on and sword_in_hand()) or Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
 
@@ -415,7 +461,8 @@ func _process(delta: float) -> void:
 		ui.refresh(world, "Generando el mundo…", dt)
 		return
 	_read_keys()
-	world.sim(dt)
+	world.sim(dt * (HeroVisual.HS_SCALE if hit_stop > 0 else 1.0))
+	hit_stop = maxf(0.0, hit_stop - dt)
 	if frames % 20 == 0:
 		props.sync_removed(world)
 	if saves_enabled:
@@ -425,9 +472,14 @@ func _process(delta: float) -> void:
 	for ev in world.events:
 		if ev.k == "shake":
 			shake_a = maxf(shake_a, ev.a)
+	hit_stop = maxf(hit_stop, HeroVisual.hit_stop_for(world.events, world.P))
+	if hero:
+		hero.feel(world.events, world.P)
 	world.events.clear()
 	_sync_creatures(dt)
 	_sync_loot()
+	_sync_cells()
+	_sync_gibs()
 	_sync_hero(dt)
 	_sync_build()
 	_sync_remotes()
@@ -474,8 +526,133 @@ func _sync_creatures(dt: float) -> void:
 				overlays.erase(id)
 
 
+## Prison cells (capture.gd): a ring of iron bars with a roof ring; the door bars hide while it is open.
+func _sync_cells() -> void:
+	var C: Array = load("res://scripts/sim/capture.gd").cells(world)
+	while cell_nodes.size() > C.size(): # a new world / a reloaded game
+		(cell_nodes.pop_back() as Node3D).queue_free()
+	while cell_nodes.size() < C.size():
+		cell_nodes.append(_build_cage(C[cell_nodes.size()]))
+	for i in C.size():
+		var n: Node3D = cell_nodes[i]
+		for b in n.get_meta("door"):
+			(b as Node3D).visible = not bool(C[i].open)
+
+
+func _build_cage(c: Dictionary) -> Node3D:
+	var Cap = load("res://scripts/sim/capture.gd")
+	var root := Node3D.new()
+	root.name = "Cage"
+	root.position = Vector3(float(c.x), float(c.y), float(c.z))
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color("#3a342e")
+	iron.metallic = 0.7
+	iron.roughness = 0.5
+	var bar := CylinderMesh.new()
+	bar.top_radius = 0.05
+	bar.bottom_radius = 0.05
+	bar.height = 2.3
+	bar.radial_segments = 6
+	var door: Array = []
+	var n: int = Cap.CELL_POSTS * 2
+	for k in n:
+		var a: float = float(c.da) + (k * 0.5 - (Cap.DOOR_POSTS - 1) * 0.5) * TAU / Cap.CELL_POSTS
+		var mi := MeshInstance3D.new()
+		mi.mesh = bar
+		mi.material_override = iron
+		mi.position = Vector3(sin(a) * Cap.CELL_R, 1.15, cos(a) * Cap.CELL_R)
+		root.add_child(mi)
+		if k < Cap.DOOR_POSTS * 2 - 1:
+			door.append(mi)
+	for h in [0.15, 2.25]:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = Cap.CELL_R - 0.06
+		tm.outer_radius = Cap.CELL_R + 0.06
+		tm.rings = 24
+		tm.ring_segments = 6
+		ring.mesh = tm
+		ring.material_override = iron
+		ring.position.y = h
+		root.add_child(ring)
+	root.set_meta("door", door)
+	add_child(root)
+	return root
+
+
+## Fallen limbs (dismember.gd): a capsule for an arm or legs (with the blade for the weapon arm), a ball for a head.
+func _sync_gibs() -> void:
+	var G: Array = load("res://scripts/sim/dismember.gd").gibs(world)
+	var seen := {}
+	for g in G:
+		var key: int = int(g.get("gid", 0))
+		seen[key] = true
+		var m = gib_nodes.get(key)
+		if m == null:
+			m = _build_gib(g)
+			add_child(m)
+			gib_nodes[key] = m
+		m.position = g.pos
+		m.rotation = g.rot
+	for key in gib_nodes.keys():
+		if not seen.has(key):
+			gib_nodes[key].queue_free()
+			gib_nodes.erase(key)
+
+
+func _build_gib(g: Dictionary) -> MeshInstance3D:
+	var sc: float = float(g.get("sc", 1.0))
+	var mi := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(String(g.get("col", "#888888"))).darkened(0.15)
+	if bool(g.get("ichor", false)):
+		mat.albedo_color = Color("#101014")
+		mat.emission_enabled = true
+		mat.emission = Color("#3a5aa8")
+		mat.emission_energy_multiplier = 0.3
+	if int(g.part) == 4:
+		var sm := SphereMesh.new()
+		sm.radius = 0.17 * sc
+		sm.height = 0.34 * sc
+		mi.mesh = sm
+	else:
+		var cm := CapsuleMesh.new()
+		cm.radius = (0.11 if int(g.part) == 8 else 0.08) * sc
+		cm.height = (0.8 if int(g.part) == 8 else 0.6) * sc
+		mi.mesh = cm
+	mi.material_override = mat
+	var stump := MeshInstance3D.new() # the cut: dark red end
+	var sm2 := SphereMesh.new()
+	sm2.radius = 0.07 * sc
+	sm2.height = 0.1 * sc
+	stump.mesh = sm2
+	var sr := StandardMaterial3D.new()
+	sr.albedo_color = Color("#1a1a2e") if bool(g.get("ichor", false)) else Color("#5a0606")
+	stump.material_override = sr
+	stump.position.y = 0.3 * sc if int(g.part) != 4 else -0.15 * sc
+	mi.add_child(stump)
+	if bool(g.get("weapon", false)): # the weapon arm takes its blade along
+		var bl := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.07, 0.9, 0.02) * sc
+		bl.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color("#9aa0a8")
+		bmat.metallic = 0.8
+		bmat.roughness = 0.3
+		bl.material_override = bmat
+		bl.position = Vector3(0, -0.55 * sc, 0.12 * sc)
+		bl.rotation.x = PI / 2
+		mi.add_child(bl)
+	return mi
+
+
 ## petLabel(o): "Tu lobo" / "Lobo de <name>" (co-op)
 func _pet_label(o: Dictionary) -> String:
+	if o.has("rec"): # hill-town recruits: name and order (recruits.gd)
+		var rl = load("res://scripts/sim/recruits.gd").label(world, o)
+		if rl is String:
+			return rl
 	if coop != null and Coop.is_online(world):
 		return coop.pet_label(o)
 	return "Tu " + String(Ref.mob(o.kind).n).to_lower()
@@ -525,10 +702,13 @@ func _sync_hero(dt: float) -> void:
 			add_child(mount_vis)
 			mount_vis_kind = P.mount.kind
 		# mountVis: scale (sc||1)*1.3; seatRider: hero y += seat, translateZ(-back)
-		mount_vis.scale = Vector3.ONE * float(Ref.mob(P.mount.kind).get("sc", 1)) * 1.3
+		var msc = Ref.mob(P.mount.kind).get("mount_sc", Ref.mob(P.mount.kind).get("sc", 1)) # oso: wild bears are huge (wild_kinds.gd), the mount keeps its size
+		mount_vis.scale = Vector3.ONE * float(msc) * 1.3
 		mount_vis.position = P.pos
 		mount_vis.rotation.y = P.vis_rot
 		var wob := {"wob": 0.0, "pose": 0}
+		if P.mount.kind == "caballo": # the horse's own coat, its saddle, legs tucked in a jump (oath_horse.gd)
+			wob.merge({"id": P.mount.id, "tame": true, "air": not P.on_ground})
 		mount_vis.anim(wob, P.hs if P.on_ground else 0.0, world.T, dt)
 		if not P.on_ground:
 			mount_vis.air_pose()
@@ -557,6 +737,9 @@ func _update_sky() -> void:
 	env.fog_depth_begin = float(wx.fog_near) * vd
 	env.fog_depth_end = float(wx.fog_far) * vd
 	_dark_mood(dark_amount())
+	var dvn = get_node_or_null("DungeonVisual")
+	if dvn != null:
+		dvn.mood(self) # underground: no sun, dark warm fog
 
 	rain.emitting = wx.rain_visible or wx.snow_visible
 	rain.position = world.P.pos + Vector3(0, 18, 0)
@@ -616,6 +799,7 @@ func _update_cam(dt: float) -> void:
 	var jy := (randf() - 0.5) * shake_a * 0.25
 	shake_a = maxf(0, shake_a - dt * 1.8)
 	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0)
+	kick -= Projectiles.aim_zoom(world) # bow drawn: zoom in (projectiles.gd)
 	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
 		cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + 12.0 + kick, 0.2)
@@ -632,12 +816,14 @@ func _update_cam(dt: float) -> void:
 	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick, 0.15)
 	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0) - r * 0.55
 	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3)
+	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
 	var d := 0.5
 	while d <= dist:
 		var x := piv.x - f.x * d * cp
 		var y := piv.y + d * spp
 		var z := piv.z - f.z * d * cp
-		if y < Terrain.ground(x, z) + 0.35:
+		var ug = world.cols.cave_at(x, z, y) if world.generated else null # dungeon (dungeons.gd): rock walls / ceiling
+		if (y < Terrain.ground(x, z) + 0.35) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z):
 			dist = maxf(0.6, d - 0.25)
 			break
 		d += 0.25
@@ -653,9 +839,19 @@ func _prompt() -> String:
 	var P = world.P
 	if P.dead > 0:
 		return "Has caído… reapareces en %d" % ceili(P.dead)
+	var Cap = load("res://scripts/sim/capture.gd")
+	if String(P.cap) == "ko" or String(P.cap) == "drag":
+		return "Inconsciente…" + (" te arrastran" if String(P.cap) == "drag" else "")
+	var cpr: String = Cap.door_prompt(world)
+	if cpr != "":
+		var pg: float = Cap.esc_progress(world)
+		return cpr + (" · %d %%" % int(pg * 100) if pg >= 0 else "")
 	# hud(): findTarget() first (tame, NPC, forge, table, tunnel, chest, fire, resources, water)
 	if world.bm.on:
 		return ""
+	var ppr: String = Projectiles.prompt(world) # thrown weapon / arrows lying here
+	if ppr != "":
+		return ppr
 	var pr := Interact.prompt_for(world)
 	if pr != "":
 		return pr

@@ -20,7 +20,11 @@ const Weather := preload("res://scripts/sim/weather.gd")
 const Orcs := preload("res://scripts/sim/orcs.gd") # orc warbands (not in the reference)
 const TowerGuard := preload("res://scripts/sim/tower_guard.gd") # Torre Oscura guardians (not in the reference)
 const TownFolk := preload("res://scripts/sim/town_folk.gd") # Salón de la Colina townsfolk (not in the reference)
+const Wildlife := preload("res://scripts/sim/wildlife.gd") # wolf packs, deer herds, bears, dragon fire (not in the reference)
 const Coop := preload("res://scripts/net/coop.gd")
+const Capture := preload("res://scripts/sim/capture.gd") # knockout / drag / cells (not in the reference)
+const Dismember := preload("res://scripts/sim/dismember.gd") # severed limbs (not in the reference)
+const Projectiles := preload("res://scripts/sim/projectiles.gd") # thrown weapons / bow (not in the reference)
 
 const WORLD_SEED := 20261204
 
@@ -34,6 +38,13 @@ var fires: Array = [] # {x,y,z}
 var bm := {"on": false, "sel": 0, "rot": 0, "t": null} # build mode (building.gd)
 var pieces := {} # built pieces id -> q (building.gd)
 var arrows: Array = [] # goblin arrows (camps.gd gob_shoot / update_arrows)
+# fauna (wildlife.gd, dragon_fire.gd; no están en la referencia): manadas de lobos, carroña, fuego del dragón
+var packs := {} # id -> manada {id, alpha, ids, st, prey, t, fed, ...}
+var carcasses: Array = [] # {kind,x,y,z,rot,sc,t,id}
+var fire_patches: Array = [] # {x,y,z,r,t,tick}
+var pins: Array = [] # víctimas derribadas / inmovilizadas / agarradas (afflictions.gd)
+var afflictions := {} # id de víctima -> {bleed, poison} (afflictions.gd)
+var fauna := true # false: lobos/osos/ciervos con la IA salvaje de la referencia (tests de paridad)
 # seeded world (worldgen.gd)
 var flower_count := 0
 var ruins: Array = []
@@ -57,7 +68,7 @@ var ui_open := false
 ## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
 var spawning := true
 ## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
-var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false}
+var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "guard": false, "use": false}
 var msgs: Array = [] # player-facing Spanish messages, newest last
 var events: Array = [] # visual-effect requests for the scene layer: {k:..., ...}
 var stats := {"kills": {}, "tamed": 0}
@@ -129,7 +140,8 @@ func near_fire(x: float, z: float, r_: float) -> bool:
 func plist() -> Array:
 	# Barrera de sombra (spells.gd): oculto, los enemigos no te ven ni te alcanzan sus orbes
 	var hid: bool = P.shield != null and bool(P.shield.get("hid", false))
-	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid, "local": true}]
+	# captive (capture.gd: asleep, dragged or in a cell): not a target
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and String(P.cap) == "", "local": true}]
 	var cn = Coop.of(self)
 	if cn:
 		a.append_array(cn.plist_remotes())
@@ -139,7 +151,7 @@ func plist() -> Array:
 func targets() -> Array:
 	var a := plist()
 	for o in ents:
-		if o.tame and not o.ridden and not o.gone:
+		if o.tame and not o.ridden and not o.gone and String(o.get("cap", "")) == "":
 			a.append({"id": o.id, "pos": o.pos, "alive": true, "pet": o})
 	return a
 
@@ -167,10 +179,20 @@ func sim(dt: float) -> void:
 			if spawn_t <= 0:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
+		Capture.tick(self, dt) # captives: sleep, drag home, cells (host); cell doors (everyone)
+		Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)
 		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
 		TowerGuard.tick(self, dt) # Torre Oscura guardians (tower_guard.gd), same checks
 		TownFolk.tick(self, dt) # townsfolk of the Salón de la Colina (town_folk.gd), same checks
+		load("res://scripts/sim/dungeon_sim.gd").tick(self, dt) # dungeons (every peer; creatures on the host)
+		Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
+		load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
+		load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
+		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
+		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
+		load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
 		Combat.update_orbs(self, dt)
+		Projectiles.tick(self, dt) # thrown weapons, arrows, javelins (projectiles.gd; not in the reference)
 		if _camps != null: # campVis + arrows run even with AI off, as in the reference
 			_camps.camp_vis(self, dt)
 			_camps.update_arrows(self, dt)
@@ -192,6 +214,8 @@ func attack(big: bool, style: String = "") -> void:
 
 
 func interact() -> void:
+	if Projectiles.try_pickup(self): # a thrown weapon / arrow lying here (projectiles.gd)
+		return
 	Pets.interact(self)
 
 

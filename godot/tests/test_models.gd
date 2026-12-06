@@ -40,11 +40,15 @@ func _ent(extra := {}) -> Dictionary:
 
 
 func run(h) -> void:
+	# these checks count the reference meshes; the Oathless weapons are tested in test_oath_models.gd
+	var OW = load("res://scripts/game/oath_weapons.gd")
+	OW.enabled = false
 	models(h)
 	sizes(h)
 	creature_anim(h)
 	boar_colour(h)
 	hero(h)
+	OW.enabled = true
 	h.finished = true
 
 
@@ -63,7 +67,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1, "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
@@ -303,12 +307,15 @@ func hero(h) -> void:
 		cmin = minf(cmin, p.y)
 	h.ok(cmin > -1.0 and cmin < -0.78, "torn hem raised by mulberry(77) (min y %.3f)" % cmin)
 	# weapons for every WPN id
-	var wexp := {"katana": 8, "daga": 5, "espada": 7, "lanza": 5, "hacha": 6, "mandoble": 7, "carmesi": 10, "escarcha": 7, "vacio": 8, "puno": 7}
+	var wexp := {"katana": 8, "daga": 5, "espada": 7, "lanza": 5, "hacha": 6, "mandoble": 7, "carmesi": 10, "escarcha": 7, "vacio": 8, "puno": 7, "arco": 8} # arco: ranged_models.gd bow (grip, 4 limbs, 2 strings, arrow)
 	var wp: Dictionary = Ref.t("WPN")
 	for id in wp:
 		hm.set_gear(id, null, "arma")
 		h.ok(hm.w_back != null and hm.w_hand != null, "%s: back + hand weapon" % id)
-		h.eq(MM.part_count(hm.w_hand), int(wexp[id]), "%s: weapon parts" % id)
+		if wexp.has(id): # base weapons: exact part counts; added weapons (dungeon trophies, elven blades): just built
+			h.eq(MM.part_count(hm.w_hand), int(wexp[id]), "%s: weapon parts" % id)
+		else:
+			h.ok(MM.part_count(hm.w_hand) > 0, "%s: weapon built" % id)
 		h.eq(str(hm.w_hand.get_meta("t")), str(wp[id].t), "%s: weapon type" % id)
 		h.eq(hm.w_hand_l != null, wp[id].t == "daga", "%s: off-hand dagger only for daga" % id)
 		h.eq(hm.wt, str(wp[id].t), "%s: h.wt" % id)

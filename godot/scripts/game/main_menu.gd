@@ -60,15 +60,19 @@ const SEC_TIME := 0.22 # section fade/slide
 const HOVER_TIME := 0.16
 
 const KEYS := [
-	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Atacar (con espada: mantener = golpe potente)"],
+	["W A S D / flechas", "Moverse"], ["Ratón", "Mirar"], ["Clic izquierdo", "Atacar (con espada: mantener = golpe potente; con arco: mantener = tensar, soltar = disparar)"],
 	["F", "Con espada: golpe potente. Con báculo: escudo del elemento (2 s, 20 de maná)"],
 	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe, bloqueo si la mantienes). Con báculo: ataque poderoso (3 s, 33 de maná)"],
 	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
 	["Rueda (con espada)", "Arriba: golpe desde arriba (más fuerte) · Abajo: estocada (más alcance)"], ["Espacio", "Saltar (tres veces: volar)"], ["Mayús", "Correr"],
-	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar"], ["H", "Montar / bajar"], ["G", "Volar"],
+	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Agacharse / sigilo"], ["H", "Montar / bajar"], ["G", "Volar"],
 	["Z", "Bajar en vuelo"], ["1 – 8", "Elegir elemento"], ["Q / rueda", "Siguiente elemento"],
+	["J", "Lanzar arma (la de la mano; recógela con E)"], ["U", "Lanzar arrojadiza (jabalina, hacha o cuchillo)"],
 	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["V", "Primera / tercera persona"],
-	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"], ["I / Tab", "Mochila"],
+	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
+	["P / N / K (construyendo)", "Plano gratis · casas hechas (Cabaña, Casa de piedra, Torre de vigía, Muralla) · contratar constructores con monedas"],
+	["I / Tab", "Mochila"],
+	["O", "Mando: órdenes a tus hombres de la colina (1 seguir · 2 esperar · 3 atacar tu objetivo · 4 a casa · 5 llamar) y mapa de guerra"],
 	["º / F2", "Consola de administrador"], ["Esc", "Pausa (guarda) / cerrar panel"],
 ]
 
@@ -1149,6 +1153,7 @@ func _build_options() -> void:
 	_option(g, "max_fps", "Límite de FPS", fps_names, func(i: int): ui.set_setting("max_fps", Settings.FPS_LIMITS[i]))
 	_slider(g, "fov", "Campo de visión", 50, 100, 1, 1.0, "%d°")
 	_check(g, "show_fps", "Mostrar FPS")
+	_check(g, "gore", "Desmembramiento")
 	# Controles
 	var c := _opt_page("controles", v)
 	_slider(c, "mouse_sens", "Sensibilidad del ratón", 20, 300, 5, 100.0, "%d %%")

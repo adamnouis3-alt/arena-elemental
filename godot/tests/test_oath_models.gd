@@ -1,0 +1,359 @@
+## Oathless port (user request): weapon models (oath_weapons.gd) for the player and NPCs with the old meshes as
+## fallback, the human townsfolk and guards of the Salón de la Colina (oath_skins.gd, town_folk.gd) and the
+## wild horse (oath_horse.gd, horses.gd): kinds appended at the END of KINDS, models build, herds on the
+## grassland, flee, taming and riding.
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const OW := preload("res://scripts/game/oath_weapons.gd")
+const OS_ := preload("res://scripts/game/oath_skins.gd")
+const OH := preload("res://scripts/game/oath_horse.gd")
+const OKinds := preload("res://scripts/data/oath_kinds.gd")
+const HM := preload("res://scripts/game/hero_model.gd")
+const MM := preload("res://scripts/game/mob_models.gd")
+const CV := preload("res://scripts/game/creature_visual.gd")
+const World := preload("res://scripts/sim/world.gd")
+const Mobs := preload("res://scripts/sim/mobs.gd")
+const Pets := preload("res://scripts/sim/pets.gd")
+const TF := preload("res://scripts/sim/town_folk.gd")
+const Horses := preload("res://scripts/sim/horses.gd")
+const Landmarks := preload("res://scripts/world/landmarks.gd")
+const CivsGen := preload("res://scripts/world/civs_gen.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+const DT := 1.0 / 60.0
+## KINDS before the Oathless port (network indices): must never move
+const OLD_KINDS := ["golem", "lobo", "jabali", "espectro", "titan", "alfa", "ciervo", "oso", "arana", "escorpion", "wyvern",
+	"gob_gue", "gob_exp", "gob_arq", "gob_cha", "gob_esc", "gob_rey", "orco", "orco_jefe", "orco_gue", "orco_exp", "orco_arq",
+	"orco_cha", "orco_esc", "orco_rey", "elfo_gue", "elfo_exp", "elfo_arq", "elfo_cha", "elfo_esc", "elfo_rey", "delfo_gue",
+	"delfo_exp", "delfo_arq", "delfo_cha", "delfo_esc", "delfo_rey", "enano_gue", "enano_exp", "enano_arq", "enano_cha",
+	"enano_esc", "enano_rey", "caballero_espectral"]
+
+
+func run(h) -> void:
+	_kinds(h)
+	_weapons(h)
+	_npc_weapons(h)
+	_humans(h)
+	_town(h)
+	_horse_model(h)
+	_herds(h)
+	_flee(h)
+	_tame_ride(h)
+	h.finished = true
+
+
+func _kinds(h) -> void:
+	var K: Array = Ref.t("KINDS")
+	var same := true
+	for i in OLD_KINDS.size():
+		if i >= K.size() or K[i] != OLD_KINDS[i]:
+			same = false
+	h.ok(same, "old KINDS keep their indices")
+	var first: int = K.find(OKinds.ORDER[0])
+	h.ok(first >= OLD_KINDS.size(), "Oathless kinds after the old ones (%d)" % first)
+	for i in OKinds.ORDER.size():
+		h.eq(K.find(OKinds.ORDER[i]), first + i, "%s appended in order" % OKinds.ORDER[i])
+	h.ok(first + OKinds.ORDER.size() <= K.size(), "Oathless kinds appended at the end (later kinds only after them)")
+	h.eq(String(Ref.mob("guardia_colina").n), "Guardia de la colina", "Spanish name of the guard")
+	h.eq(String(Ref.mob("aldeano_colina").n), "Aldeano de la colina", "Spanish name of the villager")
+	h.eq(String(Ref.mob("caballo").n), "Caballo", "Spanish name of the horse")
+	h.ok(not Ref.tame("caballo").is_empty(), "the horse is tamable")
+	var fastest := true
+	for k in Ref.t("MOUNT"):
+		if k != "caballo" and (float(Ref.mount(k).spd) >= float(Ref.mount("caballo").spd) or float(Ref.mount(k).run) >= float(Ref.mount("caballo").run)):
+			fastest = false
+	h.ok(fastest, "the horse is the fastest mount")
+
+
+func _aabb(n: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var xf := n.global_transform.affine_inverse() * m.global_transform if n.is_inside_tree() else _rel(n, m)
+		var b := xf * m.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+func _rel(root: Node3D, n: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var c: Node = n
+	while c != null and c != root:
+		xf = (c as Node3D).transform * xf
+		c = c.get_parent()
+	return xf
+
+
+func _weapons(h) -> void:
+	var wp: Dictionary = Ref.t("WPN")
+	for id in wp:
+		var t: String = wp[id].t
+		var g := HM.w_mesh(id)
+		if not OW.BY_TYPE.has(t): # fists, bows... keep their own builders
+			h.ok(not g.has_meta("oath"), "%s: no Oathless model" % id)
+			g.free()
+			continue
+		var mm := OW.model_for(id)
+		h.ok(not mm.is_empty(), "%s maps to an Oathless model" % id)
+		h.ok(g.has_meta("oath") and g.get_meta("oath") == mm[0], "%s → %s" % [id, mm[0] if not mm.is_empty() else "?"])
+		var blade := g.get_node_or_null("Blade") as MeshInstance3D
+		h.ok(blade != null and blade.mesh.get_surface_count() >= 2, "%s: one mesh with several materials" % id)
+		if blade == null:
+			g.free()
+			continue
+		var bb := blade.mesh.get_aabb()
+		h.ok(bb.position.y < 0.0 and bb.end.y > 0.2, "%s: grip at the origin, pointing +Y" % id)
+		var len_ok := {"daga": [0.3, 0.5], "katana": [0.75, 1.0], "espada": [0.72, 0.95], "mandoble": [1.05, 1.35],
+			"hacha": [0.6, 0.85], "lanza": [1.1, 1.4]}
+		var r: Array = len_ok[t]
+		h.ok(bb.end.y > r[0] and bb.end.y < r[1], "%s: tip at a sane height (%.2f)" % [id, bb.end.y])
+		h.ok(bb.size.x < 0.6 and bb.size.z < 0.2, "%s: sane width / thickness (%.2f, %.2f)" % [id, bb.size.x, bb.size.z])
+		if String(wp[id].get("glow", "")) != "":
+			var glows := false
+			for i in blade.mesh.get_surface_count():
+				var m := blade.mesh.surface_get_material(i) as StandardMaterial3D
+				if m and m.emission_enabled and m.emission.is_equal_approx(Color(wp[id].glow)):
+					glows = true
+			h.ok(glows, "%s keeps its %s glow" % [id, wp[id].glow])
+		g.free()
+	# fallback: the old builder
+	OW.enabled = false
+	var old := HM.w_mesh("katana")
+	h.ok(not old.has_meta("oath") and MM.part_count(old) > 3, "OathWeapons off: the old katana mesh")
+	old.free()
+	OW.enabled = true
+	h.ok(OW.build("Unknown thing", 1.0) == null, "unknown model → null (caller keeps its mesh)")
+	for m in OW.MODELS:
+		var n := OW.build(m, 0.8)
+		h.ok(n != null and (n.get_child(0) as MeshInstance3D).mesh.get_surface_count() > 0, "model %s builds" % m)
+		n.free()
+	# hero gear swap still works
+	var hm = HM.new()
+	var root: Node3D = hm.build()
+	hm.set_gear("hacha", null, "arma")
+	h.ok(hm.w_hand != null and hm.w_hand.has_meta("oath") and hm.w_back.has_meta("oath"), "hero holds and carries the Oathless axe")
+	hm.set_gear("daga", null, "arma")
+	h.ok(hm.w_hand_l != null and hm.w_hand_l.has_meta("oath"), "twin daggers in both hands")
+	root.free()
+
+
+func _has_oath(n: Node) -> bool:
+	for c in n.find_children("Oath_*", "Node3D", true, false):
+		return true
+	return false
+
+
+func _npc_weapons(h) -> void:
+	for k in ["elfo_gue", "enano_gue", "enano_esc", "orco_rey", "gob_gue", "caballero_espectral", "orco"]:
+		var m := MM.build(k, {"lvl": 1})
+		h.ok(_has_oath(m), "%s carries an Oathless weapon" % k)
+		m.free()
+	OW.enabled = false
+	var m2 := MM.build("elfo_gue", {"lvl": 1})
+	h.ok(not _has_oath(m2) and m2.find_child("Blade", true, false) != null, "fallback: the old NPC blade")
+	m2.free()
+	OW.enabled = true
+
+
+func _humans(h) -> void:
+	for k in OS_.LOOKS:
+		h.ok(not Ref.mob(k).is_empty(), "%s is a MOB kind" % k)
+		var m := MM.build(k, {"lvl": 30})
+		var ex: Dictionary = m.get_meta("extra")
+		h.eq((m.get_meta("legs") as Array).size(), 2, "%s: two legs" % k)
+		h.ok(ex.has("aR") and ex.has("aL") and ex.has("torso") and ex.has("head") and ex.has("role"), "%s: civBody pivots" % k)
+		h.ok(MM.part_count(m) >= 15, "%s: dressed (%d parts)" % [k, MM.part_count(m)])
+		h.ok((m.get_meta("mats") as Array).size() >= 6, "%s: own flash materials" % k)
+		var wpn := m.find_child("Oath_Spear", true, false)
+		var has_spear := wpn != null
+		if wpn:
+			wpn.get_parent().remove_child(wpn)
+			wpn.free()
+		var bb := _aabb(m)
+		h.ok(bb.end.y > 1.65 and bb.end.y < 2.1 and bb.position.y > -0.05, "%s: human height (%.2f)" % [k, bb.end.y])
+		if k == "guardia_colina":
+			h.ok(m.find_child("Shield", true, false) != null and has_spear, "guard: spear and round shield")
+		m.free()
+		var v = CV.new()
+		v.setup(k)
+		var o := {"id": "t1", "kind": k, "lvl": 30, "wob": 0.0, "pose": 0, "sw": 0.0, "pos": Vector3.ZERO}
+		var aR: Node3D = (v.get_meta("mm_extra") as Dictionary).aR
+		var r0 := aR.rotation.x
+		for i in 20:
+			v.anim(o, 2.0, i * 0.1, 0.1)
+		h.ok(v.legs.size() == 2 and absf(v.legs[0].rotation.x) > 0.01, "%s: legs swing when walking" % k)
+		o.sw = 0.5
+		for i in 10:
+			v.anim(o, 0.0, 3.0 + i * 0.1, 0.1)
+		h.ok(aR.rotation.x < r0 - 1.0, "%s: the arm swings up to strike" % k)
+		v.free()
+
+
+func _town(h) -> void:
+	for k in TF.KINDS:
+		h.ok(OS_.is_human(k) and Ref.mob(k).get("human", "") == "folk", "townsfolk %s is a human villager" % k)
+	var w = World.new(World.WORLD_SEED, true)
+	CivsGen.generate(w)
+	Landmarks.place(w)
+	var L: Dictionary = Landmarks.town(w)
+	if L.is_empty():
+		h.ok(false, "town placed")
+		return
+	var posts: Array = TF.guard_posts(L)
+	h.eq(posts.size(), TF.GUARD_POSTS.size(), "guard posts on the town floor")
+	w.spawning = true
+	var hall: Vector2 = L.hall
+	w.P.pos = Vector3(hall.x, Landmarks.walk_floor(L, hall.x, hall.y), hall.y)
+	var folk: Array = TF.fill(w, L)
+	h.ok(folk.size() == TF.COUNT and folk.all(func(o): return OS_.is_human(o.kind)), "the town spawns human townsfolk")
+	var guards: Array = TF.fill_guards(w, L)
+	h.eq(guards.size(), posts.size(), "one guard per post")
+	h.eq(TF.fill_guards(w, L).size(), 0, "posts already manned")
+	h.ok(guards.all(func(o): return o.kind == TF.GUARD_KIND and not o.get("folk", false)), "guards are guardia_colina, not folk")
+	# a guard pushed off its post walks back; nobody attacks the player
+	var g0: Dictionary = guards[0]
+	g0.pos += Vector3(3.0, 0, 0)
+	g0.pos.y = w.ground_at(g0.pos.x, g0.pos.z, g0.pos.y + 0.5)
+	var php: float = w.P.hp
+	for i in 900:
+		TF.guard_tick(w, L, DT)
+		Mobs.update_mobs(w, DT, i * DT)
+	h.eq(float(w.P.hp), php, "guards and townsfolk leave the player alone")
+	var p0: Vector2 = posts[0][0]
+	h.ok(Vector2(g0.pos.x, g0.pos.z).distance_to(p0) < 2.0, "the guard walked back to its post (%.1f m)" % Vector2(g0.pos.x, g0.pos.z).distance_to(p0))
+	# attacked, it fights back
+	Combat.hurt(w, g0, 10.0)
+	h.ok(float(g0.angry) > 0 and float(g0.hp) < float(g0.max), "a hurt guard is angry")
+
+
+func _horse_model(h) -> void:
+	var m := MM.build("caballo", {"coat": "grey"})
+	var ex: Dictionary = m.get_meta("extra")
+	var g = ex.get("horse")
+	h.ok(g != null and g.skel.get_bone_count() == OH.BONE_COUNT, "horse: skeleton with %d bones" % OH.BONE_COUNT)
+	h.ok(g.body.mesh.get_surface_count() >= 1 and g.body.skin != null, "horse: skinned body")
+	h.ok(not g.tack.visible, "wild horse: no saddle")
+	var leg: int = OH.LEG0 + 4 # front-left hoof bone
+	g.pose(0.0, 0.1)
+	var rest: Vector3 = g.skel.get_bone_pose(leg).origin
+	var moved := 0.0
+	for i in 30:
+		g.pose(5.0, 1.0 / 30.0)
+		moved = maxf(moved, g.skel.get_bone_pose(leg).origin.distance_to(rest))
+	h.ok(moved > 0.1, "horse legs move when trotting (%.2f)" % moved)
+	h.eq(g.gait, "trot", "5 m/s is a trot")
+	g.pose(14.0, 0.05)
+	h.eq(g.gait, "gallop", "14 m/s is a gallop")
+	g.pose(1.0, 0.05)
+	h.eq(g.gait, "walk", "1 m/s is a walk")
+	m.free()
+	h.eq(OH.coat_for("e42"), OH.coat_for("e42"), "coat is deterministic per id")
+	var seen := {}
+	for i in 60:
+		seen[OH.coat_for("e%d" % i)] = true
+	h.ok(seen.size() >= 4, "coats vary between horses (%d)" % seen.size())
+	var v = CV.new()
+	v.setup("caballo")
+	v.anim({"id": "e7", "tame": true, "wob": 0.0, "pose": 0}, 0.0, 1.0, 0.1)
+	var vg = (v.get_meta("mm_extra") as Dictionary).horse
+	h.eq(vg.coat, OH.coat_for("e7"), "visual takes the coat of its entity")
+	h.ok(vg.tack.visible, "tamed horse: saddle and bridle")
+	v.free()
+
+
+func _world_at_grass() -> Object:
+	var w = World.new()
+	w.spawning = false
+	w.day_t = 0.3
+	for i in 400:
+		var a := i * 0.7
+		var r := 80.0 + i * 0.6
+		var x := sin(a) * r
+		var z := cos(a) * r
+		if Horses.grazing_ground(w, x, z):
+			w.P.pos = Vector3(x, Terrain.ground(x, z), z)
+			return w
+	return w
+
+
+func _herds(h) -> void:
+	var w = _world_at_grass()
+	var made := 0
+	var sizes_ok := true
+	var on_grass := true
+	for n in 60:
+		var herd: Array = Horses.try_herd(w, n)
+		if herd.is_empty():
+			continue
+		made += 1
+		sizes_ok = sizes_ok and herd.size() >= Horses.HERD_MIN and herd.size() <= Horses.HERD_MAX
+		on_grass = on_grass and Terrain.biome(herd[0].pos.x, herd[0].pos.z) == "pradera"
+		for o in herd:
+			Mobs.remove_ent(w, o)
+	h.ok(made > 3, "herds spawn on the grassland (%d)" % made)
+	h.ok(sizes_ok, "herds of %d-%d horses" % [Horses.HERD_MIN, Horses.HERD_MAX])
+	h.ok(on_grass, "herds graze on pradera")
+	var bad := 0
+	var checked := 0
+	for i in 3000:
+		var x := -900.0 + (i * 37) % 1800
+		var z := -900.0 + (i * 61) % 1800
+		if Terrain.biome(x, z) != "pradera":
+			checked += 1
+			if Horses.grazing_ground(w, x, z):
+				bad += 1
+	h.ok(checked > 0 and bad == 0, "never on desert / tundra (%d checked)" % checked)
+
+
+func _flee(h) -> void:
+	var o := {"angry": 0.0}
+	var q := {"pos": Vector3.ZERO}
+	h.ok(not Horses.spooked(o, q, 12.0, 0.1), "first sight: calm")
+	h.ok(not Horses.spooked(o, q, 11.6, 0.1), "walking up slowly: calm")
+	h.ok(Horses.spooked(o, q, 10.4, 0.1), "running at it: spooked")
+	h.ok(Horses.spooked(o, q, 10.4, 0.1), "stays spooked for a while")
+	o = {"angry": 3.0}
+	h.ok(Horses.spooked(o, q, 30.0, 0.1), "hurt: flees")
+	# in the sim: a hurt horse runs away from the player
+	var w = _world_at_grass()
+	var P = w.P
+	var hz: Dictionary = Mobs.mk_mob(w, "caballo", P.pos.x + 6.0, P.pos.z, null, {"lvl": 1, "rar": 0})
+	hz.angry = 10.0
+	var php: float = P.hp
+	var d0 := JS.hypot(hz.pos.x - P.pos.x, hz.pos.z - P.pos.z)
+	for i in 120:
+		Mobs.update_mobs(w, DT, i * DT)
+	var d1 := JS.hypot(hz.pos.x - P.pos.x, hz.pos.z - P.pos.z)
+	h.ok(d1 > d0 + 8.0, "a hurt horse bolts (%.1f → %.1f m)" % [d0, d1])
+	h.eq(float(P.hp), php, "and never attacks")
+
+
+func _tame_ride(h) -> void:
+	var w = _world_at_grass()
+	var P = w.P
+	var hz: Dictionary = Mobs.mk_mob(w, "caballo", P.pos.x + 2.0, P.pos.z, null, {"lvl": 1, "rar": 0})
+	h.ok(Pets.find_tame_target(w) == hz, "a calm horse at full health can be tamed")
+	P.inv.bayas = 3
+	w.interact()
+	h.ok(hz.tame, "horse tamed with 3 bayas")
+	h.eq(int(P.inv.bayas), 0, "berries eaten")
+	hz.pos = P.pos + Vector3(1.0, 0, 0)
+	w.mount_press()
+	h.ok(P.mount != null and P.mount.kind == "caballo", "riding the horse")
+	w.input.fw = 1.0
+	w.input.run = true
+	var acc := 0.0
+	for i in 180:
+		w.sim(DT)
+		if i >= 120:
+			acc += P.hs
+	w.input.fw = 0.0
+	w.input.run = false
+	var spd := acc / 60.0
+	h.near(spd, float(Ref.mount("caballo").run), 1.0, "galloping at MOUNT.caballo.run (%.1f)" % spd)
+	h.ok(spd > float(Ref.mount("ciervo").run), "faster than the deer, the fastest mount before")

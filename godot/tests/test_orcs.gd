@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 44, "KINDS has 19 entries + 24 civ kinds + caballero_espectral")
+	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")
@@ -133,6 +133,7 @@ func _ai(h) -> void:
 	o.wt = 1000.0
 	o.wmove = false
 	o.atk = 50.0
+	o.rot_y = atan2(dir.x, dir.y) # npc_ai.gd perception: orcs must see you (it faces the player)
 	var d0 := JS.hypot(w.P.pos.x - o.pos.x, w.P.pos.z - o.pos.z)
 	for i in 30:
 		w.sim(DT)

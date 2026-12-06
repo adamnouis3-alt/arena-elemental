@@ -19,6 +19,8 @@ const Skills := preload("res://scripts/sim/skills.gd")
 const PATH := "user://mundo-save-v2.json"
 const AUTOSAVE_EVERY := 5.0 # setInterval(()=>{if(started)save()},5000)
 const BUILDING := "res://scripts/sim/building.gd"
+const RACE_WARS := "res://scripts/sim/race_wars.gd"
+const RECRUITS := "res://scripts/sim/recruits.gd"
 
 
 static func _fx(v: float, n: int) -> float:
@@ -106,7 +108,7 @@ static func save(w, path: String = PATH) -> bool:
 	var s := {
 		"pos": [_fx(P.pos.x, 2), _fx(P.pos.y, 2), _fx(P.pos.z, 2)],
 		"yaw": _fx(P.yaw, 2),
-		"inv": P.inv,
+		"inv": load("res://scripts/sim/projectiles.gd").inv_for_save(w), # + own weapons still lying around (projectiles.gd)
 		"hp": maxf(30.0, JS.js_round(P.hp)),
 		"mp": JS.js_round(P.mp),
 		"food": JS.js_round(P.food),
@@ -114,6 +116,7 @@ static func save(w, path: String = PATH) -> bool:
 		"spawn": old.get("spawn"),
 		"dayT": _fx(w.day_t, 4),
 		"builds": old.get("builds") if old.get("builds") != null else [],
+		"bld": old.get("bld") if old.get("bld") != null else {}, # planos y constructores (builders.gd)
 		"lvl": P.lvl, "xp": P.xp, "pets": P.pets, "bonus": P.bonus, "eq": P.eq, "q": P.q,
 		"chest": P.chest, "hand": P.hand, "kit": 1, "fus": fus,
 		"sk": P.sk.duplicate(), # árbol de habilidades (skills.gd)
@@ -125,6 +128,21 @@ static func save(w, path: String = PATH) -> bool:
 		if b != null:
 			s.builds = b
 		s.spawn = P.spawn
+		var BL = _mod("res://scripts/sim/builders.gd", "serialize")
+		if BL != null:
+			s.bld = BL.serialize(w)
+	# dungeons (dungeon_sim.gd): the player's discoveries / bounty / maps always, the world state unless a client
+	var DS = _mod("res://scripts/sim/dungeon_sim.gd", "save_data")
+	if DS != null:
+		s.dng = DS.save_data(w, not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w))
+	# guerras entre razas (world state: host / solo only, else the old one is kept) and hill-town recruits
+	# (race_wars.gd, recruits.gd): optional sections, type-checked; an error in them never stops the save
+	var rw = _opt_save(w, RACE_WARS) if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w) else old.get("rw")
+	if rw is Dictionary:
+		s.rw = rw
+	var rc = _opt_save(w, RECRUITS)
+	if rc is Dictionary:
+		s.rec = rc
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -154,6 +172,10 @@ static func _apply(w, s: Dictionary) -> void:
 	var half := Terrain.HALF
 	if typeof(s.get("builds")) == TYPE_ARRAY:
 		_building_deserialize(w, s.builds)
+	if typeof(s.get("bld")) == TYPE_DICTIONARY:
+		var M_bld = _mod("res://scripts/sim/builders.gd", "deserialize")
+		if M_bld != null:
+			M_bld.deserialize(w, s.bld)
 	var pos = s.get("pos")
 	if typeof(pos) == TYPE_ARRAY and pos.size() >= 3 and _num(pos[0]) and _num(pos[2]) \
 			and absf(pos[0]) < half - 10 and absf(pos[2]) < half - 10:
@@ -248,6 +270,39 @@ static func _apply(w, s: Dictionary) -> void:
 		P.spawn = sp
 	if _num(s.get("dayT")):
 		w.day_t = float(s.dayT)
+	if typeof(s.get("dng")) == TYPE_DICTIONARY:
+		var M_dng = _mod("res://scripts/sim/dungeon_sim.gd", "load_data")
+		if M_dng != null:
+			M_dng.load_data(w, s.dng)
+	if typeof(s.get("rw")) == TYPE_DICTIONARY:
+		_opt_load(w, RACE_WARS, s.rw)
+	if typeof(s.get("rec")) == TYPE_DICTIONARY:
+		_opt_load(w, RECRUITS, s.rec)
+
+
+## Optional sections (race_wars.gd, recruits.gd): a runtime error inside ends only this helper (null result).
+## A feature module that failed to parse (or lacks the method) must never stop the core save/load.
+static func _mod(script_path: String, method: String):
+	var S = load(script_path) if ResourceLoader.exists(script_path) else null
+	if S == null or not (S is Script) or not S.can_instantiate():
+		return null
+	for m in S.get_script_method_list():
+		if m.name == method:
+			return S
+	return null
+
+
+static func _opt_save(w, script_path: String):
+	var S = _mod(script_path, "save_data")
+	if S == null:
+		return null
+	return S.save_data(w)
+
+
+static func _opt_load(w, script_path: String, d: Dictionary) -> void:
+	var S = _mod(script_path, "load_data")
+	if S != null:
+		S.load_data(w, d)
 
 
 ## setInterval(()=>{if(started)save()},5000): call every frame with the real frame time.

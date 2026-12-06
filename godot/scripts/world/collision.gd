@@ -11,6 +11,16 @@ const GRID := 8.0
 var grid: Dictionary = {} # "gx,gz" -> Array[Dictionary{x,z,r,t,i,nb,off}]
 var boxes: Array = [] # {x0,x1,z0,z1,y0,y1}
 var surfs: Array = [] # {x0,x1,z0,z1,h: Callable(x,z)->float}
+## Underground regions (dungeons.gd, not in the reference): inside the box and between y0..y1 the terrain and the
+## surface circles do not count; floor / push / blocked come from the region's callables.
+var caves: Array = [] # {x0,x1,z0,z1,y0,y1,floor: Callable(x,z),push: Callable(x,z,r),blocked: Callable(x,z,r)}
+
+
+func cave_at(x: float, z: float, y: float):
+	for c in caves:
+		if x >= c.x0 and x <= c.x1 and z >= c.z0 and z <= c.z1 and y < c.y1 and y > c.y0:
+			return c
+	return null
 
 
 static func _key(gx: int, gz: int) -> String:
@@ -39,7 +49,11 @@ func near_cols(x: float, z: float) -> Array:
 
 
 ## pushOut(p,r): p is a Dictionary {x,z} or a Vector3 (returned modified).
-func push_out_xz(px: float, pz: float, r: float) -> Vector2:
+func push_out_xz(px: float, pz: float, r: float, y: float = INF) -> Vector2:
+	if y != INF and not caves.is_empty():
+		var cv = cave_at(px, pz, y)
+		if cv != null:
+			return cv.push.call(px, pz, r)
 	for o in near_cols(px, pz):
 		if o.off or o.nb:
 			continue
@@ -53,7 +67,11 @@ func push_out_xz(px: float, pz: float, r: float) -> Vector2:
 	return Vector2(px, pz)
 
 
-func blocked(x: float, z: float, r: float) -> bool:
+func blocked(x: float, z: float, r: float, y: float = INF) -> bool:
+	if y != INF and not caves.is_empty():
+		var cv = cave_at(x, z, y)
+		if cv != null:
+			return cv.blocked.call(x, z, r)
 	for o in near_cols(x, z):
 		if not o.off and not o.nb and JS.hypot(x - o.x, z - o.z) < o.r + r:
 			return true
@@ -107,5 +125,40 @@ func surf_at(x: float, z: float, y: float) -> float:
 	return best
 
 
+## One-way ledge: true when a baked landmark floor at (x,z) rises more than STEP_UP above feet y
+## (walking into a terrace face or a building's raised floor). Dropping down is always allowed, and a
+## jump that lifts y high enough gets onto the ledge. The keep interior (lm "keep") has stacked floors,
+## so inside its footprint no ledge applies (its rails and walls are real circles/boxes).
+const STEP_UP := 0.6
+func ledge_blocked(x: float, z: float, y: float) -> bool:
+	if not caves.is_empty() and cave_at(x, z, y) != null:
+		return false
+	var top := -1e9
+	for s in surfs:
+		if x < s.x0 or x > s.x1 or z < s.z0 or z > s.z1 or not s.has("lm"):
+			continue
+		if String(s.lm) == "keep":
+			return false
+		top = maxf(top, float(s.h.call(x, z)))
+	return top > y + STEP_UP and top > Terrain.ground(x, z) + STEP_UP
+
+
+## Top of the baked landmark floor at (x,z) (the one ledge_blocked() measures), -1e9 when there is none
+## (or inside the keep). Used by player_sim.gd's mantle (climbing onto a ledge up to 1.6 m).
+func ledge_top(x: float, z: float) -> float:
+	var top := -1e9
+	for s in surfs:
+		if x < s.x0 or x > s.x1 or z < s.z0 or z > s.z1 or not s.has("lm"):
+			continue
+		if String(s.lm) == "keep":
+			return -1e9
+		top = maxf(top, float(s.h.call(x, z)))
+	return top
+
+
 func ground_at(x: float, z: float, y: float) -> float:
+	if not caves.is_empty():
+		var cv = cave_at(x, z, y)
+		if cv != null:
+			return cv.floor.call(x, z)
 	return maxf(Terrain.ground(x, z), surf_at(x, z, y))

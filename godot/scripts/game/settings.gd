@@ -38,6 +38,7 @@ const SCHEMA := {
 	"max_fps": ["graficos", 0],
 	"fov": ["graficos", 62.0],
 	"show_fps": ["graficos", false],
+	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
 	"volume": ["sonido", 1.0],

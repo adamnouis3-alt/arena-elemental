@@ -10,6 +10,7 @@ const Mobs := preload("res://scripts/sim/mobs.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Fly := preload("res://scripts/sim/flyers.gd")
 
 const DT := 1.0 / 60.0
 const DAY_T := 0.3 # sin((.3-.25)*2PI) > 0: day
@@ -60,6 +61,7 @@ func _find_flat(h) -> void:
 func fresh(night := false) -> Object:
 	var w = World.new()
 	w.spawning = false
+	w.fauna = false # IA salvaje de la referencia; la fauna nueva (manadas, osos) está en test_wildlife.gd
 	w.day_t = NIGHT_T if night else DAY_T
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
@@ -100,7 +102,7 @@ func spd(kind: String) -> float:
 
 func _check_tables(h) -> void:
 	# MOB (mundo.html 746-749) values the AI depends on
-	var tbl := {"lobo": [7.4, 8, 1.1], "jabali": [6.4, 12, 1.5], "ciervo": [9.5, 0, 2], "oso": [7, 20, 1.6], "arana": [8.5, 11, 1.2],
+	var tbl := {"lobo": [7.4, 8, 1.1], "jabali": [6.4, 12, 1.5], "ciervo": [9.5, 0, 2], "oso": [7, 24, 1.6], "arana": [8.5, 11, 1.2],
 		"escorpion": [6.5, 14, 1.4], "espectro": [4.6, 10, 2.6], "alfa": [9.5, 16, 1.2], "titan": [3.6, 28, 2], "wyvern": [11, 30, 2]}
 	for k in tbl:
 		var d: Dictionary = Ref.mob(k)
@@ -203,7 +205,7 @@ func _melee(h) -> void:
 	o.poi_t = 10.0
 	o.poi_d = 0.0
 	step(w, 1)
-	h.near(w.P.hp, 100.0 - 20.0 * 0.75, 1e-9, "poisoned oso hits for 20*.75")
+	h.near(w.P.hp, 100.0 - 24.0 * 0.75, 1e-9, "poisoned oso hits for 24*.75 (wild_kinds.gd)")
 	# height difference >= 2.2: no hit
 	w = fresh()
 	o = mob_at(w, "lobo", 1.0)
@@ -765,7 +767,7 @@ func _wyvern(h) -> void:
 		frames += 1
 	h.ok(frames <= 67, "dive ends within 1.1 s (%d)" % frames)
 	h.near(P.hp, 100.0 - 30.0, 1e-9, "dive impact 30")
-	h.near(float(o.dcd), 9.0, 1e-9, "dive cooldown 9")
+	h.near(float(o.dcd), Fly.WYV_DIVE_CD, 1e-9, "dive cooldown %.1f (más frecuente, flyers.gd)" % Fly.WYV_DIVE_CD)
 	h.near(float(o.atk), 1.5, 1e-9, "after dive atk 1.5")
 	h.ok(w.events.any(func(e): return e.k == "boom" and is_equal_approx(float(e.r), 5.0) and e.c == "#ffe14a"), "dive boom r 5")
 	# enraged dive cooldown 6, aim .9
@@ -779,7 +781,7 @@ func _wyvern(h) -> void:
 	h.near(float(o.st_t), 0.9, 1e-9, "enraged aim .9 s")
 	while o.st != "walk":
 		engage(w, o)
-	h.near(float(o.dcd), 6.0, 1e-9, "enraged dive cooldown 6")
+	h.near(float(o.dcd), Fly.WYV_DIVE_CD * 0.75, 1e-9, "enraged dive cooldown %.1f" % (Fly.WYV_DIVE_CD * 0.75))
 
 
 func _boss_common(h) -> void:

@@ -26,6 +26,24 @@ static func tables() -> Dictionary:
 		_t = parsed
 		# añadidos posteriores a la referencia (moneda, comercio): civ_data.gd, sin tocar el JSON generado
 		load("res://scripts/data/civ_data.gd").install(_t)
+		# Dragón Negro (petición del usuario, no está en la referencia): segundo jefe volador con su propia
+		# guarida (scripts/world/dragon_lair.gd). Se añade al FINAL de KINDS (índice de red).
+		if not _t.MOB.has("dragon_negro"):
+			_t.MOB["dragon_negro"] = {"n": "Dragón Negro", "hp": 2800, "col": "#ff2a3a", "cy": 1.8, "r": 2.8, "spd": 11,
+				"dmg": 34, "cd": 2, "xp": 1200, "lvl": 12, "boss": 1, "trophy": "nucleo"}
+			_t.KINDS.append("dragon_negro")
+		# Oathless port (petición del usuario): humanos del Salón de la Colina y el caballo, al FINAL de KINDS
+		load("res://scripts/data/oath_kinds.gd").install(_t)
+		# mazmorras (petición del usuario): botín único de los jefes y el mapa del tesoro (dungeon_data.gd)
+		load("res://scripts/data/dungeon_data.gd").install(_t)
+		# armas a distancia (petición del usuario): Arco, Flechas y arrojadizas (projectiles.gd)
+		load("res://scripts/data/ranged_data.gd").install(_t)
+		# fauna (petición del usuario): oso más grande, wyvern más ligero, Dragón Negro enorme (wild_kinds.gd)
+		load("res://scripts/data/wild_kinds.gd").install(_t)
+		# equipo élfico (petición del usuario): espadas élficas y armadura de hojas de plata (elf_gear.gd)
+		load("res://scripts/sim/elf_gear.gd").install(_t)
+		# jinetes enanos (petición del usuario): Jabalí acorazado y Jinete enano al FINAL de KINDS (boar_kinds.gd)
+		load("res://scripts/data/boar_kinds.gd").install(_t)
 	return _t
 
 

@@ -14,7 +14,8 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 ## Every `t` handled by onMsg (mundo.html 2186-2215). There is no chat message in the reference.
 const TYPES := ["hello", "welcome", "join", "leave", "st", "cast", "mel", "mh", "ents", "dmg", "orb", "arw",
 	"bfx", "xp", "tame", "tamed", "pets", "petdie", "ride", "die", "loot", "pick", "build", "unbuild", "harv", "full",
-	"pvp", "deny"] # pvp: not in the reference (friendly damage, pvp.gd); deny: version check (not in the reference)
+	"pvp", "deny", "prj"] # pvp: not in the reference (friendly damage, pvp.gd); deny: version check (not in the reference)
+	# prj: thrown weapons / arrows (projectiles.gd; not in the reference)
 ## Sent 12×/s (st, mundo.html 2313 netT=1/12) and 10×/s (ents, entT=.1): newest-wins, so unreliable/ordered.
 const UNRELIABLE := ["st", "ents"]
 ## stMsg flag bits (mundo.html stMsg `a:`)
@@ -25,6 +26,7 @@ const F_CLIMB := 8
 const F_CAST := 16
 const F_DEAD := 32
 const F_MOUNT := 64
+const F_SNEAK := 128 # sneaking (npc_ai.gd perception; not in the reference)
 
 
 # ---------------- number helpers ----------------
@@ -202,7 +204,7 @@ static func full() -> Dictionary:
 ## function stMsg() (mundo.html ~2165)
 static func st(P, name: String, is_host: bool) -> Dictionary:
 	var a := (F_GROUND if P.on_ground else 0) | (F_SWIM if P.swim else 0) | (F_FLY if P.fly else 0) | (F_CLIMB if P.climb else 0) \
-		| (F_CAST if P.cast_t > 0 else 0) | (F_DEAD if P.dead > 0 else 0) | (F_MOUNT if P.mount != null else 0)
+		| (F_CAST if P.cast_t > 0 else 0) | (F_DEAD if P.dead > 0 else 0) | (F_MOUNT if P.mount != null else 0) | (F_SNEAK if P.sneak else 0)
 	var m := {"t": "st", "n": name, "p": r3(P.pos), "f": fx(P.face, 2), "v": fx(P.hs, 1), "a": a, "el": int(P.el),
 		"hp": int(JS.js_round(P.hp)), "lv": int(P.lvl), "pb": int(P.bonus.pet),
 		"mk": kind_index(P.mount.kind) if P.mount != null else -1,
@@ -223,7 +225,20 @@ static func ents(w) -> Dictionary:
 	var al: Array = []
 	for c in w.camps:
 		al.append(int(JS.js_round(float(c.get("alarm", 0.0)))))
-	return {"t": "ents", "d": fx(w.day_t, 4), "e": e, "al": al}
+	var m := {"t": "ents", "d": fx(w.day_t, 4), "e": e, "al": al}
+	# captive players and prison cells (capture.gd; not in the reference): only when there are any
+	var cs: Dictionary = load("res://scripts/sim/capture.gd").net_state(w)
+	if not (cs.cp as Dictionary).is_empty():
+		m.cp = cs.cp
+	if not (cs.cl as Array).is_empty():
+		m.cl = cs.cl
+	# players pinned / bleeding (afflictions.gd; not in the reference): only when there are any
+	var ps: Dictionary = load("res://scripts/sim/afflictions.gd").net_state(w)
+	if not (ps.pn as Array).is_empty():
+		m.pn = ps.pn
+	if not (ps.af as Dictionary).is_empty():
+		m.af = ps.af
+	return m
 
 
 static func ent_row(o: Dictionary) -> Array:
@@ -231,16 +246,19 @@ static func ent_row(o: Dictionary) -> Array:
 	var own = o.get("owner")
 	return [o.id, kind_index(o.kind), fx(p.x), fx(p.y), fx(p.z), fx(float(o.rot_y)), int(JS.js_round(float(o.hp))), o.max,
 		1 if truthy(o.get("dead", 0)) else 0, own if truthy(own) else 0, 1 if truthy(o.get("ridden", false)) else 0,
-		int(o.get("pose", 0)) if o.get("pose") else 0, int(o.lvl) if o.get("lvl") else 1, int(o.rar) if o.get("rar") else 0]
+		int(o.get("pose", 0)) if o.get("pose") else 0, int(o.lvl) if o.get("lvl") else 1, int(o.rar) if o.get("rar") else 0,
+		int(o.get("af", 0)), int(o.get("parts", 0))]
 
 
-## Destructures one row like applyEnts: [id,k,x,y,z,ry,hp,max,dd,own,rid,pose,lv,ra]. {} if malformed.
+## Destructures one row like applyEnts: [id,k,x,y,z,ry,hp,max,dd,own,rid,pose,lv,ra(,af,parts)]. {} if malformed.
+## af (npc_ai.gd AF_* visual state) and parts (dismember.gd mask) are newer: 0 when an old host omits them.
 static func decode_ent_row(row) -> Dictionary:
 	if not (row is Array) or row.size() < 14 or not (row[0] is String):
 		return {}
 	return {"id": row[0], "k": ival(row[1], -1), "x": num(row[2]), "y": num(row[3]), "z": num(row[4]), "ry": num(row[5]),
 		"hp": num(row[6]), "max": num(row[7]), "dead": truthy(row[8]), "own": row[9] if row[9] is String and row[9] != "" else "",
-		"rid": truthy(row[10]), "pose": ival(row[11]), "lv": ival(row[12], 1) if ival(row[12]) else 1, "ra": clampi(ival(row[13]), 0, 6)}
+		"rid": truthy(row[10]), "pose": ival(row[11]), "lv": ival(row[12], 1) if ival(row[12]) else 1, "ra": clampi(ival(row[13]), 0, 6),
+		"af": ival(row[14]) if row.size() > 14 else 0, "parts": clampi(ival(row[15]), 0, 15) if row.size() > 15 else 0}
 
 
 # ---------------- combat ----------------
@@ -302,6 +320,14 @@ static func dmg(d: float, kx: float, kz: float) -> Dictionary:
 ## bcast({t:'orb',o:r3(from),v:r3(v),c,dm})
 static func orb(o: Vector3, v: Vector3, c: String, dm: float) -> Dictionary:
 	return {"t": "orb", "o": r3(o), "v": r3(v), "c": c, "dm": dm}
+
+
+## Thrown weapons / arrows (projectiles.gd, not in the reference): a=s launch, a=d where it ended up (host),
+## a=p picked up. The fields are built by projectiles.gd; this only stamps the type.
+static func prj(m: Dictionary) -> Dictionary:
+	var o := m.duplicate()
+	o.t = "prj"
+	return o
 
 
 ## bcast({t:'arw',o:r3(from),v:r3(v),dm})

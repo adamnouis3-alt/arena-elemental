@@ -1,0 +1,843 @@
+## Smarter armed humanoids (not in the reference; user request). A layer on top of the existing AIs
+## (goblin_ai.gd for the goblin / civ kinds, mobs.gd's generic chase for orco / orco_jefe /
+## caballero_espectral): those still pick targets and land the blows; this file reshapes the movement and
+## timing of every armed humanoid (faction(kind) != ""), never of animals or townsfolk (o.folk).
+##
+## 1. Duel behaviour (melee roles gue / exp / esc / rey): far away they approach (flanking when they
+##    outnumber you); within reach + ENGAGE_PAD they circle at sword range (strafe side o.sdir, spacing from
+##    allies) and only step in when their blow is due and an "attack token" is free (PRESS_MAX per stance), so
+##    a group does not stack on one point. The blow always comes with duel.gd's wind-up telegraph: while out of
+##    reach the attack timer is held at WINDUP. Guard (o.gd, read by duel.gd mob_guarding) is rolled every
+##    decision by stance; the player's kick still breaks it (duel.gd gbrk). Against the local player's swing they
+##    may dodge (back/side step, DODGE_P by stance). A blocked swing gives the cautious ones a quick counter.
+## 2. Morale every DECIDE_T s: allies (same faction, alive, within MORALE_R) / enemies (players and pets within
+##    MORALE_R) → stance "agr" (≥ AGR_RATIO: rush, fewer guards, more tokens, flanking), "cau" (≤ CAU_RATIO
+##    or hp < LOW_HP: more guard, wider ring, one token, waits for openings) or "even". Cautious, hurt or
+##    timid (o.wob-derived bravery) non-leaders flee for FLEE_T s and then rally allies within RALLY_R and
+##    come back angry. A mob that lost its weapon arm (dismember.gd) always flees.
+## 3. Horns: leaders (role rey / orco_jefe) and the first mob of a faction to fight in an area (o.hornb)
+##    blow a horn once per HORN_CD when cautious or under half hp (and not more often than HORN_FCD per
+##    faction): same-faction mobs within HORN_R become angry and come to the horn (o.help), settlements of
+##    the faction within reach raise their alarm (camps.gd raise_alarm: gates close), "¡Suena un cuerno de
+##    guerra!" and fx "horn" (fx_root.gd rings; forwarded to co-op clients as bfx).
+## 4. Perception (phase 4): every PERC_T s each humanoid looks for players and pets: vision cone (CONE half
+##    angle) of SIGHT m by role (shorter at night, in the Tierras Sombrías fog, much shorter to the sides and
+##    behind; sneaking players are far harder to see), line of sight (terrain samples + colliders), and
+##    hearing (noise radius of the target: sneak / walk / run / fight / cast; the horn is the long one).
+##    o.aw (awareness) → o.aws 0 unaware, 1 suspicious ("?", turns and walks to the last stimulus o.inv,
+##    searches SEARCH_T s, then goes back), 2 alert ("!", shouts to allies within SHOUT_R; keeps o.angry up so
+##    the existing AIs chase). Knocked-out allies and fresh bodies (on_death) in view make them suspicious.
+##    Guards idle facing outward (o.watch) with a slow sweep; some camp scouts patrol the ring.
+## 5. o.af: bitmask of the state the visuals need (AF_*), sent to co-op clients by protocol.gd ent_row.
+## Randomness: per-mob traits from o.wob (drawn by mk_mob from w.rnd); per-decision rolls hash o.id with a
+## counter (hrand), so no extra w.rnd draws (the reference's random stream stays untouched).
+extends RefCounted
+
+const JS := preload("res://scripts/core/jsmath.gd")
+const Ref := preload("res://scripts/data/ref_data.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+
+# ---- tactics ----
+const DECIDE_T := 0.3
+const MORALE_R := 20.0
+const ENGAGE_PAD := 4.5
+const RING_PAD := 1.1
+const SEP_R := 2.0
+const CIRCLE_SPD := {"agr": 0.7, "even": 0.55, "cau": 0.45}
+const AGR_RATIO := 1.5
+const CAU_RATIO := 0.75
+const LOW_HP := 0.35
+const FLEE_HP := 0.3
+const TIMID := 0.35
+const FLEE_T := 6.0
+const NOFLEE_T := 25.0
+const RALLY_R := 45.0
+const PRESS_LEAD := 0.5
+const PRESS_MAX := {"agr": 3, "even": 2, "cau": 1}
+const GUARD_P := {"agr": 0.35, "even": 0.75, "cau": 0.95}
+const DODGE_P := {"agr": 0.1, "even": 0.3, "cau": 0.5}
+const DODGE_T := 0.35
+const DODGE_PUSH := 7.0
+const FLANK := 0.45
+const RUSH_MUL := 1.12
+const WINDUP := 0.45 # duel.gd WINDUP
+const MELEE_ROLES := ["gue", "exp", "esc", "rey"]
+# ---- horns ----
+const HORN_R := 75.0
+const HORN_CD := 45.0
+const HORN_FCD := 15.0
+const HORN_ALARM := 60.0
+const HELP_T := 25.0
+const HORN_MSG := "¡Suena un cuerno de guerra!"
+# ---- perception ----
+const PERC_T := 0.25
+const CONE := 1.15
+const PERIPH := 1.9
+const PERIPH_MUL := 0.3
+const BEHIND_MUL := 0.12
+const NIGHT_MUL := 0.6
+const FOG_MUL := 0.45
+const SNEAK_MUL := 0.35
+const RUN_MUL := 1.15
+const ALERT_RANGE_MUL := 1.5
+const SUSP := 0.35
+const ALERT := 1.0
+const AW_GAIN := 2.4
+const AW_DECAY := 0.12
+const NOISE := {"sneak": 1.5, "walk": 4.0, "run": 14.0, "fight": 18.0, "cast": 20.0}
+const SHOUT_R := 18.0
+const SEARCH_T := 5.0
+const INV_T := 15.0
+const BODY_T := 40.0
+const PATROL_P := 0.4
+# ---- o.af bits ----
+const AF_GUARD := 1
+const AF_WIND := 2
+const AF_FLEE := 4
+const AF_HORN := 8
+const AF_DODGE := 16
+const AF_SLEEP := 32
+const AF_CARRY := 64
+const AF_SUSP := 128
+const AF_ALERT := 256
+
+static var _info := {}
+
+
+# ======================================================================= kinds
+## {fac, role} of a kind; fac "" = not an armed humanoid (animals, golems, bosses, unknown).
+static func info(kind: String) -> Dictionary:
+	if _info.has(kind):
+		return _info[kind]
+	var r := {"fac": "", "role": ""}
+	var def: Dictionary = Ref.mob(kind)
+	if kind == "orco":
+		r = {"fac": "orco", "role": "gue"}
+	elif kind == "orco_jefe":
+		r = {"fac": "orco", "role": "rey"}
+	elif kind == "caballero_espectral":
+		r = {"fac": "torre", "role": "gue"}
+	elif def.has("gob"):
+		var civ := String(def.get("civ", ""))
+		r = {"fac": civ if civ != "" else "gob", "role": String(def.gob)}
+	elif def.has("human"): # men of the Salón de la Colina (oath_kinds.gd): swordsmen when they fight as recruits
+		r = {"fac": "colina", "role": "gue"}
+	_info[kind] = r
+	return r
+
+
+static func faction(kind: String) -> String:
+	return String(info(kind).fac)
+
+
+static func role(kind: String) -> String:
+	return String(info(kind).role)
+
+
+static func is_humanoid(kind: String) -> bool:
+	return faction(kind) != ""
+
+
+static func is_melee(kind: String) -> bool:
+	return is_humanoid(kind) and MELEE_ROLES.has(role(kind))
+
+
+static func is_leader(kind: String) -> bool:
+	return role(kind) == "rey"
+
+
+## Mobs this layer drives: humanoid, wild (not tame), not a townsfolk.
+## "colina" (hill-town men) is never driven from mobs.gd: recruits.gd / race_wars.gd call steer() themselves.
+static func drives(o: Dictionary) -> bool:
+	return not o.get("tame", false) and not o.get("folk", false) and not o.get("boss", false) and is_humanoid(o.kind) and faction(o.kind) != "colina"
+
+
+## Deterministic per-mob roll in [0, 1) (no w.rnd draw).
+static func hrand(o: Dictionary, salt: int) -> float:
+	var h: int = (hash(str(o.id)) ^ (salt * 0x9E3779B1)) & 0xFFFFFFFF
+	h = ((h ^ (h >> 16)) * 0x45D9F3B) & 0xFFFFFFFF # integer mix: nearby ids / salts give unrelated rolls
+	h = ((h ^ (h >> 16)) * 0x45D9F3B) & 0xFFFFFFFF
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFFFF) / 16777216.0
+
+
+## Per-mob bravery in [0, 1) from o.wob (mk_mob draws it from w.rnd).
+static func bravery(o: Dictionary) -> float:
+	return fposmod(float(o.get("wob", 0.0)) * 7.31, 1.0)
+
+
+static func _dm() -> Variant:
+	return load("res://scripts/sim/duel.gd")
+
+
+static func _cap():
+	return load("res://scripts/sim/capture.gd")
+
+
+# ======================================================================= per frame
+## Called by mobs.gd update_mobs for every driven mob after its own AI produced [mx, mz, sp] and tgt
+## (null when it has no target). Returns the reshaped [mx, mz, sp].
+static func steer(w, o: Dictionary, tgt, mx: float, mz: float, sp: float, dt: float, t: float) -> Array:
+	o.dodge = maxf(0.0, float(o.get("dodge", 0.0)) - dt)
+	o.horn_cd = maxf(0.0, float(o.get("horn_cd", 0.0)) - dt)
+	o.hornt = maxf(0.0, float(o.get("hornt", 0.0)) - dt)
+	o.nofl = maxf(0.0, float(o.get("nofl", 0.0)) - dt)
+	o.help_t = maxf(0.0, float(o.get("help_t", 0.0)) - dt)
+	o.ai_t = float(o.get("ai_t", 0.0)) - dt
+	if not o.has("sdir"):
+		o.sdir = 1.0 if hrand(o, 11) < 0.5 else -1.0
+	var spd: float = float(Ref.mob(o.kind).spd)
+	if int(o.get("parts", 0)) & 2: # weapon arm cut off (dismember.gd): no more blows
+		o.atk = maxf(float(o.atk), 1.0)
+	var res := [mx, mz, sp]
+	var D = _dm()
+	if o.get("carry") != null: # dragging a captive home (capture.gd)
+		res = _cap().carry_steer(w, o, spd, dt)
+		o.press = false
+		_flags(o)
+		return res
+	if float(o.get("flee", 0.0)) > 0:
+		res = _flee(w, o, tgt, spd, dt)
+		_flags(o)
+		return res
+	if tgt == null:
+		o.press = false
+		o.stance = "even"
+		if o.ai_t <= 0:
+			o.ai_t = DECIDE_T
+			_hunt_pick(w, o)
+		var hres = _cap().hunt_steer(w, o, spd, dt)
+		if hres != null:
+			_flags(o)
+			return hres
+		res = _idle(w, o, mx, mz, sp, spd, t, dt)
+		_flags(o)
+		return res
+	if o.ai_t <= 0:
+		_decide(w, o, tgt)
+		if float(o.get("flee", 0.0)) > 0:
+			res = _flee(w, o, tgt, spd, dt)
+			_flags(o)
+			return res
+	if not is_melee(o.kind) or (int(o.get("parts", 0)) & 2):
+		_flags(o)
+		return res
+	var gp: Vector3 = o.pos
+	var dx: float = tgt.pos.x - gp.x
+	var dz: float = tgt.pos.z - gp.z
+	var l := JS.hypot(dx, dz)
+	if l < 0.01:
+		l = 0.01
+	var ux := dx / l
+	var uz := dz / l
+	var gob: bool = o.get("gob", false)
+	var reach: float = float(o.r) + (1.35 if gob else 1.4)
+	var st: String = String(o.get("stance", "even"))
+	# the blow is due only with a readable wind-up: hold the timer while out of telegraph reach
+	if l > reach + float(D.WIND_SLACK) and float(o.atk) < WINDUP:
+		o.atk = WINDUP
+	if bool(o.get("press", false)) and float(o.atk) > WINDUP + PRESS_LEAD + 0.3:
+		o.press = false # just swung: back to the ring
+	_dodge_check(w, o, tgt, l, ux, uz, reach, st)
+	if float(o.dodge) > 0:
+		return [0.0, 0.0, 0.0]
+	var nx := 0.0
+	var nz := 0.0
+	var s := 0.0
+	if bool(o.get("press", false)):
+		nx = ux
+		nz = uz
+		s = spd * (RUSH_MUL if st == "agr" else 1.0) if l > reach - 0.3 else 0.0
+	elif l > reach + ENGAGE_PAD:
+		var a := 0.0
+		if st == "agr" and l > 8:
+			a = FLANK * float(o.sdir)
+		nx = ux * cos(a) + uz * sin(a)
+		nz = -ux * sin(a) + uz * cos(a)
+		s = spd * (RUSH_MUL if st == "agr" else (0.85 if st == "cau" else 1.0))
+	else:
+		# circle at sword range; the attack timer cannot run out while circling
+		o.atk = maxf(float(o.atk), WINDUP + 0.05)
+		var R := reach + RING_PAD + (0.8 if st == "cau" else (-0.4 if st == "agr" else 0.0))
+		var rad := clampf((l - R) * 0.8, -1.0, 1.0)
+		var tg: float = float(o.sdir) * 0.85
+		nx = ux * rad - uz * tg
+		nz = uz * rad + ux * tg
+		s = spd * float(CIRCLE_SPD.get(st, 0.55))
+	var sep := _separation(o)
+	nx += sep.x
+	nz += sep.y
+	var nl := JS.hypot(nx, nz)
+	if nl > 0.001:
+		nx /= nl
+		nz /= nl
+	else:
+		s = 0.0
+	_flags(o)
+	return [nx, nz, s]
+
+
+## Push away from allies closer than SEP_R (list captured at the last decision).
+static func _separation(o: Dictionary) -> Vector2:
+	var v := Vector2.ZERO
+	for e in o.get("near", []):
+		if e.gone or e.dead:
+			continue
+		var ex: float = o.pos.x - e.pos.x
+		var ez: float = o.pos.z - e.pos.z
+		var el := JS.hypot(ex, ez)
+		if el < SEP_R and el > 0.01:
+			var k := (SEP_R - el) / SEP_R * 2.5
+			v += Vector2(ex / el * k, ez / el * k)
+	return v
+
+
+static func _dodge_check(w, o: Dictionary, tgt, l: float, ux: float, uz: float, reach: float, st: String) -> void:
+	var P = w.P
+	if not tgt.get("local", false) or P.atk == null:
+		o.dk = false
+		return
+	if bool(o.get("dk", false)) or float(o.dodge) > 0 or l > reach + 2.2 or float(P.atk.get("p", 0.0)) > 0.45:
+		return
+	o.dk = true # one roll per swing
+	if absf(JS.wrap_a(atan2(-ux, -uz) - float(P.face))) > 1.0:
+		return
+	if load("res://scripts/sim/duel.gd").is_stunned(o) or bool(o.get("gd", false)) and st != "agr" and hrand(o, int(o.get("ai_n", 0)) * 5 + 3) < 0.5:
+		return # a raised guard takes the blow instead
+	if hrand(o, int(o.get("ai_n", 0)) * 5 + 4) >= float(DODGE_P.get(st, 0.3)):
+		return
+	o.dodge = DODGE_T
+	var sd: float = float(o.sdir)
+	o.kx += (-ux * 0.8 - uz * sd * 0.6) * DODGE_PUSH
+	o.kz += (-uz * 0.8 + ux * sd * 0.6) * DODGE_PUSH
+	o.gd = false
+	w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.3, o.pos.z), "n": "Esquiva", "e": ""})
+
+
+# ======================================================================= decisions
+static func _decide(w, o: Dictionary, tgt) -> void:
+	o.ai_n = int(o.get("ai_n", 0)) + 1
+	var n: int = o.ai_n
+	o.ai_t = DECIDE_T * (0.8 + 0.4 * hrand(o, n * 5))
+	var fac := faction(o.kind)
+	var gp: Vector3 = o.pos
+	var allies := 1
+	var enemies := 0
+	var near: Array = []
+	var pressing := 0
+	for e in w.ents:
+		if e == o or e.gone or e.dead:
+			continue
+		var dd := JS.hypot(e.pos.x - gp.x, e.pos.z - gp.z)
+		if dd > MORALE_R:
+			continue
+		if e.tame:
+			if not e.get("ridden", false) and String(e.get("cap", "")) == "":
+				enemies += 1
+			continue
+		if faction(e.kind) == fac and not e.get("folk", false) and String(e.get("cap", "")) == "":
+			allies += 1
+			if dd < SEP_R * 2:
+				near.append(e)
+			if bool(e.get("press", false)):
+				pressing += 1
+	for q in w.plist():
+		if q.alive and JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < MORALE_R:
+			enemies += 1
+	if o.has("rwp") or o.has("rwd") or o.has("rwg") or o.has("rec"): # race wars / recruits: hostile mobs count too
+		var rwm = load("res://scripts/sim/race_wars.gd").morale(w, o)
+		if rwm is Array and rwm.size() == 4:
+			allies = rwm[0]
+			enemies = rwm[1]
+			near = rwm[2]
+			pressing = rwm[3]
+	enemies = maxi(1, enemies)
+	o.near = near
+	o.allies = allies
+	o.enemies = enemies
+	var ratio := float(allies) / float(enemies)
+	var hpf: float = float(o.hp) / maxf(1.0, float(o.max))
+	var st := "even"
+	if ratio >= AGR_RATIO and hpf >= LOW_HP:
+		st = "agr"
+	elif ratio <= CAU_RATIO or hpf < LOW_HP:
+		st = "cau"
+	var no_arm: bool = (int(o.get("parts", 0)) & 2) != 0 and is_melee(o.kind)
+	if no_arm:
+		st = "cau"
+	o.stance = st
+	# horn (before fleeing: a leader calls for help instead of running)
+	if can_horn(w, o) and (st == "cau" or hpf < 0.5):
+		blow_horn(w, o)
+	# flee
+	if not is_leader(o.kind) and fac != "torre" and float(o.get("nofl", 0.0)) <= 0:
+		var timid := bravery(o) < TIMID
+		if no_arm or (st == "cau" and (hpf < FLEE_HP or (timid and ratio <= 0.5))):
+			start_flee(w, o, tgt)
+			return
+	# guard intent; a lost off arm cannot guard (dismember.gd)
+	o.gd = hrand(o, n * 5 + 1) < float(GUARD_P.get(st, 0.75)) and (int(o.get("parts", 0)) & 1) == 0
+	if hrand(o, n * 5 + 2) < 0.12:
+		o.sdir = -float(o.get("sdir", 1.0))
+	# attack token: step in when the blow is due and few allies are already pressing
+	if not bool(o.get("press", false)) and float(o.atk) <= WINDUP + PRESS_LEAD and pressing < int(PRESS_MAX.get(st, 2)):
+		var opening := true
+		if st == "cau" and tgt.get("local", false):
+			var P = w.P
+			opening = (P.atk == null and not P.grd) or P.stun > 0 or hrand(o, n * 5 + 6) < 0.3
+		o.press = opening
+
+
+static func start_flee(w, o: Dictionary, tgt) -> void:
+	o.flee = FLEE_T
+	o.press = false
+	o.gd = false
+	if tgt != null:
+		o.fth = {"x": tgt.pos.x, "z": tgt.pos.z}
+	w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.3, o.pos.z), "n": "¡Huye!", "e": ""})
+
+
+static func _flee(w, o: Dictionary, tgt, spd: float, dt: float) -> Array:
+	o.flee = float(o.flee) - dt
+	o.press = false
+	o.gd = false
+	o.atk = maxf(float(o.atk), WINDUP + 0.1)
+	if tgt != null:
+		o.fth = {"x": tgt.pos.x, "z": tgt.pos.z}
+	var th = o.get("fth")
+	var gp: Vector3 = o.pos
+	var ax := 0.0
+	var az := 1.0
+	if th != null:
+		ax = gp.x - float(th.x)
+		az = gp.z - float(th.z)
+	var al := JS.hypot(ax, az)
+	if al < 0.01:
+		ax = sin(float(o.rot_y) + PI)
+		az = cos(float(o.rot_y) + PI)
+		al = 1.0
+	ax /= al
+	az /= al
+	o.face = atan2(ax, az)
+	if float(o.flee) <= 0:
+		rally(w, o)
+	return [ax, az, spd * 1.05]
+
+
+## End of a flight: call allies within RALLY_R and come back angry.
+static func rally(w, o: Dictionary) -> int:
+	o.flee = 0.0
+	o.nofl = NOFLEE_T
+	o.angry = maxf(float(o.angry), 25.0)
+	var n := alert_allies(w, o, RALLY_R, 25.0)
+	if n > 0:
+		load("res://scripts/sim/camps.gd").bmsg(w, o.pos.x, o.pos.z, "¡%s vuelve con refuerzos!" % load("res://scripts/sim/combat.gd").mob_name(o))
+	return n
+
+
+## Same-faction wild mobs within r: angry, aware, heading to o (o.help). Returns how many.
+static func alert_allies(w, o: Dictionary, r: float, angry: float) -> int:
+	var fac := faction(o.kind)
+	if fac == "colina": # a recruit's rally must not turn the town guards on the player (recruits.gd has its horn)
+		return 0
+	var n := 0
+	for e in w.ents:
+		if e == o or e.gone or e.dead or e.tame or e.get("folk", false) or faction(e.kind) != fac:
+			continue
+		if String(e.get("cap", "")) != "":
+			continue
+		if JS.hypot(e.pos.x - o.pos.x, e.pos.z - o.pos.z) > r:
+			continue
+		e.angry = maxf(float(e.angry), angry)
+		e.help = {"x": o.pos.x, "z": o.pos.z}
+		e.help_t = HELP_T
+		e.aw = maxf(float(e.get("aw", 0.0)), ALERT)
+		e.aws = 2
+		e.ai_t = 0.0
+		n += 1
+	return n
+
+
+# ======================================================================= horns
+## Leaders always carry a horn; otherwise the first of its faction to fight with no horn-bearer within HORN_R.
+static func can_horn(w, o: Dictionary) -> bool:
+	if float(o.get("horn_cd", 0.0)) > 0:
+		return false
+	if not (is_leader(o.kind) or bool(o.get("hornb", false))):
+		if o.has("hornb"):
+			return false
+		o.hornb = true
+		var fac := faction(o.kind)
+		for e in w.ents:
+			if e != o and not e.gone and not e.dead and not e.tame and faction(e.kind) == fac and (is_leader(e.kind) or bool(e.get("hornb", false))) \
+					and JS.hypot(e.pos.x - o.pos.x, e.pos.z - o.pos.z) < HORN_R:
+				o.hornb = false
+				return false
+	var fcd: Dictionary = w.get_meta("horn_fcd", {})
+	return w.T - float(fcd.get(faction(o.kind), -1e9)) >= HORN_FCD
+
+
+## Blows the horn: allies within HORN_R come to help, the faction's settlements nearby raise the alarm.
+## Returns how many mobs were alerted.
+static func blow_horn(w, o: Dictionary) -> int:
+	var fac := faction(o.kind)
+	o.horn_cd = HORN_CD
+	o.hornt = 1.4
+	var fcd: Dictionary = w.get_meta("horn_fcd", {})
+	fcd[fac] = w.T
+	w.set_meta("horn_fcd", fcd)
+	var p := Vector3(o.pos.x, o.pos.y + float(o.cy) * 2, o.pos.z)
+	w.fx({"k": "horn", "x": o.pos.x, "z": o.pos.z, "p": p, "r": HORN_R})
+	var Camps = load("res://scripts/sim/camps.gd")
+	Camps.bmsg(w, o.pos.x, o.pos.z, HORN_MSG, 0.15)
+	var n := alert_allies(w, o, HORN_R, 30.0)
+	for c in w.camps:
+		var cf := String(c.get("civ", ""))
+		if (cf if cf != "" else "gob") != fac:
+			continue
+		if JS.hypot(float(c.x) - o.pos.x, float(c.z) - o.pos.z) < float(c.get("R", 20.0)) + HORN_R:
+			Camps.raise_alarm(w, c, HORN_ALARM)
+	return n
+
+
+# ======================================================================= idle: help, investigate, watch, patrol
+static func _idle(w, o: Dictionary, mx: float, mz: float, sp: float, spd: float, t: float, dt: float) -> Array:
+	var gp: Vector3 = o.pos
+	# answering a horn / a rally
+	var hp_ = o.get("help")
+	if hp_ != null and float(o.help_t) > 0:
+		var hx: float = float(hp_.x) - gp.x
+		var hz: float = float(hp_.z) - gp.z
+		var hl := JS.hypot(hx, hz)
+		if hl > 5:
+			o.face = atan2(hx, hz)
+			return [hx / hl, hz / hl, spd]
+		o.help = null
+	# suspicious: walk to the last stimulus, look around, then go back
+	if int(o.get("aws", 0)) == 1 and o.get("inv") != null:
+		var iv = o.inv
+		var ix: float = float(iv.x) - gp.x
+		var iz: float = float(iv.z) - gp.z
+		var il := JS.hypot(ix, iz)
+		if il > 1.5 and float(o.get("srch", 0.0)) <= 0:
+			o.face = atan2(ix, iz)
+			return [ix / il, iz / il, spd * 0.5]
+		o.srch = float(o.get("srch", 0.0)) + dt
+		o.rot_y += 0.03 * sin(t * 1.3 + float(o.wob)) # looking around
+		return [0.0, 0.0, 0.0]
+	if int(o.get("aws", 0)) == 0:
+		o.srch = 0.0
+	# patrol (camp scouts) or stand watch facing outward with a slow sweep
+	var c = w.camps[o.camp] if o.get("camp") != null and int(o.camp) < w.camps.size() else null
+	if c != null and o.get("perch") == null and not o.get("king", false) and hrand(o, 77) < PATROL_P and role(o.kind) in ["exp", "gue"]:
+		var R: float = float(c.get("R", 20.0)) * 0.7
+		var k: int = int(o.get("pw", int(hrand(o, 78) * 6)))
+		var a: float = float(c.get("ga", 0.0)) + k * TAU / 6.0
+		var px: float = float(c.x) + sin(a) * R - gp.x
+		var pz: float = float(c.z) + cos(a) * R - gp.z
+		var pl := JS.hypot(px, pz)
+		if pl < 1.5:
+			o.pw = (k + int(o.get("sdir", 1.0))) % 6
+			if int(o.pw) < 0:
+				o.pw = int(o.pw) + 6
+		else:
+			o.pw = k
+			if not w.cols.blocked(gp.x + px / pl * 0.8, gp.z + pz / pl * 0.8, 0.3):
+				return [px / pl, pz / pl, spd * 0.4]
+	if sp < 0.3:
+		var watch = o.get("watch")
+		if watch == null:
+			if c != null:
+				watch = atan2(gp.x - float(c.x), gp.z - float(c.z))
+			elif o.has("guard") and o.has("home"):
+				var L: Dictionary = load("res://scripts/sim/tower_guard.gd").tower(w)
+				if not L.is_empty() and L.has("interior"):
+					watch = atan2(gp.x - float(L.interior.x), gp.z - float(L.interior.z))
+			if watch != null:
+				o.watch = watch
+		if watch != null and o.get("perch") == null and not o.get("king", false):
+			var want: float = float(watch) + sin(t * 0.25 + float(o.wob)) * 0.7
+			o.rot_y += JS.wrap_a(want - float(o.rot_y)) * 0.03
+	return [mx, mz, sp]
+
+
+static func _hunt_pick(w, o: Dictionary) -> void:
+	_cap().hunt_pick(w, o)
+
+
+# ======================================================================= perception
+## Per frame for driven mobs, before their AI (mobs.gd). Throttled to PERC_T.
+static func perceive(w, o: Dictionary, dt: float) -> void:
+	o.pt = float(o.get("pt", 0.0)) - dt
+	if not o.has("aws"):
+		o.aws = 0
+	if not o.has("aw"):
+		o.aw = 0.0
+	if float(o.angry) > 1.0: # hurt / horn / rally / camp reinforcements: they know
+		o.aw = maxf(float(o.aw), ALERT)
+	if float(o.pt) > 0:
+		_keep_alert(o)
+		return
+	o.pt = PERC_T
+	var gain := 0.0
+	var stim = null
+	var seen_q = null
+	for q in w.targets():
+		if not q.alive:
+			continue
+		var g := sense(w, o, q)
+		if g > gain:
+			gain = g
+			stim = {"x": q.pos.x, "z": q.pos.z}
+			if g >= 1.0:
+				seen_q = q
+	# knocked-out allies and fresh bodies in view
+	if gain < SUSP * 2:
+		var b = _body_seen(w, o)
+		if b != null:
+			gain = maxf(gain, SUSP * 2.2)
+			stim = b
+	var was: int = int(o.aws)
+	o.inv_t = maxf(0.0, float(o.get("inv_t", 0.0)) - PERC_T)
+	if gain > 0:
+		o.aw = minf(2.0, float(o.aw) + gain * AW_GAIN * PERC_T)
+		o.inv = stim
+		o.inv_t = INV_T
+		o.srch = 0.0
+		if seen_q != null:
+			o.lk = {"x": seen_q.pos.x, "z": seen_q.pos.z}
+	else:
+		# suspicious: no decay until it has searched the spot (or given up after INV_T s), then it fades fast
+		var rate := AW_DECAY
+		if was == 1 and o.get("inv") != null:
+			if float(o.get("srch", 0.0)) >= SEARCH_T or float(o.inv_t) <= 0:
+				rate *= 3.0
+			else:
+				rate = 0.0
+		o.aw = maxf(0.0, float(o.aw) - rate * PERC_T)
+	o.aws = 2 if float(o.aw) >= ALERT else (1 if float(o.aw) >= SUSP else 0)
+	if o.aws == 2 and was != 2:
+		w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.5, o.pos.z), "n": "!", "e": ""})
+		_shout(w, o)
+	if o.aws == 1 and was == 0:
+		w.fx({"k": "floater", "p": Vector3(o.pos.x, o.pos.y + float(o.cy) * 2 + 0.5, o.pos.z), "n": "?", "e": ""})
+	if o.aws == 0 and was > 0:
+		o.inv = null
+	_keep_alert(o)
+
+
+static func _keep_alert(o: Dictionary) -> void:
+	if int(o.get("aws", 0)) == 2:
+		o.angry = maxf(float(o.angry), 0.6) # the existing AIs chase angry mobs' targets within 70 m
+
+
+## Shout: allies within SHOUT_R that can hear become alert too.
+static func _shout(w, o: Dictionary) -> void:
+	var fac := faction(o.kind)
+	for e in w.ents:
+		if e == o or e.gone or e.dead or e.tame or e.get("folk", false) or faction(e.kind) != fac:
+			continue
+		if JS.hypot(e.pos.x - o.pos.x, e.pos.z - o.pos.z) < SHOUT_R and float(e.get("aw", 0.0)) < ALERT:
+			e.aw = ALERT
+			e.aws = 2
+			e.inv = o.get("inv")
+			e.lk = o.get("lk")
+
+
+## How strongly o perceives target q this tick: >= 1 seen, (0, 1) heard / glimpsed, 0 nothing.
+static func sense(w, o: Dictionary, q: Dictionary) -> float:
+	var gp: Vector3 = o.pos
+	var dx: float = q.pos.x - gp.x
+	var dz: float = q.pos.z - gp.z
+	var d := JS.hypot(dx, dz)
+	if d > 60:
+		return 0.0
+	var aws: int = int(o.get("aws", 0))
+	var rng := sight(w, o) * stealth_mul(w, q)
+	var ang := absf(JS.wrap_a(atan2(dx, dz) - float(o.rot_y))) if d > 0.01 else 0.0
+	if aws == 2:
+		rng *= ALERT_RANGE_MUL
+		if d < rng * 0.6:
+			ang = 0.0 # alert and close: they keep track all around
+	if ang > CONE:
+		rng *= PERIPH_MUL if ang < PERIPH else BEHIND_MUL
+	var g := 0.0
+	if d < rng and los(w, gp + Vector3(0, float(o.cy) * 1.6, 0), q.pos + Vector3(0, 1.2, 0)):
+		g = 1.0 + (1.0 - d / rng) * 1.5
+	var nr := noise_r(w, q)
+	if d < nr:
+		g = maxf(g, (1.0 - d / nr) * 0.9 + 0.15) if d > 2.0 else maxf(g, 1.2)
+	return g
+
+
+## Sight range of a humanoid (goblin_ai base_sight by role, elves +25 %), night / fog shortened.
+static func sight(w, o: Dictionary) -> float:
+	var r := role(o.kind)
+	var s: float = 30.0 if r == "arq" else (32.0 if r == "exp" else (24.0 if r == "rey" else 26.0))
+	if o.get("perch") != null:
+		s += 8.0
+	var fac := faction(o.kind)
+	if fac == "elfo":
+		s *= 1.25
+	if w.is_night() and fac != "delfo" and fac != "torre":
+		s *= NIGHT_MUL
+	if fac != "torre":
+		var dk: float = load("res://scripts/world/landmarks.gd").dark_k(w, o.pos.x, o.pos.z)
+		s *= 1.0 - FOG_MUL * dk
+	return s
+
+
+## Target visibility factor: sneaking players are hard to see, running ones easy; hidden / flying as goblin_ai.
+static func stealth_mul(w, q: Dictionary) -> float:
+	if q.has("pet"):
+		return 1.0
+	var m := 1.0
+	if q.get("local", false):
+		var P = w.P
+		if P.sneak:
+			m *= SNEAK_MUL
+		elif P.hs > 7.5:
+			m *= RUN_MUL
+		m *= 1.0 - P.skv("sig") * 0.08 # Sigilo
+		if P.fly:
+			m *= 1.2
+	elif q.get("sneak", false):
+		m *= SNEAK_MUL
+	return m
+
+
+## Noise radius of a target (players only; pets: walking).
+static func noise_r(w, q: Dictionary) -> float:
+	if q.has("pet"):
+		return NOISE.walk
+	if q.get("local", false):
+		var P = w.P
+		if P.chan != null or P.cast_t > 0:
+			return NOISE.cast
+		if P.atk != null or P.kick_t > 0 or P.hurt_t > 0:
+			return NOISE.fight
+		if P.hs < 0.5:
+			return NOISE.sneak * 0.5
+		if P.sneak:
+			return NOISE.sneak
+		return NOISE.run if P.hs > 7.5 else NOISE.walk
+	if q.get("sneak", false):
+		return NOISE.sneak
+	return NOISE.run if float(q.get("hs", 0.0)) > 7.5 else NOISE.walk
+
+
+## Line of sight between two points: terrain samples along the ray, then every blocking collider circle
+## (walls, gate posts, trees, cell bars) the ray crosses below its top (3.5 m over the ground).
+static func los(w, a: Vector3, b: Vector3) -> bool:
+	var dx := b.x - a.x
+	var dz := b.z - a.z
+	var d := Vector2(dx, dz).length()
+	var n := clampi(int(d / 2.5), 2, 16)
+	for i in range(1, n):
+		var k := float(i) / n
+		if Terrain.ground(a.x + dx * k, a.z + dz * k) > a.y + (b.y - a.y) * k - 0.15:
+			return false
+	if w.cols == null or d < 0.01:
+		return true
+	var L2 := d * d
+	var steps := int(d / 8.0) + 1
+	for i in steps + 1:
+		var k0 := float(i) / steps
+		for c in w.cols.near_cols(a.x + dx * k0, a.z + dz * k0):
+			if c.off or c.nb:
+				continue
+			var t := clampf(((float(c.x) - a.x) * dx + (float(c.z) - a.z) * dz) / L2, 0.0, 1.0)
+			if t * d < 1.0 or (1.0 - t) * d < 1.0:
+				continue # the eyes' / the target's own spot
+			var px := a.x + dx * t
+			var pz := a.z + dz * t
+			if JS.hypot(px - float(c.x), pz - float(c.z)) < float(c.r) and a.y + (b.y - a.y) * t < Terrain.ground(px, pz) + 3.5:
+				return false
+	return true
+
+
+## A knocked-out ally or a fresh body of its faction in view; its position or null.
+static func _body_seen(w, o: Dictionary):
+	var fac := faction(o.kind)
+	var gp: Vector3 = o.pos
+	var sr := sight(w, o) * 0.8
+	for e in w.ents:
+		if e == o or e.gone or String(e.get("cap", "")) == "" or faction(e.kind) != fac:
+			continue
+		if _in_view(w, o, e.pos, sr):
+			return {"x": e.pos.x, "z": e.pos.z}
+	for b in w.get_meta("bodies", []):
+		if String(b.fac) == fac and w.T - float(b.t) < BODY_T and _in_view(w, o, Vector3(b.x, b.y, b.z), sr):
+			return {"x": b.x, "z": b.z}
+	return null
+
+
+static func _in_view(w, o: Dictionary, p: Vector3, r: float) -> bool:
+	var dx: float = p.x - o.pos.x
+	var dz: float = p.z - o.pos.z
+	var d := JS.hypot(dx, dz)
+	if d > r:
+		return false
+	if d > 1 and absf(JS.wrap_a(atan2(dx, dz) - float(o.rot_y))) > CONE:
+		return false
+	return los(w, o.pos + Vector3(0, float(o.cy) * 1.6, 0), p + Vector3(0, 0.4, 0))
+
+
+## Combat.kill hook: a humanoid's body is remembered BODY_T s (seen by its faction → suspicion).
+static func on_death(w, o: Dictionary) -> void:
+	if not is_humanoid(o.kind) or o.get("tame", false):
+		return
+	var b: Array = w.get_meta("bodies", [])
+	var keep: Array = []
+	for x in b:
+		if w.T - float(x.t) < BODY_T:
+			keep.append(x)
+	keep.append({"fac": faction(o.kind), "x": o.pos.x, "y": o.pos.y, "z": o.pos.z, "t": w.T})
+	if keep.size() > 24:
+		keep = keep.slice(keep.size() - 24)
+	w.set_meta("bodies", keep)
+
+
+## Generic-branch range multiplier for animals (mobs.gd RNG table): sneaking players are noticed closer.
+static func animal_sense(w, q) -> float:
+	if q == null or not q.get("local", false):
+		return SNEAK_MUL * 1.4 if q != null and q.get("sneak", false) else 1.0
+	return SNEAK_MUL * 1.4 if w.P.sneak else 1.0
+
+
+## Unaware or suspicious (a sneak attack works on it).
+static func unaware(o: Dictionary) -> bool:
+	return int(o.get("aws", 2 if float(o.get("angry", 0.0)) > 0 else 0)) < 2 and float(o.get("angry", 0.0)) <= 1.0
+
+
+# ======================================================================= visuals state
+static func guard_up(o: Dictionary) -> bool:
+	var D = _dm()
+	if not D.is_duelist(o) or not bool(o.get("gd", true)) or (int(o.get("parts", 0)) & 1):
+		return false
+	if D.is_stunned(o) or D.guard_broken(o) or not (o.get("eng", false) or float(o.get("angry", 0.0)) > 0):
+		return false
+	return float(o.atk) > WINDUP and float(o.get("sw", 0.0)) <= float(D.MOB_OPEN_AFTER_SWING)
+
+
+static func _flags(o: Dictionary) -> void:
+	var f := 0
+	if guard_up(o) and float(o.get("flee", 0.0)) <= 0:
+		f |= AF_GUARD
+	if float(o.get("wind", 0.0)) > 0:
+		f |= AF_WIND
+	if float(o.get("flee", 0.0)) > 0:
+		f |= AF_FLEE
+	if float(o.get("hornt", 0.0)) > 0:
+		f |= AF_HORN
+	if float(o.get("dodge", 0.0)) > 0:
+		f |= AF_DODGE
+	if o.get("carry") != null:
+		f |= AF_CARRY
+	var aws: int = int(o.get("aws", 0))
+	if aws == 1:
+		f |= AF_SUSP
+	elif aws == 2:
+		f |= AF_ALERT
+	f |= int(o.get("af", 0)) & AF_SLEEP
+	o.af = f

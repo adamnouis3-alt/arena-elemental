@@ -29,7 +29,10 @@ const COMP_BIG := ["gue", "gue", "gue", "gue", "esc", "esc", "esc", "cha", "cha"
 
 
 ## CIV[c.civ||'gob'].k[role]
+## A camp taken by another race (race_wars.gd c.own) is garrisoned by the owner's kinds.
 static func kind_for(c: Dictionary, role: String) -> String:
+	if c.has("own"):
+		return load("res://scripts/sim/race_wars.gd").kind_for(String(c.own), role)
 	return String(Ref.civ(String(c.get("civ", ""))).k[role])
 
 

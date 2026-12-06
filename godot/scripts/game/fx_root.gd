@@ -62,6 +62,7 @@ var aura_color := Color.WHITE
 var _melee := false
 var _melee_glow := ""
 var _fus_p = null
+var wild = null # wild_fx.gd: dragon fire, fire patches, carcasses, howls
 
 
 func _init() -> void:
@@ -186,11 +187,12 @@ func _floater(p: Vector3, n, e: String) -> void:
 
 ## function slashFx(o,f,T,big,sd,glow)
 func _slash(o: Vector3, f: float, T: String, big: bool, sd: float, glow: String) -> void:
-	var col := K.hdr(glow if glow != "" else ("#ffe6c8" if T == "mandoble" else "#e8f4ff"), 2.6 if glow != "" else 1.7)
+	var col := K.hdr(glow if glow != "" else ("#ffe6c8" if T == "mandoble" else ("#d8fff0" if T == "elfica" else "#e8f4ff")), 2.6 if glow != "" else 1.7)
+	var thrust := T == "lanza" or (T == "elfica" and big) # espadas élficas (elf_gear.gd): la potente es una estocada
 	var W: Dictionary = Ref.wpn(T) if Ref.t("WPN").has(T) else {}
 	var R: float = float(W.get("reach", 2.6)) if W.get("reach", 0) else 2.6
 	var full := big and (T == "espada" or T == "hacha" or T == "mandoble")
-	var ln := TAU if full else (0.35 if T == "lanza" else (0.9 if T == "daga" or T == "puno" else 2.2))
+	var ln := TAU if full else (0.35 if thrust else (0.9 if T == "daga" or T == "puno" else 2.2))
 	var key := "slash%.2f" % ln
 	var geo: ArrayMesh = FxSpells._geo.get(key)
 	if geo == null:
@@ -213,10 +215,10 @@ func _slash(o: Vector3, f: float, T: String, big: bool, sd: float, glow: String)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g2.add_child(mi)
-	var r := R + 1 if T == "lanza" else R * 0.95
+	var r := R + 1 if thrust else R * 0.95
 	var scl := Vector3.ONE * (r * 0.8)
 	var rot := Vector3.ZERO
-	if T == "lanza":
+	if thrust:
 		rot = Vector3(PI / 2, 0, PI / 2)
 		scl = Vector3(r * 1.4, r * 0.25, 1)
 	elif (T == "espada" or T == "mandoble") and not full:
@@ -227,6 +229,8 @@ func _slash(o: Vector3, f: float, T: String, big: bool, sd: float, glow: String)
 		rot = Vector3(PI / 2, 0, PI / 2)
 		if T == "katana":
 			g2.rotation.z = sd * 0.2
+		elif T == "elfica": # arcos fluidos en diagonal
+			g2.rotation.z = sd * 0.38
 	mi.basis = K.euler_xyz(rot.x, rot.y, rot.z) * Basis.from_scale(scl)
 	for i in (14 if glow != "" else 6):
 		var a: float = f + (parts.r() - 0.5) * ln
@@ -419,6 +423,23 @@ func _event(w, ev: Dictionary) -> void:
 			flash(p, Color(ev.c), 30, 0.6)
 			if JS.hypot(w.P.pos.x - x, w.P.pos.z - z) < 90:
 				add_shake(0.8)
+		"horn":
+			# war horn (npc_ai.gd): three slow amber rings from the horn-bearer + a brass glint at its head
+			var hp_: Vector3 = ev.get("p", Vector3(float(ev.x), 0, float(ev.z)))
+			var gy: float = w.ground_at(float(ev.x), float(ev.z), hp_.y) if w != null else hp_.y - 2.0
+			for i in 3:
+				shockwave(Vector3(float(ev.x), gy + 0.2 + i * 0.6, float(ev.z)), "#ffb34a", 10.0 + i * 8.0, 0.9 + i * 0.35)
+			parts.burst(hp_, K.hdr("#ffcf6a", 2.0), 14, 2.0, 0.3, 0.6, 1)
+			flash(hp_, Color("#ffb34a"), 8, 0.4)
+			stats.duel += 1
+		"sever":
+			# cut limb (dismember.gd): a spray of blood (dark ichor for the spectral knight)
+			var bc := Color(String(ev.get("c", "#8a0a0a")))
+			parts.burst(ev.p, bc, 34, 4.5, 0.18, 0.9, -12)
+			parts.burst(ev.p, bc.darkened(0.3), 16, 2.0, 0.28, 0.5, -16)
+			if bool(ev.get("ichor", false)):
+				parts.burst(ev.p, K.hdr("#5a7aff", 1.4), 10, 1.5, 0.2, 0.6, 2)
+			stats.duel += 1
 		"howl":
 			shockwave(Vector3(ev.x, 0, ev.z), "#8ee8ff", 14, 0.8)
 			if boss_msgs and JS.hypot(w.P.pos.x - float(ev.x), w.P.pos.z - float(ev.z)) < 90:
@@ -532,6 +553,7 @@ func update(w, dt: float, events: Array) -> void:
 		if w.generated and not w.camps.is_empty():
 			build_camps(w)
 	_event_list(w, events)
+	_wild_fx(w, dt, events)
 	spells.sync(w, dt)
 	_fus_aura(w, dt)
 	_sync_orbs(w)
@@ -550,6 +572,17 @@ func update(w, dt: float, events: Array) -> void:
 	_update_trans(dt)
 	_update_lights(dt)
 	parts.step(dt)
+
+
+## Fauna y fuego del dragón (wild_fx.gd; no está en la referencia).
+func _wild_fx(w, dt: float, events: Array) -> void:
+	if wild == null:
+		wild = load("res://scripts/game/wild_fx.gd").new()
+		wild.name = "WildFx"
+		wild.fxr = self
+		add_child(wild)
+	wild.main = main
+	wild.update(w, dt, events)
 
 
 func build_camps(w) -> void:

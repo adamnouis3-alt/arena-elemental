@@ -76,6 +76,22 @@ var shield = null
 var at := {}
 var cls := ""
 var over := false
+## capture.gd: "" free, "ko" knocked out, "drag" being dragged, "jail" in a cell · door forcing progress (s)
+var cap := ""
+var esc_t := 0.0
+## sigilo (npc_ai.gd perception): agachado, más lento y mucho más difícil de ver y oír (tecla N)
+var sneak := false
+## armas a distancia (projectiles.gd): segundos tensando el arco (-1 = sin tensar) · animación de lanzar
+var bow_t := -1.0
+var thr_t := 0.0
+## movilidad (player_sim.gd, no en la referencia): voltereta tras el esquive en el suelo (s restantes),
+## deslizamiento por pendiente fuerte, aterrizaje (s restantes y fuerza 0..1), trepar a un saliente
+## ({t, dur, a, b} o null) y la dirección de avance suavizada al correr
+var roll_t := 0.0
+var slide := false
+var land_t := 0.0
+var land_k := 0.0
+var mantle = null
 
 
 ## const sk=k=>P.sk[k]|0
@@ -123,12 +139,13 @@ func w_mul() -> float:
 
 ## armorK=()=>Math.min(.75,(armhierro?.3:armcuero?.15:0)+sk('pie')*.04)
 func armor_k() -> float:
-	return minf(0.75, (0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else 0.0)) + skv("pie") * 0.04)
+	var ak: float = 0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else float(Ref.t("EQUIP").get(eq.armadura, {}).get("ak", 0.0)) if eq.armadura != null else 0.0) # "ak": dungeon_data.gd armour
+	return minf(0.75, ak + skv("pie") * 0.04)
 
 
 ## spdMul=()=>(P.eq.botas?1.15:1)*(1+sk('agi')*.04)
 func spd_mul() -> float:
-	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) # velocidad, asesino, carga
+	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) * float(get_meta("dng_spd", 1.0)) # velocidad, asesino, carga, Altar del Viento (dungeon_sim.gd)
 
 
 ## lvMul=()=>1+(P.lvl-1)*.06

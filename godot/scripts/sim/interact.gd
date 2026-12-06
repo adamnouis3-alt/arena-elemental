@@ -150,6 +150,12 @@ static func find_target(w, include_tame: bool = true):
 	var mer = load("res://scripts/sim/civs.gd").merchant_near(w) # merchants of the markets (civs.gd)
 	if mer != null:
 		return {"k": "mer", "o": mer}
+	var rc = load("res://scripts/sim/recruits.gd").find_target(w) # hombres de la colina: hire, gear, rejoin (recruits.gd)
+	if rc is Dictionary:
+		return rc
+	var dg = load("res://scripts/sim/dungeon_sim.gd").find_target(w) # dungeons, bounty board, altars, treasure
+	if dg != null:
+		return dg
 	var tn = _camps().find_tunnel(w)
 	if tn != null:
 		return {"k": "tunnel", "o": tn}
@@ -207,6 +213,11 @@ static func t_label(w, tg: Dictionary) -> String:
 			return "Asar carne" if P.inv.carne > 0 else "Descansar junto al fuego"
 		"mer":
 			return "Comerciar con " + String(tg.o.n)
+		"dng":
+			return String(tg.o.label)
+		"rec":
+			var rl = load("res://scripts/sim/recruits.gd").t_label(w, tg)
+			return String(rl) if rl is String else ""
 	return String(Ref.t("LABEL").get(tg.k, ""))
 
 
@@ -249,8 +260,14 @@ static func interact_other(w) -> void:
 		"tunnel":
 			_camps().use_tunnel(w, tg.o)
 			return
+		"dng":
+			load("res://scripts/sim/dungeon_sim.gd").use(w, tg.o)
+			return
 		"mer":
 			load("res://scripts/sim/civs.gd").open_trade(w, tg.o)
+			return
+		"rec":
+			load("res://scripts/sim/recruits.gd").use(w, tg)
 			return
 		"cactus":
 			P.gather_cd = 2.0
@@ -364,6 +381,7 @@ static func close_ui(w) -> void:
 
 ## function openQuest(): opens the quest window and fills meta "quest_view" (see quest_view()).
 static func open_quest(w) -> void:
+	w.set_meta("quest_src", "") # "tablon": the dungeon bounty board uses this window (dungeon_sim.gd)
 	w.ui_open = true
 	w.set_meta("ui", "quest")
 	w.set_meta("quest_view", quest_view(w))
@@ -371,6 +389,8 @@ static func open_quest(w) -> void:
 
 ## Text of the quest window (openQuest's #qbody), for the HUD to draw.
 static func quest_view(w) -> Dictionary:
+	if String(w.get_meta("quest_src", "")) == "tablon":
+		return load("res://scripts/sim/dungeon_sim.gd").board_view(w)
 	var P = w.P
 	var Q = _combat().cur_quest(w)
 	var nq: int = Ref.t("QUESTS").size()
@@ -397,6 +417,9 @@ static func quest_view(w) -> Dictionary:
 
 ## #qdone button: turnIn() then openQuest() again (the reference re-opens the window).
 static func quest_turn_in(w) -> void:
+	if String(w.get_meta("quest_src", "")) == "tablon":
+		load("res://scripts/sim/dungeon_sim.gd").board_turn_in(w)
+		return
 	_combat().turn_in(w)
 	if ui(w) == "quest":
 		open_quest(w)

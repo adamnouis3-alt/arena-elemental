@@ -46,7 +46,14 @@ static func find_tame_target(w):
 	var best = null
 	var bd := 9.0
 	for o in w.ents:
-		if Ref.tame(o.kind).is_empty() or o.tame or o.gone or o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %
+		if Ref.tame(o.kind).is_empty() or o.tame or o.gone or String(o.get("cap", "")) != "":
+			continue
+		# an animal you freed from a cell (capture.gd o.grat) lets you tame it at any hp
+		# wild horses (horses.gd) are tamed by walking up to them calmly, at any hp
+		if String(o.get("rider", "")) != "": # an armoured boar still carrying its dwarf rider (boar_riders.gd)
+			continue
+		# a riderless armoured boar (boar_riders.gd o.bfree) is tamed at any hp, like the horse
+		if not o.get("grat", false) and o.kind != "caballo" and not o.get("bfree", false) and o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %
 			continue
 		var d := JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z)
 		if d < TAME_DIST and d < bd:
@@ -76,15 +83,16 @@ static func interact(w) -> void:
 		w.msg("Ya tienes %d mascota%s: sube de nivel para tener más" % [P.pets.size(), "s" if P.pets.size() > 1 else ""])
 		return
 	var food = null
+	var need: int = maxi(1, int(T.n) / 2) if o.get("grat", false) else int(T.n) # grateful: half the food
 	for k in T.food:
-		if P.inv[k] >= int(T.n):
+		if P.inv[k] >= need:
 			food = k
 			break
 	if food == null:
 		w.msg("Necesitas %s para domarlo" % T.d)
 		return
 	if Coop.auth(w):
-		P.inv[food] -= int(T.n)
+		P.inv[food] -= need
 		tame_ent(w, o, Coop.my_net_id(w))
 		add_pet(w, o.id, o.kind)
 	else: # co-op client: pendingTame + send({t:'tame',id}); the host replies
@@ -104,6 +112,8 @@ static func tame_ent(w, o: Dictionary, owner: String) -> void:
 	o.owner = owner
 	o.ridden = false
 	o.angry = 0.0
+	if Ref.tame(o.kind).is_empty(): # hill-town recruits (recruits.gd) mirrored on a co-op client: no pet stats
+		return
 	o.max = float(Ref.tame(o.kind).hp)
 	if owner == Coop.my_net_id(w) and w.P.cls == "domador": # mascotas del domador: +25 % de vida
 		o.max *= 1.0 + load("res://scripts/sim/attributes.gd").BONUS
@@ -137,6 +147,10 @@ static func add_pet(w, id: String, kind: String) -> void:
 static func pet_hurt(w, o: Dictionary, d: float) -> void:
 	if not Coop.auth(w) or o.gone:
 		return
+	if o.has("rec"): # hill-town recruits: guard and armour (recruits.gd)
+		var md = load("res://scripts/sim/recruits.gd").mitigate(w, o, d)
+		if md is float:
+			d = md
 	o.hp -= d
 	o.flash = 0.18
 	o.bar_t = 5.0
@@ -158,6 +172,8 @@ static func on_pet_die(w, id: String, kind: String) -> void:
 	P.pets = P.pets.filter(func(p): return p.id != id)
 	if P.mount != null and P.mount.id == id:
 		P.mount = null
+	if load("res://scripts/sim/recruits.gd").on_died(w, id) == true: # a hill-town recruit: back to town later
+		return
 	w.msg("Tu %s ha caído…" % String(Ref.mob(kind).n).to_lower())
 
 
@@ -181,7 +197,7 @@ static func spawn_my_pets(w) -> void:
 static func near_pet(w):
 	var P = w.P
 	for o in w.ents:
-		if o.tame and o.owner == Coop.my_net_id(w) and not o.ridden and not o.gone and JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z) < MOUNT_DIST and absf(o.pos.y - P.pos.y) < MOUNT_DY:
+		if o.tame and o.owner == Coop.my_net_id(w) and not o.ridden and not o.gone and not o.has("rec") and JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z) < MOUNT_DIST and absf(o.pos.y - P.pos.y) < MOUNT_DY:
 			return o
 	return null
 

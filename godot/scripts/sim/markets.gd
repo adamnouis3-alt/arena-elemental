@@ -72,6 +72,9 @@ static func coins(w) -> int:
 
 
 static func price(k: String) -> int:
+	var ep: int = load("res://scripts/sim/elf_gear.gd").price(k) # equipo élfico (elf_gear.gd)
+	if ep > 0:
+		return ep
 	if PRICE.has(k):
 		return int(PRICE[k])
 	return int(BY_RAR[clampi(Inv.rar(k), 0, 3)])

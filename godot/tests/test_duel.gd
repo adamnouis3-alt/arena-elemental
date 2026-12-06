@@ -63,6 +63,7 @@ func _find_flat(h) -> void:
 func fresh() -> Object:
 	var w = World.new()
 	w.spawning = false
+	w.fauna = false # lobos con la IA de la referencia (las manadas nuevas: test_wildlife.gd)
 	w.day_t = 0.3
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)

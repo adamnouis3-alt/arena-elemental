@@ -11,6 +11,11 @@ const Gob := preload("res://scripts/sim/goblin_ai.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const Civs := preload("res://scripts/sim/civs.gd") # mercados: zona neutral
 const TownFolk := preload("res://scripts/sim/town_folk.gd") # peaceful townsfolk of the Salón de la Colina
+const NpcAI := preload("res://scripts/sim/npc_ai.gd") # armed humanoids: duel tactics, morale, horns, perception
+const Capture := preload("res://scripts/sim/capture.gd") # knockout, drag, prison
+const Wildlife := preload("res://scripts/sim/wildlife.gd") # wolf packs, deer herds, bears (not in the reference)
+const Flyers := preload("res://scripts/sim/flyers.gd") # wyvern / black dragon flight + fire breath (not in the reference)
+const Roles := preload("res://scripts/sim/creature_roles.gd") # size by level, stalkers / ambushers / territorial (not in the reference)
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -82,6 +87,8 @@ static func mk_mob(w, kind: String, x: float, z: float, id = null, opt: Dictiona
 	if boss:
 		o.home = {"x": x, "z": z}
 		o.fight = false
+	if w.fauna:
+		Roles.on_spawn(w, o, opt) # tamaño por nivel y papel (creature_roles.gd)
 	w.ents.append(o)
 	return o
 
@@ -137,8 +144,13 @@ static func update_mobs(w, dt: float, t: float) -> void:
 	for o in w.ents.duplicate():
 		if o.gone or o.kind == "golem":
 			continue
+		if o.has("dg"): # dungeon creatures move in dungeon_sim.gd
+			continue
 		Combat.status_tick(w, o, dt)
 		if o.gone:
+			continue
+		if String(o.get("cap", "")) != "": # knocked out / dragged / caged (capture.gd owns its position)
+			Capture.ent_held_tick(w, o, dt, t)
 			continue
 		if o.boss:
 			update_boss(w, o, dt, t)
@@ -153,6 +165,12 @@ static func update_mobs(w, dt: float, t: float) -> void:
 		o.angry = maxf(0, o.angry - dt)
 		if not o.tame:
 			Duel.tick_mob(w, o, dt) # stun/posture timers + wind-up telegraph (duel.gd)
+		var npc: bool = NpcAI.drives(o)
+		if npc and not Duel.is_stunned(o):
+			NpcAI.perceive(w, o, dt) # vision cone, line of sight, hearing → o.aws (npc_ai.gd)
+		if String(o.get("rides", "")) != "": # dwarf rider in the saddle of an armoured boar (boar_riders.gd)
+			load("res://scripts/sim/boar_riders.gd").rider_tick(w, o, dt, t)
+			continue
 		if jawed and o.pose_t > 0:
 			o.pose_t = maxf(0, o.pose_t - dt)
 			if not o.pose_t:
@@ -163,7 +181,19 @@ static func update_mobs(w, dt: float, t: float) -> void:
 		var sp := 0.0
 		var pet_face := false
 		var d := 0.0
-		if o.tame:
+		# race wars / hill-town recruits (race_wars.gd, recruits.gd): [mx, mz, sp, tgt, face] or null (own AI)
+		var rwr = load("res://scripts/sim/race_wars.gd").ai(w, o, dt, t, night) if (o.has("rec") or o.has("rwp") or o.has("rwd") or o.has("rwg")) and (o.tame or not Duel.is_stunned(o)) else null
+		if rwr is Array and rwr.size() >= 5:
+			mx = rwr[0]
+			mz = rwr[1]
+			sp = rwr[2]
+			tgt = rwr[3]
+			pet_face = bool(rwr[4])
+			o.eng = tgt != null
+			gp = o.pos # a recruit may have been teleported to his owner
+		elif o.has("rec"):
+			pass # recruit whose AI failed this frame: stands still (never the pet branch: no TAME entry)
+		elif o.tame:
 			var ow = owner_of(w, o)
 			if ow == null:
 				remove_ent(w, o)
@@ -242,6 +272,24 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				sp = fr[2]
 				o.eng = false
 				o.pose = 0
+			elif w.fauna and Roles.drives(w, o): # acechadores, emboscados, solitarios, territoriales (creature_roles.gd)
+				var rr: Array = Roles.ai(w, o, dt, t, night)
+				mx = rr[0]
+				mz = rr[1]
+				sp = rr[2]
+				pet_face = rr[3]
+			elif w.fauna and Wildlife.drives(o): # lobos en manada, rebaños de ciervos, osos (wildlife.gd)
+				var wr: Array = Wildlife.ai(w, o, dt, t, night)
+				mx = wr[0]
+				mz = wr[1]
+				sp = wr[2]
+				pet_face = wr[3]
+			elif o.kind == "jabali_acorazado" and load("res://scripts/sim/boar_riders.gd").drives(o): # dwarf cavalry (boar_riders.gd)
+				var br: Array = load("res://scripts/sim/boar_riders.gd").ai(w, o, dt, t)
+				mx = br[0]
+				mz = br[1]
+				sp = br[2]
+				pet_face = br[3]
 			elif def.has("gob"):
 				var res: Array = Gob.gob_ai(w, o, dt, t, night)
 				mx = res[0]
@@ -257,8 +305,8 @@ static func update_mobs(w, dt: float, t: float) -> void:
 				var q = tf[0]
 				d = tf[1]
 				var RNG := {"lobo": 36.0 if night else 24.0, "espectro": 40.0, "oso": 16.0 if night else 14.0, "arana": 28.0, "escorpion": 22.0, "orco": 20.0, "orco_jefe": 22.0}
-				if o.kind == "ciervo":
-					if q and (d < 16 or o.angry > 0) and d < 60:
+				if o.kind == "ciervo" or (o.kind == "caballo" and load("res://scripts/sim/horses.gd").spooked(o, q, d, dt)): # wild horses bolt (horses.gd)
+					if q and (d < 16 or o.angry > 0 or o.kind == "caballo") and d < 60:
 						var dx3: float = gp.x - q.pos.x
 						var dz3: float = gp.z - q.pos.z
 						var l3 := JS.hypot(dx3, dz3)
@@ -269,9 +317,12 @@ static func update_mobs(w, dt: float, t: float) -> void:
 						sp = float(def.spd)
 						o.wt = 0.0
 				elif q:
-					if d < RNG.get(o.kind, 0.0) or (o.angry > 0 and d < 70):
+					# humanoids notice you through npc_ai.gd perceive (angry while alert); animals by range,
+					# shorter against a sneaking player
+					var rmul: float = (0.0 if o.has("aws") else 1.0) if npc else NpcAI.animal_sense(w, q)
+					if d < RNG.get(o.kind, 0.0) * rmul or (o.angry > 0 and d < 70):
 						tgt = q
-				if o.kind == "ciervo" and sp > 0:
+				if (o.kind == "ciervo" or o.kind == "caballo") and sp > 0:
 					pass
 				elif tgt:
 					var dx4: float = tgt.pos.x - gp.x
@@ -302,7 +353,7 @@ static func update_mobs(w, dt: float, t: float) -> void:
 								o.pose = 1
 								o.pose_t = 0.36
 							var hd: float = (o.dm if o.dm else float(def.dmg)) * (0.75 if o.poi else 1.0)
-							var hres: String = Combat.hit_target(w, tgt, hd, dx4 / l4, dz4 / l4)
+							var hres: String = Capture.mob_strike(w, o, tgt, hd, dx4 / l4, dz4 / l4) # may knock out (capture.gd)
 							o.kx -= dx4 / l4 * 2
 							o.kz -= dz4 / l4 * 2
 							Duel.after_mob_hit(w, o, hres, dx4 / l4, dz4 / l4)
@@ -316,8 +367,16 @@ static func update_mobs(w, dt: float, t: float) -> void:
 						mx = sin(o.wh)
 						mz = cos(o.wh)
 						sp = 1.5 if o.kind == "espectro" else 1.7
+		if npc and not Duel.is_stunned(o): # circle / guard / dodge / flee / horn / drag (npc_ai.gd)
+			var st: Array = NpcAI.steer(w, o, tgt, mx, mz, sp, dt, t)
+			mx = st[0]
+			mz = st[1]
+			sp = st[2]
+		elif npc:
+			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
 		if o.slow > 0:
 			sp *= 0.45
+		sp *= float(o.get("spm", 1.0)) # tamaño por nivel (creature_roles.gd)
 		var k := minf(1, dt * 6)
 		o.vx = JS.lerp_js(o.vx, mx * sp, k)
 		o.vz = JS.lerp_js(o.vz, mz * sp, k)
@@ -350,6 +409,14 @@ static func update_mobs(w, dt: float, t: float) -> void:
 			o.wh += PI
 			o.vx *= -0.3
 			o.vz *= -0.3
+		if o.kind != "espectro": # landmark terraces (no invisible walls there): creatures keep to their level
+			var feet: float = gp.y - o.y
+			if w.cols.ledge_blocked(gp.x, gp.z, feet) or w.ground_at(gp.x, gp.z, feet) < feet - 1.2:
+				gp.x = ox
+				gp.z = oz
+				o.wh += PI
+				o.vx *= -0.3
+				o.vz *= -0.3
 		o.vy -= 20 * dt
 		o.y = maxf(0, o.y + o.vy * dt)
 		if o.y == 0:
@@ -415,6 +482,9 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 	var def: Dictionary = Ref.mob(o.kind)
 	var gp: Vector3 = o.pos
 	var H0: Dictionary = o.home
+	# El Dragón Negro vuela y ataca como el wyvern, con fuego carmesí.
+	var fly: bool = o.kind == "wyvern" or o.kind == "dragon_negro"
+	var bcol := "#ff2a3a" if o.kind == "dragon_negro" else "#ffe14a"
 	o.flash = maxf(0, o.flash - dt)
 	o.slow = maxf(0, o.slow - dt)
 	if o.dead:
@@ -471,66 +541,11 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 		if l == 0:
 			l = 1
 		var d := bd
-		if o.kind == "wyvern":
-			o.dcd = o.get("dcd", 4.0) - dt
-			if o.st == "aim":
-				o.st_t -= dt
-				o.pose = 1
-				o.fh = 18.0
-				o.face = atan2(o.sx - gp.x, o.sz - gp.z)
-				if o.st_t <= 0:
-					o.st = "dive"
-					o.st_t = 1.1
-					o.pose = 2
-			elif o.st == "dive":
-				o.st_t -= dt
-				o.fh = 0.0
-				var ex: float = o.sx - gp.x
-				var ez: float = o.sz - gp.z
-				var el := JS.hypot(ex, ez)
-				o.face = atan2(ex, ez)
-				if el > 1:
-					mx = ex / el
-					mz = ez / el
-					sp = minf(34, el * 6)
-				if (el < 2 and o.y < 3) or o.st_t <= 0:
-					o.st = "walk"
-					o.pose = 0
-					o.dcd = 6.0 if enr else 9.0
-					o.atk = 1.5
-					var R := 5.0
-					for q in w.targets():
-						if not q.alive:
-							continue
-						var qd := JS.hypot(q.pos.x - o.sx, q.pos.z - o.sz)
-						if qd < R and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 4:
-							var qn := qd if qd else 1.0
-							Combat.hit_target(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5)
-					w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": "#ffe14a"})
-			else:
-				o.fh = 14 + sin(t * 0.7) * 3
-				o.ca = o.get("ca", 0.0) + dt * (0.75 if enr else 0.55)
-				o.face = atan2(dx, dz)
-				var cx: float = tgt.pos.x + sin(o.ca) * 16
-				var cz: float = tgt.pos.z + cos(o.ca) * 16
-				var ex2: float = cx - gp.x
-				var ez2: float = cz - gp.z
-				var el2 := JS.hypot(ex2, ez2)
-				if el2 > 1:
-					mx = ex2 / el2
-					mz = ez2 / el2
-					sp = minf(float(def.spd) * (1.3 if enr else 1.0), el2 * 2)
-				if o.dcd <= 0 and d < 34:
-					o.st = "aim"
-					o.st_t = 0.9 if enr else 1.3
-					o.sx = snappedf(tgt.pos.x, 0.01)
-					o.sz = snappedf(tgt.pos.z, 0.01)
-					w.fx({"k": "tele", "x": o.sx, "z": o.sz, "r": 5, "d": o.st_t + 0.5, "c": "#ffe14a"})
-				elif o.atk <= 0 and d < 46:
-					o.atk = 1.8 if enr else 2.6
-					o.pose = 1
-					o.pose_t = 0.4
-					_fan(w, Vector3(gp.x, gp.y + 2.6, gp.z), tgt, 5 if enr else 3, 0.15, 22, "#ffe14a", 16)
+		if fly: # wyvern y Dragón Negro (flyers.gd: vuelo, picados, aliento de fuego)
+			var fr: Array = Flyers.tick(w, o, tgt, d, dt, t, enr)
+			mx = fr[0]
+			mz = fr[1]
+			sp = fr[2]
 		elif o.kind == "titan":
 			if o.st == "slam":
 				o.st_t -= dt
@@ -619,7 +634,7 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 			o.pose = 0
 	if o.slow > 0 and o.st != "charge":
 		sp *= 0.6
-	var k := minf(1, dt * (12.0 if o.st == "charge" else 5.0))
+	var k := minf(1, dt * (12.0 if o.st == "charge" else (Flyers.steer(o) if fly else 5.0)))
 	o.vx = JS.lerp_js(o.vx, mx * sp, k)
 	o.vz = JS.lerp_js(o.vz, mz * sp, k)
 	var ox := gp.x
@@ -629,19 +644,19 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 	var kd := exp(-4 * dt)
 	o.kx *= kd
 	o.kz *= kd
-	var LR := 52.0 if o.kind == "wyvern" else 34.0
+	var LR := Flyers.leash(o) if fly else 34.0
 	var lx: float = gp.x - H0.x
 	var lz: float = gp.z - H0.z
 	var ll := JS.hypot(lx, lz)
 	if ll > LR:
 		gp.x = H0.x + lx / ll * LR
 		gp.z = H0.z + lz / ll * LR
-	if o.kind == "wyvern":
+	if fly:
 		if not tgt:
-			o.fh = 14.0 if o.fight else maxf(0, 8.0 if JS.hypot(H0.x - gp.x, H0.z - gp.z) > 4 else 0.0)
+			o.fh = Flyers.home_fh(o, JS.hypot(H0.x - gp.x, H0.z - gp.z) > 4)
 			o.st = "walk"
 			o.pose = 0
-		o.y = JS.lerp_js(o.y, o.get("fh", 0.0), minf(1, dt * (3.5 if o.st == "dive" else 1.5)))
+		o.y = JS.lerp_js(o.y, o.get("fh", 0.0), minf(1, dt * Flyers.climb(o)))
 		gp.y = maxf(Terrain.ground(gp.x, gp.z), 0) + o.y
 	else:
 		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, 1.2)
@@ -657,7 +672,7 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 		gp.y = Terrain.ground(gp.x, gp.z) + o.y
 	o.pos = gp
 	o.mv = JS.hypot(o.vx, o.vz)
-	o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * (10.0 if o.st == "charge" else 4.0))
+	o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * (10.0 if o.st == "charge" else (Flyers.turn(o) if fly else 4.0)))
 
 
 ## Fan of n orbs aimed at tgt (shared by wyvern and titan volleys).
@@ -723,6 +738,8 @@ static func spawn_tick(w) -> void:
 			kind = "lobo" if r < 0.45 else ("oso" if r < 0.7 else "ciervo")
 		else:
 			kind = "lobo" if r < 0.4 else ("jabali" if r < 0.7 else ("ciervo" if r < 0.93 else "oso"))
+		if Wildlife.spawn_group(w, kind, x, z): # manadas de lobos con alfa, rebaños de ciervos (wildlife.gd)
+			return
 		var n := 2 if ((kind == "lobo" or kind == "ciervo") and w.r() < 0.5) else 1
 		for i in n:
 			mk_mob(w, kind, x + i * 1.6, z + i)

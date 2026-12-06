@@ -122,7 +122,7 @@ func update(w_) -> void:
 	var P = w.P
 	Civs.check_trade(w) # el comercio se cierra al alejarte del mercader
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -201,7 +201,7 @@ func refresh_inv(w_) -> void:
 		"trade": _trade_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "")]
 
 
 func set_tab(id: String) -> void:
@@ -488,7 +488,7 @@ func _detail(k) -> Control:
 	var RARS: Array = Ref.t("RARS")
 	var r := Inv.rar(k)
 	var e = EQUIP.get(k)
-	var desc: String = Inv.IDESC.get(k, "")
+	var desc: String = Inv.IDESC.get(k, String(IT.get(k, {}).get("d", ""))) # "d": dungeon_data.gd items
 	var st: Array = []
 	if e != null and e.s == "arma":
 		var wd := Ref.wpn(k)
@@ -601,7 +601,9 @@ func _craft_tab() -> void:
 		["Hechizos", "En la mesa arcana de la aldea · luego fusiónalos con un arma desde la mochila", func(r): return r.get("st") == "arcana"],
 		["Equipo básico", "Se fabrica en cualquier sitio", func(r): return EQUIP.has(r.k) and r.get("st") == null],
 		["Forja", "Necesitas estar junto a una forja (la del pueblo o una tuya)", func(r): return r.get("st") == "forja" and Inv.rar(r.k) < 3],
-		["Legendarias", "Forja + trofeo de jefe", func(r): return r.get("st") == "forja" and Inv.rar(r.k) == 3]]
+		["Legendarias", "Forja + trofeo de jefe", func(r): return r.get("st") == "forja" and Inv.rar(r.k) == 3],
+		["Élfico", "Banco élfico: en el santuario élfico o junto a un mercader élfico", func(r): return r.get("st") == "elfica"]]
+	var ne: bool = load("res://scripts/sim/elf_gear.gd").near_bench(w)
 	for g in grp:
 		body.add_child(_sec(g[0], g[1]))
 		var gr := GridContainer.new()
@@ -618,6 +620,8 @@ func _craft_tab() -> void:
 				chips.append(_chip(Kit.ico_s("anvil", "#8ae0a0" if nf else "#ff9a5a", 32), "Forja cerca" if nf else "Falta forja", "ok" if nf else "bad"))
 			elif r.get("st") == "arcana":
 				chips.append(_chip(Kit.ico_s("spark", "#8ae0a0" if na else "#c08aff", 32), "Mesa arcana cerca" if na else "Falta mesa arcana", "ok" if na else "bad"))
+			elif r.get("st") == "elfica":
+				chips.append(_chip(Kit.ico_s("anvil", "#8ae0a0" if ne else "#9affd8", 32), "Banco élfico cerca" if ne else "Falta banco élfico", "ok" if ne else "bad"))
 			var b := _act_button("Fabricar", "craft_%d" % i, _craft.bind(i))
 			b.disabled = not ok
 			gr.add_child(_card(Kit.ico(r.k), Inv.rar(r.k), Ref.item_name(r.k), String(r.get("d", "")), chips, ok, b))

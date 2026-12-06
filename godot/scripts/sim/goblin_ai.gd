@@ -64,6 +64,8 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 	var d: float = tf[1]
 	var vis := vis_of(w, q, night and civ != "delfo") if q != null else 0.0
 	var sees: bool = q != null and d < base_sight(role, perch != null) * (1.25 if civ == "elfo" else 1.0) * vis
+	if o.has("aws"): # npc_ai.gd perception ran (mobs.gd): it sees you only once alert (vision cone, LOS, noise)
+		sees = q != null and int(o.aws) >= 2 and d < 70
 	var tgt = null
 	if sees:
 		o.lk = {"x": q.pos.x, "z": q.pos.z}
@@ -224,7 +226,7 @@ static func _melee(w, o: Dictionary, def: Dictionary, tgt: Dictionary, d: float,
 	if d < o.r + 1.35 and o.atk <= 0 and dy < 2.2:
 		o.atk = float(def.cd) * (1.4 if o.slow > 0 else 1.0)
 		o.sw = 1.0
-		var res: String = load("res://scripts/sim/combat.gd").hit_target(w, tgt, o.dm * (0.75 if o.poi else 1.0), dx / l, dz / l)
+		var res: String = load("res://scripts/sim/capture.gd").mob_strike(w, o, tgt, o.dm * (0.75 if o.poi else 1.0), dx / l, dz / l) # may knock out
 		o.kx -= dx / l * 1.5
 		o.kz -= dz / l * 1.5
 		# parried / perfectly parried by the local player: staggered, posture (duel.gd)

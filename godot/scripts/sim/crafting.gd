@@ -75,6 +75,8 @@ static func ok_r(w, r: Dictionary) -> bool:
 	var st = r.get("st")
 	if st == null:
 		return true
+	if st == "elfica": # banco élfico (elf_gear.gd)
+		return load("res://scripts/sim/elf_gear.gd").near_bench(w)
 	return near_arcana(w) if st == "arcana" else near_forge(w)
 
 
@@ -94,9 +96,13 @@ static func craft(w, id) -> bool:
 	if st == "arcana" and not near_arcana(w):
 		w.msg("Necesitas la mesa arcana de la aldea")
 		return false
+	if st == "elfica" and not load("res://scripts/sim/elf_gear.gd").near_bench(w):
+		w.msg("Necesitas un banco élfico: en el santuario élfico o junto a un mercader élfico")
+		return false
 	pay(w, r.need)
-	w.P.inv[r.k] += 1
-	w.msg("Fabricado: " + Ref.item_name(r.k))
+	var made := int(r.get("n", 1)) # "n": recetas que dan varias unidades (flechas, arrojadizas: ranged_data.gd)
+	w.P.inv[r.k] += made
+	w.msg("Fabricado: " + Ref.item_name(r.k) + (" ×%d" % made if made > 1 else ""))
 	_combat().gain_xp(w, 25 if st != null else 8)
 	_combat().q_event(w, "craft", r.k)
 	return true

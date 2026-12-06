@@ -24,7 +24,7 @@ const Pvp := preload("res://scripts/sim/pvp.gd")
 
 ## const PAL=['#2a5aa8',...] — remote hero colour = PAL[hashS(id)%PAL.length]
 const PAL := ["#2a5aa8", "#7a2a9a", "#2a8a5a", "#b8862a", "#2a8a9a", "#9a2a6a"]
-const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg"]
+const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg", "horn", "sever"] # horn: npc_ai.gd; sever: dismember.gd
 
 var _wr: WeakRef
 var net # net.gd Node
@@ -131,7 +131,9 @@ func poll() -> void:
 func plist_remotes() -> Array:
 	var a: Array = []
 	for r in remotes.values():
-		a.append({"id": r.id, "pos": r.pos, "alive": not (r.flags & Protocol.F_DEAD), "local": false})
+		# held captive (capture.gd) is not a target; sneak / speed feed npc_ai.gd perception
+		a.append({"id": r.id, "pos": r.pos, "alive": not (r.flags & Protocol.F_DEAD) and not load("res://scripts/sim/capture.gd").is_held(w, String(r.id)),
+			"local": false, "sneak": (int(r.flags) & Protocol.F_SNEAK) != 0, "hs": float(r.get("hs", 0.0))})
 	return a
 
 
@@ -362,6 +364,7 @@ func sync_diffs() -> void:
 	if role() == "host":
 		_forward_events()
 		_forward_projectiles()
+	load("res://scripts/sim/builders.gd").net_tick(w, self) # planos y constructores: host snapshots
 
 
 func _forward_events() -> void:
@@ -608,6 +611,18 @@ func _on_msg(m: Dictionary, from: String) -> void:
 		"bfx":
 			if not H:
 				boss_fx(m)
+		"pin": # a client mashing to throw off a creature pinning it (afflictions.gd)
+			if H:
+				load("res://scripts/sim/afflictions.gd").mash_remote(w, from)
+		"cap": # a client forced / opened a prison cell door (capture.gd); host checks it stands by that door
+			if H and String(m.get("a", "")) == "open":
+				var Cap = load("res://scripts/sim/capture.gd")
+				var ci := Protocol.ival(m.get("i"), -1)
+				var rr = remotes.get(from)
+				if rr != null and ci >= 0 and ci < Cap.cells(w).size():
+					var dp: Vector2 = Cap.door_pos(Cap.cells(w)[ci])
+					if JS.hypot(dp.x - rr.pos.x, dp.y - rr.pos.z) < Cap.DOOR_USE_R + 2.0:
+						Cap.net_open(w, ci)
 		"xp":
 			if not H:
 				var p = m.get("p")
@@ -617,7 +632,8 @@ func _on_msg(m: Dictionary, from: String) -> void:
 		"tame":
 			if H:
 				var o = w.find_ent(String(m.get("id", "")))
-				if o != null and not Ref.tame(o.kind).is_empty() and not o.tame and not o.boss and o.hp <= o.max * 0.4 + 1:
+				if o != null and not Ref.tame(o.kind).is_empty() and not o.tame and not o.boss and String(o.get("rider", "")) == "" \
+						and (o.hp <= o.max * 0.4 + 1 or o.get("bfree", false)): # riderless armoured boar (boar_riders.gd)
 					Pets.tame_ent(w, o, from)
 					send_to(from, Protocol.tamed(o.id, o.kind))
 		"tamed":
@@ -679,6 +695,16 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			net_msg = "La sala está llena (máximo 4 jugadores)."
 		"pvp":
 			Pvp.on_msg(w, m, from)
+		"dng": # dungeons (dungeon_sim.gd): host state broadcast / a client's use of a key, door or chest
+			load("res://scripts/sim/dungeon_sim.gd").on_net(w, m, from, H)
+		"prj": # thrown weapons / arrows (projectiles.gd): launch, landing (host decides), pickup
+			load("res://scripts/sim/projectiles.gd").on_net(w, m, from, H)
+		"bld", "bldq": # planos y constructores (builders.gd)
+			load("res://scripts/sim/builders.gd").on_msg(w, m, from, self)
+		"rw": # guerras entre razas: dueños de los campamentos, noticias, frases (race_wars.gd; host → clients)
+			load("res://scripts/sim/race_wars.gd").on_msg(w, m, from, self)
+		"rec": # hombres de la colina reclutados (recruits.gd): hire / orders / gear / spawn requests, replies
+			load("res://scripts/sim/recruits.gd").on_msg(w, m, from, self)
 
 
 ## if(H)bcast({...m,id:from},from)
@@ -736,6 +762,11 @@ func boss_fx(m: Dictionary) -> void:
 			w.fx(e)
 			if k == "boom" and near:
 				w.fx({"k": "shake", "a": 0.8, "_net": true})
+		"horn": # npc_ai.gd war horn (the message comes as its own "msg" bfx)
+			w.fx({"k": "horn", "x": x, "z": z, "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z), "r": Protocol.num(m.get("r"), 75.0), "_net": true})
+		"sever": # dismember.gd: blood + the same falling piece
+			w.fx({"k": "sever", "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 1, z), "c": String(m.get("c", "#8a0a0a")), "ichor": Protocol.truthy(m.get("ichor")), "_net": true})
+			load("res://scripts/sim/dismember.gd").gib_from_fx(w, m)
 		"howl":
 			w.fx({"k": "howl", "x": x, "z": z, "_net": true})
 			if near:
@@ -758,6 +789,8 @@ func apply_ents(m: Dictionary) -> void:
 	var Mobs = load("res://scripts/sim/mobs.gd")
 	var Pets = load("res://scripts/sim/pets.gd")
 	w.day_t = Protocol.num(m.get("d"), w.day_t)
+	load("res://scripts/sim/capture.gd").apply_net(w, m.get("cp", {}), m.get("cl", []), my_id()) # captives / cells
+	load("res://scripts/sim/afflictions.gd").apply_net(w, m.get("pn", []), m.get("af", {}), my_id()) # pinned / bleeding
 	var al = m.get("al")
 	if al is Array:
 		for i in al.size():
@@ -784,6 +817,10 @@ func apply_ents(m: Dictionary) -> void:
 		o.tp = Vector3(e.x, e.y, e.z)
 		o.trot = e.ry
 		o.pose = e.pose
+		o.af = e.af # npc_ai.gd visual state (guard, wind-up, flee, horn, sleep, awareness)
+		o.wind = 0.3 if (int(e.af) & 2) else 0.0
+		o.cap = "ko" if (int(e.af) & 32) else ""
+		load("res://scripts/sim/dismember.gd").apply_mask(w, o, int(e.parts))
 		if o.hp != e.hp or o.max != e.max:
 			if e.hp < o.hp:
 				o.bar_t = 5.0

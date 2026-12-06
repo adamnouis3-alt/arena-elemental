@@ -66,8 +66,8 @@ func run(h) -> void:
 	# rider fit: only the bear's visual seat changes; other mounts keep the reference MOUNT values
 	var Ref := load("res://scripts/data/ref_data.gd")
 	var fit: Dictionary = CreatureVisual.mount_fit("oso")
-	h.near(float(fit.seat), 1.65, 1e-9, "oso: rider seated on the GLB bear's back")
-	h.near(float(fit.back), 0.25, 1e-9, "oso: rider sits behind the hump")
+	h.near(float(fit.seat), 2.0, 1e-9, "oso: rider seated on the (bigger) GLB bear's back")
+	h.near(float(fit.back), 0.3, 1e-9, "oso: rider sits behind the hump")
 	h.near(float(fit.spd), float(Ref.mount("oso").spd), 1e-9, "oso: mount speed unchanged")
 	for k in ["lobo", "jabali", "ciervo"]:
 		h.near(float(CreatureVisual.mount_fit(k).seat), float(Ref.mount(k).seat), 1e-9, k + ": reference seat untouched")

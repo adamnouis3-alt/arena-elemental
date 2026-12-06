@@ -33,6 +33,11 @@ var post_tex: ImageTexture
 var _post_frac := -1.0
 var _post_brk := false
 var warn: Label3D
+## npc_ai.gd awareness marker: yellow "?" while suspicious, orange "!" for a few seconds once alert;
+## "Zzz" while knocked out (capture.gd)
+var aware: Label3D
+var _alert_t := 0.0
+var _was_alert := false
 
 
 static func tier_of(l: int) -> String:
@@ -44,6 +49,9 @@ static func tier_of(l: int) -> String:
 
 ## mobName(o)
 static func mob_name(o: Dictionary) -> String:
+	var dn: String = load("res://scripts/sim/dungeon_sim.gd").ent_name(o) # dungeon bosses have their own names
+	if dn != "":
+		return dn
 	var d: Dictionary = Ref.mob(o.kind)
 	if d.is_empty():
 		return "Gólem"
@@ -110,6 +118,9 @@ func setup(o: Dictionary) -> void:
 	warn.modulate = Color("#ff4a3a")
 	warn.position.y = cy * 2 + 1.4
 	warn.visible = false
+	aware = _label(56, 12)
+	aware.position.y = cy * 2 + 1.25
+	aware.visible = false
 	lbl1 = _label(34, 10)
 	lbl1.position.y = cy * 2 + 0.95 + 0.08
 	lbl2 = _label(25, 8)
@@ -188,6 +199,26 @@ func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
 		post.visible = show_post
 		if show_post:
 			_draw_post(o)
+	if aware != null:
+		var af: int = int(o.get("af", 0))
+		var al: bool = (af & 256) != 0
+		if al and not _was_alert:
+			_alert_t = 2.0
+		_was_alert = al
+		_alert_t = maxf(0.0, _alert_t - 1.0 / 60.0)
+		var txt := ""
+		if af & 32:
+			txt = "Zzz"
+			aware.modulate = Color("#bcd6ff")
+		elif af & 128:
+			txt = "?"
+			aware.modulate = Color("#ffe14a")
+		elif al and _alert_t > 0:
+			txt = "!"
+			aware.modulate = Color("#ff8a2a")
+		aware.visible = txt != "" and not o.dead and not o.tame and float(o.get("wind", 0.0)) <= 0
+		if aware.visible and aware.text != txt:
+			aware.text = txt
 	if warn != null:
 		var wd: float = float(o.get("wind", 0.0))
 		warn.visible = wd > 0 and not o.dead and not o.tame

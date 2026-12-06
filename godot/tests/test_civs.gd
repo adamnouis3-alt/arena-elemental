@@ -57,7 +57,7 @@ static func _ncols(w) -> int:
 # ---------------- tables ----------------
 func table_tests(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1, "KINDS: 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size(), "KINDS: 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
 	h.eq(kinds.slice(17, 19), ["orco", "orco_jefe"], "Godot-only orco/orco_jefe kept at 17-18")
 	var want: Array = []
 	for c in RACES:

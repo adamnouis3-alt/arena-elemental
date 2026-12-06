@@ -33,7 +33,7 @@ const KALIAS := {"goblin": "*", "guerrero": "gob_gue", "arquero": "gob_arq", "ch
 	"orco": "*orco", "orcos": "*orco", "elfo": "*elfo", "elfos": "*elfo", "elfo_oscuro": "*delfo", "elfos_oscuros": "*delfo", "enano": "*enano", "enanos": "*enano", # civilisations (WIP)
 	"orco_salvaje": "orco", "orco_jefe": "orco_jefe", "jefe": "orco_jefe", "jefe_orco": "orco_jefe"} # warband orcs: not in the reference (scripts/sim/orcs.gd)
 const RALIAS := {"comun": 0, "common": 0, "pococomun": 1, "poco_comun": 1, "uncommon": 1, "raro": 2, "rare": 2, "epico": 3, "epic": 3, "legendario": 4, "legendary": 4, "mitico": 5, "mythical": 5, "mythic": 5, "unico": 6, "unique": 6}
-const BOSS_ALIAS := {"dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey",
+const BOSS_ALIAS := {"dragon_negro": "dragon_negro", "negro": "dragon_negro", "dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey",
 	"caudillo": "orco_rey", "orco": "orco_rey", "reina": "elfo_rey", "elfo": "elfo_rey", "matriarca": "delfo_rey", "elfo_oscuro": "delfo_rey", "rey_enano": "enano_rey", "enano": "enano_rey"}
 ## roles of `*race` spawns: kind.slice(1)+'_'+['gue','arq','cha','esc','exp'][(rnd()*5)|0]
 const CIV_ROLES := ["gue", "arq", "cha", "esc", "exp"]

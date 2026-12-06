@@ -41,7 +41,20 @@ const FILES := [
 	"res://tests/test_civ_visuals.gd",
 	"res://tests/test_tower_guard.gd",
 	"res://tests/test_town_folk.gd",
+	"res://tests/test_oath_models.gd",
+	"res://tests/test_access.gd",
 	"res://tests/test_netplay.gd",
+	"res://tests/test_projectiles.gd",
+	"res://tests/test_npc_ai.gd",
+	"res://tests/test_builders.gd",
+	"res://tests/test_mobility.gd",
+	"res://tests/test_wildlife.gd",
+	"res://tests/test_creatures.gd",
+	"res://tests/test_dungeons.gd",
+	"res://tests/test_elf_gear.gd",
+	"res://tests/test_boar_riders.gd",
+	"res://tests/test_race_wars.gd",
+	"res://tests/test_recruits.gd",
 ]
 
 

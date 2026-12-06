@@ -27,8 +27,9 @@ extends Node3D
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Wyvern := preload("res://assets/wyvern/wyvern.gd")
-const WYVERN_SCENE := "res://assets/wyvern/wyvern.tscn"
+const WYVERN_SCENES := {"wyvern": "res://assets/wyvern/wyvern.tscn", "dragon_negro": "res://assets/dragon/dragon.tscn"}
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
+const WildLooks := preload("res://scripts/game/wild_looks.gd") # bear proportions, rear / eat / howl / graze poses
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
 const DEER := "res://assets/ciervo-deer.glb" # deer (ciervo): tawny deer with antlers, same pivot scheme (prefix "ciervo")
@@ -108,14 +109,24 @@ var merchant := false
 var model_path := "" # glTF used ("" = procedural)
 var props := {} # prop name -> Node3D (staff, bow, shield, dagger, hat, pack, crown_glow)
 var civ_anim := "" # procedural civ bodies: Idle / March / Attack picked like the glTF clip
+var civ_ph := INF # dwarves (procedural civBody): gait phase advanced by the distance walked (no foot sliding)
 var _orc_last_sw := 0.0
+## npc_ai.gd / capture.gd / dismember.gd state shown on the model (o.af, o.parts): Attack clip held at
+## hold_k of its length for the guard / wind-up on rigs (-1 = none), horn prop, hidden severed parts.
+var hold_k := -1.0
+var skel_ref: Skeleton3D
+var limb_hider: Node
+var horn_prop: MeshInstance3D
+var _parts_shown := 0
+const RIG_BONES := {1: ["UpperArm.L"], 2: ["UpperArm.R"], 4: ["Head"], 8: ["Thigh.L", "Thigh.R"]}
 
 
 ## Rider fit for the GLB bear. Not in the reference: MOUNT.oso.seat 1.05 was set for the sphere bear and
 ## would sink the rider ~.8 m into this one. Measured like MOUNT.lobo/jabali (their seat sits ~.2-.3 below
 ## the GLB back at the saddle × mountVis' 1.3): bear back ~1.5 at z -.25 → 1.95 mounted → seat 1.65.
 ## `spread` is the hero's leg spread (animHero legSpread: lobo .77, jabali .88); the bear is wider.
-const BEAR_RIDE := {"seat": 1.65, "back": 0.25, "spread": 1.0}
+## wild_looks.gd bear_shape raises the back (torso ×1.3 around the belly): back ~1.79 → seat 2.0.
+const BEAR_RIDE := {"seat": 2.0, "back": 0.3, "spread": 1.0}
 
 
 ## MOUNT[kind] with the GLB bear's rider fit applied (visual seat only; the sim keeps Ref.mount).
@@ -158,6 +169,7 @@ static func wildlife_source(k: String) -> Node3D:
 ## `noise_seed` varies the blood/scar noise between wolves (visual only). `as_merchant` gives a civ kind
 ## the merchant look (same as kind "<race>_mer").
 func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
+	k = String(Ref.mob(k).get("look", k)) # a kind that wears another's body (boar_kinds.gd enano_jinete → enano_gue)
 	kind = k
 	var def: Dictionary = Ref.mob(k)
 	var cp := civ_parse(k)
@@ -174,10 +186,11 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		_build_placeholder(def)
 		return
 	base_col = Color(def.get("col", "#ffffff"))
-	if k == "wyvern":
-		var scene := rig_scene(WYVERN_SCENE)
+	if WYVERN_SCENES.has(k):
+		var scene := rig_scene(WYVERN_SCENES[k])
 		if scene:
 			wyvern = scene.instantiate() as Wyvern
+			wyvern.kind = k # proporciones por jefe (wyvern.gd LOOKS)
 			add_child(wyvern)
 			return
 	if ORC_SCENES.has(k) and _setup_orc(k):
@@ -203,6 +216,8 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 				_alfa_extras()
 			else:
 				add_child(src)
+				if bear: # cuerpo mucho mayor que la cabeza + pivote para erguirse (wild_looks.gd)
+					WildLooks.bear_shape(self, src)
 			return
 		legs.clear()
 		hip_y.clear()
@@ -262,7 +277,99 @@ func _setup_civ() -> bool:
 	if civ_race == "orco":
 		orc = true
 	_attach_civ_props()
+	if civ_race == "elfo" or civ_race == "delfo":
+		_elf_ears()
+	if civ_race == "elfo": # espada y armadura élficas de los guardias (elf_gear_models.gd)
+		load("res://scripts/game/elf_gear_models.gd").dress_civ(self, civ_race + "_" + civ_role)
 	return true
+
+
+## Pointed elf ears (the glTF heads have none): a cupped leaf on each side of the Head bone, in the
+## instance's own Elf_Skin material (so the dark-elf tint and the hit flash apply). Model-space anchor
+## just behind the cheekbone, tip swept up and back.
+const EAR_ANCHOR := Vector3(0.074, 1.757, 0.05)
+static var _ear_mesh: ArrayMesh
+
+static func ear_mesh() -> ArrayMesh:
+	if _ear_mesh != null:
+		return _ear_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var L := 0.076
+	var W := 0.021
+	var nt := 9
+	var nw := 5
+	var rows: Array = [] # [front row, back row] of Vector3 per t
+	for i in nt + 1:
+		var t := float(i) / nt
+		var hw := W * pow(1.0 - t, 0.85) * (0.8 + 0.35 * sin(PI * minf(1.0, t * 1.6)))
+		var fr: Array = []
+		var bk: Array = []
+		for j in nw + 1:
+			var u := float(j) / nw * 2.0 - 1.0
+			var x := u * hw
+			var cup := 0.006 * (1.0 - u * u) * (1.0 - t) # bowl on the front face
+			var curl := 0.012 * t * t # the tip bends back
+			fr.append(Vector3(x, t * L, 0.003 - cup - curl))
+			bk.append(Vector3(x, t * L, -0.003 - curl - 0.002 * (1.0 - u * u)))
+		rows.append([fr, bk])
+	for i in nt:
+		for j in nw:
+			for side in 2:
+				var a: Vector3 = rows[i][side][j]
+				var b: Vector3 = rows[i][side][j + 1]
+				var c: Vector3 = rows[i + 1][side][j + 1]
+				var d: Vector3 = rows[i + 1][side][j]
+				if side == 0:
+					for p in [a, b, c, a, c, d]:
+						st.add_vertex(p)
+				else:
+					for p in [a, c, b, a, d, c]:
+						st.add_vertex(p)
+	for i in nt: # rims
+		for e in [0, nw]:
+			var a: Vector3 = rows[i][0][e]
+			var b: Vector3 = rows[i][1][e]
+			var c: Vector3 = rows[i + 1][1][e]
+			var d: Vector3 = rows[i + 1][0][e]
+			if e == 0:
+				for p in [a, b, c, a, c, d]:
+					st.add_vertex(p)
+			else:
+				for p in [a, c, b, a, d, c]:
+					st.add_vertex(p)
+	st.index()
+	st.generate_normals()
+	_ear_mesh = st.commit()
+	return _ear_mesh
+
+
+func _elf_ears() -> void:
+	var skel := skel_ref
+	if skel == null:
+		return
+	var hi := skel.find_bone("Head")
+	if hi < 0:
+		return
+	var skin: Material = null
+	for m in mats:
+		if m is StandardMaterial3D and String(m.resource_name) == "Elf_Skin":
+			skin = m
+			break
+	var rest := skel.get_bone_global_rest(hi)
+	var att := _bone_attachment(skel, "Head")
+	for s in [-1.0, 1.0]:
+		var up := Vector3(0.72 * s, 0.52, -0.42).normalized() # tip: out, up and back
+		var fwd := Vector3(0.45 * s, 0.0, 1.0)
+		fwd = (fwd - up * fwd.dot(up)).normalized()
+		var bas := Basis(up.cross(fwd).normalized(), up, fwd)
+		var mi := MeshInstance3D.new()
+		mi.name = "EarL" if s < 0 else "EarR"
+		mi.mesh = ear_mesh()
+		if skin:
+			mi.material_override = skin
+		mi.transform = rest.affine_inverse() * Transform3D(bas, Vector3(EAR_ANCHOR.x * s, EAR_ANCHOR.y, EAR_ANCHOR.z))
+		att.add_child(mi)
 
 
 ## Role props from civBody's builders, on bone attachments of the glTF skeleton (see CIV_PROPS).
@@ -354,6 +461,7 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 		if ap.has_animation(nm):
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 	sword = attach_sword(skel, big_sword)
+	skel_ref = skel
 	# own materials per creature so the hit flash does not leak to the others (and the dark-elf tint)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var inst := mi as MeshInstance3D
@@ -465,6 +573,14 @@ func _attack_edge(o: Dictionary) -> void:
 
 func _play_orc(nm: String, sp: float) -> void:
 	if anim_player == null or not anim_player.has_animation(nm):
+		return
+	if hold_k >= 0 and nm != "Attack" and anim_player.has_animation("Attack"):
+		# guard / wind-up (npc_ai.gd): the Attack clip held at a raised-sword moment
+		if orc_anim != "Hold":
+			anim_player.play("Attack", 0.15)
+		anim_player.seek(anim_player.get_animation("Attack").length * hold_k, true)
+		anim_player.speed_scale = 0.0
+		orc_anim = "Hold"
 		return
 	if nm == "Attack":
 		if orc_anim != "Attack":
@@ -608,8 +724,105 @@ func _build_placeholder(def: Dictionary) -> void:
 	body = ex.get("body")
 
 
-## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
+## Per frame: the body animation, then the smarter-NPC overlay (guard, wind-up, dodge, horn, sleep, cut parts).
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	var af: int = int(o.get("af", 0))
+	hold_k = 0.32 if (af & 2) else (0.15 if (af & 1) else -1.0)
+	_anim_body(o, sp, t, dt)
+	_npc_pose(o, af, dt)
+	if not has_meta("skin"): # pelaje del individuo (creature_profiles.gd)
+		WildLooks.apply_skin(self, o)
+	WildLooks.pose_fx(self, o, t, dt) # agazapado, enterrado, colgado, encima de su presa, despedido, salto
+	if String(o.get("rides", "")) != "": # dwarf rider on an armoured boar (boar_visual.gd)
+		load("res://scripts/game/boar_visual.gd").seat_rider(self, o, dt)
+
+
+func _npc_pose(o: Dictionary, af: int, dt: float) -> void:
+	# lying asleep (knocked out / dragged), leaning back on a dodge, forward while dragging someone
+	var sleep := (af & 32) != 0
+	var tz := 1.45 if sleep else 0.0
+	var tx := -0.3 if (af & 16) else (0.25 if (af & 64) else 0.0)
+	if rig and not sleep: # hit reaction on the glTF humanoids: a short stagger back with the flash
+		tx -= 0.14 * minf(1.0, float(o.get("flash", 0.0)) * 3.0)
+	rotation.z = JS.lerp_js(rotation.z, tz, minf(1.0, dt * 8.0))
+	rotation.x = JS.lerp_js(rotation.x, tx, minf(1.0, dt * 10.0))
+	if absf(rotation.z) > 0.05:
+		position.y += 0.3 * sin(absf(rotation.z)) * scale.y
+	var ex: Dictionary = get_meta("mm_extra", {})
+	if not rig and ex.has("aR") and (ex.has("role") or Ref.mob(kind).has("gob") or kind == "orco" or kind == "orco_jefe" or kind == "caballero_espectral"):
+		var aR: Node3D = ex.aR
+		var aL: Node3D = ex.get("aL")
+		if af & 2: # wind-up: sword raised high
+			aR.rotation.x = JS.lerp_js(aR.rotation.x, -2.7, 0.35)
+		elif af & 1: # guard: blade across the body
+			aR.rotation.x = JS.lerp_js(aR.rotation.x, -1.25, 0.35)
+			aR.rotation.z = JS.lerp_js(aR.rotation.z, 0.55, 0.35)
+			if aL:
+				aL.rotation.x = JS.lerp_js(aL.rotation.x, -1.0, 0.3)
+		elif not o.get("aim", false): # an aiming archer keeps its draw arm (bow pose above)
+			aR.rotation.z = JS.lerp_js(aR.rotation.z, 0.0, 0.3)
+		if aL and (af & 8): # horn to the mouth
+			aL.rotation.x = JS.lerp_js(aL.rotation.x, -2.3, 0.4)
+	_horn(af)
+	_cut_parts(int(o.get("parts", 0)), ex)
+
+
+func _horn(af: int) -> void:
+	var on := (af & 8) != 0
+	if on and horn_prop == null:
+		horn_prop = MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.02
+		cm.bottom_radius = 0.09
+		cm.height = 0.45
+		cm.radial_segments = 8
+		horn_prop.mesh = cm
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("#c89a4a")
+		m.metallic = 0.6
+		m.roughness = 0.35
+		horn_prop.material_override = m
+		var cy := float(Ref.mob(kind).get("cy", 0.8))
+		horn_prop.position = Vector3(0.12, cy * 1.75, 0.32)
+		horn_prop.rotation = Vector3(-1.3, 0.0, 0.4)
+		horn_prop.name = "WarHorn"
+		add_child(horn_prop)
+	if horn_prop:
+		horn_prop.visible = on
+
+
+## Severed parts (dismember.gd): procedural bodies hide the arm / head nodes, rigs collapse the bones.
+func _cut_parts(parts: int, ex: Dictionary) -> void:
+	if parts == _parts_shown:
+		return
+	_parts_shown = parts
+	for kv in [["aL", 1], ["aR", 2], ["head", 4]]:
+		var n = ex.get(kv[0])
+		if n is Node3D:
+			(n as Node3D).visible = (parts & int(kv[1])) == 0
+	if rig and skel_ref != null:
+		if limb_hider == null:
+			limb_hider = load("res://scripts/game/limb_hider.gd").new()
+			limb_hider.name = "LimbHider"
+			skel_ref.add_child(limb_hider)
+		var ids := PackedInt32Array()
+		for bit in RIG_BONES:
+			if parts & int(bit):
+				for bn in RIG_BONES[bit]:
+					var bi := skel_ref.find_bone(bn)
+					if bi >= 0:
+						ids.append(bi)
+		limb_hider.bones = ids
+
+
+## Port of animLegs(o,sp,t,dt). `o` is the sim entity dictionary.
+func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	if kind == "jabali_acorazado" and has_meta("mm_extra"): # armoured war boar (boar_visual.gd): IK gait
+		load("res://scripts/game/boar_visual.gd").animate(self, o, sp, t, dt)
+		return
+	if kind == "caballo" and has_meta("mm_extra"): # Oathless horse (oath_horse.gd): its own skeleton and gait
+		load("res://scripts/game/oath_horse.gd").animate(self, o, sp, t, dt)
+		return
 	if wyvern:
 		wyvern.anim_boss(o, sp, dt)
 		return
@@ -655,6 +868,12 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 				aR.rotation.x = JS.lerp_js(aR.rotation.x, a, 0.4)
 			torso.rotation.x = 0.25 + (0.3 if sw > 0 and sw < 0.55 else 0.0)
 			head.rotation.y = sin(t * 0.8 + wob) * 0.35 if sp < 0.5 else 0.0
+			if str(ex.get("race", "")) == "enano":
+				_dwarf_gait(o, ex, sp, sw, t, wob, dt)
+			var fl := minf(1.0, float(o.get("flash", 0.0)) * 3.0)
+			if fl > 0.0: # hit reaction: the upper body snaps back, head whips
+				torso.rotation.x -= 0.3 * fl
+				head.rotation.x -= 0.25 * fl
 			if ex.get("ghost", false):
 				# opacity 1 while swinging or within 5 m of the player, else .22
 				var near := sw > 0
@@ -691,7 +910,7 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 			aL.rotation.x = JS.lerp_js(aL.rotation.x, -2.7 if pose else sin(ph) * a, 0.15)
 			aR.rotation.x = JS.lerp_js(aR.rotation.x, -2.7 if pose else -sin(ph) * a, 0.15)
 			(ex.core as Node3D).rotation.y = t * 2
-		elif kind == "wyvern":
+		elif kind == "wyvern" or kind == "dragon_negro":
 			do_legs = false
 			var dive := pose == 2
 			var f := 0.15 if dive else sin(t * (9.0 if pose else 5.0) + wob) * 0.75
@@ -721,6 +940,8 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 				body.rotation.x = JS.lerp_js(body.rotation.x, 0.22 if pose else 0.0, 0.2)
 		if do_legs:
 			var ph: float = t * (14.0 if sp > 3 else 7.0) + wob
+			if civ_race == "enano" and civ_ph != INF: # distance-driven, in step with _dwarf_gait's torso
+				ph = civ_ph
 			var amp := minf(0.9, sp * 0.15)
 			for i in legs.size():
 				legs[i].rotation.x = sin(ph + (PI if (i == 1 or i == 2) else 0.0)) * amp
@@ -733,7 +954,12 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	var step_ := minf(0.88 if wolf else 0.67, sp * (0.14 if wolf else 0.112))
 	if stride < 0:
 		stride = o.wob
-	stride = fmod(stride + dt * minf(18.0 if wolf else 16.0, (4.7 if wolf else 4.2) + sp * 0.98), TAU)
+	var rate := minf(18.0 if wolf else 16.0, (4.7 if wolf else 4.2) + sp * 0.98)
+	if bear: # the big bear (wild_kinds.gd): cadence from leg length × scale so the feet do not slide
+		var g: Vector2 = WildLooks.bear_gait(sp, absf(scale.x))
+		step_ = g.x
+		rate = g.y
+	stride = fmod(stride + dt * rate, TAU)
 	var ph2 := stride
 	for i in legs.size():
 		var offset := JS.lerp_js(PI if (i == 1 or i == 2) else 0.0, WOLF_GALLOP[i], gallop)
@@ -763,6 +989,7 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	torso.scale.y = 1 + 0.016 * sin(idle * (2.9 if wolf else 2.4)) * (1 - strd)
 	tail.rotation.y = sin(idle * (4.0 if wolf else 6.0)) * (0.18 if wolf else 0.10) + sin(ph2) * step_ * 0.17
 	tail.rotation.x = step_ * (-0.26 if wolf else -0.12)
+	WildLooks.after_anim(self, o, sp, t, dt)
 
 
 ## Hit flash: emissive = col * flash * 4 (animEnt)
@@ -795,3 +1022,37 @@ func set_flash(f: float, col: String) -> void:
 func air_pose() -> void:
 	for i in legs.size():
 		legs[i].rotation.x = 0.6 if i < 2 else -0.6
+
+
+
+## Dwarf gait over civBody's: barely leaning, a stocky waddle (roll over the stance leg, bob), head kept
+## level, idle breathing, and a wind-up lean back before the chop. Not in the reference.
+func _dwarf_gait(o: Dictionary, ex: Dictionary, sp: float, sw: float, t: float, wob: float, dt := 0.0) -> void:
+	if not has_meta("torso_y0"):
+		set_meta("torso_y0", torso.position.y)
+		set_meta("hip_h", maxf(0.25, (legs[0] as Node3D).position.y) if legs.size() > 0 else 0.5)
+	var y0: float = get_meta("torso_y0")
+	if civ_ph == INF:
+		civ_ph = t * (14.0 if sp > 3 else 7.0) + wob
+	elif sp > 0.05: # stance foot speed hip_h·amp·rate = ground speed
+		var hip: float = float(get_meta("hip_h")) * absf(scale.y)
+		civ_ph = fmod(civ_ph + dt * sp / (maxf(0.05, hip) * clampf(sp * 0.15, 0.3, 0.9)), TAU * 1000.0)
+	var ph := civ_ph
+	var mv := minf(1.0, sp * 0.3)
+	var br := sin(t * 2.2 + wob)
+	var lean := 0.08 + 0.06 * mv
+	if sw > 0.55:
+		lean = -0.12 # wind-up: weight back, weapon high
+	elif sw > 0:
+		lean = 0.42 # the chop: whole body into it
+	torso.rotation.x = lean
+	torso.rotation.z = sin(ph) * 0.1 * mv
+	torso.rotation.y = -sin(ph) * 0.12 * mv
+	torso.position.y = y0 + absf(sin(ph)) * 0.04 * mv + 0.008 * br * (1.0 - mv)
+	var b := 1.0 + 0.015 * br * (1.0 - mv)
+	torso.scale = Vector3(b, 1.0 + 0.01 * br * (1.0 - mv), b)
+	head.rotation.x = -(lean - 0.05) * 0.6
+	head.rotation.z = -torso.rotation.z * 0.8
+	for i in legs.size(): # short legs: quicker, stompier steps, feet lifted
+		var lg: Node3D = legs[i]
+		lg.rotation.z = (0.06 if i == 0 else -0.06) * mv
