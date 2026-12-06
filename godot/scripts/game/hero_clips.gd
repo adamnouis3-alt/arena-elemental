@@ -20,15 +20,17 @@ const WALK_MAX := 2.8
 const JOG_MAX := 8.6
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
-## Chivalry-style swings (melee.gd: windup / release / recovery). Clip and its marks in clip seconds: end of the
-## windup (just before the fastest frame), end of the release, where the recovery stops (the layer then hands
-## back). Slashes alternate sides (P.atk.side). Only one-handed blades: spears, fists and two-handers keep the
-## procedural swing.
-const SWING := {"sl+": ["atk_sl_a", 0.22, 0.36, 1.0], "sl-": ["atk_sl_b", 0.22, 0.36, 1.05],
-	"ov": ["sword_attack", 0.33, 0.5, 1.15], "pk": ["sword_dash", 0.26, 0.42, 1.0], "big": ["sword_c", 0.58, 0.78, 1.4]}
-const BLADES := ["espada", "katana", "elfica", "daga"]
-const GUARD_AT := 0.32 # sword_block: the blade up across the body
+## Chivalry-style longsword, both hands on the hilt (clips keyed in tools/bake_hero_clips.gd _chiv). A swing
+## clip runs guard → windup → strike → follow-through → guard; melee.gd's windup / release / recovery are mapped
+## onto [0, W_END] / [W_END, R_END] / [R_END, 1] of it. Slashes alternate sides (P.atk.side); a heavy is the
+## slash, slower (its windup is longer). Spears, daggers, axes and fists keep the procedural swing.
+const SWING := {"sl+": "c_sl_a", "sl-": "c_sl_b", "ov": "c_ov", "pk": "c_pk"}
+const W_END := 0.38
+const R_END := 0.56
+const BLADES := ["espada", "katana", "elfica", "mandoble"]
 const CLIMB_UP_FROM := 0.6 # free-run tall climb: hand over hand until here, then climb_up over the top
+## bones the sword clips drive while the legs run (upper-body layer)
+const LOWER := ["Hips", "Root", "UpperLeg", "LowerLeg", "Foot", "Toes"]
 
 static var _lib: AnimationLibrary = null
 static var _tracks := {} # clip -> Array[[track, bone name, is_position]]
@@ -39,6 +41,9 @@ var prev := ""
 var prev_t := 0.0
 var fade := 1.0
 var w := 0.0 # layer weight
+var ucur := "" # upper-body sword clip while moving
+var u_t := 0.0
+var uw := 0.0
 var _bi := {} # bone name -> index (this skeleton)
 var _w0 := {} # weapon node -> original local position
 
@@ -67,18 +72,14 @@ static func pick(s: Dictionary) -> Array:
 			return ["", 1.0, -1.0]
 	if s.has("tkd"): # stealth kill / execution (takedowns.gd), by its progress
 		return ["tk_sigilo" if String(s.tkd) == "sigilo" else "tk_ejec", 1.0, clampf(float(s.get("tkp", 0.0)), 0.0, 1.0)]
-	if float(s.get("kick", -1.0)) >= 0.0 or float(s.get("feint", -1.0)) >= 0.0 or bool(s.get("stun", false)):
+	if float(s.get("kick", -1.0)) >= 0.0 or bool(s.get("stun", false)):
 		return ["", 1.0, -1.0]
-	var A = s.get("atk")
-	if A is Dictionary:
-		return swing(A)
-	if _on(s.get("blk")) or _on(s.get("pry")):
-		return ["", 1.0, -1.0] # block recoil / parry deflection stay procedural
-	if _on(s.get("guard")):
-		var gw = s.get("gw") # weapon type, hero_visual.gd
-		if gw != null and BLADES.has(String(gw)):
-			return ["sword_block", 1.0, GUARD_AT / 1.23]
-		return ["", 1.0, -1.0]
+	var c := combat(s)
+	if String(c[0]) != "" and _planted(s):
+		return c
+	if s.get("atk") is Dictionary or _on(s.get("guard")) or _on(s.get("blk")) or _on(s.get("pry")):
+		if String(c[0]) == "":
+			return ["", 1.0, -1.0] # other weapons: the procedural swing / guard
 	var fr := String(s.get("fr", "")) if s.get("fr") != null else ""
 	if fr == "vault":
 		return ["", 1.0, -1.0]
@@ -114,13 +115,50 @@ static func pick(s: Dictionary) -> Array:
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
 
 
+## Standing (the whole body takes the sword clip) or moving (only the upper body, over the legs' clip).
+static func _planted(s: Dictionary) -> bool:
+	return bool(s.get("ground", true)) and float(s.get("hs", 0.0)) < 0.6 and not bool(s.get("swim", false)) \
+		and not bool(s.get("climb", false)) and not s.has("mantle") and not s.has("roll")
+
+
+## The upper-body sword layer is for walking, running, jumping and riding, not while climbing, swimming,
+## rolling, sliding, a takedown, casting, flying or dead.
+static func _overlay_ok(s: Dictionary) -> bool:
+	for k in ["cast", "fly", "dead", "climb", "swim", "slide"]:
+		if _on(s.get(k)):
+			return false
+	if s.has("tkd") or s.has("roll") or (s.has("mantle") and s.get("mantle") != null):
+		return false
+	var fr = s.get("fr")
+	return fr == null or String(fr) == ""
+
+
+## The longsword clip for the fighting state, or no clip: swing, parry knock-back, raised guard, feint (back to
+## guard), the ready stance with the blade drawn.
+static func combat(s: Dictionary) -> Array:
+	var gw = s.get("gw") # weapon type in hand, hero_visual.gd
+	var A = s.get("atk")
+	if A is Dictionary:
+		return swing(A)
+	if gw == null or not BLADES.has(String(gw)):
+		return ["", 1.0, -1.0]
+	for k in ["pry", "blk"]: # 1 → 0 (hero_visual.gd PRY_T / BLK_T)
+		if _on(s.get(k)):
+			return ["c_parry", 1.0, clampf(1.0 - float(s.get(k)), 0.0, 1.0)]
+	if _on(s.get("guard")):
+		return ["c_block", 1.0, -1.0]
+	if float(s.get("feint", -1.0)) >= 0.0 or _on(s.get("drawn")):
+		return ["c_guard", 1.0, -1.0]
+	return ["", 1.0, -1.0]
+
+
 ## [clip, 1, progress] for a swing P.atk (melee.gd), or no clip for weapons the clips do not fit.
 static func swing(A: Dictionary) -> Array:
 	if not A.has("wu") or not BLADES.has(String(A.get("w", ""))):
 		return ["", 1.0, -1.0]
 	var ty := String(A.get("ty", "sl"))
-	var key := "big" if bool(A.get("big", false)) else (ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-"))
-	var S: Array = SWING.get(key, SWING["sl+"])
+	var key := ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-")
+	var S: Array = [SWING.get(key, SWING["sl+"]), W_END, R_END, 1.0]
 	var t := float(A.t)
 	var wu := maxf(0.001, float(A.wu))
 	var rl := maxf(0.001, float(A.rl))
@@ -145,8 +183,11 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		for i in sk.get_bone_count():
 			_bi[sk.get_bone_name(i)] = i
 	var p := pick(s)
+	var up := combat(s) if String(p[0]) != String(combat(s)[0]) and _overlay_ok(s) else ["", 1.0, -1.0]
 	if bool(hm.get("first_person")):
 		p = ["", 1.0, -1.0]
+		up = p
+	_upper_state(up, dt)
 	var want: String = p[0]
 	w = move_toward(w, 1.0 if want != "" else 0.0, dt * LAYER_IN)
 	if want != "" and want != cur:
@@ -158,15 +199,20 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur = want
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
-	if cur == "":
+	if cur == "" and uw <= 0.001:
 		_restore_weapons(hm)
+		return
+	if cur == "":
+		var hands0 := _weapon_hands(hm, sk)
+		_apply_upper(sk)
+		_follow_hands(sk, hands0, uw)
 		return
 	if float(p[2]) >= 0.0 and want == cur:
 		cur_t = float(p[2]) * _len(cur)
 	else:
 		cur_t += dt * float(p[1])
 	fade = minf(1.0, fade + dt / FADE)
-	if w <= 0.001:
+	if w <= 0.001 and uw <= 0.001:
 		_restore_weapons(hm)
 		if want == "":
 			cur = ""
@@ -195,7 +241,44 @@ func update(hm, s: Dictionary, dt: float) -> void:
 				if tb_i >= 0:
 					qa = b.rotation_track_interpolate(tb_i, tb).slerp(qa, fade)
 			sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(qa, w))
-	_follow_hands(sk, hands)
+	_apply_upper(sk)
+	_follow_hands(sk, hands, maxf(w, uw)) # the weapon follows the hand as much as any clip drives it
+
+
+func _upper_state(up: Array, dt: float) -> void:
+	var want := String(up[0])
+	uw = move_toward(uw, 1.0 if want != "" else 0.0, dt * LAYER_IN)
+	if want != "" and want != ucur:
+		ucur = want
+		u_t = 0.0
+	if ucur == "":
+		return
+	if float(up[2]) >= 0.0 and want == ucur:
+		u_t = float(up[2]) * _len(ucur)
+	else:
+		u_t += dt * float(up[1])
+	if uw <= 0.001 and want == "":
+		ucur = ""
+
+
+## The upper-body sword clip over whatever the legs do (spine, chest, neck, head, arms, hands).
+func _apply_upper(sk: Skeleton3D) -> void:
+	if ucur == "" or uw <= 0.001 or not lib().has_animation(ucur):
+		return
+	var a: Animation = lib().get_animation(ucur)
+	var ta := _time(a, u_t)
+	for tr in _tr(ucur):
+		if tr[2]:
+			continue
+		var bn: String = tr[1]
+		var low := false
+		for l in LOWER:
+			if bn.contains(l):
+				low = true
+		var bi: int = _bi.get(bn, -1)
+		if low or bi < 0:
+			continue
+		sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(a.rotation_track_interpolate(tr[0], ta), uw))
 
 
 ## A state value that means "this is happening": not null / false / "" / a negative number / 0.
@@ -240,8 +323,31 @@ func _weapon_hands(hm, sk: Skeleton3D) -> Array:
 		# its procedural local transform: the fixed grip offset and the X tilt hero_model.gd sets every frame
 		wn.position = _w0[wn]
 		wn.rotation = Vector3(wn.rotation.x, 0.0, 0.0)
-		out.append([wn, int(_bi[pr[1]]), grip(sk, String(pr[1]))])
+		var g := grip(sk, String(pr[1]))
+		if _blade_sign(wn) < 0.0: # this model's blade runs down its -y: turn it about the fingers axis
+			g = g * Transform3D(Basis(Vector3(0, 0, 1), PI), Vector3.ZERO)
+		out.append([wn, int(_bi[pr[1]]), g])
 	return out
+
+
+## +1 when the weapon model's blade runs along its +y (hero_model.gd w_mesh), -1 when along -y (some imported
+## models): from the extent of its meshes, cached per node.
+var _bsign := {}
+func _blade_sign(wn: Node3D) -> float:
+	if _bsign.has(wn):
+		return _bsign[wn]
+	var lo := 0.0
+	var hi := 0.0
+	var inv := wn.global_transform.affine_inverse()
+	for mi in wn.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = (inv * (mi as MeshInstance3D).global_transform) * (mi as MeshInstance3D).get_aabb()
+		lo = minf(lo, bb.position.y)
+		hi = maxf(hi, bb.end.y)
+	var sg := -1.0 if -lo > hi else 1.0
+	if _bsign.size() > 16:
+		_bsign.clear()
+	_bsign[wn] = sg
+	return sg
 
 
 ## Weapon grip in the hand bone's space (cached per skeleton and hand): the handle across the palm a little
@@ -264,21 +370,23 @@ func grip(sk: Skeleton3D, hand: String) -> Transform3D:
 	var thumb: Vector3 = at.call("ThumbProximal")
 	if palm.dot(thumb - mid * 0.5) < 0.0:
 		palm = -palm
-	var x := f.cross(blade).normalized()
+	var x := blade.cross(f).normalized() # right-handed (x × y = z), so it turns into a rotation
 	var g := Transform3D(Basis(x, blade, f), mid * 0.62 + palm * mid.length() * 0.45)
 	_grip[hand] = g
 	return g
 
 
-func _follow_hands(sk: Skeleton3D, hands: Array) -> void:
+func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 	for h in hands:
 		var wn: Node3D = h[0]
-		var hand_g: Transform3D = sk.global_transform * sk.get_bone_global_pose(h[1])
+		var hand_g: Transform3D = sk.global_transform * _bone_g(sk, h[1])
 		var full: Transform3D = hand_g * (h[2] as Transform3D)
 		var proc: Transform3D = wn.global_transform
 		var sc := proc.basis.get_scale()
-		var b := proc.basis.orthonormalized().slerp(full.basis.orthonormalized(), w).scaled(sc)
-		wn.global_transform = Transform3D(b, proc.origin.lerp(full.origin, w))
+		# rotations as quaternions (the arm pivots can carry scale): a Basis slerp needs normalized bases
+		var q := proc.basis.get_rotation_quaternion().slerp(full.basis.get_rotation_quaternion(), k)
+		var b := Basis(q).scaled(sc)
+		wn.global_transform = Transform3D(b, proc.origin.lerp(full.origin, k))
 
 
 func _restore_weapons(_hm) -> void:
@@ -287,3 +395,14 @@ func _restore_weapons(_hm) -> void:
 			(wn as Node3D).position = _w0[wn]
 			(wn as Node3D).rotation = Vector3((wn as Node3D).rotation.x, 0.0, 0.0)
 	_w0.clear()
+
+
+## A bone's pose in skeleton space from the local poses just written (get_bone_global_pose can still hold the
+## previous frame's until the skeleton updates).
+static func _bone_g(sk: Skeleton3D, bi: int) -> Transform3D:
+	var x := sk.get_bone_pose(bi)
+	var p := sk.get_bone_parent(bi)
+	while p >= 0:
+		x = sk.get_bone_pose(p) * x
+		p = sk.get_bone_parent(p)
+	return x

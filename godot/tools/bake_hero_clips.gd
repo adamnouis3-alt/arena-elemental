@@ -84,6 +84,11 @@ func _initialize() -> void:
 		t_rest[i] = tgt.get_bone_global_rest(i)
 	t_hip_h = (t_rest[tgt.find_bone("Hips")] as Transform3D).origin.y
 	var lib := AnimationLibrary.new()
+	if not only.is_empty() and FileAccess.file_exists(OUT): # partial bake: keep the other clips
+		var old: AnimationLibrary = ResourceLoader.load(OUT, "", ResourceLoader.CACHE_MODE_IGNORE)
+		if old != null:
+			for nm in old.get_animation_list():
+				lib.add_animation(nm, old.get_animation(nm))
 	var srcs := {"ual1": ["res://assets/anim/ual/ual1.glb", MAP1], "ual2": ["res://assets/anim/ual/ual2.glb", MAP2]}
 	for key in srcs:
 		var sc := (load(srcs[key][0]) as PackedScene).instantiate()
@@ -277,6 +282,7 @@ func _extras(lib: AnimationLibrary) -> void:
 	lib.add_animation("atk_sl_a", _compose(lib, 1.4, [["sword_a", 0.0, 0.43, 0.0, 0.43], ["sword_a_rec", 0.0, 0.97, 0.43, 1.4]], []))
 	lib.add_animation("atk_sl_b", _compose(lib, 1.56, [["sword_b", 0.0, 0.53, 0.0, 0.53], ["sword_b_rec", 0.0, 1.03, 0.53, 1.56]], []))
 	print("composed tk_sigilo, tk_ejec, atk_sl_a, atk_sl_b")
+	_chiv(lib)
 
 
 func _order() -> Array:
@@ -358,30 +364,175 @@ func _compose(lib: AnimationLibrary, length: float, segs: Array, holds: Array) -
 	return out
 
 
-## Global pose (index -> Basis) from limb directions and body rotations, in the character's frame (x its left,
-## y up, z forward). P: {"dirs": {limb bone: Vector3}, "rot": {bone: Vector3 euler}}; unlisted bones keep their
-## parent's turn.
+## Global pose (index -> Basis) in the character's frame (x its left, y up, z forward). P keys:
+##   rot  {bone: euler}: a turn of that bone (and everything below it), e.g. the chest twisting into a swing
+##   dirs {limb bone: Vector3}: where that limb segment points
+##   ik   {"Left" | "Right": [hand (from the shoulder, in arm lengths), elbow pole, blade dir or null, fingers dir]}:
+##        two-bone arm to the hand target; with a blade direction the hand turns so the weapon (fixed grip,
+##        hero_clips.gd grip) points that way
+## Unlisted bones keep their parent's turn.
 func _pose(P: Dictionary) -> Dictionary:
 	var F := _t_frame().orthonormalized()
 	var Fi := F.inverse()
 	var Dg := {}
 	var g := {}
+	var pos := {}
+	var ik: Dictionary = P.get("ik", {})
+	var dirs: Dictionary = P.get("dirs", {}).duplicate()
+	var hands := {}
 	for ti in _order():
 		var bn := tgt.get_bone_name(ti)
 		var p := tgt.get_bone_parent(ti)
 		var D: Basis = (Dg[p] as Basis) if p >= 0 else Basis.IDENTITY
-		if P.rot.has(bn):
+		if p >= 0:
+			pos[ti] = (pos[p] as Vector3) + (Dg[p] as Basis) * ((t_rest[ti] as Transform3D).origin - (t_rest[p] as Transform3D).origin)
+		else:
+			pos[ti] = (t_rest[ti] as Transform3D).origin
+		if bn == "Hips" and P.has("hip"):
+			pos[ti] = (pos[ti] as Vector3) + F * (P.hip as Vector3) * t_hip_h
+		if P.get("rot", {}).has(bn):
 			D = F * Basis.from_euler(P.rot[bn]) * Fi * D
-		if P.dirs.has(bn):
+		var side := "Left" if bn.begins_with("Left") else "Right"
+		if bn.ends_with("UpperArm") and ik.has(side):
+			var spec: Array = ik[side]
+			var lo := tgt.find_bone(side + "LowerArm")
+			var ha := tgt.find_bone(side + "Hand")
+			var L1 := ((t_rest[lo] as Transform3D).origin - (t_rest[ti] as Transform3D).origin).length()
+			var L2 := ((t_rest[ha] as Transform3D).origin - (t_rest[lo] as Transform3D).origin).length()
+			var S: Vector3 = pos[ti]
+			var T: Vector3 = (spec[0] as Vector3) if spec.size() > 4 and spec[4] == "abs" else S + F * (spec[0] as Vector3) * (L1 + L2)
+			var d := clampf(S.distance_to(T), absf(L1 - L2) + 0.001, (L1 + L2) * 0.985)
+			var u := (T - S).normalized()
+			T = S + u * d
+			var aa := (L1 * L1 - L2 * L2 + d * d) / (2.0 * d)
+			var hh := sqrt(maxf(0.0, L1 * L1 - aa * aa))
+			var pole: Vector3 = F * (spec[1] as Vector3)
+			pole = (pole - u * pole.dot(u)).normalized()
+			var E := S + u * aa + pole * hh
+			dirs[bn] = Fi * (E - S).normalized()
+			dirs[side + "LowerArm"] = Fi * (T - E).normalized()
+			if spec[2] != null:
+				hands[side + "Hand"] = [F * (spec[2] as Vector3), F * (spec[3] as Vector3)]
+		if dirs.has(bn):
 			var c := tgt.find_bone(LIMB[bn])
 			var d0: Vector3 = D * ((t_rest[c] as Transform3D).origin - (t_rest[ti] as Transform3D).origin).normalized()
-			var d1: Vector3 = (F * (P.dirs[bn] as Vector3)).normalized()
+			var d1: Vector3 = (F * (dirs[bn] as Vector3)).normalized()
 			var ax := d0.cross(d1)
 			if ax.length() > 0.0001:
 				D = Basis(ax.normalized(), d0.angle_to(d1)) * D
+		if hands.has(bn):
+			var bl: Vector3 = (hands[bn][0] as Vector3).normalized()
+			var fg: Vector3 = hands[bn][1]
+			fg = (fg - bl * fg.dot(bl)).normalized()
+			var Wb := Basis(bl.cross(fg).normalized(), bl, fg) # weapon: +y the blade, +z the edge (grip below)
+			var HG := Wb * _grip_basis(bn).inverse()
+			D = HG * (t_rest[ti] as Transform3D).basis.orthonormalized().inverse()
 		Dg[ti] = D
 		g[ti] = (D * (t_rest[ti] as Transform3D).basis).orthonormalized()
+	_last_pos = pos
 	return g
+
+
+var _last_pos := {}
+
+
+## Two hands on the hilt: the pose, then the off hand's wrist put where its fist closes on the handle just
+## below the weapon hand (same blade and edge directions), and the pose again.
+func _pose2(P: Dictionary) -> Dictionary:
+	var wh: Array = P.ik.Left
+	if not P.get("two", false) or wh[2] == null:
+		return _pose(P)
+	var g := _pose(P)
+	var F := _t_frame().orthonormalized()
+	var hl := tgt.find_bone("LeftHand")
+	var bl: Vector3 = (F * (wh[2] as Vector3)).normalized()
+	var fg: Vector3 = F * (wh[3] as Vector3)
+	fg = (fg - bl * fg.dot(bl)).normalized()
+	var Wb := Basis(bl.cross(fg).normalized(), bl, fg)
+	var grip_l: Vector3 = (_last_pos[hl] as Vector3) + (g[hl] as Basis) * _grip_origin("LeftHand")
+	var grip_r := grip_l - bl * 0.085 # one fist lower on the handle
+	var HGr := Wb * _grip_basis("RightHand").inverse()
+	var wrist_r := grip_r - HGr * _grip_origin("RightHand")
+	var P2 := P.duplicate(true)
+	P2.ik.Right = [wrist_r, P.ik.Right[1], wh[2], wh[3], "abs"]
+	return _pose(P2)
+
+
+## Where the handle sits in the hand bone's space (hero_clips.gd grip origin).
+func _grip_origin(hand: String) -> Vector3:
+	var side := "Left" if hand.begins_with("Left") else "Right"
+	var hi := tgt.find_bone(hand)
+	var inv := (t_rest[hi] as Transform3D).affine_inverse()
+	var at := func(b: String) -> Vector3: return (inv * (t_rest[tgt.find_bone(side + b)] as Transform3D)).origin
+	var mid: Vector3 = at.call("MiddleProximal")
+	var f := mid.normalized()
+	var blade: Vector3 = at.call("IndexProximal") - at.call("LittleProximal")
+	blade = (blade - f * blade.dot(f)).normalized()
+	var palm := blade.cross(f).normalized()
+	if palm.dot((at.call("ThumbProximal") as Vector3) - mid * 0.5) < 0.0:
+		palm = -palm
+	return mid * 0.62 + palm * mid.length() * 0.45
+
+
+## The weapon grip's basis in the hand bone's space: the same as hero_clips.gd grip().
+func _grip_basis(hand: String) -> Basis:
+	var side := "Left" if hand.begins_with("Left") else "Right"
+	var hi := tgt.find_bone(hand)
+	var inv := (t_rest[hi] as Transform3D).affine_inverse()
+	var at := func(b: String) -> Vector3: return (inv * (t_rest[tgt.find_bone(side + b)] as Transform3D)).origin
+	var mid: Vector3 = at.call("MiddleProximal")
+	var f := mid.normalized()
+	var blade: Vector3 = at.call("IndexProximal") - at.call("LittleProximal")
+	blade = (blade - f * blade.dot(f)).normalized()
+	return Basis(blade.cross(f).normalized(), blade, f)
+
+
+## A clip from key poses [[t, P], ...] (P as _pose, plus "hip": offset in hip heights). Weapon-hand fingers
+## close on the grip (sword_idle), the other hand's relax (idle).
+func _keyed(lib: AnimationLibrary, length: float, loop: bool, keys: Array) -> Animation:
+	var out := Animation.new()
+	out.length = length
+	out.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	var gs := []
+	for k in keys:
+		gs.append(_pose2(k[1]))
+	var F := _t_frame().orthonormalized()
+	var t_hips := tgt.find_bone("Hips")
+	var p0 := tgt.get_bone_parent(t_hips)
+	var pt := out.add_track(Animation.TYPE_POSITION_3D)
+	out.track_set_path(pt, NodePath("GeneralSkeleton:Hips"))
+	var grip: Animation = lib.get_animation("sword_idle")
+	var relax: Animation = lib.get_animation("idle")
+	for ti in _order():
+		var bn := tgt.get_bone_name(ti)
+		if (lib.get_animation("idle") as Animation).find_track(NodePath("GeneralSkeleton:" + bn), Animation.TYPE_ROTATION_3D) < 0:
+			continue
+		var tr := out.add_track(Animation.TYPE_ROTATION_3D)
+		out.track_set_path(tr, NodePath("GeneralSkeleton:" + bn))
+		var fing := false
+		for fn in FINGERS:
+			if bn.contains(fn):
+				fing = true
+		for i in keys.size():
+			var q: Quaternion
+			if fing:
+				if bn.begins_with("Left"):
+					q = _q(grip, bn, 0.5)
+				elif keys[0][1].get("two", false):
+					q = _q(lib.get_animation("climb_up"), bn, 0.12) # closed on the handle too
+				else:
+					q = _q(relax, bn, 0.5)
+			else:
+				var g: Dictionary = gs[i]
+				var p := tgt.get_bone_parent(ti)
+				var pb: Basis = (g[p] as Basis) if p >= 0 else Basis.IDENTITY
+				q = (pb.inverse() * (g[ti] as Basis)).orthonormalized().get_rotation_quaternion()
+			out.rotation_track_insert_key(tr, float(keys[i][0]), q)
+	for k in keys:
+		var off: Vector3 = F * (k[1].get("hip", Vector3.ZERO) as Vector3) * t_hip_h
+		var local_off: Vector3 = ((t_rest[p0] as Transform3D).basis.inverse() * off) if p0 >= 0 else off
+		out.position_track_insert_key(pt, float(k[0]), tgt.get_bone_rest(t_hips).origin + local_off)
+	return out
 
 
 func _mirror_pose(P: Dictionary) -> Dictionary:
@@ -449,3 +600,79 @@ func _climb_wall(lib: AnimationLibrary) -> Animation:
 		var lo2: Vector3 = ((t_rest[p0] as Transform3D).basis.inverse() * off2) if p0 >= 0 else off2
 		out.position_track_insert_key(pt, t, tgt.get_bone_rest(t_hips).origin + lo2)
 	return out
+
+
+# ============================================================ Chivalry-style sword (keyed by hand)
+## One-handed blade in the VRM's left hand (x+ = the weapon side), the right foot forward. Every swing clip is
+## 1 s: guard 0 → windup W_END → mid-swing → follow-through R_END → back to guard at 1. hero_clips.gd maps
+## melee.gd's windup / release / recovery onto [0, W_END] / [W_END, R_END] / [R_END, 1].
+const W_END := 0.38
+const R_END := 0.56
+
+const LEGS := {"RightUpperLeg": Vector3(-0.1, -0.92, 0.38), "RightLowerLeg": Vector3(-0.05, -0.99, -0.06),
+	"RightFoot": Vector3(-0.1, -0.3, 0.95), "LeftUpperLeg": Vector3(0.17, -0.95, -0.26),
+	"LeftLowerLeg": Vector3(0.14, -0.94, -0.3), "LeftFoot": Vector3(0.3, -0.4, 0.87)}
+const LUNGE := {"RightUpperLeg": Vector3(-0.1, -0.82, 0.56), "RightLowerLeg": Vector3(-0.05, -0.99, 0.08),
+	"RightFoot": Vector3(-0.1, -0.2, 0.97), "LeftUpperLeg": Vector3(0.17, -0.9, -0.4),
+	"LeftLowerLeg": Vector3(0.14, -0.92, -0.36), "LeftFoot": Vector3(0.3, -0.5, 0.8)}
+
+
+## Body turn spread over hips, spine and chest; the head keeps looking ahead. yaw > 0 turns the chest towards
+## the weapon side, pitch > 0 bends forward.
+static func _tw(yaw: float, pitch: float = 0.0, hip_yaw: float = -0.3) -> Dictionary:
+	var rest := yaw - hip_yaw
+	return {"Hips": Vector3(pitch * 0.3, hip_yaw, 0.0), "Spine": Vector3(pitch * 0.3, rest * 0.35, 0.0),
+		"Chest": Vector3(pitch * 0.3, rest * 0.35, 0.0), "UpperChest": Vector3(pitch * 0.1, rest * 0.3, 0.0),
+		"Head": Vector3(-pitch * 0.7, -yaw * 0.85, 0.0)}
+
+
+## A pose: body turn, weapon hand [target, elbow pole, blade, fingers], off hand [target, pole], legs, hips.
+static func _cp(tw: Dictionary, wh: Array, oh: Array, legs: Dictionary = LEGS, hip := Vector3(0, -0.06, 0)) -> Dictionary:
+	return {"rot": tw, "dirs": legs, "hip": hip, "two": true,
+		"ik": {"Left": wh, "Right": [oh[0], oh[1], null, null]}}
+
+
+func _chiv(lib: AnimationLibrary) -> void:
+	var OFF := [Vector3(-0.2, -0.62, 0.3), Vector3(-1, -0.4, -0.3)]
+	var guard := _cp(_tw(0.0), [Vector3(-0.3, -0.42, 0.62), Vector3(0.7, -1, -0.1), Vector3(-0.25, 0.72, 0.62), Vector3(-0.6, 0.2, 0.75)], OFF)
+	var guard_b := _cp(_tw(0.04, 0.03), [Vector3(-0.3, -0.45, 0.6), Vector3(0.7, -1, -0.1), Vector3(-0.22, 0.7, 0.66), Vector3(-0.6, 0.2, 0.75)],
+		OFF, LEGS, Vector3(0, -0.07, 0))
+	lib.add_animation("c_guard", _keyed(lib, 2.0, true, [[0.0, guard], [1.0, guard_b], [2.0, guard]]))
+	# slash from the weapon side: cocked over the shoulder, a flat cut across, through to the far hip
+	var a_w := _cp(_tw(0.8, -0.05), [Vector3(0.45, 0.28, -0.22), Vector3(0.9, -0.5, 0.0), Vector3(0.3, 0.6, -0.75), Vector3(0, 0.3, 1)],
+		[Vector3(-0.45, -0.15, 0.6), Vector3(-1, -0.6, 0)], LEGS, Vector3(0, -0.06, -0.04))
+	var a_m := _cp(_tw(0.0, 0.1), [Vector3(-0.05, -0.08, 0.95), Vector3(0.4, -1, 0), Vector3(-0.95, 0.12, 0.3), Vector3(0.25, 0, 1)],
+		[Vector3(-0.35, -0.4, 0.35), Vector3(-1, -0.6, 0)], LUNGE, Vector3(0, -0.09, 0.06))
+	var a_f := _cp(_tw(-0.8, 0.15), [Vector3(-0.85, -0.25, 0.35), Vector3(0.2, -1, 0.2), Vector3(-0.55, -0.18, -0.8), Vector3(-0.8, 0, 0.5)],
+		[Vector3(-0.3, -0.65, -0.2), Vector3(-1, -0.3, -0.3)], LUNGE, Vector3(0, -0.09, 0.08))
+	lib.add_animation("c_sl_a", _keyed(lib, 1.0, false, [[0.0, guard], [W_END, a_w], [0.47, a_m], [R_END, a_f], [1.0, guard]]))
+	# backhand slash: cocked over the far shoulder, across to the weapon side
+	var b_w := _cp(_tw(-0.75, -0.05), [Vector3(-0.6, 0.2, -0.05), Vector3(0.5, -0.8, 0.4), Vector3(-0.45, 0.55, -0.7), Vector3(0, 0.3, 1)],
+		[Vector3(-0.5, -0.5, -0.05), Vector3(-1, -0.4, 0)], LEGS, Vector3(0, -0.06, -0.04))
+	var b_m := _cp(_tw(0.0, 0.1), [Vector3(0.08, -0.08, 0.95), Vector3(0.8, -0.7, 0), Vector3(0.95, 0.12, 0.3), Vector3(-0.25, 0, 1)],
+		[Vector3(-0.45, -0.3, 0.45), Vector3(-1, -0.6, 0)], LUNGE, Vector3(0, -0.09, 0.06))
+	var b_f := _cp(_tw(0.75, 0.15), [Vector3(0.65, -0.3, 0.35), Vector3(1, -0.4, 0), Vector3(0.6, -0.15, -0.75), Vector3(0.8, 0, 0.5)],
+		[Vector3(-0.5, -0.3, 0.5), Vector3(-1, -0.6, 0)], LUNGE, Vector3(0, -0.09, 0.08))
+	lib.add_animation("c_sl_b", _keyed(lib, 1.0, false, [[0.0, guard], [W_END, b_w], [0.47, b_m], [R_END, b_f], [1.0, guard]]))
+	# overhead: raised behind the head, leaning back, then down through the target with the body
+	var o_w := _cp(_tw(0.25, -0.3), [Vector3(0.15, 0.78, -0.08), Vector3(0.8, 0.1, -0.5), Vector3(-0.1, 0.2, -0.97), Vector3(0, 1, 0.2)],
+		[Vector3(-0.4, -0.1, 0.55), Vector3(-1, -0.6, 0)], LEGS, Vector3(0, -0.05, -0.05))
+	var o_m := _cp(_tw(0.05, 0.15), [Vector3(0.0, 0.5, 0.75), Vector3(0.6, -0.6, 0), Vector3(0.0, 0.8, 0.6), Vector3(0, 0.6, -0.8)],
+		[Vector3(-0.4, -0.35, 0.3), Vector3(-1, -0.6, 0)], LUNGE, Vector3(0, -0.08, 0.05))
+	var o_f := _cp(_tw(-0.1, 0.5), [Vector3(-0.1, -0.55, 0.78), Vector3(0.6, -1, 0), Vector3(-0.05, -0.6, 0.8), Vector3(0, -0.8, -0.6)],
+		[Vector3(-0.35, -0.7, 0.0), Vector3(-1, -0.3, -0.3)], LUNGE, Vector3(0, -0.12, 0.08))
+	lib.add_animation("c_ov", _keyed(lib, 1.0, false, [[0.0, guard], [W_END, o_w], [0.47, o_m], [R_END, o_f], [1.0, guard]]))
+	# stab: drawn back to the hip, then a long lunge with the arm straight
+	var p_w := _cp(_tw(0.55, 0.0), [Vector3(0.3, -0.55, -0.32), Vector3(0.7, -0.7, -0.3), Vector3(-0.08, 0.08, 1.0), Vector3(-1, 0, 0)],
+		[Vector3(-0.45, -0.15, 0.6), Vector3(-1, -0.6, 0)], LEGS, Vector3(0, -0.06, -0.06))
+	var p_m := _cp(_tw(-0.25, 0.2), [Vector3(-0.08, -0.15, 1.05), Vector3(0.6, -1, 0), Vector3(-0.02, 0.04, 1.0), Vector3(-1, 0, 0)],
+		[Vector3(-0.35, -0.5, -0.2), Vector3(-1, -0.4, 0)], LUNGE, Vector3(0, -0.11, 0.12))
+	lib.add_animation("c_pk", _keyed(lib, 1.0, false, [[0.0, guard], [W_END, p_w], [0.47, p_m], [R_END, p_m], [1.0, guard]]))
+	# block / parry: the blade across the front, tip up to the off side; the parry knocks it up and back
+	var blk := _cp(_tw(0.15, -0.05), [Vector3(-0.18, -0.05, 0.62), Vector3(0.8, -0.8, 0), Vector3(-0.82, 0.52, 0.22), Vector3(0, 0.3, 1)],
+		[Vector3(-0.3, -0.5, 0.35), Vector3(-1, -0.5, 0)])
+	var knock := _cp(_tw(0.3, -0.15), [Vector3(0.0, 0.12, 0.45), Vector3(0.8, -0.6, 0), Vector3(-0.7, 0.68, 0.1), Vector3(0, 0.3, 1)],
+		[Vector3(-0.35, -0.45, 0.25), Vector3(-1, -0.5, 0)], LEGS, Vector3(0, -0.05, -0.05))
+	lib.add_animation("c_block", _keyed(lib, 1.0, true, [[0.0, blk], [1.0, blk]]))
+	lib.add_animation("c_parry", _keyed(lib, 0.5, false, [[0.0, blk], [0.1, knock], [0.5, blk]]))
+	print("keyed c_guard, c_sl_a, c_sl_b, c_ov, c_pk, c_block, c_parry")
