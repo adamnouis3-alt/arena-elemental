@@ -160,6 +160,19 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - La moneda es el objeto `moneda`: la sueltan las criaturas y está en los cofres de las ruinas.
 - Se compra al precio `price(k)` (tabla `VAL`) y se vende al 40 %. La pestaña «Comercio» del inventario aparece al pulsar `E` junto a un mercader.
 
+### Magia elemental (solo en Godot)
+
+- Normas en `godot/scripts/data/magic_data.gd`: 8 elementos (`ELEMS`: fuego, rayo, hielo, veneno, oscuridad, viento, tierra, luz; teclas 1-8) y, para cada uno, bola (clic, 10 de maná), ataque poderoso (clic derecho, carga 3 s, 33), ulti (R, carga 10 s, necesita 100 y gasta todo) y escudo (F, carga 2 s, 20). Comer va en Y.
+- `spells.gd`: `cast(w, tipo)` (0 bola, 1 poderoso, 2 ulti, 3 escudo), la carga en `P.chan` (media velocidad; un golpe la corta y devuelve la mitad del maná) y el escudo en `P.shield`.
+- Los golpes de área pasan por `_blast`, que aplica el estado del elemento y los apunta en `f._bl` para el daño entre jugadores (`pvp.gd`). No uses `w.rnd` en los hechizos: el anfitrión repite los que le llegan por red.
+- `Ref.t("KEYS")` (los 6 elementos de la referencia) no se toca: lo usan los gólems al generar el mundo.
+
+### Atributos y clases (solo en Godot)
+
+- `godot/scripts/sim/attributes.gd`: 3 puntos por nivel en `P.at` (vida, res, mana, vel, peso, dano), aparte de `P.sk`. Peso es la carga máxima: `load_of`/`carry_mul` frenan al jugador si lleva demasiado.
+- `P.cls` es la clase (mago, guerrero, espadachin, domador, asesino; `""` = sin elegir). Se elige una vez con `choose_class` y es definitiva. Bonus del 25 % (`class_mul`); el espadachín reparte la mitad a magia y a cuerpo a cuerpo.
+- Se leen en `mhp`, `mmp`, `mst` (estamina máxima), `spd_mul` y `max_pets` de `player_state.gd`, en el daño de `combat.gd` y `spells.gd` y en la doma de `pets.gd`. Tecla L, pestaña «Atributos». Se guardan en `s.at` y `s.cls`.
+
 ### Árbol de habilidades
 
 - `SK` tiene 3 ramas (Guerrero, Arcano y Explorador) de 5 habilidades, con 5 rangos cada una. Se gana 1 punto por nivel y para subir una habilidad hace falta tener 1 rango en la anterior de su rama. Reiniciar es gratis.
