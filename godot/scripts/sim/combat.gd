@@ -431,6 +431,9 @@ static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float, e: Stri
 	if q.has("pet"):
 		_pets().pet_hurt(w, q.pet, d)
 		return ""
+	if not q.has("local"): # a creature / NPC (creature_roles.gd targets: villagers and humanoids for territorial beasts)
+		hurt(w, q, d, e, kx, kz)
+		return ""
 	return hit_player(w, q, d, kx, kz, e)
 
 
