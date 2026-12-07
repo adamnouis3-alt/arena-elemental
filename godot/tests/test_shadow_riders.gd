@@ -616,7 +616,7 @@ func _visual(h) -> void:
 		var m := (e as MeshInstance3D).material_override as StandardMaterial3D
 		emissive = emissive and m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and m.albedo_color.r > 1.0 and m.albedo_color.g < 0.5
 	h.ok(eyes.size() == 2 and emissive, "two glowing red eyes")
-	h.ok(cv.find_children("Plate*", "MeshInstance3D", true, false).size() >= 5, "scattered barding plates")
+	h.ok(cv.find_children("Plate*", "MeshInstance3D", true, false).size() >= 5, "armour plates (chanfron, breastplate, saddle pad)")
 	h.ok(cv.find_child("HoofMist", true, false) is CPUParticles3D, "dark mist from the hooves")
 	var bulk: Node3D = ex.steed.bulk
 	h.ok(bulk.scale.x > bulk.scale.y and bulk.scale.y > 1.0, "bulkier than the horse")

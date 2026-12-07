@@ -9,6 +9,10 @@
 ## Gait (Gait.pose): walk (4-beat), trot (diagonal pairs) and gallop (rotary), chosen by speed; hooves
 ## follow stance / swing paths solved by solve_leg(); the head nods with the stride and drops to graze
 ## when the horse stands; mane and tail swing.
+## Build (user request, 2026-12-06): a heavy war horse rather than a lean riding horse: a broad deep barrel, a
+## thick arched neck, a bigger head (HEAD_W), stout legs with feathered fetlocks and big hooves, a long mane
+## falling in locks and a full tail of strands. Only the meshes changed: bones, SEAT and leg lengths are the
+## Oathless ones, so the gait, the riders' seat and the shadow steed fit as before. Tack is widened by BARREL_W.
 extends RefCounted
 
 const OK := preload("res://scripts/game/oath_kit.gd")
@@ -20,7 +24,8 @@ const COAT_NAMES := {"bay": "bayo", "chestnut": "alazán", "grey": "tordo", "bla
 
 
 enum { TRUNK, FORE, HIND, NECK1, NECK2, HEAD, EAR_L, EAR_R, TAIL1, TAIL2, TAIL3, MANE1, MANE2, LEG0 }
-const BONE_COUNT := LEG0 + 20
+const FORELOCK := LEG0 + 20 # after the legs, so their indices stay put
+const BONE_COUNT := LEG0 + 21
 const BONE_NAMES: Array[String] = ["trunk", "fore", "hind", "neck1", "neck2", "head", "ear_l", "ear_r",
 		"tail1", "tail2", "tail3", "mane1", "mane2"]
 
@@ -30,14 +35,14 @@ const TRUNK_AT := Vector3(0.0, 1.2, 0.0)
 const FORE_AT := Vector3(0.0, 1.25, -0.1)
 const HIND_AT := Vector3(0.0, 1.25, 0.2)
 const NECK_BASE := Vector3(0.0, 1.3, -0.66)
-const NECK_MID := Vector3(0.0, 1.62, -0.96)
+const NECK_MID := Vector3(0.0, 1.68, -0.93) # war horse: neck set high and carried upright
 ## The poll, where the head turns on the neck. The head runs from it
 ## HEAD_TILT below the horizontal.
-const POLL := Vector3(0.0, 2.0, -1.12)
-const HEAD_TILT := deg_to_rad(55.0)
+const POLL := Vector3(0.0, 2.12, -1.06)
+const HEAD_TILT := deg_to_rad(60.0)
 const HEAD_LENGTH := 0.635
 ## The right ear's root (the left mirrors it).
-const EAR := Vector3(0.045, 2.04, -1.17)
+const EAR := Vector3(0.045, 2.16, -1.11)
 const DOCK := Vector3(0.0, 1.43, 0.9)
 const TAIL_MID := Vector3(0.0, 1.28, 1.05)
 const TAIL_LOW := Vector3(0.0, 0.95, 1.11)
@@ -72,6 +77,15 @@ const FRONT_GAIN := 1.0
 const HIND_GAIN := 0.9
 
 const LEATHER := Color(0.27, 0.15, 0.08)
+## War-horse build: how much wider the head is than the Oathless one (bridle and chanfron follow), and the
+## barrel (saddle cloth, girth, flaps, stirrups and caparison follow).
+const HEAD_W := 1.12
+const BARREL_W := 1.15
+## The neck along its path (NECK_BASE side): half width, half depth at each point.
+const NECK_PATH := [Vector3(0, 1.2, -0.6), Vector3(0, 1.41, -0.79), Vector3(0, 1.66, -0.92),
+		Vector3(0, 1.89, -1.0), Vector3(0, 2.06, -1.045), Vector3(0, 2.14, -1.065)]
+const NECK_RADII := [Vector2(0.235, 0.3), Vector2(0.205, 0.3), Vector2(0.165, 0.248),
+		Vector2(0.128, 0.19), Vector2(0.104, 0.145), Vector2(0.066, 0.078)]
 const WHITE_HAIR := Color(0.9, 0.88, 0.84)
 const BLACK := Color(0.04, 0.03, 0.03)
 
@@ -171,6 +185,7 @@ static func rest_pose() -> Array[Transform3D]:
 	rest[TAIL3] = Transform3D(Basis.IDENTITY, TAIL_LOW)
 	rest[MANE1] = Transform3D(Basis.IDENTITY, NECK_BASE)
 	rest[MANE2] = Transform3D(Basis.IDENTITY, NECK_MID)
+	rest[FORELOCK] = Transform3D(Basis.IDENTITY, POLL)
 	for leg in 4:
 		var joints := solve_leg(leg, Transform3D.IDENTITY, home(leg), 0.0, 0.0)
 		var first := LEG0 + 5 * leg
@@ -238,8 +253,8 @@ static func coat_for(id) -> String:
 static func scheme(coat_name: String) -> Dictionary:
 	match coat_name:
 		"chestnut": # chestnut: flaxen-ish mane, a blaze and a hind sock
-			var c := Color(0.4, 0.17, 0.06)
-			return {"coat": c, "hair": Color(0.62, 0.38, 0.18), "points": null, "socks": [3], "face": "blaze",
+			var c := Color(0.32, 0.135, 0.06)
+			return {"coat": c, "hair": Color(0.56, 0.39, 0.22), "points": null, "socks": [3], "face": "blaze",
 					"muzzle": c.darkened(0.3)}
 		"grey": # dappled grey: silver mane, darker legs and muzzle
 			var c := Color(0.34, 0.34, 0.35)
@@ -249,13 +264,17 @@ static func scheme(coat_name: String) -> Dictionary:
 			var c := Color(0.07, 0.06, 0.06)
 			return {"coat": c, "hair": Color(0.03, 0.025, 0.02), "points": null, "socks": [2, 3], "face": "star",
 					"muzzle": c.darkened(0.3)}
+		"sombra": # the shadow riders' steeds (shadow_rider_visual.gd): black with a blue sheen, never wild
+			var c := Color(0.06, 0.055, 0.07)
+			return {"coat": c, "hair": Color(0.025, 0.022, 0.03), "points": Color(0.035, 0.03, 0.04), "socks": [], "face": "",
+					"muzzle": Color(0.03, 0.025, 0.03)}
 		"white":
 			var c := Color(0.8, 0.78, 0.74)
 			return {"coat": c, "hair": Color(0.95, 0.94, 0.9), "points": null, "socks": [], "face": "",
 					"muzzle": Color(0.55, 0.45, 0.45)}
 	# bay: black points, a star and one white sock
-	var bay := Color(0.34, 0.17, 0.07)
-	return {"coat": bay, "hair": Color(0.07, 0.05, 0.04), "points": Color(0.08, 0.06, 0.05), "socks": [2], "face": "star",
+	var bay := Color(0.27, 0.126, 0.055)
+	return {"coat": bay, "hair": Color(0.085, 0.065, 0.055), "points": Color(0.08, 0.06, 0.05), "socks": [2], "face": "star",
 			"muzzle": bay.darkened(0.35)}
 
 
@@ -319,14 +338,31 @@ static func animate(v: Node3D, o: Dictionary, sp: float, t: float, dt: float) ->
 	var tame := bool(o.get("tame", false))
 	g.set_tack(tame)
 	var wob := float(o.get("wob", 0.0))
-	var grazing := not tame and sp < 0.3 and sin(t * 0.21 + wob * 1.7) > -0.35
-	g.pose(sp, dt, grazing, bool(o.get("air", false)))
+	# now and then a wild horse lies down for a long while (it scrambles up when it has to move)
+	g.lying = not tame and sp < 0.3 and sin(t * 0.023 + wob * 4.1) > 0.45
+	var grazing: bool = not tame and not g.lying and sp < 0.3 and sin(t * 0.21 + wob * 1.7) > -0.35
+	# rears when it is tamed; neighs when it bolts, and now and then while it stands
+	if tame and not bool(ex.get("was_tame", true)):
+		g.act_rear()
+	ex.was_tame = tame
+	var last_sp := float(ex.get("last_sp", sp))
+	if not tame and last_sp < 2.0 and sp > 6.0:
+		g.act_neigh()
+	ex.last_sp = sp
+	var call_at := float(ex.get("call_at", t + 12.0 + 30.0 * fposmod(wob * 7.3, 1.0)))
+	if t >= call_at:
+		if sp < 0.3 and g.lie == 0.0:
+			g.act_neigh()
+		call_at = t + 25.0 + 30.0 * fposmod(t * 0.37 + wob, 1.0)
+	ex.call_at = call_at
+	g.pose(0.0 if g.rear > 0.0 else sp, dt, grazing, bool(o.get("air", false)))
 
 
 ## The horse's skeleton and its gait. pose(speed, dt, grazing) every frame.
 class Gait:
 	extends RefCounted
 	const H := preload("res://scripts/game/oath_horse.gd")
+	const HM := preload("res://scripts/game/horse_mesh.gd")
 	var root: Node3D
 	var skel: Skeleton3D
 	var body: MeshInstance3D
@@ -338,8 +374,57 @@ class Gait:
 	var gait := "stand"
 	var rest: Array[Transform3D]
 	var _t := 0.0
+	## The AI-made hide (horse_mesh.gd) instead of the procedural one; set before build().
+	var ai := true
+	# Where the neck, head, ears and tail turn (the procedural horse's; horse_mesh.gd's for the AI hide).
+	var neck_base := H.NECK_BASE
+	var neck_mid := H.NECK_MID
+	var poll := H.POLL
+	var forelock := H.POLL # where the tuft of hair at the poll swings from
+	var ear := H.EAR
+	var dock := H.DOCK
+	var tail_mid := H.TAIL_MID
+	var tail_low := H.TAIL_LOW
+	## How far the hooves reach fore and aft (the AI hide's fused hocks and tail tear past ~0.75).
+	var reach := 1.0
+	# natural motion: gait changes blend, hair on springs, a hind leg rested when standing a while
+	var _last_gait := "stand"
+	var _blend := 0.0 # 1 just after a gait change, eases to 0
+	var _soles: Array[Vector3] = [] # last frame's hoof targets
+	var _still := 0.0 # seconds standing
+	var _rest_leg := 0.0 # 0..1 a hind hoof resting on its toe
+	var _yaw := INF # last heading (world), for the turn rate
+	var _turn_rate := 0.0
+	var _bob_v := 0.0 # vertical speed of the back
+	var _last_bob := 0.0
+	# springs: [angle, velocity]
+	## Rearing 0..1 (act_rear()), neighing 0..1 (act_neigh()), lying down 0..1 (set `lying`).
+	var rear := 0.0
+	var neigh := 0.0
+	var lie := 0.0
+	var lying := false
+	var _rear_t := 0.0
+	var _neigh_t := 0.0
+	var _kick := 0.0
+	var _rising := false
+	var _mane := Vector2.ZERO # sideways sway
+	var _mane_up := Vector2.ZERO # bounce
+	var _tail := Vector2.ZERO # sideways
+	var _tail_up := Vector2.ZERO # lift (streaming)
 
 	func build(parent: Node3D, coat_name: String) -> void:
+		ai = ai and HM.available()
+		if ai:
+			var p := HM.pivots()
+			neck_base = p.neck_base
+			neck_mid = p.neck_mid
+			poll = p.poll
+			forelock = p.forelock
+			ear = p.ear
+			dock = p.dock
+			tail_mid = p.tail_mid
+			tail_low = p.tail_low
+			reach = HM.REACH
 		root = Node3D.new()
 		root.name = "Horse"
 		root.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * H.SCALE), Vector3.ZERO)
@@ -350,6 +435,8 @@ class Gait:
 		rest = H.rest_pose()
 		for i in H.BONE_COUNT:
 			var nm: String = H.BONE_NAMES[i] if i < H.BONE_NAMES.size() else "leg%d_%d" % [(i - H.LEG0) / 5, (i - H.LEG0) % 5]
+			if i == H.FORELOCK:
+				nm = "forelock"
 			skel.add_bone(nm)
 			skel.set_bone_rest(i, rest[i])
 			skel.set_bone_pose(i, rest[i])
@@ -360,14 +447,14 @@ class Gait:
 		body.skeleton = NodePath("..")
 		tack = MeshInstance3D.new()
 		tack.name = "Tack"
-		tack.mesh = H.tack_mesh()
+		tack.mesh = HM.tack_mesh() if ai else H.tack_mesh()
 		tack.skin = H.skin()
 		tack.skeleton = NodePath("..")
 		tack.visible = false
 		skel.add_child(tack)
 		head_node = Node3D.new()
 		head_node.name = "Head"
-		head_node.position = H.POLL
+		head_node.position = poll
 		root.add_child(head_node)
 		set_coat(coat_name)
 		pose(0.0, 0.0)
@@ -380,7 +467,7 @@ class Gait:
 		if body.mesh != null:
 			for i in body.mesh.get_surface_count():
 				keep.append(body.get_surface_override_material(i))
-		body.mesh = H.body_mesh(coat_name)
+		body.mesh = HM.coat_mesh(coat_name) if ai else H.body_mesh(coat_name)
 		for i in keep.size(): # the per-instance (flash) copies of the shared hide material stay
 			if keep[i] != null and i < body.mesh.get_surface_count():
 				body.set_surface_override_material(i, keep[i])
@@ -390,6 +477,15 @@ class Gait:
 
 	## Poses the skeleton for a ground speed (m/s, world) over dt seconds. `grazing` lowers the head when
 	## the horse stands; `air` folds the legs (jumping).
+	## Rears up on the hind legs, pawing, and neighs (about 2 s).
+	func act_rear() -> void:
+		_rear_t = 2.0
+		_neigh_t = maxf(_neigh_t, 1.6)
+
+	## Neighs: head flung up, ears back, a shake of the head (about 1.3 s).
+	func act_neigh() -> void:
+		_neigh_t = maxf(_neigh_t, 1.3)
+
 	func pose(speed: float, dt: float, grazing := false, air := false) -> void:
 		_t += dt
 		var sp := speed / maxf(0.01, root.scale.x if root else 1.0)
@@ -414,8 +510,40 @@ class Gait:
 			duty = 0.34
 			lift = 0.26
 			offs = [0.42, 0.52, 0.0, 0.1]
+		# past the longest stride the legs step quicker, up to a horse's own cadence; beyond it (a ridden
+		# horse runs far faster than a real one) the hooves slide rather than the legs blurring
+		if freq > 0.0:
+			var cap := 1.5 if gait == "walk" else (2.2 if gait == "trot" else 2.7)
+			freq = clampf(sp / (2.2 * reach), freq, maxf(freq, cap))
 		phase = fmod(phase + dt * freq, 1.0)
-		var stride := clampf(sp / maxf(freq, 0.01), 0.0, 2.2) if freq > 0.0 else 0.0
+		var stride := minf(sp / freq, 2.2 * reach) if freq > 0.0 else 0.0
+		# rearing, neighing, lying down and getting up
+		_rear_t = maxf(0.0, _rear_t - dt)
+		_neigh_t = maxf(0.0, _neigh_t - dt)
+		var rear_to := 1.0 if _rear_t > 0.6 and not air else 0.0
+		rear = move_toward(rear, rear_to, dt * (2.4 if rear_to > rear else 1.6))
+		var rs := rear * rear * (3.0 - 2.0 * rear)
+		neigh = move_toward(neigh, 1.0 if _neigh_t > 0.35 else 0.0, dt * (5.0 if _neigh_t > 0.35 else 2.5))
+		var lie_to := 1.0 if lying and gait == "stand" and rear == 0.0 else 0.0
+		if lie_to != lie:
+			_rising = lie_to < lie
+		lie = move_toward(lie, lie_to, dt * (0.5 if lie_to > lie else (0.8 if gait == "stand" else 2.2)))
+		# down: the front kneels first, then the hind; up: the front legs first, then the hind push up
+		var lf := smoothstep(0.45, 1.0, lie) if _rising else smoothstep(0.0, 0.6, lie)
+		var lh := smoothstep(0.0, 0.65, lie) if _rising else smoothstep(0.35, 1.0, lie)
+		if gait != _last_gait:
+			_blend = 1.0
+			_last_gait = gait
+		_blend = move_toward(_blend, 0.0, dt * 3.5)
+		_still = _still + dt if gait == "stand" else 0.0
+		_rest_leg = move_toward(_rest_leg, 1.0 if _still > 3.0 and graze < 0.5 else 0.0, dt * (0.8 if _still > 3.0 else 4.0))
+		# heading change (world), for the hair to swing out on turns
+		if root != null and root.is_inside_tree() and dt > 0.0:
+			var fwd := root.global_transform.basis.z
+			var yaw := atan2(fwd.x, fwd.z)
+			if _yaw != INF:
+				_turn_rate = lerpf(_turn_rate, wrapf(yaw - _yaw, -PI, PI) / dt, minf(1.0, dt * 8.0))
+			_yaw = yaw
 		graze = move_toward(graze, 1.0 if grazing and gait == "stand" else 0.0, dt * 0.8)
 		# body: bob, and the gallop's rocking
 		var bob := 0.0
@@ -428,38 +556,75 @@ class Gait:
 		elif gait == "walk":
 			bob = 0.012 * sin(phase * TAU * 2.0)
 		var breathe := 0.004 * sin(_t * 1.7)
-		var trunk := Transform3D(Basis(Vector3.RIGHT, pitch), Vector3(0, bob + breathe, 0))
+		# the back rolls a little from side to side with each hind step, and drops on a resting hind leg
+		var roll := 0.0
+		if gait == "walk":
+			roll = 0.022 * sin(phase * TAU)
+		elif gait == "trot":
+			roll = 0.012 * sin(phase * TAU)
+		elif gait == "gallop":
+			roll = 0.018 * sin(phase * TAU + 0.9)
+		roll += 0.035 * _rest_leg * (1.0 - lie)
+		bob += -0.012 * _rest_leg * (1.0 - lie)
+		var front_drop := 0.66 * lf
+		var hind_drop := 0.6 * lh
+		pitch -= atan2(front_drop - hind_drop, 1.18)
+		bob -= (front_drop + hind_drop) * 0.5
+		roll += 0.1 * lie * lie # lying, it leans onto one side
+		var trunk := Transform3D(Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, roll), Vector3(0, bob + breathe, 0))
+		var reared := _turn(Vector3(0, 0, H.HIND_SOLE.z), Basis(Vector3.RIGHT, 0.95 * rs))
+		trunk = reared * trunk
+		if dt > 0.0:
+			_bob_v = lerpf(_bob_v, (bob - _last_bob) / dt, minf(1.0, dt * 20.0))
+		_last_bob = bob
 		var d := {} # bone -> delta transform (pose * rest^-1)
 		for b in [H.TRUNK, H.FORE, H.HIND]:
 			d[b] = trunk
 		# neck and head: carried, nodding with the stride, lowered to graze
 		var nod := 0.0
 		if gait == "walk":
-			nod = 0.05 * sin(phase * TAU * 2.0 + 0.8)
+			nod = 0.065 * sin(phase * TAU * 2.0 + 0.8) # horses nod at the walk and canter, hardly at the trot
 		elif gait == "trot":
 			nod = 0.03 * sin(phase * TAU * 2.0)
 		elif gait == "gallop":
 			nod = 0.12 * sin(phase * TAU + 1.6)
-		var low := graze * 1.05
+		var low := graze * 1.15 # the higher-set neck reaches a little farther down to the grass
 		var look := sin(_t * 0.37) * 0.15 * (1.0 - graze) if gait == "stand" else 0.0
-		var n1: Transform3D = trunk * _turn(H.NECK_BASE, Basis(Vector3.RIGHT, -(low * 0.75 + nod)) * Basis(Vector3.UP, look))
-		var n2: Transform3D = n1 * _turn(H.NECK_MID, Basis(Vector3.RIGHT, -(low * 0.35 + nod * 0.6)))
-		var hd: Transform3D = n2 * _turn(H.POLL, Basis(Vector3.RIGHT, low * 0.3 - nod * 0.4))
+		# flung up to neigh; reared, the neck reaches forward so the head stays over the forelegs; lower lying
+		var raise := 0.4 * neigh * (1.0 - rs) - 0.6 * rs - 0.1 * lie
+		var toss := sin(_t * 15.0) * 0.07 * neigh
+		var n1: Transform3D = trunk * _turn(neck_base, Basis(Vector3.RIGHT, -(low * 0.75 + nod) + raise * 0.7) * Basis(Vector3.UP, look))
+		var n2: Transform3D = n1 * _turn(neck_mid, Basis(Vector3.RIGHT, -(low * 0.35 + nod * 0.6) + raise * 0.3))
+		var hd: Transform3D = n2 * _turn(poll, Basis(Vector3.RIGHT, low * 0.3 - nod * 0.4 + raise * 0.5) * Basis(Vector3.UP, toss))
 		d[H.NECK1] = n1
 		d[H.NECK2] = n2
 		d[H.HEAD] = hd
-		var swing := sin(_t * 2.3) * 0.04 + sin(phase * TAU) * (0.08 if gait == "gallop" else 0.03)
-		d[H.MANE1] = n1 * _turn(H.NECK_BASE, Basis(Vector3.FORWARD, swing))
-		d[H.MANE2] = n2 * _turn(H.NECK_MID, Basis(Vector3.FORWARD, swing * 1.4))
+		# the mane on springs: it lags the stride, swings out on turns, bounces as the back rises and falls
+		# (a breeze sways it even standing; at speed it lifts and streams back, and flips over on every stride)
+		var run := clampf(sp / 12.0, 0.0, 1.0)
+		var swing := sin(_t * 1.9) * 0.1 + sin(_t * 3.7 + 1.0) * 0.05 + sin(phase * TAU) * (0.22 if gait == "gallop" else 0.1)
+		swing += toss * 2.5
+		_mane = _spring(_mane, swing + clampf(_turn_rate, -3.0, 3.0) * 0.15, 30.0, 0.22, dt)
+		_mane_up = _spring(_mane_up, run * 0.35 + clampf(-_bob_v * 1.2, -0.4, 0.4) + 0.2 * neigh, 45.0, 0.2, dt)
+		var ripple := sin(_t * 5.0 - 1.2) * 0.04 * (0.3 + run) # a wave running down the crest
+		d[H.MANE1] = n1 * _turn(neck_base, Basis(Vector3.FORWARD, _mane.x * 0.8 + ripple) * Basis(Vector3.RIGHT, _mane_up.x * 0.6))
+		d[H.MANE2] = n2 * _turn(neck_mid, Basis(Vector3.FORWARD, _mane.x * 1.5 - ripple) * Basis(Vector3.RIGHT, _mane_up.x))
+		d[H.FORELOCK] = hd * _turn(forelock, Basis(Vector3.FORWARD, _mane.x * 2.2 + ripple * 2.0) * Basis(Vector3.RIGHT, _mane_up.x * 1.4))
 		var flick := maxf(0.0, sin(_t * 0.9)) ** 8
 		for e in [H.EAR_L, H.EAR_R]:
-			d[e] = hd * _turn(H.ear_root(e), Basis(Vector3.RIGHT, -0.3 * flick * (1.0 if e == H.EAR_L else 0.4)))
+			var back := 0.7 * maxf(neigh, rs) # pinned back to neigh and rear
+			d[e] = hd * _turn(Vector3(ear.x * (-1.0 if e == H.EAR_L else 1.0), ear.y, ear.z), Basis(Vector3.RIGHT, back - 0.3 * flick * (1.0 if e == H.EAR_L else 0.4)))
 		# tail: hangs, swishes, streams out at speed
-		var stream := clampf(sp / 12.0, 0.0, 1.0) * 0.9
-		var swish := sin(_t * 1.3) * 0.18 * (1.0 - stream) + sin(_t * 7.0) * 0.05 * stream
-		var t1: Transform3D = trunk * _turn(H.DOCK, Basis(Vector3.RIGHT, stream * 0.5) * Basis(Vector3.FORWARD, swish))
-		var t2: Transform3D = t1 * _turn(H.TAIL_MID, Basis(Vector3.RIGHT, stream * 0.4) * Basis(Vector3.FORWARD, swish * 1.3))
-		var t3: Transform3D = t2 * _turn(H.TAIL_LOW, Basis(Vector3.RIGHT, stream * 0.3) * Basis(Vector3.FORWARD, swish * 1.6))
+		# heavier than the mane: slower springs, so it trails and settles after a stop
+		var swat := maxf(0.0, sin(_t * 0.43 + 1.0)) ** 12 * 0.5 # now and then a sharp swish at the flies
+		var swish_to := (sin(_t * 1.3) * 0.18 + swat * sin(_t * 9.0)) * (1.0 - clampf(sp / 12.0, 0.0, 1.0))
+		_tail = _spring(_tail, swish_to - clampf(_turn_rate, -3.0, 3.0) * 0.12, 14.0, 0.35, dt)
+		_tail_up = _spring(_tail_up, clampf(sp / 12.0, 0.0, 1.0) * 0.9 - clampf(_bob_v * 0.8, -0.2, 0.2) + 0.5 * maxf(neigh, rs), 10.0, 0.45, dt)
+		var stream := _tail_up.x
+		var swish := _tail.x + sin(_t * 7.0) * 0.05 * clampf(stream, 0.0, 1.0)
+		var t1: Transform3D = trunk * _turn(dock, Basis(Vector3.RIGHT, -stream * 0.5) * Basis(Vector3.FORWARD, swish))
+		var t2: Transform3D = t1 * _turn(tail_mid, Basis(Vector3.RIGHT, -stream * 0.4) * Basis(Vector3.FORWARD, swish * 1.3))
+		var t3: Transform3D = t2 * _turn(tail_low, Basis(Vector3.RIGHT, -stream * 0.3) * Basis(Vector3.FORWARD, swish * 1.6))
 		d[H.TAIL1] = t1
 		d[H.TAIL2] = t2
 		d[H.TAIL3] = t3
@@ -488,6 +653,30 @@ class Gait:
 					sole = home + Vector3(0, lift * up * (1.4 if front else 1.0), lerpf(stride * 0.5, -stride * 0.5, s))
 					theta = -0.9 * up
 					fold = (-1.1 if front else 0.6) * up
+			elif front and rs > 0.0: # reared: forelegs tucked up, pawing the air
+				_kick += dt * 4.5 if leg == 0 else 0.0
+				var paw := sin(_kick + leg * PI)
+				var tucked := reared * (home + Vector3(0, 0.5 + 0.14 * paw, 0.12 + 0.1 * cos(_kick + leg * PI)))
+				sole = home.lerp(tucked, rs)
+				theta = -0.9 * rs
+				fold = -1.5 * rs
+			elif lie > 0.0: # lying down: the legs folded under the body
+				var k := lf if front else lh
+				var under := Vector3(0, 0.05, 0.34) if front else Vector3(-H.side_of(leg) * 0.06, 0.06, -0.32)
+				sole = home + under * k
+				theta = (-1.4 if front else -1.1) * k
+				fold = (-2.3 if front else 1.7) * k
+			elif leg == 3 and _rest_leg > 0.0: # standing a while: the right hind rests on the toe of its hoof
+				sole = home + Vector3(-0.03, 0.05, -0.08) * _rest_leg
+				theta = -0.75 * _rest_leg
+				fold = 0.35 * _rest_leg
+			if _soles.size() < 4:
+				_soles.resize(4)
+				for k in 4:
+					_soles[k] = H.home(k)
+			if _blend > 0.0 and not air: # a new gait: the hooves move over to it instead of jumping
+				sole = sole.lerp(_soles[leg], _blend * 0.85)
+			_soles[leg] = sole
 			var frame: Transform3D = d[H.FORE if front else H.HIND]
 			var joints: PackedVector3Array = H.solve_leg(leg, frame, sole, theta, fold)
 			var first: int = H.LEG0 + 5 * leg
@@ -497,7 +686,19 @@ class Gait:
 				first += 1
 			for k in joints.size() - 1:
 				skel.set_bone_pose(first + k, H.segment(joints[k], joints[k + 1], lateral))
-		head_node.transform = hd * Transform3D(Basis.IDENTITY, H.POLL)
+		head_node.transform = hd * Transform3D(Basis.IDENTITY, poll)
+
+	## A damped spring [value, velocity] pulled toward `target` (stiffness k, damping ratio z < 1 overshoots).
+	static func _spring(s: Vector2, target: float, k: float, z: float, dt: float) -> Vector2:
+		if dt <= 0.0:
+			return s
+		var steps := int(ceil(dt / 0.02))
+		var h := dt / steps
+		for i in steps:
+			var acc := k * (target - s.x) - 2.0 * z * sqrt(k) * s.y
+			s.y += acc * h
+			s.x += s.y * h
+		return s
 
 	## A rotation `b` about the point `at` (horse frame).
 	static func _turn(at: Vector3, b: Basis) -> Transform3D:
@@ -531,11 +732,12 @@ static func _body(kit: OK.SkinKit, colours: Dictionary) -> void:
 	# width, top, bottom, how narrow at the top (withers) and keel.
 	kit.transform = Transform3D(Basis.from_euler(Vector3(-PI * 0.5, 0.0, 0.0)), Vector3.ZERO)
 	var rings := [
-		[0.975, 0.03, 1.3, 1.17, 0.0], [0.94, 0.13, 1.38, 1.05, 0.0], [0.85, 0.215, 1.45, 0.99, 0.0],
-		[0.71, 0.26, 1.49, 0.97, 0.0], [0.53, 0.28, 1.505, 0.99, 0.0], [0.35, 0.29, 1.475, 0.95, 0.0],
-		[0.16, 0.3, 1.435, 0.89, 0.0], [-0.04, 0.305, 1.415, 0.86, 0.05], [-0.24, 0.3, 1.44, 0.85, 0.2],
-		[-0.44, 0.275, 1.52, 0.85, 0.5], [-0.62, 0.25, 1.565, 0.88, 0.75], [-0.78, 0.22, 1.51, 0.93, 0.65],
-		[-0.88, 0.17, 1.41, 0.98, 0.35], [-0.94, 0.1, 1.3, 1.03, 0.1], [-0.97, 0.0, 1.2, 1.1, 0.0],
+		# a war horse: broad round quarters, a deep girth and a wide chest
+		[0.985, 0.04, 1.3, 1.16, 0.0], [0.95, 0.165, 1.4, 1.03, 0.0], [0.86, 0.27, 1.47, 0.95, 0.0],
+		[0.72, 0.322, 1.51, 0.92, 0.0], [0.54, 0.34, 1.52, 0.925, 0.0], [0.35, 0.338, 1.485, 0.885, 0.0],
+		[0.16, 0.348, 1.44, 0.83, 0.0], [-0.04, 0.352, 1.42, 0.8, 0.05], [-0.24, 0.348, 1.445, 0.795, 0.2],
+		[-0.44, 0.325, 1.525, 0.805, 0.5], [-0.62, 0.3, 1.57, 0.84, 0.72], [-0.78, 0.27, 1.52, 0.89, 0.6],
+		[-0.9, 0.21, 1.42, 0.95, 0.3], [-0.96, 0.125, 1.31, 1.01, 0.1], [-0.99, 0.0, 1.2, 1.09, 0.0],
 	]
 	var profile: Array = []
 	for ring: Array in rings:
@@ -544,6 +746,9 @@ static func _body(kit: OK.SkinKit, colours: Dictionary) -> void:
 		profile.append([-float(ring[0]), ring[1], (top - bottom) * 0.5, 0.0, (top + bottom) * 0.5, ring[4]])
 	kit.loft(_section(22, 0.12, 0.1), profile, true, false, _section(22, 0.55, 0.4))
 	kit.transform = Transform3D.IDENTITY
+	# A war horse's broad, muscled breast either side of the chest.
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(0.12, 0.17, 0.11), Vector3(side * 0.1, 1.1, -0.84), 12, 7)
 	kit.paint()
 
 
@@ -562,10 +767,8 @@ static func _neck_and_head(kit: OK.SkinKit, colours: Dictionary) -> void:
 	var coat: Color = colours["coat"]
 	var hair: Color = colours["hair"]
 	# The neck: deep where it leaves the chest, arched along the crest.
-	var path := PackedVector3Array([Vector3(0, 1.2, -0.6), Vector3(0, 1.38, -0.81), Vector3(0, 1.6, -0.96),
-			Vector3(0, 1.8, -1.06), Vector3(0, 1.95, -1.11), Vector3(0, 2.02, -1.13)])
-	var radii := PackedVector2Array([Vector2(0.2, 0.27), Vector2(0.17, 0.26), Vector2(0.135, 0.205),
-			Vector2(0.105, 0.16), Vector2(0.09, 0.125), Vector2(0.06, 0.07)])
+	var path := PackedVector3Array(NECK_PATH)
+	var radii := PackedVector2Array(NECK_RADII)
 	kit.color = coat
 	kit.bones = _neck_weights.bind(false)
 	kit.tube(path, radii, 14)
@@ -584,6 +787,7 @@ static func _neck_and_head(kit: OK.SkinKit, colours: Dictionary) -> void:
 	kit.color = hair
 	kit.bones = _neck_weights.bind(true)
 	kit.tube(crest, mane_radii, 8, Vector3(0.6, -0.72, -0.35))
+	_mane_locks(kit, path, radii)
 	kit.paint()
 
 	# The head: forehead, deep jowls, a long face, the muzzle.
@@ -608,27 +812,37 @@ static func _neck_and_head(kit: OK.SkinKit, colours: Dictionary) -> void:
 		[0.33, 0.072, 0.095, 0.0, -0.028], [0.44, 0.062, 0.082, 0.0, -0.02], [0.52, 0.066, 0.085, 0.0, -0.022],
 		[0.58, 0.064, 0.075, 0.0, -0.025], [0.615, 0.05, 0.055, 0.0, -0.028], [HEAD_LENGTH, 0.0, 0.0, 0.0, -0.03],
 	]
+	for ring: Array in head: # the war horse's broader head (the bridle follows HEAD_W)
+		ring[1] = float(ring[1]) * HEAD_W
+		ring[2] = float(ring[2]) * HEAD_W
 	var section := OK.circle(16)
 	for i in section.size():
 		var p := section[i]
 		section[i] = Vector2(p.x * (1.0 - 0.28 * maxf(-p.y, 0.0)), p.y)
 	kit.loft(section, head)
+	# Deep jowls under the eyes.
+	for side: float in [-1.0, 1.0]:
+		kit.ball(Vector3(0.05, 0.085, 0.08), Vector3(side * 0.05, 0.13, -0.06), 10, 6)
 	# Chin and lower lip.
-	kit.ball(Vector3(0.042, 0.05, 0.035), Vector3(0.0, 0.54, -0.095), 10, 5)
+	kit.ball(Vector3(0.047, 0.055, 0.04), Vector3(0.0, 0.54, -0.1), 10, 5)
 	kit.paint()
 	# Eyes, nostrils and the line of the mouth.
 	kit.color = Color(0.05, 0.03, 0.02)
 	for side: float in [-1.0, 1.0]:
-		kit.ball(Vector3(0.018, 0.026, 0.022), Vector3(side * 0.093, 0.1, 0.03), 8, 4)
-		kit.ball(Vector3(0.012, 0.024, 0.012), Vector3(side * 0.045, 0.585, 0.006), 6, 3)
-		kit.tube(PackedVector3Array([Vector3(side * 0.05, 0.5, -0.07), Vector3(side * 0.055, 0.56, -0.075),
-				Vector3(side * 0.045, 0.615, -0.06)]), PackedVector2Array([Vector2(0.004, 0.004),
+		kit.ball(Vector3(0.02, 0.028, 0.024), Vector3(side * 0.093 * HEAD_W, 0.1, 0.03), 8, 4)
+		kit.ball(Vector3(0.014, 0.027, 0.013), Vector3(side * 0.045 * HEAD_W, 0.585, 0.008), 6, 3)
+		kit.tube(PackedVector3Array([Vector3(side * 0.05 * HEAD_W, 0.5, -0.075), Vector3(side * 0.055 * HEAD_W, 0.56, -0.08),
+				Vector3(side * 0.045 * HEAD_W, 0.615, -0.065)]), PackedVector2Array([Vector2(0.004, 0.004),
 				Vector2(0.005, 0.005), Vector2(0.004, 0.004)]), 4)
 	kit.paint()
 	# The forelock, over the forehead between the ears.
 	kit.color = hair
-	kit.tube(PackedVector3Array([Vector3(0, -0.02, 0.08), Vector3(0, 0.04, 0.1), Vector3(0, 0.11, 0.1), Vector3(0, 0.16, 0.088)]),
-			PackedVector2Array([Vector2(0.035, 0.015), Vector2(0.04, 0.018), Vector2(0.03, 0.013), Vector2(0.008, 0.005)]), 6)
+	for k in 3: # a full forelock in three locks over the forehead
+		var x := (k - 1) * 0.028
+		kit.tube(PackedVector3Array([Vector3(x * 0.5, -0.03, 0.09), Vector3(x, 0.04, 0.118), Vector3(x * 1.3, 0.13, 0.12),
+				Vector3(x * 1.5 + 0.01, 0.21, 0.108), Vector3(x * 1.6 + 0.015, 0.26 - absf(x), 0.095)]),
+				PackedVector2Array([Vector2(0.03, 0.014), Vector2(0.034, 0.016), Vector2(0.03, 0.013), Vector2(0.02, 0.009),
+				Vector2(0.004, 0.003)]), 6)
 	kit.paint()
 	kit.transform = Transform3D.IDENTITY
 	# Ears: up, a little forward and out, cupped and pointed.
@@ -648,12 +862,56 @@ static func _neck_and_head(kit: OK.SkinKit, colours: Dictionary) -> void:
 static func _tail(kit: OK.SkinKit, colours: Dictionary) -> void:
 	kit.color = colours["hair"]
 	kit.bones = _tail_weights
-	kit.tube(PackedVector3Array([Vector3(0, 1.46, 0.85), Vector3(0, 1.43, 0.94), Vector3(0, 1.36, 1.01),
-			Vector3(0, 1.22, 1.08), Vector3(0, 1.02, 1.12), Vector3(0, 0.82, 1.13), Vector3(0, 0.64, 1.11),
-			Vector3(0, 0.52, 1.08)]),
-			PackedVector2Array([Vector2(0.045, 0.045), Vector2(0.055, 0.05), Vector2(0.07, 0.055), Vector2(0.095, 0.065),
-			Vector2(0.11, 0.07), Vector2(0.1, 0.062), Vector2(0.07, 0.045), Vector2(0.012, 0.01)]), 10)
+	# The dock and a full body of hair...
+	kit.tube(PackedVector3Array([Vector3(0, 1.47, 0.86), Vector3(0, 1.44, 0.95), Vector3(0, 1.36, 1.03),
+			Vector3(0, 1.21, 1.1), Vector3(0, 1.0, 1.14), Vector3(0, 0.78, 1.15), Vector3(0, 0.58, 1.13),
+			Vector3(0, 0.44, 1.1)]),
+			PackedVector2Array([Vector2(0.06, 0.058), Vector2(0.075, 0.066), Vector2(0.1, 0.075), Vector2(0.13, 0.085),
+			Vector2(0.145, 0.088), Vector2(0.13, 0.078), Vector2(0.09, 0.055), Vector2(0.015, 0.012)]), 10)
+	# ...that falls in locks, fanned a little and waved, nearly to the hocks' height below.
+	for i in 9:
+		var u := (i - 4) / 4.0 # -1..1 across the tail
+		var path := PackedVector3Array()
+		var radii := PackedVector2Array()
+		var n := 7
+		var end := 0.1 + 0.08 * absf(u) + 0.03 * sin(i * 2.3) # nearly to the ground
+		for k in n:
+			var t := k / float(n - 1)
+			var y := lerpf(1.2, end, t)
+			var z := 1.1 + 0.05 * sin(t * PI) + 0.03 * t - 0.03 * absf(u) * t
+			var x := u * (0.04 + 0.1 * t) + 0.025 * sin(t * 7.0 + i * 1.7) * t
+			path.append(Vector3(x, y, z))
+			var r := lerpf(0.06, 0.01, t * t * t)
+			radii.append(Vector2(r, r * 0.6))
+		kit.tube(path, radii, 5)
 	kit.paint()
+
+
+## Locks of a long mane, falling down the right of the neck, each a thin waved tube
+## hanging from the crest. Weighted like the mane so they swing with it.
+static func _mane_locks(kit: OK.SkinKit, path: PackedVector3Array, radii: PackedVector2Array) -> void:
+	var count := 18
+	for i in count:
+		var f := 1.0 + (path.size() - 2.2) * i / float(count - 1) # along the crest (point 1 .. near the poll)
+		var k := int(f)
+		var a := f - k
+		var at := path[k].lerp(path[mini(k + 1, path.size() - 1)], a)
+		var r: Vector2 = radii[k].lerp(radii[mini(k + 1, radii.size() - 1)], a)
+		var ahead := (path[mini(k + 1, path.size() - 1)] - path[k]).normalized()
+		var dorsal := -ahead.cross(Vector3.RIGHT).normalized()
+		var side := 1.0 # all fall to the right, like the crest mane
+		var root := at + dorsal * r.y * 0.9 + Vector3.RIGHT * side * r.x * 0.35
+		var length := 0.36 + 0.2 * sin(PI * minf(1.0, i / float(count - 1) * 1.3)) # long, past the shoulder
+		var lock := PackedVector3Array()
+		var thick := PackedVector2Array()
+		for j in 6:
+			var t := j / 5.0
+			var out := r.x * (0.55 + 0.6 * t) + 0.02 # over the side of the neck, then hanging
+			var p := root + Vector3(side * out * smoothstep(0.0, 0.5, t), -length * t, 0.0)
+			p += ahead * (0.03 * t + 0.02 * sin(t * 5.0 + i))
+			lock.append(p)
+			thick.append(Vector2(lerpf(0.045, 0.008, t), lerpf(0.016, 0.004, t)))
+		kit.tube(lock, thick, 5, ahead)
 
 
 ## One leg, shaped along its bones in the rest pose: the muscled shoulder
@@ -717,6 +975,8 @@ static func _leg(kit: OK.SkinKit, colours: Dictionary, leg: int) -> void:
 	# Pastern, down into the hoof.
 	shapes.append([[0.0, 0.042, 0.05, 0.0, -0.012], [0.05, 0.034, 0.038], [0.12, 0.036, 0.038], [0.15, 0.041, 0.043],
 			[0.18, 0.0, 0.0]])
+	# a war horse's stout legs: heavier muscle above, thick flat bone below
+	var thick: Array = [1.38, 1.36, 1.3, 1.22, 1.22] if front else [1.32, 1.34, 1.26, 1.22]
 	for k in shapes.size():
 		var from := joints[k]
 		var to := joints[k + 1]
@@ -727,16 +987,27 @@ static func _leg(kit: OK.SkinKit, colours: Dictionary, leg: int) -> void:
 			var r := ring.duplicate()
 			while r.size() < 5:
 				r.append(0.0)
+			r[1] = float(r[1]) * float(thick[k])
+			r[2] = float(r[2]) * float(thick[k])
 			r[3] = float(r[3]) + bulge
 			rings.append(r)
 		kit.loft(OK.circle(10 if k < 2 else 9), rings)
 	kit.paint()
-	# The hoof: flat on the ground, the toe sloping back to the coronet.
+	# Feathers: long hair from the fetlock flaring down over the coronet.
 	var sole := joints[joints.size() - 1]
+	var fetlock := joints[joints.size() - 2]
+	var feather: Color = WHITE_HAIR if sock else (Color(lower) if lower != null else coat).darkened(0.12)
+	kit.color = feather
+	kit.transform = segment(fetlock, sole, Vector3.RIGHT)
+	var fl := fetlock.distance_to(sole)
+	kit.loft(OK.circle(12), [[fl * 0.05, 0.0, 0.0], [fl * 0.1, 0.06, 0.07, 0.0, -0.01], [fl * 0.45, 0.075, 0.088, 0.0, -0.02],
+			[fl * 0.8, 0.088, 0.1, 0.0, -0.025], [fl * 0.9, 0.09, 0.104, 0.0, -0.026], [fl * 0.93, 0.0, 0.0, 0.0, -0.026]])
+	kit.paint()
+	# The hoof: flat on the ground, the toe sloping back to the coronet.
 	kit.transform = Transform3D(Basis.IDENTITY, sole)
 	kit.color = Color(0.6, 0.54, 0.44) if sock else Color(0.13, 0.11, 0.1)
 	kit.bones = first + 4
-	var size := 1.0 if front else 0.94
+	var size := 1.22 if front else 1.16
 	kit.loft(OK.circle(10), [[0.0, 0.0, 0.0], [0.0, 0.058 * size, 0.064 * size], [0.04, 0.056 * size, 0.06 * size, 0.0, 0.006],
 			[0.085, 0.05 * size, 0.05 * size, 0.0, 0.022], [0.11, 0.045 * size, 0.043 * size, 0.0, 0.032], [0.116, 0.0, 0.0, 0.0, 0.032]])
 	kit.transform = Transform3D.IDENTITY
@@ -762,13 +1033,17 @@ static func _tack(kit: OK.SkinKit, cloth: Color, barded: bool) -> void:
 			if r.y < -0.2:
 				r = Vector2(r.x * 0.96, r.y)
 			drape.append(r)
-		kit.loft(drape, [[-0.97, 0.12, 0.3, 0.0, 1.17], [-0.92, 0.25, 0.44, 0.0, 1.15], [-0.75, 0.315, 0.5, 0.0, 1.16],
+		var drape_rings := [[-0.97, 0.12, 0.3, 0.0, 1.17], [-0.92, 0.25, 0.44, 0.0, 1.15], [-0.75, 0.315, 0.5, 0.0, 1.16],
 				[-0.4, 0.33, 0.5, 0.0, 1.17], [0.0, 0.335, 0.47, 0.0, 1.16], [0.4, 0.33, 0.48, 0.0, 1.18],
-				[0.7, 0.3, 0.46, 0.0, 1.19], [0.9, 0.23, 0.38, 0.0, 1.2], [0.98, 0.1, 0.25, 0.0, 1.22]], false)
+				[0.7, 0.3, 0.46, 0.0, 1.19], [0.9, 0.23, 0.38, 0.0, 1.2], [0.98, 0.1, 0.25, 0.0, 1.22]]
+		for ring: Array in drape_rings:
+			ring[1] = float(ring[1]) * BARREL_W
+			ring[2] = float(ring[2]) * 1.08
+		kit.loft(drape, drape_rings, false)
 	else:
 		# A saddle cloth under the saddle.
-		kit.loft(OK.arc(-8.0, 188.0, 16), [[-0.31, 0.312, 0.3, 0.0, 1.18], [-0.02, 0.322, 0.285, 0.0, 1.142],
-				[0.36, 0.305, 0.3, 0.0, 1.182]], false)
+		kit.loft(OK.arc(-8.0, 188.0, 16), [[-0.31, 0.312 * BARREL_W, 0.3, 0.0, 1.18], [-0.02, 0.322 * BARREL_W, 0.3, 0.0, 1.142],
+				[0.36, 0.305 * BARREL_W, 0.31, 0.0, 1.182]], false)
 	kit.paint()
 	# The saddle: a seat dipping between the pommel and the cantle, flaps
 	# down each side, the girth round the barrel behind the elbows.
@@ -777,15 +1052,15 @@ static func _tack(kit: OK.SkinKit, cloth: Color, barded: bool) -> void:
 	kit.loft(OK.squircle(16, 2.6), [[-0.27, 0.0, 0.0, 0.0, 1.5], [-0.265, 0.1, 0.03, 0.0, 1.5], [-0.22, 0.15, 0.065, 0.0, 1.5],
 			[-0.12, 0.17, 0.042, 0.0, 1.462], [0.02, 0.17, 0.036, 0.0, 1.448], [0.16, 0.16, 0.042, 0.0, 1.47],
 			[0.25, 0.12, 0.07, 0.0, 1.52], [0.3, 0.06, 0.045, 0.0, 1.53], [0.31, 0.0, 0.0, 0.0, 1.53]])
-	kit.loft(_section(20, 0.0, 0.05), [[0.3, 0.297, 0.31, 0.0, 1.15], [0.37, 0.297, 0.31, 0.0, 1.15]])
+	kit.loft(_section(20, 0.0, 0.05), [[0.3, 0.297 * BARREL_W, 0.36, 0.0, 1.15], [0.37, 0.297 * BARREL_W, 0.36, 0.0, 1.15]])
 	kit.transform = Transform3D.IDENTITY
 	for side: float in [-1.0, 1.0]:
-		kit.transform = Transform3D(Basis(Vector3.BACK, side * 0.2), Vector3(side * 0.322, 1.33, -0.03))
+		kit.transform = Transform3D(Basis(Vector3.BACK, side * 0.2), Vector3(side * 0.322 * BARREL_W, 1.33, -0.03))
 		kit.box(Vector3(0.02, 0.2, 0.27))
 		kit.transform = Transform3D.IDENTITY
 		# Stirrup leather.
-		kit.tube(PackedVector3Array([Vector3(side * 0.31, 1.44, -0.08), Vector3(side * 0.355, 1.15, -0.1),
-				Vector3(side * 0.37, 0.99, -0.11)]), PackedVector2Array([Vector2(0.02, 0.005), Vector2(0.02, 0.005),
+		kit.tube(PackedVector3Array([Vector3(side * 0.31 * BARREL_W, 1.44, -0.08), Vector3(side * 0.355 * BARREL_W, 1.15, -0.1),
+				Vector3(side * 0.37 * BARREL_W, 0.99, -0.11)]), PackedVector2Array([Vector2(0.02, 0.005), Vector2(0.02, 0.005),
 				Vector2(0.02, 0.005)]), 4, Vector3.FORWARD)
 	kit.paint()
 	# Stirrup irons, where the rider's feet go.
@@ -795,7 +1070,7 @@ static func _tack(kit: OK.SkinKit, cloth: Color, barded: bool) -> void:
 		var thick := PackedVector2Array()
 		for i in 9:
 			var a := TAU * i / 8.0
-			loop.append(Vector3(side * 0.37 + 0.055 * sin(a), 0.925 + 0.065 * cos(a), -0.11))
+			loop.append(Vector3(side * 0.37 * BARREL_W + 0.055 * sin(a), 0.925 + 0.065 * cos(a), -0.11))
 			thick.append(Vector2(0.009, 0.014 if cos(a) < -0.7 else 0.009))
 		kit.tube(loop, thick, 5, Vector3.FORWARD)
 	kit.paint()
@@ -812,16 +1087,17 @@ static func _bridle(kit: OK.SkinKit, barded: bool) -> void:
 	# Bands round the head: the crownpiece behind the ears, the browband,
 	# the noseband; cheekpieces down to the bit.
 	kit.transform = frame
-	kit.loft(OK.circle(14), [[-0.012, 0.085, 0.095, 0.0, -0.022], [0.008, 0.087, 0.097, 0.0, -0.022]])
-	kit.loft(OK.arc(10.0, 170.0, 8), [[0.048, 0.106, 0.127, 0.0, -0.04], [0.064, 0.108, 0.13, 0.0, -0.043]], false)
-	kit.loft(OK.circle(14), [[0.37, 0.071, 0.094, 0.0, -0.024], [0.395, 0.07, 0.092, 0.0, -0.023]])
+	var hw := HEAD_W + 0.01 # bands sit just proud of the broader head
+	kit.loft(OK.circle(14), [[-0.012, 0.085 * hw, 0.095 * hw, 0.0, -0.022], [0.008, 0.087 * hw, 0.097 * hw, 0.0, -0.022]])
+	kit.loft(OK.arc(10.0, 170.0, 8), [[0.048, 0.106 * hw, 0.127 * hw, 0.0, -0.04], [0.064, 0.108 * hw, 0.13 * hw, 0.0, -0.043]], false)
+	kit.loft(OK.circle(14), [[0.37, 0.071 * hw, 0.094 * hw, 0.0, -0.024], [0.395, 0.07 * hw, 0.092 * hw, 0.0, -0.023]])
 	kit.transform = Transform3D.IDENTITY
 	var bits: Array[Vector3] = []
 	for side: float in [-1.0, 1.0]:
-		var bit: Vector3 = head.call(side * 0.067, 0.5, -0.055)
+		var bit: Vector3 = head.call(side * 0.067 * hw, 0.5, -0.055)
 		bits.append(bit)
-		kit.tube(PackedVector3Array([head.call(side * 0.088, 0.0, -0.02), head.call(side * 0.1, 0.15, -0.03),
-				head.call(side * 0.085, 0.3, -0.03), head.call(side * 0.072, 0.44, -0.045), bit]),
+		kit.tube(PackedVector3Array([head.call(side * 0.088 * hw, 0.0, -0.02), head.call(side * 0.1 * hw, 0.15, -0.03),
+				head.call(side * 0.085 * hw, 0.3, -0.03), head.call(side * 0.072 * hw, 0.44, -0.045), bit]),
 				PackedVector2Array([Vector2(0.006, 0.012), Vector2(0.006, 0.012), Vector2(0.006, 0.012),
 				Vector2(0.006, 0.011), Vector2(0.006, 0.01)]), 4, head.call(side, 0.0, 0.0) - POLL)
 	kit.paint()
@@ -861,14 +1137,19 @@ static func _bridle(kit: OK.SkinKit, barded: bool) -> void:
 	if barded:
 		# A steel chanfron down the face, and plates over the crest.
 		kit.transform = frame
-		kit.loft(OK.arc(-15.0, 195.0, 10), [[0.0, 0.088, 0.1, 0.0, -0.015], [0.08, 0.108, 0.137, 0.0, -0.04],
+		var chanfron := [[0.0, 0.088, 0.1, 0.0, -0.015], [0.08, 0.108, 0.137, 0.0, -0.04],
 				[0.2, 0.105, 0.15, 0.0, -0.055], [0.33, 0.08, 0.102, 0.0, -0.026], [0.46, 0.07, 0.09, 0.0, -0.02],
-				[0.52, 0.0, 0.0, 0.0, 0.05]], false)
+				[0.52, 0.0, 0.0, 0.0, 0.05]]
+		for ring: Array in chanfron:
+			ring[1] = float(ring[1]) * hw
+			ring[2] = float(ring[2]) * hw
+		kit.loft(OK.arc(-15.0, 195.0, 10), chanfron, false)
 		kit.transform = Transform3D.IDENTITY
 		kit.bones = _neck_weights.bind(false)
 		# Along the neck: centre, half width, half depth.
-		var crest := [[Vector3(0, 1.38, -0.81), 0.17, 0.26], [Vector3(0, 1.6, -0.96), 0.135, 0.205],
-				[Vector3(0, 1.8, -1.06), 0.105, 0.16], [Vector3(0, 1.95, -1.11), 0.09, 0.125]]
+		var crest := []
+		for k in range(1, 5): # over the thicker neck (NECK_RADII)
+			crest.append([NECK_PATH[k], NECK_RADII[k].x, NECK_RADII[k].y])
 		for k in crest.size() - 1:
 			var from: Vector3 = crest[k][0]
 			var to: Vector3 = crest[k + 1][0]

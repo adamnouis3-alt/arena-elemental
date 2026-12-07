@@ -210,6 +210,8 @@ static func from_standard(m: StandardMaterial3D, with_outline: bool) -> ShaderMa
 	if v == "s":
 		t.set_shader_parameter("alpha_cut", m.alpha_scissor_threshold)
 	t.render_priority = m.render_priority
+	for k in m.get_meta("toon", {}): # a material's own toon settings (spec_k, rim_k, shade_k), e.g. horse_mesh.gd
+		t.set_shader_parameter(k, m.get_meta("toon")[k])
 	if with_outline and v == "o" and not dbl: # las piezas de doble cara (capas) no llevan contorno
 		t.next_pass = outline(line_color(m.albedo_color))
 	elif not with_outline: # mallas grandes (suelos, muros largos): sin borde de luz, que vistas de lado se blanquean
