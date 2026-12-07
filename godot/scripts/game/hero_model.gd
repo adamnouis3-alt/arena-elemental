@@ -1038,14 +1038,14 @@ func anim(s: Dictionary, t: float) -> void:
 		if adk >= 0.0 and ride == "" and roll_k < 0.0: # Anime Dash (player_sim.gd): cuerpo lanzado, brazos atrás
 			var e := JS.smooth(0.0, 0.16, adk) * (1.0 - JS.smooth(0.72, 1.0, adk)) # anticipación corta, suelta al final
 			var air_d: bool = s.get("adash_air", false)
-			lean = lerpf(lean, 1.0 if air_d else 0.72, e)
+			lean = lerpf(lean, 0.95 if air_d else 0.5, e)
 			aL = lerpf(aL, 1.05, e)
 			aR = lerpf(aR, 1.2, e)
 			aLz = lerpf(aLz, 0.3, e)
 			aRz = lerpf(aRz, -0.3, e)
-			lL = lerpf(lL, -0.35 if air_d else -0.8, e)
-			lR = lerpf(lR, 0.7 if air_d else 0.9, e)
-			by = lerpf(by, 0.5 if air_d else 0.4, e)
+			lL = lerpf(lL, -0.35 if air_d else -0.75, e) # zancada larga y baja, no una patada
+			lR = lerpf(lR, 0.55 if air_d else 0.45, e)
+			by = lerpf(by, 0.5 if air_d else 0.43, e)
 			twist = lerpf(twist, 0.0, e)
 			twist_x = lerpf(twist_x, 0.0, e)
 			roll_z = lerpf(roll_z, 0.0, e)

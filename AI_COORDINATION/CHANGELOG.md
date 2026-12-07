@@ -9,3 +9,5 @@
 - Cámara: seguimiento suave, FOV al esprintar y en el dash, hundimiento al aterrizar, choque con rocas y edificios.
 - Efectos: imágenes residuales, líneas de velocidad, estela de viento.
 - `tools/bench_fps.gd`: banco de FPS.
+- Pose del dash corregida (zancada baja, no patada); imágenes residuales más tenues y tomadas ya en la pose.
+  `tools/shot_moves.gd`: capturas del dash, las acrobacias y la caída libre.

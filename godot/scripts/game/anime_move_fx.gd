@@ -9,7 +9,7 @@ extends Node3D
 @export var ghosts := 3
 ## Segundos que tarda en desvanecerse cada imagen residual.
 @export var ghost_life := 0.28
-@export var ghost_color := Color(0.55, 0.85, 1.0, 0.55)
+@export var ghost_color := Color(0.55, 0.85, 1.0, 0.4)
 ## Intensidad máxima de las líneas de velocidad (0 = desactivadas).
 @export var lines_max := 0.85
 ## A partir de esta velocidad (m/s) aparecen líneas de velocidad suaves al esprintar.
@@ -141,11 +141,11 @@ func update(w, hero, fx, dt: float) -> void:
 		if hero != null and hero.model != null and hero.model.vrm != null:
 			_ensure_pool(hero.model.vrm.root)
 		if not _was_dash:
-			_next_ghost = 0.0
+			_next_ghost = 0.05 # la primera, cuando la pose del dash ya ha entrado
 		_next_ghost -= dt
 		if _next_ghost <= 0.0 and not P.get("cam") == "1p":
 			_spawn_ghost()
-			_next_ghost = 0.075
+			_next_ghost = 0.055
 		_trail(fx, P, 6)
 	_was_dash = dash
 	if String(P.get("trick") if P.get("trick") != null else "") == "estela" and not P.on_ground: # impulso aéreo con estela
