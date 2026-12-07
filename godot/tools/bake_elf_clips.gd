@@ -49,8 +49,17 @@ func _initialize() -> void:
 		var sc := (load("res://assets/anim/ual/%s.glb" % key) as PackedScene).instantiate()
 		root.add_child(sc)
 		srcs[key] = sc
+	var paths: Array = []
 	for mdl in MODELS:
-		var m := (load("res://assets/elf_ai/%s.gltf" % mdl) as PackedScene).instantiate()
+		paths.append("res://assets/elf_ai/%s.gltf" % mdl)
+	for a in OS.get_cmdline_user_args(): # -- models=res://a.gltf,res://b.glb (orcos y goblins)
+		if a.begins_with("models="):
+			paths = Array(a.substr(7).split(","))
+	for mp in paths:
+		if not ResourceLoader.exists(mp):
+			print("MISSING model ", mp)
+			continue
+		var m := (load(mp) as PackedScene).instantiate()
 		root.add_child(m)
 		tgt = m.find_child("Skeleton3D", true, false)
 		var ap0: AnimationPlayer = m.find_child("AnimationPlayer", true, false)
@@ -74,7 +83,7 @@ func _initialize() -> void:
 					print("MISSING ", c[1])
 					continue
 				lib.add_animation(String(c[2]), _bake(ap, sk, map, ref, C, Q, String(c[1])))
-		var out := "res://assets/elf_ai/%s_clips.res" % mdl
+		var out: String = String(mp).get_basename() + "_clips.res"
 		print("saved ", out, " err ", ResourceSaver.save(lib, out), " clips ", lib.get_animation_list().size())
 		m.free()
 	quit()

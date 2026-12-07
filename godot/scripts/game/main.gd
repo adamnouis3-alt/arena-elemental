@@ -63,6 +63,7 @@ var mount_vis = null
 var mount_vis_kind := ""
 var _terrain_task := -1
 var _terrain_mesh: ArrayMesh
+var _terrain_shadow: Array[ArrayMesh] = [] # shadow-only terrain tiles (terrain_mesh.gd shadow_tiles)
 var _world_task := -1
 var _gen_world = null
 var _worldgen_script = null
@@ -126,8 +127,6 @@ func _ready() -> void:
 	_gen_world = World.new(World.WORLD_SEED, false)
 	_world_task = WorkerThreadPool.add_task(_build_world)
 	world.msg("Generando el mundo…")
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Installs the terrain mesh once the worker is done (or blocks for it when `wait` is true).
@@ -139,6 +138,15 @@ func finish_terrain(wait: bool) -> void:
 	terrain_node = MeshInstance3D.new()
 	terrain_node.mesh = _terrain_mesh
 	add_child(terrain_node)
+	if not _terrain_shadow.is_empty(): # the shadow splits draw culled tiles instead of the whole terrain
+		terrain_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for tm in _terrain_shadow:
+			var st := MeshInstance3D.new()
+			st.name = "TerrainShadow"
+			st.mesh = tm
+			st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			st.set_meta("no_toon", true)
+			terrain_node.add_child(st)
 	_tint_terrain()
 
 
@@ -200,6 +208,7 @@ func _build_world() -> void:
 
 func _build_terrain() -> void:
 	_terrain_mesh = TerrainMesh.build()
+	_terrain_shadow = TerrainMesh.shadow_tiles(_terrain_mesh)
 
 
 func _build_env() -> void:
@@ -254,6 +263,12 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if ui != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F1:
+		ui.pin_free = not ui.pin_free # F1: free the cursor and keep it free until F1 again
+		if world != null:
+			world.msg("Cursor libre (F1 para volver)" if ui.pin_free else "Cursor capturado")
+		get_viewport().set_input_as_handled()
+		return
 	if ui != null and world != null and ui.handle_input(e):
 		get_viewport().set_input_as_handled()
 
@@ -272,7 +287,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		Projectiles.bow_release(world, cam.global_position, -cam.global_transform.basis.z) # bow: loose the arrow
 	elif e is InputEventMouseButton and e.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if not ui.pin_free:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		if world.bm.on: # build mode: click place, right click remove, wheel piece
 			if Builders.click(world, e.button_index, _aim_plan()): # plano / contratar (builders.gd)
@@ -347,6 +363,12 @@ func _unhandled_input(e: InputEvent) -> void:
 					_spells().set_el(world, world.P.el + 1)
 			KEY_X: swap_hand()
 			KEY_V: toggle_cam()
+			KEY_F5: world.msg("Partida guardada" if ui.save_now() else "No se pudo guardar")
+			KEY_M: # envainar / desenvainar (solo el aspecto: hero_visual.gd)
+				if world.P.eq.arma != null and world.P.hand == "arma":
+					var sh := not bool(world.P.get_meta("sheathed", false))
+					world.P.set_meta("sheathed", sh)
+					world.msg("Envainas el arma" if sh else "Desenvainas el arma")
 			KEY_R: _spells().cast(world, 2) # ulti (necesita el báculo en la mano)
 			KEY_Y: Interact.eat(world)
 			KEY_T: Interact.use_item(world, "pocion")
@@ -520,6 +542,12 @@ func _process(delta: float) -> void:
 ## Performance: tiny parts of a creature (eyes, teeth, claws, buckles: under SMALL_SHADOW m across at its size)
 ## cast no shadow. Every caster is drawn again for each shadow split; those shadows are a few pixels anyway.
 const SMALL_SHADOW := 0.3
+## Parts under DETAIL_MAX m are not drawn (nor their outline and shadow passes) past DETAIL_RANGE_K x their size
+## (about 1.5 px at 720p, FOV 62), never closer than DETAIL_MIN_RANGE. A far dwarf warband was ~75 parts each,
+## ~3.5 draw calls per part.
+const DETAIL_MAX := 0.6
+const DETAIL_RANGE_K := 400.0
+const DETAIL_MIN_RANGE := 40.0
 
 
 func _trim_shadows(v: Node3D, sc: float) -> void:
@@ -530,6 +558,10 @@ func _trim_shadows(v: Node3D, sc: float) -> void:
 			var s: Vector3 = gi.global_transform.basis.get_scale() if gi.is_inside_tree() else Vector3.ONE
 			if ab.size.x * absf(s.x) * sc < SMALL_SHADOW and ab.size.y * absf(s.y) * sc < SMALL_SHADOW and ab.size.z * absf(s.z) * sc < SMALL_SHADOW:
 				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var big: float = maxf(ab.size.x * absf(s.x), maxf(ab.size.y * absf(s.y), ab.size.z * absf(s.z))) * sc
+			if big < DETAIL_MAX and gi.visibility_range_end <= 0.0:
+				gi.visibility_range_end = maxf(DETAIL_MIN_RANGE, big * DETAIL_RANGE_K)
+				gi.visibility_range_end_margin = 4.0
 
 
 ## Animation detail by distance to the camera: 1 = every frame, else every n-th frame.
@@ -559,7 +591,10 @@ func _sync_creatures(dt: float) -> void:
 			visuals[o.id] = v
 			_trim_shadows(v, float(o.vscale))
 		v.visible = not o.ridden and not (o.boss and o.dead)
-		v.position = o.pos
+		# AI LOD (mobs.gd _lod_k): a creature that skipped its think this frame is drawn where its velocity carries it
+		var ldt: float = float(o.get("ldt", 0.0))
+		var at_p: Vector3 = o.pos if ldt <= 0.0 else o.pos + Vector3(float(o.vx) + float(o.kx), 0.0, float(o.vz) + float(o.kz)) * ldt
+		v.position = at_p
 		v.rotation.y = o.rot_y
 		v.scale = Vector3.ONE * o.vscale
 		v.set_flash(o.flash, o.col)
@@ -569,10 +604,13 @@ func _sync_creatures(dt: float) -> void:
 		v.lod_dt += dt
 		if lk <= 1 or (frames + int(v.lod_seed)) % lk == 0:
 			v.anim(o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, v.lod_dt)
+			if v.has_meta("retrim"): # anim() rebuilt the model (level / element look): trim the new parts
+				v.remove_meta("retrim")
+				_trim_shadows(v, 1.0) # v.scale already holds o.vscale
 			v.lod_dt = 0.0
-			v.lod_off = v.position - o.pos
+			v.lod_off = v.position - at_p
 		else:
-			v.position = o.pos + v.lod_off
+			v.position = at_p + v.lod_off
 		v.set_meta("ent", o) # _to_corpse reads its final hp (a kill removes it in the same tick)
 		# overlay is a sibling (models may rebuild their children); same transform as o.g
 		var ov = overlays.get(o.id)
@@ -582,7 +620,7 @@ func _sync_creatures(dt: float) -> void:
 			add_child(ov)
 			overlays[o.id] = ov
 		ov.visible = v.visible
-		ov.position = o.pos
+		ov.position = at_p
 		ov.scale = Vector3.ONE * o.vscale
 		if ov.visible:
 			ov.update(o, world.P.pos, _pet_label(o) if o.tame else "")
@@ -799,8 +837,8 @@ func _sync_loot() -> void:
 
 ## First-person viewmodel: the (headless, legless) body is drawn FP_RAISE m higher and FP_BACK m behind
 ## the true spot, so the shoulders sit just under the eye and the guard, swings and parries are on screen.
-const FP_RAISE := 0.36
-const FP_BACK := 0.12
+const FP_RAISE := 0.2 # VRM hero (hero_clips.gd fp_rest): the guard sits below the eye already
+const FP_BACK := 0.1
 func _sync_hero(dt: float) -> void:
 	var P = world.P
 	hero.position = P.pos
@@ -854,6 +892,8 @@ func _update_sky() -> void:
 	env.fog_depth_end = float(wx.fog_far) * vd
 	_anime_mood()
 	_dark_mood(dark_amount())
+	if props != null:
+		props.set_tree_far(env.fog_depth_end + 40.0) # tree tiles past the fog are not drawn (world_props.gd)
 	var dvn = get_node_or_null("DungeonVisual")
 	if dvn != null:
 		dvn.mood(self) # underground: no sun, dark warm fog

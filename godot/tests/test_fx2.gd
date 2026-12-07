@@ -218,6 +218,7 @@ func _test_aura(h, w, fx, root: Node3D) -> void:
 	var n: int = fx.stats.aura_emits - e0
 	h.ok(n > 25 and n < 80, "aura emits ~dt*26 per frame (2 s → %d)" % n)
 	# sheathed weapon → hidden (if(!h.visible)return)
+	P.set_meta("sheathed", true) # M: the weapon stays in hand until sheathed (hero_visual.held_drawn)
 	P.draw_t = 0.0
 	hv.anim(P, 3.0, DT)
 	frame(h, w, fx, "aura sheathed")

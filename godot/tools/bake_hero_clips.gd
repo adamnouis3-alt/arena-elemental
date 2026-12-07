@@ -48,22 +48,24 @@ const MAP2 := {"pelvis": "Hips", "spine_01": "Spine", "spine_02": "Chest", "spin
 	"thumb_01_r": "RightThumbMetacarpal", "thumb_02_r": "RightThumbProximal", "thumb_03_r": "RightThumbDistal"}
 
 ## [source file, source clip, name in the library]
-## [pack, source clip, our name, mirrored?]. Sword clips are mirrored: the pack swings with the right hand and
-## our hero holds the weapon in the VRM's left hand (hero_vrm.gd: arm_r drives LeftUpperArm).
+## [pack, source clip, our name, mirrored?]. Nothing mirrored since 2026-12-07: the hero is right-handed like the
+## pack (hero_clips.gd puts the weapon in the VRM's RightHand; hero_vrm.gd's procedural arm_r still drives the left).
 const CLIPS := [
 	["ual1", "Idle_Loop", "idle"], ["ual1", "Walk_Loop", "walk"], ["ual1", "Jog_Fwd_Loop", "jog"],
 	["ual1", "Sprint_Loop", "sprint"], ["ual1", "Jump_Start", "jump_start"], ["ual1", "Jump_Loop", "jump_loop"],
 	["ual1", "Jump_Land", "jump_land"], ["ual1", "Roll", "roll"], ["ual1", "Crouch_Idle_Loop", "crouch_idle"],
-	["ual1", "Crouch_Fwd_Loop", "crouch_walk"], ["ual1", "Sword_Idle", "sword_idle", true], ["ual1", "Sword_Attack", "sword_attack", true],
+	["ual1", "Crouch_Fwd_Loop", "crouch_walk"], ["ual1", "Sword_Idle", "sword_idle"], ["ual1", "Sword_Attack", "sword_attack"],
 	["ual1", "Hit_Chest", "hit"], ["ual1", "Death01", "death"], ["ual1", "Swim_Fwd_Loop", "swim"], ["ual1", "Swim_Idle_Loop", "swim_idle"],
 	["ual1", "Punch_Cross", "punch"],
 	["ual2", "ClimbUp_1m_RM", "climb_up"], ["ual2", "NinjaJump_Start", "leap_start"], ["ual2", "NinjaJump_Idle_Loop", "leap_air"],
 	["ual2", "NinjaJump_Land", "leap_land"], ["ual2", "Slide_Start", "slide_start"], ["ual2", "Slide_Loop", "slide"],
-	["ual2", "Slide_Exit", "slide_exit"], ["ual2", "Sword_Regular_A", "sword_a", true], ["ual2", "Sword_Regular_B", "sword_b", true],
-	["ual2", "Sword_Regular_A_Rec", "sword_a_rec", true], ["ual2", "Sword_Regular_B_Rec", "sword_b_rec", true],
-	["ual2", "Sword_Regular_C", "sword_c", true], ["ual2", "Sword_Regular_Combo", "sword_combo", true], ["ual2", "Melee_Hook", "hook"],
-	["ual2", "Melee_Hook_Rec", "hook_rec"], ["ual2", "Sword_Dash_RM", "sword_dash", true], ["ual2", "Sword_Block", "sword_block", true],
+	["ual2", "Slide_Exit", "slide_exit"], ["ual2", "Sword_Regular_A", "sword_a"], ["ual2", "Sword_Regular_B", "sword_b"],
+	["ual2", "Sword_Regular_A_Rec", "sword_a_rec"], ["ual2", "Sword_Regular_B_Rec", "sword_b_rec"],
+	["ual2", "Sword_Regular_C", "sword_c"], ["ual2", "Sword_Regular_Combo", "sword_combo"], ["ual2", "Melee_Hook", "hook"],
+	["ual2", "Melee_Hook_Rec", "hook_rec"], ["ual2", "Sword_Dash_RM", "sword_dash"], ["ual2", "Sword_Block", "sword_block"],
 	["ual2", "Hit_Knockback", "knockback"],
+	["ual1", "Punch_Jab", "jab"], ["ual1", "Hit_Head", "hit_head"], ["ual1", "Spell_Simple_Shoot", "spell_shoot"],
+	["ual2", "OverhandThrow", "throw"],
 ]
 
 var tgt: Skeleton3D
@@ -260,6 +262,8 @@ func _mirror_basis() -> Basis:
 # ============================================================ authored and composed clips
 const BL := 0.08 # s blend between composed segments
 const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
+const L_ARM := ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "LeftThumb", "LeftIndex", "LeftMiddle",
+	"LeftRing", "LeftLittle"] # the free hand grabs (the pack's hook is left-handed)
 const R_ARM := ["RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand", "RightThumb", "RightIndex", "RightMiddle",
 	"RightRing", "RightLittle"]
 ## limb bone -> the child its direction points at
@@ -275,15 +279,20 @@ func _extras(lib: AnimationLibrary) -> void:
 	# blade hand stabs down (sword_b, its fastest frame at .27 s lands at .525 s), the grabbing arm holds on
 	lib.add_animation("tk_sigilo", _compose(lib, 1.05, [["crouch_idle", 0.0, 0.1, 0.0, 0.1], ["hook", 0.0, 0.27, 0.1, 0.3],
 		["sword_b", 0.045, 0.53, 0.3, 0.785], ["sword_b_rec", 0.0, 0.4, 0.785, 1.05]],
-		[[R_ARM, "hook", 0.27, 0.28, 0.95]]))
+		[[L_ARM, "hook", 0.27, 0.28, 0.95]]))
 	# execution (EX_DUR 1.25 s, the blow at EX_KILL .55 = .69 s): sword_c's spinning cut, its fastest frame at .67 s
 	lib.add_animation("tk_ejec", _compose(lib, 1.25, [["sword_c", 0.0, 1.23, 0.0, 1.25]], []))
 	# Chivalry-style swings (hero_clips.gd SWING: windup / release / recovery marks in clip seconds)
 	lib.add_animation("atk_sl_a", _compose(lib, 1.4, [["sword_a", 0.0, 0.43, 0.0, 0.43], ["sword_a_rec", 0.0, 0.97, 0.43, 1.4]], []))
 	lib.add_animation("atk_sl_b", _compose(lib, 1.56, [["sword_b", 0.0, 0.53, 0.0, 0.53], ["sword_b_rec", 0.0, 1.03, 0.53, 1.56]], []))
-	print("composed tk_sigilo, tk_ejec, atk_sl_a, atk_sl_b")
-	_chiv(lib)
-	_footwork(lib)
+	# fists: the hook with its recovery (the strike at .2-.27 s), like the sword swings
+	lib.add_animation("atk_hook", _compose(lib, 1.07, [["hook", 0.0, 0.47, 0.0, 0.47], ["hook_rec", 0.0, 0.6, 0.47, 1.07]], []))
+	print("composed tk_sigilo, tk_ejec, atk_sl_a, atk_sl_b, atk_hook")
+	_footwork(lib) # (_chiv / _weapon_sets: the left-handed keyed sets, retired 2026-12-07 for the pack clips)
+	lib.add_animation("mount_on", _mount_on(lib))
+	print("authored mount_on")
+	lib.add_animation("kick", _kick(lib))
+	print("authored kick")
 
 
 func _order() -> Array:
@@ -451,7 +460,7 @@ func _pose2(P: Dictionary) -> Dictionary:
 	fg = (fg - bl * fg.dot(bl)).normalized()
 	var Wb := Basis(bl.cross(fg).normalized(), bl, fg)
 	var grip_l: Vector3 = (_last_pos[hl] as Vector3) + (g[hl] as Basis) * _grip_origin("LeftHand")
-	var grip_r := grip_l - bl * 0.085 # one fist lower on the handle
+	var grip_r := grip_l - bl * float(P.get("gap", 0.085)) # one fist lower on the handle (a spear: further down the haft)
 	var HGr := Wb * _grip_basis("RightHand").inverse()
 	var wrist_r := grip_r - HGr * _grip_origin("RightHand")
 	var P2 := P.duplicate(true)
@@ -517,8 +526,8 @@ func _keyed(lib: AnimationLibrary, length: float, loop: bool, keys: Array) -> An
 		for i in keys.size():
 			var q: Quaternion
 			if fing:
-				if bn.begins_with("Left"):
-					q = _q(grip, bn, 0.5)
+				if bn.begins_with("Right"):
+					q = _q(grip, bn, 0.5) # the weapon hand (sword_idle's closed fist)
 				elif keys[0][1].get("two", false):
 					q = _q(lib.get_animation("climb_up"), bn, 0.12) # closed on the handle too
 				else:
@@ -765,3 +774,170 @@ func _footwork(lib: AnimationLibrary) -> void:
 	lib.add_animation("fw_side_l", lower)
 	lib.add_animation("fw_side_r", _fw_from(lower, true, false))
 	print("authored fw_fwd, fw_back, fw_side_l, fw_side_r")
+
+
+# ============================================================ getting on a mount
+## pets.gd mount_tick: the rider stands at the left stirrup facing the flank (the mount's head to the rider's
+## left), is lifted by `seat` and turned to face forward as the climb goes on. Keyed by progress 0..1 (1 s): hands
+## to the saddle and left foot in the stirrup, push up on the left leg, the right leg swings back, high and over,
+## then sits astride. Dismounting plays it backwards (hero_clips.gd).
+func _mount_on(lib: AnimationLibrary) -> Animation:
+	var hands := func(y: float, z: float) -> Dictionary:
+		return {"Left": [Vector3(0.22, y, z), Vector3(0.4, -1, 0), null, null],
+			"Right": [Vector3(-0.22, y, z), Vector3(-0.4, -1, 0), null, null]}
+	var reach := {"hip": Vector3(0, -0.02, 0), "rot": {"Spine": Vector3(0.12, 0, 0), "Chest": Vector3(0.08, 0, 0)},
+		"ik": hands.call(0.12, 0.85), "dirs": {
+		"LeftUpperLeg": Vector3(0.1, -0.35, 0.93), "LeftLowerLeg": Vector3(0.05, -0.98, -0.15), "LeftFoot": Vector3(0.05, -0.3, 0.95),
+		"RightUpperLeg": Vector3(-0.08, -0.99, 0.0), "RightLowerLeg": Vector3(-0.05, -0.99, -0.05), "RightFoot": Vector3(-0.1, -0.4, 0.91)}}
+	var push := {"hip": Vector3(0, 0.02, 0.05), "rot": {"Spine": Vector3(0.3, 0, 0), "Chest": Vector3(0.15, 0, 0), "Head": Vector3(-0.3, 0, 0)},
+		"ik": hands.call(-0.35, 0.7), "dirs": {
+		"LeftUpperLeg": Vector3(0.08, -0.7, 0.7), "LeftLowerLeg": Vector3(0.03, -0.9, -0.42), "LeftFoot": Vector3(0.05, -0.3, 0.95),
+		"RightUpperLeg": Vector3(-0.06, -0.97, -0.22), "RightLowerLeg": Vector3(-0.04, -0.95, -0.3), "RightFoot": Vector3(-0.05, -0.7, 0.7)}}
+	var swing := {"hip": Vector3(0, 0.0, 0.06), "rot": {"Hips": Vector3(0.35, 0.25, 0), "Spine": Vector3(0.35, 0.1, 0), "Head": Vector3(-0.5, 0, 0)},
+		"ik": hands.call(-0.6, 0.6), "dirs": {
+		"LeftUpperLeg": Vector3(0.06, -0.85, 0.5), "LeftLowerLeg": Vector3(0.02, -0.92, -0.38), "LeftFoot": Vector3(0.05, -0.3, 0.95),
+		"RightUpperLeg": Vector3(-0.55, 0.15, -0.82), "RightLowerLeg": Vector3(-0.55, 0.0, -0.83), "RightFoot": Vector3(-0.3, 0.7, -0.6)}}
+	var over := {"hip": Vector3(0, -0.02, 0.04), "rot": {"Hips": Vector3(0.2, 0.15, 0), "Spine": Vector3(0.2, 0.05, 0), "Head": Vector3(-0.3, 0, 0)},
+		"ik": hands.call(-0.6, 0.55), "dirs": {
+		"LeftUpperLeg": Vector3(0.3, -0.6, 0.75), "LeftLowerLeg": Vector3(0.12, -0.96, -0.2), "LeftFoot": Vector3(0.1, -0.35, 0.93),
+		"RightUpperLeg": Vector3(-0.85, -0.05, 0.52), "RightLowerLeg": Vector3(-0.55, -0.75, 0.35), "RightFoot": Vector3(-0.2, -0.3, 0.93)}}
+	var seated := {"hip": Vector3(0, -0.04, 0), "rot": {"Spine": Vector3(0.08, 0, 0)},
+		"ik": hands.call(-0.55, 0.55), "dirs": {
+		"LeftUpperLeg": Vector3(0.45, -0.4, 0.8), "LeftLowerLeg": Vector3(0.22, -0.96, 0.1), "LeftFoot": Vector3(0.1, -0.35, 0.93),
+		"RightUpperLeg": Vector3(-0.45, -0.4, 0.8), "RightLowerLeg": Vector3(-0.22, -0.96, 0.1), "RightFoot": Vector3(-0.1, -0.35, 0.93)}}
+	return _keyed(lib, 1.0, false, [[0.0, reach], [0.3, push], [0.55, swing], [0.75, over], [1.0, seated]])
+
+
+## Front push kick (duel.gd KICK_DUR .7 s, the foot lands at KICK_HIT_T .3 s = .43): the knee chambers high, the
+## leg drives out heel first with the body leaning back over the standing leg, snaps back and plants. The free arm
+## swings out for balance, the weapon arm stays up in front (a blade guard layers over it in hero_clips.gd).
+func _kick(lib: AnimationLibrary) -> Animation:
+	var arms := func(back: float) -> Dictionary:
+		return {"Left": [Vector3(0.6, -0.45 + back * 0.3, 0.35 - back * 0.4), Vector3(0.3, -1, -0.3), null, null],
+			"Right": [Vector3(-0.18, -0.4 + back * 0.15, 0.78), Vector3(-0.5, -1, 0), null, null]}
+	var stand_l := {"LeftUpperLeg": Vector3(0.1, -0.98, 0.12), "LeftLowerLeg": Vector3(0.05, -0.98, -0.12),
+		"LeftFoot": Vector3(0.12, -0.35, 0.93)}
+	var stance := {"hip": Vector3(0, -0.03, 0), "rot": {"Spine": Vector3(0.05, 0, 0)}, "ik": arms.call(0.0), "dirs": {
+		"LeftUpperLeg": Vector3(0.12, -0.97, 0.18), "LeftLowerLeg": Vector3(0.06, -0.98, -0.1), "LeftFoot": Vector3(0.12, -0.35, 0.93),
+		"RightUpperLeg": Vector3(-0.1, -0.97, -0.15), "RightLowerLeg": Vector3(-0.05, -0.97, -0.2), "RightFoot": Vector3(-0.1, -0.4, 0.91)}}
+	var chamber := {"hip": Vector3(0, -0.04, -0.02), "rot": {"Spine": Vector3(-0.12, 0, 0), "Chest": Vector3(-0.05, 0, 0)},
+		"ik": arms.call(0.6), "dirs": stand_l.merged({
+		"RightUpperLeg": Vector3(-0.06, -0.15, 0.99), "RightLowerLeg": Vector3(-0.03, -0.95, 0.28), "RightFoot": Vector3(-0.05, -0.2, 0.98)})}
+	var extend := {"hip": Vector3(0, -0.05, -0.07), "rot": {"Spine": Vector3(-0.32, 0, 0), "Chest": Vector3(-0.12, 0, 0), "Head": Vector3(0.3, 0, 0)},
+		"ik": arms.call(1.0), "dirs": stand_l.merged({
+		"RightUpperLeg": Vector3(-0.05, 0.05, 0.99), "RightLowerLeg": Vector3(-0.04, 0.12, 0.99), "RightFoot": Vector3(-0.03, 0.75, 0.66)})}
+	var recoil := {"hip": Vector3(0, -0.04, -0.03), "rot": {"Spine": Vector3(-0.15, 0, 0)}, "ik": arms.call(0.5), "dirs": stand_l.merged({
+		"RightUpperLeg": Vector3(-0.06, -0.35, 0.94), "RightLowerLeg": Vector3(-0.03, -0.97, 0.2), "RightFoot": Vector3(-0.05, -0.3, 0.95)})}
+	return _keyed(lib, 0.7, false, [[0.0, stance], [0.16, chamber], [0.3, extend], [0.42, extend], [0.56, recoil], [0.7, stance]])
+
+
+# ============================================================ a keyed set per weapon (hero_clips.gd SETS)
+## Same layout as _chiv (1 s swings: guard 0 → windup W_END → mid .47 → follow-through R_END → guard 1), but each
+## weapon moves its own way. A pose: [yaw, pitch, weapon hand, blade, edge, lunge, off hand].
+const LOW_LEGS := {"RightUpperLeg": Vector3(-0.14, -0.86, 0.48), "RightLowerLeg": Vector3(-0.06, -0.97, -0.2),
+	"RightFoot": Vector3(-0.1, -0.3, 0.95), "LeftUpperLeg": Vector3(0.22, -0.9, -0.36),
+	"LeftLowerLeg": Vector3(0.16, -0.9, -0.4), "LeftFoot": Vector3(0.35, -0.4, 0.85)}
+
+func _wp(q: Array, two: bool, gap: float, crouch: float) -> Dictionary:
+	var lunge := bool(q[5])
+	var legs: Dictionary = LUNGE if lunge else (LOW_LEGS if crouch > 0.0 else LEGS)
+	var hip := Vector3(0, -0.06 - crouch - (0.04 if lunge else 0.0), 0.1 if lunge else -0.03)
+	var oh: Array = q[6] if q.size() > 6 else [Vector3(-0.38, -0.3, 0.5), Vector3(-1, -0.6, 0)]
+	var P := _cp(_tw(float(q[0]), float(q[1])), [q[2], Vector3(0.7, -1, -0.1), q[3], q[4]], oh, legs, hip)
+	P.two = two
+	P.gap = gap
+	return P
+
+
+func _wset(lib: AnimationLibrary, pre: String, d: Dictionary, two: bool, gap: float, crouch := 0.0) -> void:
+	var g := _wp(d.guard, two, gap, crouch)
+	var gb: Array = (d.guard as Array).duplicate()
+	gb[1] = float(gb[1]) + 0.04
+	gb[2] = (gb[2] as Vector3) + Vector3(0, -0.03, 0)
+	lib.add_animation(pre + "guard", _keyed(lib, 2.0, true, [[0.0, g], [1.0, _wp(gb, two, gap, crouch + 0.01)], [2.0, g]]))
+	for nm in ["sl_a", "sl_b", "ov", "pk"]:
+		var k: Array = d[nm]
+		lib.add_animation(pre + nm, _keyed(lib, 1.0, false, [[0.0, g], [W_END, _wp(k[0], two, gap, crouch)],
+			[0.47, _wp(k[1], two, gap, crouch)], [R_END, _wp(k[2], two, gap, crouch)], [1.0, g]]))
+	var blk := _wp(d.block, two, gap, crouch)
+	var kn: Array = (d.block as Array).duplicate()
+	kn[1] = float(kn[1]) - 0.15
+	kn[2] = (kn[2] as Vector3) + Vector3(0.12, 0.15, -0.15)
+	lib.add_animation(pre + "block", _keyed(lib, 1.0, true, [[0.0, blk], [1.0, blk]]))
+	lib.add_animation(pre + "parry", _keyed(lib, 0.5, false, [[0.0, blk], [0.1, _wp(kn, two, gap, crouch)], [0.5, blk]]))
+	print("keyed ", pre, "guard / sl_a / sl_b / ov / pk / block / parry")
+
+
+func _weapon_sets(lib: AnimationLibrary) -> void:
+	var V := func(x: float, y: float, z: float) -> Vector3: return Vector3(x, y, z)
+	# spear: both hands wide on the haft (rear hand at the hip), the point always on the line; reach is the weapon
+	_wset(lib, "s_", {
+		"guard": [0.4, 0.05, V.call(-0.08, -0.42, 0.62), V.call(-0.05, 0.22, 0.97), V.call(0, 1, 0), false],
+		"sl_a": [[0.75, -0.05, V.call(0.35, -0.25, 0.42), V.call(0.9, 0.25, -0.3), V.call(0, 1, 0), false],
+			[0.0, 0.1, V.call(0.0, -0.28, 0.82), V.call(0.0, 0.1, 1.0), V.call(0, 1, 0), true],
+			[-0.65, 0.12, V.call(-0.4, -0.35, 0.58), V.call(-0.92, 0.0, 0.35), V.call(0, 1, 0), true]],
+		"sl_b": [[-0.6, -0.05, V.call(-0.42, -0.25, 0.42), V.call(-0.88, 0.25, -0.3), V.call(0, 1, 0), false],
+			[0.0, 0.1, V.call(0.02, -0.28, 0.82), V.call(0.0, 0.1, 1.0), V.call(0, 1, 0), true],
+			[0.6, 0.12, V.call(0.42, -0.35, 0.55), V.call(0.92, 0.0, 0.35), V.call(0, 1, 0), true]],
+		"ov": [[0.25, -0.3, V.call(0.1, 0.62, 0.2), V.call(0.0, 0.62, -0.78), V.call(0, 0, -1), false],
+			[0.05, 0.12, V.call(0.0, 0.3, 0.8), V.call(0.0, 0.42, 0.9), V.call(0, 1, 0), true],
+			[0.0, 0.4, V.call(0.0, -0.4, 0.8), V.call(0.0, -0.5, 0.86), V.call(0, 1, 0), true]],
+		"pk": [[0.65, 0.0, V.call(0.05, -0.5, 0.2), V.call(0.0, 0.15, 1.0), V.call(0, 1, 0), false],
+			[-0.1, 0.22, V.call(-0.05, -0.25, 1.02), V.call(0.0, 0.05, 1.0), V.call(0, 1, 0), true],
+			[-0.1, 0.22, V.call(-0.05, -0.25, 1.0), V.call(0.0, 0.05, 1.0), V.call(0, 1, 0), true]],
+		"block": [0.15, -0.05, V.call(-0.18, 0.3, 0.5), V.call(-1.0, 0.15, 0.1), V.call(0, 1, 0), false],
+	}, true, 0.42)
+	# katana: two hands, a high guard by the weapon-side shoulder; diagonal cuts through, a straight cut, a thrust
+	_wset(lib, "k_", {
+		"guard": [0.3, 0.0, V.call(0.22, 0.02, 0.38), V.call(0.12, 0.95, -0.2), V.call(-0.6, 0.1, 0.8), false],
+		"sl_a": [[0.75, -0.1, V.call(0.42, 0.45, 0.0), V.call(0.3, 0.6, -0.75), V.call(-0.5, 0.6, 0.6), false],
+			[0.05, 0.12, V.call(0.0, 0.05, 0.9), V.call(-0.55, 0.35, 0.75), V.call(-0.5, -0.8, 0.1), true],
+			[-0.65, 0.28, V.call(-0.48, -0.5, 0.48), V.call(-0.6, -0.6, -0.5), V.call(-0.3, -0.4, 0.8), true]],
+		"sl_b": [[-0.6, -0.1, V.call(-0.45, 0.4, 0.05), V.call(-0.3, 0.6, -0.75), V.call(0.5, 0.6, 0.6), false],
+			[0.0, 0.12, V.call(0.05, 0.05, 0.9), V.call(0.55, 0.35, 0.75), V.call(0.5, -0.8, 0.1), true],
+			[0.6, 0.28, V.call(0.5, -0.5, 0.45), V.call(0.6, -0.6, -0.5), V.call(0.3, -0.4, 0.8), true]],
+		"ov": [[0.1, -0.25, V.call(0.05, 0.85, 0.05), V.call(0.0, 0.3, -0.95), V.call(0, 1, 0.3), false],
+			[0.05, 0.12, V.call(0.0, 0.45, 0.8), V.call(0.0, 0.7, 0.7), V.call(0, 0.7, -0.7), true],
+			[0.0, 0.35, V.call(0.0, -0.25, 0.85), V.call(0.0, -0.3, 0.95), V.call(0, -1, -0.3), true]],
+		"pk": [[0.35, 0.0, V.call(0.15, -0.25, 0.25), V.call(0.0, 0.15, 1.0), V.call(-1, 0, 0), false],
+			[-0.1, 0.2, V.call(0.0, -0.05, 1.05), V.call(0.0, 0.05, 1.0), V.call(-1, 0, 0), true],
+			[-0.1, 0.2, V.call(0.0, -0.05, 1.02), V.call(0.0, 0.05, 1.0), V.call(-1, 0, 0), true]],
+		"block": [0.1, -0.1, V.call(0.25, 0.55, 0.4), V.call(-0.95, 0.2, 0.2), V.call(0, 1, 0), false],
+	}, true, 0.085)
+	# axe: one hand, heavy chops from high over the shoulder that bury the head and drag the body after them
+	var AX_OFF := [V.call(-0.4, -0.2, 0.55), V.call(-1, -0.6, 0)]
+	_wset(lib, "x_", {
+		"guard": [0.3, 0.0, V.call(0.38, -0.12, 0.42), V.call(0.1, 0.92, 0.3), V.call(0, 0, 1), false, AX_OFF],
+		"sl_a": [[0.85, -0.12, V.call(0.5, 0.45, -0.15), V.call(0.35, 0.55, -0.75), V.call(-0.6, 0.3, 0.2), false, AX_OFF],
+			[0.05, 0.15, V.call(0.0, 0.05, 0.9), V.call(-0.7, 0.35, 0.6), V.call(-0.4, -0.6, 0.6), true],
+			[-0.75, 0.35, V.call(-0.6, -0.45, 0.4), V.call(-0.6, -0.5, -0.6), V.call(0, -1, 0), true]],
+		"sl_b": [[-0.75, -0.12, V.call(-0.55, 0.32, 0.1), V.call(-0.5, 0.5, -0.7), V.call(1, 0, 0), false, AX_OFF],
+			[0.1, 0.15, V.call(0.1, 0.0, 0.9), V.call(0.8, 0.2, 0.55), V.call(0.5, 0, -0.8), true],
+			[0.75, 0.3, V.call(0.65, -0.35, 0.3), V.call(0.6, -0.3, -0.7), V.call(0, -1, 0), true]],
+		"ov": [[0.3, -0.4, V.call(0.2, 0.88, -0.1), V.call(0.1, 0.3, -0.95), V.call(0, 1, 0.2), false, AX_OFF],
+			[0.05, 0.2, V.call(0.05, 0.5, 0.75), V.call(0.0, 0.75, 0.65), V.call(0, -0.65, 0.75), true],
+			[0.0, 0.6, V.call(0.0, -0.55, 0.7), V.call(0.0, -0.6, 0.8), V.call(0, -0.8, -0.6), true]],
+		"pk": [[0.45, 0.0, V.call(0.32, -0.3, 0.1), V.call(0.0, 0.95, 0.2), V.call(0, 0, 1), false, AX_OFF],
+			[-0.2, 0.15, V.call(0.0, 0.02, 0.95), V.call(0.0, 0.9, 0.4), V.call(0, -0.4, 0.9), true],
+			[-0.2, 0.15, V.call(0.0, 0.0, 0.92), V.call(0.0, 0.9, 0.4), V.call(0, -0.4, 0.9), true]],
+		"block": [0.1, -0.05, V.call(0.25, 0.1, 0.55), V.call(-0.9, 0.4, 0.1), V.call(0, 0.3, 1), false,
+			[V.call(-0.3, 0.2, 0.55), V.call(-1, -0.6, 0)]],
+	}, false, 0.0)
+	# dagger: a low crouch, the free hand up in front; short quick slashes close in, a stab down, a stab to the gut
+	var DG_OFF := [V.call(-0.28, -0.05, 0.6), V.call(-1, -0.6, 0)]
+	_wset(lib, "d_", {
+		"guard": [0.3, 0.15, V.call(0.15, -0.35, 0.6), V.call(0.0, 0.5, 0.85), V.call(-1, 0, 0), false, DG_OFF],
+		"sl_a": [[0.55, 0.1, V.call(0.55, -0.1, 0.3), V.call(0.6, 0.2, 0.75), V.call(-0.8, 0, 0.6), false, DG_OFF],
+			[0.0, 0.2, V.call(0.0, -0.15, 0.95), V.call(-0.3, 0.1, 0.95), V.call(-0.95, 0, -0.3), true, DG_OFF],
+			[-0.5, 0.25, V.call(-0.45, -0.3, 0.6), V.call(-0.9, 0.0, 0.3), V.call(-0.3, 0, -0.95), true, DG_OFF]],
+		"sl_b": [[-0.45, 0.1, V.call(-0.35, -0.05, 0.45), V.call(-0.7, 0.2, 0.6), V.call(0.65, 0, 0.75), false, DG_OFF],
+			[0.05, 0.2, V.call(0.05, -0.15, 0.95), V.call(0.3, 0.1, 0.95), V.call(0.95, 0, -0.3), true, DG_OFF],
+			[0.5, 0.25, V.call(0.55, -0.3, 0.45), V.call(0.9, 0.0, 0.3), V.call(0.3, 0, -0.95), true, DG_OFF]],
+		"ov": [[0.25, -0.15, V.call(0.2, 0.7, 0.1), V.call(0.0, 0.3, 0.95), V.call(0, 1, -0.3), false, DG_OFF],
+			[0.05, 0.25, V.call(0.0, 0.2, 0.85), V.call(0.0, -0.5, 0.85), V.call(0, 0.85, 0.5), true, DG_OFF],
+			[0.0, 0.45, V.call(0.0, -0.45, 0.65), V.call(0.0, -0.85, 0.5), V.call(0, 0.5, 0.85), true, DG_OFF]],
+		"pk": [[0.5, 0.1, V.call(0.3, -0.6, 0.0), V.call(0.0, 0.2, 1.0), V.call(-1, 0, 0), false, DG_OFF],
+			[-0.2, 0.3, V.call(0.0, -0.35, 1.05), V.call(0.0, 0.15, 1.0), V.call(-1, 0, 0), true, DG_OFF],
+			[-0.2, 0.3, V.call(0.0, -0.35, 1.02), V.call(0.0, 0.15, 1.0), V.call(-1, 0, 0), true, DG_OFF]],
+		"block": [0.1, 0.1, V.call(0.1, 0.05, 0.55), V.call(-0.4, 0.9, 0.1), V.call(0, 0, 1), false, DG_OFF],
+	}, false, 0.0, 0.06)

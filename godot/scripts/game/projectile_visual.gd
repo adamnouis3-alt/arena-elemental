@@ -250,7 +250,7 @@ func pose_hero(hm, P, _t: float) -> void:
 		hm.w_hand.rotation = IDLE_BOW
 	else:
 		_unpose(hm)
-	if alive and float(P.thr_t) > 0.0:
+	if alive and float(P.thr_t) > 0.0 and not _clip_throw(hm):
 		var k := 1.0 - float(P.thr_t) / Prj.THROW_ANIM
 		var e := 1.0 - pow(1.0 - clampf(k * 1.4, 0.0, 1.0), 3.0)
 		hm.arm_r.rotation.x = lerpf(-2.9, -0.75, e)
@@ -258,6 +258,13 @@ func pose_hero(hm, P, _t: float) -> void:
 		hm.body.rotation.y = lerpf(0.45, -0.3, e)
 		hm.body.rotation.x = lerpf(-0.1, 0.25, e)
 		hm.arm_l.rotation.x = lerpf(-1.2, -0.3, e)
+
+
+## The throw is the keyed OverhandThrow clip on the VRM hero (hero_clips.gd); the procedural arm swing only for
+## the other models.
+func _clip_throw(hm) -> bool:
+	return hm != null and hm.get("vrm") != null and load("res://scripts/game/hero_clips.gd").lib() != null \
+		and load("res://scripts/game/hero_clips.gd").lib().has_animation("throw")
 
 
 func _unpose(hm) -> void:

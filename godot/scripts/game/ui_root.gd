@@ -98,6 +98,7 @@ var _fps_t := 0.0
 var _gfx_applied := false
 var started := false
 var mouse_free := false # what refresh() last asked of Input.mouse_mode
+var pin_free := false # F1: keep the cursor free (to reach other windows) until F1 again
 var _adm_n := -1
 var _adm_bkey := ""
 var _q_key := ""
@@ -509,6 +510,13 @@ func pause() -> void:
 		load("res://scripts/sim/save_game.gd").save(w)
 
 
+## Saves the game now (pause menu «Guardar partida», F5). False when saving is off or the world is not ready.
+func save_now() -> bool:
+	if w == null or main == null or not main.get("saves_enabled") or not w.generated:
+		return false
+	return bool(load("res://scripts/sim/save_game.gd").save(w)) # like pause(): every player keeps their own save
+
+
 func _coop():
 	return main.get("coop") if main != null else null
 
@@ -877,7 +885,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
 	hud.refresh(w, prompt, dt)
-	var want_free: bool = w.ui_open or start.visible
+	var want_free: bool = w.ui_open or start.visible or pin_free
 	if want_free != mouse_free:
 		mouse_free = want_free
 		if DisplayServer.get_name() != "headless":

@@ -50,6 +50,10 @@ uniform float spec_k = 0.25;
 uniform float alpha_cut = 0.5;
 uniform bool triplanar = false;
 uniform float tri_sharp = 1.0;
+uniform sampler2D nrm_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform bool use_nrm = false;
+uniform float nrm_k = 1.0;
+uniform float ao_k = 0.38;
 varying vec3 tri_pos;
 varying vec3 tri_nrm;
 void vertex() {
@@ -70,6 +74,13 @@ void fragment() {
 	if (use_emission_tex) { EMISSION *= texture(emission_tex, UV).rgb; }
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
+	// sky occlusion (the Compatibility renderer has no SSAO): what faces the ground sees less sky, so chins, bellies,
+	// the undersides of arms and brims take less ambient light and the forms read in the shade too
+	float wy = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+	AO = mix(1.0 - ao_k, 1.0, smoothstep(-0.75, 0.45, wy));
+	AO_LIGHT_AFFECT = 0.0;
+	// normal map of the source material (low-poly heads keep brow, nose and jaw detail under the bands)
+	if (use_nrm && !triplanar) { NORMAL_MAP = texture(nrm_tex, UV).rgb; NORMAL_MAP_DEPTH = nrm_k; }
 """
 	if variant == "s":
 		c += "\tALPHA = c.a;\n\tALPHA_SCISSOR_THRESHOLD = alpha_cut;\n"
@@ -202,6 +213,10 @@ static func from_standard(m: StandardMaterial3D, with_outline: bool) -> ShaderMa
 	if m.emission_enabled and m.emission_texture != null: # sin esto, la emisión fuerte con textura sale blanca entera
 		t.set_shader_parameter("emission_tex", m.emission_texture)
 		t.set_shader_parameter("use_emission_tex", true)
+	if m.normal_enabled and m.normal_texture != null:
+		t.set_shader_parameter("nrm_tex", m.normal_texture)
+		t.set_shader_parameter("use_nrm", true)
+		t.set_shader_parameter("nrm_k", m.normal_scale)
 	if m.uv1_triplanar:
 		t.set_shader_parameter("triplanar", true)
 		t.set_shader_parameter("tri_sharp", m.uv1_triplanar_sharpness)

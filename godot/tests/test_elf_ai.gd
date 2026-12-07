@@ -75,6 +75,7 @@ func run(h) -> void:
 			for c in CLIPS:
 				h.ok(lib.has_animation(c), "%s: clip %s" % [nm, c])
 	_motion(h)
+	_foes(h)
 	_vrm(h)
 	h.finished = true
 
@@ -137,4 +138,20 @@ func _motion(h) -> void:
 			for j in 20:
 				v.anim(o, 0.0, 0.0, 0.05)
 			h.eq(cur.call(), "ual/sword_idle", "%s: on guard after a fight" % k)
+		v.free()
+
+
+## Orcos y goblins: los mismos clips de combate (bake_elf_clips.gd -- models=...), tajos al atacar.
+func _foes(h) -> void:
+	for k in ["orco_gue", "orco_rey", "orco_jefe", "gob_gue", "gob_rey"]:
+		var v = CreatureVisual.new()
+		h.tree.root.add_child(v)
+		v.setup(k)
+		h.ok(v.has_meta("elf_ual") and v.anim_player.has_animation("ual/sword_a"), "%s: UAL fighting clips" % k)
+		var o := {"id": "t", "kind": k, "hp": 10, "max": 10}
+		v.anim(o, 1.4, 0.0, 0.05)
+		h.eq(String(v.anim_player.current_animation), "ual/walk", "%s: walks" % k)
+		o.atk = 10.0
+		v.anim(o, 0.0, 0.0, 0.05)
+		h.ok(String(v.anim_player.current_animation).begins_with("ual/sword"), "%s: swings (%s)" % [k, v.anim_player.current_animation])
 		v.free()

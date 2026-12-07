@@ -332,6 +332,7 @@ func _setup_goblin(role: String) -> bool:
 	var model := get_child(get_child_count() - 1) as Node3D
 	model.scale = Vector3.ONE * float(GOBLIN_AI_SCALE["gob_rey" if role == "rey" else "gob"])
 	model_path = path
+	_attach_ual(path)
 	civ_role = role
 	civ_race = "orco" # the orc kit (wood, iron) for the hand props
 	_attach_civ_props()
@@ -339,7 +340,18 @@ func _setup_goblin(role: String) -> bool:
 
 
 func _setup_orc(k: String) -> bool:
-	return _setup_rig(orc_scene(k), k == "orco_jefe", {})
+	if not _setup_rig(orc_scene(k), k == "orco_jefe", {}):
+		return false
+	var p := orc_ai_path(k)
+	_attach_ual(p if p != "" else String(ORC_SCENES.get(k, "")))
+	return true
+
+
+## Clips de combate de la Universal Animation Library en el esqueleto de orcos y goblins (tools/bake_elf_clips.gd
+## -- models=...): tajos alternos, guardia, golpe recibido y paso según velocidad, como los elfos (elf_motion.gd).
+func _attach_ual(path: String) -> void:
+	if path != "" and not has_meta("elf_ual"):
+		load("res://scripts/game/elf_motion.gd").attach(self, anim_player, path)
 
 
 func _setup_civ() -> bool:
@@ -365,6 +377,7 @@ func _setup_civ() -> bool:
 		load("res://scripts/game/elf_look.gd").dress(self, path, civ_race, civ_role)
 	if civ_race == "orco":
 		orc = true
+		_attach_ual(path)
 	_attach_civ_props()
 	if (civ_race == "elfo" or civ_race == "delfo") and not ai:
 		_elf_ears()

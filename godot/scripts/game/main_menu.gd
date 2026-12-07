@@ -76,7 +76,7 @@ const KEYS := [
 	["I / Tab", "Mochila"],
 	["P", "Mascotas: órdenes a todas o a la que apuntas (1 seguir · 2 esperar · 3 atacar tu objetivo · 4 defenderte · 5 pasivo · 6 volver), montura y alforjas"],
 	["O", "Mando: órdenes a tus hombres de la colina (1 seguir · 2 esperar · 3 atacar tu objetivo · 4 a casa · 5 llamar) y mapa de guerra"],
-	["º / F2", "Consola de administrador"], ["Esc", "Pausa (guarda) / cerrar panel"],
+	["º / F2", "Consola de administrador"], ["Esc", "Pausa (guarda) / cerrar panel"], ["F5", "Guardar partida"], ["M", "Envainar / desenvainar el arma"],
 ]
 
 var ui = null # ui_root.gd
@@ -394,6 +394,10 @@ func _build_left() -> VBoxContainer:
 	play_btn = _nav_button("Jugar", "play", true)
 	nv.add_child(play_btn)
 	nav.jugar = play_btn
+	nav.guardar = _nav_button("Guardar partida", "nav_guardar") # solo en pausa (también F5 jugando)
+	nav.guardar.pressed.connect(_save_pressed)
+	nav.guardar.visible = false
+	nv.add_child(nav.guardar)
 	nv.add_child(_spacer(4))
 	coop_row = VBoxContainer.new()
 	coop_row.add_theme_constant_override("separation", 6)
@@ -733,11 +737,23 @@ func back() -> bool:
 func set_paused(on: bool, is_host: bool) -> void:
 	paused = on
 	play_btn.text = "Continuar" if on else "Jugar"
+	nav.guardar.visible = on
+	nav.guardar.text = "Guardar partida"
 	coop_row.visible = (not on) or is_host
 	nav.unirse.visible = not on
 	nav.crear.text = "Tu sala" if (on and is_host) else "Crear sala"
 	if section != "inicio":
 		show_section("inicio")
+
+
+## «Guardar partida»: saves now (ui_root.gd save_now) and says so on the button for a moment.
+func _save_pressed() -> void:
+	var ok: bool = ui.save_now()
+	nav.guardar.text = "Partida guardada" if ok else "No se pudo guardar"
+	if is_inside_tree():
+		get_tree().create_timer(1.6).timeout.connect(func():
+			if is_instance_valid(nav.guardar):
+				nav.guardar.text = "Guardar partida")
 
 
 ## Jugar / Crear sala need the generated world.

@@ -7,7 +7,7 @@ const HC := preload("res://scripts/game/hero_clips.gd")
 func run(h) -> void:
 	h.ok(HC.lib() != null, "hero_clips.res loads")
 	h.eq(HC.STYLE, "pack", "sword look: the free-pack clips (user choice)")
-	for nm in ["climb_wall", "tk_sigilo", "tk_ejec", "c_guard", "c_sl_a", "c_sl_b", "c_ov", "c_pk", "c_block", "c_parry"]:
+	for nm in ["climb_wall", "tk_sigilo", "tk_ejec", "sword_combo", "jab", "throw"]:
 		h.ok(HC.lib().has_animation(nm), "clip %s baked" % nm)
 	h.eq(HC.pick({"hs": 0.0})[0], "idle", "standing: idle")
 	h.eq(HC.pick({"hs": 1.0, "climb": true})[0], "climb_wall", "steep slope: hand over hand")
@@ -34,11 +34,78 @@ func run(h) -> void:
 	A.t = 0.6
 	var p1: float = HC.swing(A)[2] * ln
 	h.ok(absf(p0 - 0.22) < 0.01 and absf(p1 - 0.36) < 0.01, "release maps onto the strike frames (%.2f..%.2f s)" % [p0, p1])
+	# weight: the windup hangs at the top, the blade is fastest at the blow, then brakes
+	h.ok(HC.ease_windup(0.5) > 0.75, "windup drawn back early, then held (%.2f at half time)" % HC.ease_windup(0.5))
+	var dv := func(u: float) -> float: return (HC.ease_release(u + 0.02, 0.4) - HC.ease_release(u - 0.02, 0.4)) / 0.04
+	h.ok(dv.call(0.39) > dv.call(0.1) * 3.0 and dv.call(0.39) > dv.call(0.9) * 3.0, "release: fastest at the blow")
+	h.ok(absf(HC.ease_release(0.4 - 0.0001, 0.4) - HC.ease_release(0.4 + 0.0001, 0.4)) < 0.001, "release curve continuous at the blow")
+	# the greatsword: two hands on the hilt (the keyed longsword set)
+	var M := {"w": "mandoble", "ty": "sl", "side": 1, "t": 0.1, "wu": 0.8, "rl": 0.4, "rc": 0.6, "big": false}
+	h.eq(HC.pick({"atk": M})[0], "atk_sl_a", "greatsword slash: the pack swing (both hands by IK)")
+	M.ty = "ov"
+	h.eq(HC.pick({"atk": M})[0], "sword_attack", "greatsword overhead: the pack overhead")
+	h.eq(HC.pick({"guard": true, "gw": "mandoble"})[0], "sword_block", "greatsword guard: the pack guard")
+	h.ok(HC.TWO_HANDED.has("mandoble") and HC.TWO_HANDED.has("lanza") and HC.TWO_HANDED.has("katana"), "two-handed: greatsword, spear, katana")
+	h.eq(HC.pick({"drawn": true, "gw": "mandoble", "hs": 0.0})[0], "sword_idle", "greatsword drawn: the ready stance")
+	h.eq(HC.pick({"guard": true, "gw": "espada"})[0], "sword_block", "one-handed swords keep the free-pack guard")
+	# a feint winds the swing back instead of dropping it
+	var inst = HC.new()
+	var F := A.duplicate()
+	F.t = 0.3
+	inst._feint_clip({"atk": F})
+	var fe: Array = inst._feint_clip({"feint": 0.5})
+	h.ok(String(fe[0]) == HC.swing(F)[0] and absf(float(fe[2]) - HC.swing(F)[2] * 0.5) < 0.001, "feint: the swing winds back to guard")
+	h.eq(inst._feint_clip({"feint": -1.0})[0], "", "after the feint: nothing")
 	A.w = "lanza"
-	h.eq(HC.pick({"atk": A})[0], "", "spears keep the procedural swing")
+	h.eq(HC.pick({"atk": A})[0], "atk_sl_b", "spear slash: the pack swing")
+	h.eq(HC.pick({"guard": true, "gw": "lanza"})[0], "sword_block", "spear guard")
+	A.w = "hacha"
+	h.eq(HC.pick({"atk": A})[0], "atk_sl_b", "axe backhand: the pack swing")
+	A.w = "daga"
+	h.eq(HC.pick({"atk": A})[0], "atk_sl_b", "dagger slash: the pack swing, faster (melee.gd)")
+	A.w = "katana"
+	h.eq(HC.pick({"atk": A})[0], "atk_sl_b", "katana backhand: the pack swing")
+	A.w = "elfica"
+	h.eq(HC.pick({"atk": A})[0], "atk_sl_b", "elven blade: the free-pack sword clips")
+	# each weapon its own mix of the pack clips
+	var K := A.duplicate()
+	K.side = 1
+	K.w = "katana"
+	h.eq(HC.swing(K)[0], "sword_combo", "katana: the combo's second cut")
+	K.t = 0.0
+	h.ok(absf(HC.swing(K)[2] * HC.lib().get_animation("sword_combo").length - 0.42) < 0.01, "a combo blow starts mid-clip")
+	K.w = "hacha"
+	h.eq(HC.swing(K)[0], "sword_combo", "axe: the combo's heavy third blow")
+	K.ty = "pk"
+	h.eq(HC.swing(K)[0], "punch", "axe thrust: a shove")
+	K.w = "daga"
+	h.eq(HC.swing(K)[0], "jab", "dagger thrust: a quick jab")
+	K.w = "lanza"
+	h.eq(HC.swing(K)[0], "sword_dash", "spear thrust: the lunge")
+	h.ok(float(HC.pick({"guard": true, "gw": "espada", "grd_t": 0.0})[2]) < float(HC.pick({"guard": true, "gw": "espada", "grd_t": 1.0})[2]), "the guard rises, not snaps")
+	h.ok(HC.fp_rest({"gw": "espada"})[0] == "sword_block" and HC.fp_rest({"gw": "puno"})[0] == "", "first person at rest: the guard holds the blade in view")
+	A.w = "puno"
+	h.eq(HC.pick({"atk": A})[0], "atk_hook", "fists: a hook for a slash")
+	A.ty = "pk"
+	h.eq(HC.pick({"atk": A})[0], "jab", "fists: the jab for a thrust")
+	A.ty = "ov"
+	h.eq(HC.pick({"atk": A})[0], "punch", "fists: the cross for an overhead")
+	A.ty = "sl"
+	A.w = "arco"
+	h.eq(HC.pick({"atk": A})[0], "", "bow bash stays procedural")
+	h.eq(HC.pick({"hurt": 0.6, "gw": "puno", "hs": 0.0}), ["hit", 1.0, 0.4], "struck: the hit reaction, bare hands too")
+	h.eq(HC.combat({"hurt": 0.6, "gw": "espada", "hs": 5.0})[0], "hit", "struck while running: on the upper body")
+	h.eq(HC.pick({"hurt": 0.6, "hurt_head": true, "gw": "espada"})[0], "hit_head", "struck: sometimes the head snaps back")
+	h.eq(HC.pick({"hurt": 0.6, "kb": 0.8, "gw": "espada"})[0], "knockback", "thrown back by a heavy blow")
+	h.eq(HC.pick({"thr": 0.5, "gw": "espada"})[0], "throw", "throwing a javelin: the overhand throw")
+	h.eq(HC.pick({"cast": true, "castp": 0.5})[0], "", "casting: the legs stay procedural")
+	h.eq(HC.combat({"cast": true, "castp": 0.5}), ["spell_shoot", 1.0, 0.5], "casting: the spell thrown forward on the arms")
+	h.ok(HC._overlay_ok({"cast": true}), "the arms layer plays while casting")
+	h.eq(HC.pick({"hurt": 0.6, "guard": true, "gw": "espada"})[0], "sword_block", "struck in the guard: the guard holds")
 	h.eq(HC.pick({"guard": true, "gw": "espada"})[0], "sword_block", "sword guard")
-	h.eq(HC.pick({"pry": 0.8, "gw": "espada"})[0], "", "parry knock-back stays procedural")
-	h.eq(HC.pick({"drawn": true, "gw": "katana", "hs": 0.0})[0], "idle", "blade drawn, standing: idle")
+	h.eq(HC.pick({"pry": 0.8, "gw": "espada"})[0], "sword_block", "parry: the blade beats the blow aside (sword_block)")
+	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 0.0})[0], "sword_idle", "sword drawn, standing: the ready stance")
+	h.eq(HC.combat({"drawn": true, "gw": "katana", "hs": 5.0})[0], "sword_idle", "katana drawn, running: the ready stance over the arms")
 	h.eq(HC.pick({"drawn": true, "gw": "katana", "hs": 5.0})[0], "jog", "blade drawn, running: jog")
 	A.w = "espada"
 	h.eq(HC.combat({"atk": A, "hs": 5.0})[0], "atk_sl_b", "a swing while running plays on the upper body")
@@ -70,4 +137,30 @@ func run(h) -> void:
 	h.eq(HC.pick({"guard": true, "gw": "espada", "hs": 0.2, "mv": Vector2(0.2, 0.0)})[0], "sword_block", "guard standing still: whole-body guard")
 	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 2.0, "mv": Vector2(0.0, 2.0)})[0], "walk", "blade drawn, no guard: normal walk")
 	h.eq(HC.pick({"guard": true, "gw": "espada", "hs": 2.5, "mv": Vector2(0, 2.5), "sneak": true})[0], "crouch_walk", "sneaking keeps the crouch")
+	# mounting: the climb onto the saddle, played backwards to get off
+	h.ok(HC.lib().has_animation("mount_on"), "clip mount_on baked")
+	h.eq(HC.pick({"tkd": "montar", "tkp": 0.3}), ["mount_on", 1.0, 0.3], "mounting plays the climb")
+	h.eq(HC.pick({"tkd": "desmontar", "tkp": 0.3}), ["mount_on", 1.0, 0.7], "dismounting plays it backwards")
+	# the kick: a keyed front kick by its progress, a two-handed guard stays on the arms
+	h.ok(HC.lib().has_animation("kick"), "clip kick baked")
+	h.eq(HC.pick({"kick": 0.43, "gw": "espada"}), ["kick", 1.0, 0.43], "kick plays by its progress")
+	h.eq(HC.pick({"kick": -1.0, "stun": true})[0], "", "reeling stays procedural")
+	h.eq(HC.combat({"kick": 0.4, "drawn": true, "gw": "mandoble"})[0], "sword_idle", "greatsword kick: the stance stays on the arms")
+	var ka: Animation = HC.lib().get_animation("kick")
+	h.ok(absf(ka.length - 0.7) < 0.01, "kick clip lasts duel.gd KICK_DUR")
+	# the weapon stays in hand until sheathed (M)
+	var HV := load("res://scripts/game/hero_visual.gd")
+	var P = load("res://scripts/sim/player_state.gd").new()
+	P.eq.arma = "espada"
+	P.hand = "arma"
+	h.ok(HV.held_drawn(P), "sword in hand: drawn, even when not attacking")
+	P.set_meta("sheathed", true)
+	h.ok(not HV.held_drawn(P), "sheathed: on the back")
+	P.remove_meta("sheathed")
+	P.hand = "baculo"
+	h.ok(not HV.held_drawn(P), "staff in hand: the sword stays on the back")
+	P.hand = "arma"
+	P.eq.arma = null
+	h.ok(not HV.held_drawn(P), "no weapon: nothing drawn")
+	h.ok(not HV.held_drawn({"eq": {"arma": "espada"}, "hand": "arma"}), "a plain dictionary is not a player")
 	h.finished = true

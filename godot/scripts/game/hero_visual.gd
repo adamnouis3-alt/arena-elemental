@@ -54,6 +54,8 @@ static func state_of(P) -> Dictionary:
 		"stun": P.stun > 0 or float(P.get("stg") if P.get("stg") != null else 0.0) > 0, # guard broken / reeling (melee.gd)
 		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
 		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false}
+	if held_drawn(P):
+		st.drawn = true
 	var tk: Array = load("res://scripts/sim/takedowns.gd").pose_state(P) # stealth kill / execution pose (freerun_pose.gd)
 	if tk[0] != "":
 		st.tkd = tk[0]
@@ -77,6 +79,11 @@ static func state_of(P) -> Dictionary:
 			st.land = float(P.land_k) * clampf(float(P.land_t) / 0.3, 0.0, 1.0)
 		if float(P.hurt_t) > 0:
 			st.hurt = clampf(float(P.hurt_t) / 0.6, 0.0, 1.0)
+			st.hurt_head = int(P.hp) % 2 == 1 # chest or head reaction, varies hit to hit
+		if float(P.thr_t) > 0:
+			st.thr = 1.0 - float(P.thr_t) / 0.4 # projectiles.gd THROW_ANIM
+		if float(P.cast_t) > 0:
+			st.castp = 1.0 - clampf(float(P.cast_t) / 0.32, 0.0, 1.0) # spells.gd: the longest cast_t
 		st.sprint = float(P.hs) > 8.0 and (bool(P.run) or float(P.fr_t) > 0.0 or float(P.hs) > 9.5) and P.on_ground
 		if not P.on_ground and not P.swim and not P.fly and not P.climb:
 			st.vy = float(P.vel.y)
@@ -94,7 +101,17 @@ static func state_of(P) -> Dictionary:
 	return st
 
 
+## The weapon stays in the hand while it is the one in use (user choice 2026-12-07); M sheathes it on the back
+## (P meta "sheathed", main.gd) until the next swing or guard. Looks only: the sim's draw_t is untouched.
+static func held_drawn(P) -> bool:
+	if not (P is Object) or P.get("eq") == null or String(P.get("hand")) != "arma" or P.eq.get("arma") == null:
+		return false
+	return not bool(P.get_meta("sheathed", false))
+
+
 func anim(P, t: float, _dt: float) -> void:
+	if P is Object and P.has_meta("sheathed") and (P.atk != null or P.grd):
+		P.remove_meta("sheathed") # a swing or the guard draws it again
 	if P.el != _el:
 		_el = P.el
 		var Magic = load("res://scripts/data/magic_data.gd")
@@ -137,6 +154,7 @@ func anim(P, t: float, _dt: float) -> void:
 		st.mv = Vector2(v.x * sin(fr) + v.z * cos(fr), v.x * cos(fr) - v.z * sin(fr))
 	st.gw = load("res://scripts/data/ref_data.gd").wpn(P.held_w()).get("t", "") if P.hand == "arma" else "" # guard clip (hero_clips.gd)
 	_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
+	_clips.back_gear(model, global_transform.basis if is_inside_tree() else transform.basis) # back weapons against the back (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
 
