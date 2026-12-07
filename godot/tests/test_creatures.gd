@@ -561,9 +561,10 @@ func _stampede(h) -> void:
 
 # ======================================================================= aspecto
 func _visuals(h) -> void:
+	# el oso (el lobo nuevo solo tiñe su textura: test_wolf_rig.gd)
 	var cv = CV.new()
-	cv.setup("lobo")
-	var o := {"id": "e5", "kind": "lobo", "wob": 0.0, "pose": 0, "pose_t": 0.0, "pos": Vector3.ZERO, "y": 0.0}
+	cv.setup("oso")
+	var o := {"id": "e5", "kind": "oso", "wob": 0.0, "pose": 0, "pose_t": 0.0, "pos": Vector3.ZERO, "y": 0.0}
 	cv.anim(o, 0.0, 0.0, DT)
 	var n := 0
 	for mi in cv.find_children("*", "MeshInstance3D", true, false):
@@ -573,12 +574,12 @@ func _visuals(h) -> void:
 			n += 1
 	h.ok(n > 0, "el pelaje va como capa compartida (%d mallas)" % n)
 	var cv2 = CV.new()
-	cv2.setup("lobo")
+	cv2.setup("oso")
 	cv2.anim(o, 0.0, 0.0, DT)
 	h.ok((cv2.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay == \
 		(cv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay, "mismo pelaje → mismo material")
 	cv2.free()
-	h.eq(String(cv.get_meta("skin")), String(Prof.skin("lobo", "e5")[0]), "pelaje del individuo")
+	h.eq(String(cv.get_meta("skin")), String(Prof.skin("oso", "e5")[0]), "pelaje del individuo")
 	o.pose = Roles.POSE_HIDE
 	for i in 30:
 		cv.scale = Vector3.ONE

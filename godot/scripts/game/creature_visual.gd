@@ -29,6 +29,7 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 const Wyvern := preload("res://assets/wyvern/wyvern.gd")
 const WYVERN_SCENES := {"wyvern": "res://assets/wyvern/wyvern.tscn", "dragon_negro": "res://assets/dragon/dragon.tscn"}
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
+const WolfRig := preload("res://scripts/game/wolf_rig.gd")
 const MeleePose := preload("res://scripts/game/melee_pose.gd") # swordsman wind-up / release / feint / parry poses
 const WildLooks := preload("res://scripts/game/wild_looks.gd") # bear proportions, rear / eat / howl / graze poses
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
@@ -236,6 +237,19 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 	if ORC_SCENES.has(k) and _setup_orc(k):
 		return
 	if def.has("gob") and _setup_goblin(String(def.gob)):
+		return
+	if (k == "lobo" or k == "alfa") and WolfRig.available(): # lobo nuevo con esqueleto y clips (wolf_rig.gd)
+		var wm := WolfRig.build(self, k)
+		wolf = true
+		if k == "alfa":
+			body = Node3D.new()
+			body.name = "AlfaBody"
+			body.scale = Vector3.ONE * 2.6
+			add_child(body)
+			body.add_child(wm)
+			_alfa_extras()
+		else:
+			add_child(wm)
 		return
 	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso" or k == "ciervo":
 		prefix = k if k == "jabali" or k == "oso" or k == "ciervo" else "lobo"
@@ -1031,6 +1045,11 @@ func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		return
 	if kind == "caballo" and has_meta("mm_extra"): # Oathless horse (oath_horse.gd): its own skeleton and gait
 		load("res://scripts/game/oath_horse.gd").animate(self, o, sp, t, dt)
+		return
+	if has_meta("wolf_glb"): # lobo nuevo: clips horneados según velocidad, giro, mordisco, golpe y aullido
+		WolfRig.animate(self, o, sp, t, dt)
+		if body:
+			body.rotation.x = JS.lerp_js(body.rotation.x, 0.22 if int(o.get("pose", 0)) == 1 else 0.0, 0.2)
 		return
 	if wyvern:
 		wyvern.anim_boss(o, sp, dt)

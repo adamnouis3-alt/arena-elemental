@@ -9,6 +9,7 @@ const FILES := [
 	"res://tests/test_worldgen.gd",
 	"res://tests/test_spells.gd",
 	"res://tests/test_wolf_look.gd",
+	"res://tests/test_wolf_rig.gd",
 	"res://tests/test_bear.gd",
 	"res://tests/test_camps.gd",
 	"res://tests/test_interact.gd",

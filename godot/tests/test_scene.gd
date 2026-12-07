@@ -10,8 +10,8 @@ const CreatureVisual := preload("res://scripts/game/creature_visual.gd")
 
 
 func run(h) -> void:
-	# GLB structure
-	for k in ["lobo", "jabali"]:
+	# GLB structure (the wolf has its own skeleton and clips now: test_wolf_rig.gd)
+	for k in ["jabali"]:
 		var cv = CreatureVisual.new()
 		cv.setup(k)
 		h.ok(cv.wild, k + ": GLB model bound (not the placeholder)")
@@ -72,7 +72,7 @@ func run(h) -> void:
 	h.ok(main.visuals.has(wolf.id) and main.visuals.has(boar.id), "visuals created for wolf and boar")
 	if main.visuals.has(wolf.id):
 		h.ok(main.visuals[wolf.id].position.distance_to(wolf.pos) < 1e-3, "wolf visual follows sim position")
-		h.ok(main.visuals[wolf.id].wild, "scene wolf uses the GLB")
+		h.ok(main.visuals[wolf.id].has_meta("wolf_glb"), "scene wolf uses the new GLB wolf (wolf_rig.gd)")
 	# mob overlay: mobLabel / drawBar / visibility rules (mundo.html 963-966, 2001-2002)
 	var ov = main.overlays.get(wolf.id)
 	h.ok(ov != null, "wolf has an overlay (bar + label)")
@@ -95,7 +95,7 @@ func run(h) -> void:
 	for i in 200: # walking up to the stirrup and climbing on (pets.gd mount_tick)
 		main._process(1 / 60.0)
 	h.ok(P.mount != null, "mounted from the scene")
-	h.ok(main.mount_vis != null and main.mount_vis.wild, "mount visual uses the GLB wolf")
+	h.ok(main.mount_vis != null and main.mount_vis.has_meta("wolf_glb"), "mount visual uses the new GLB wolf")
 	h.ok(not main.visuals[wolf.id].visible, "ridden pet's own visual hidden")
 	h.ok(main.hero.position.y > P.pos.y + 1.0, "hero seated on the mount (MOUNT.lobo.seat)")
 	h.eq(main._prompt(), "[H] Bajar de tu lobo", "dismount prompt")

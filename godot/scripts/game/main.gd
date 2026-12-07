@@ -645,11 +645,14 @@ func _to_corpse(v) -> bool:
 	for c in world.carcasses:
 		if absf(float(c.x) - v.position.x) < 0.6 and absf(float(c.z) - v.position.z) < 0.6:
 			return false
-	if v.anim_player != null:
+	var clip: bool = v.has_meta("wolf_glb") # the wolf has its own death clip (wolf_rig.gd): no tipping over
+	if clip:
+		load("res://scripts/game/wolf_rig.gd").die(v)
+	elif v.anim_player != null:
 		v.anim_player.pause() # rigs: freeze the last pose
 	v.set_flash(0.0, "#ffffff")
 	var side := 1.0 if (hash(v.get_instance_id()) & 1) == 0 else -1.0
-	corpses.append({"n": v, "t": 0.0, "side": side, "z0": v.rotation.z, "x0": v.rotation.x, "y0": v.position.y, "sc": v.scale.x})
+	corpses.append({"n": v, "t": 0.0, "side": side, "z0": v.rotation.z, "x0": v.rotation.x, "y0": v.position.y, "sc": v.scale.x, "clip": clip})
 	while corpses.size() > CORPSE_MAX:
 		var old: Dictionary = corpses.pop_front()
 		(old.n as Node3D).queue_free()
@@ -665,10 +668,15 @@ func _sync_corpses(dt: float) -> void:
 		var k := clampf(t / 0.55, 0.0, 1.0)
 		k = k * k # falls faster as it goes (gravity), then a small bounce
 		var bounce := sin(clampf((t - 0.55) / 0.25, 0.0, 1.0) * PI) * 0.08
-		n.rotation.z = lerpf(float(c.z0), float(c.side) * 1.45, k) - float(c.side) * bounce
-		n.rotation.x = lerpf(float(c.x0), 0.0, k)
 		var sink := clampf((t - CORPSE_LIE) / CORPSE_SINK, 0.0, 1.0) * 1.4 * float(c.sc)
-		n.position.y = float(c.y0) + 0.22 * float(c.sc) * k - sink
+		if c.get("clip", false):
+			load("res://scripts/game/wolf_rig.gd").animate(n, {}, 0.0, 0.0, dt) # plays the death clip out
+			n.rotation.x = lerpf(float(c.x0), 0.0, k)
+			n.position.y = float(c.y0) - sink
+		else:
+			n.rotation.z = lerpf(float(c.z0), float(c.side) * 1.45, k) - float(c.side) * bounce
+			n.rotation.x = lerpf(float(c.x0), 0.0, k)
+			n.position.y = float(c.y0) + 0.22 * float(c.sc) * k - sink
 		if t > CORPSE_LIE + CORPSE_SINK:
 			n.queue_free()
 			corpses.remove_at(i)

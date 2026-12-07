@@ -347,8 +347,11 @@ func _carcasses(w) -> void:
 			var cv = load("res://scripts/game/creature_visual.gd").new()
 			cv.setup(String(c.kind))
 			cv.scale = Vector3.ONE * float(c.sc)
-			cv.rotation.z = 1.45 # tumbado de lado
-			cv.position = Vector3(0.35 * float(c.sc), 0.25 * float(c.sc), 0)
+			if cv.has_meta("wolf_glb"): # el lobo nuevo se tumba con el último fotograma de su clip de muerte
+				load("res://scripts/game/wolf_rig.gd").die(cv, true)
+			else:
+				cv.rotation.z = 1.45 # tumbado de lado
+				cv.position = Vector3(0.35 * float(c.sc), 0.25 * float(c.sc), 0)
 			n.add_child(cv)
 			n.rotation.y = float(c.rot)
 			add_child(n)
