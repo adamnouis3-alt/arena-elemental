@@ -250,6 +250,7 @@ func _free_tame_ride(h) -> void:
 	h.eq(float(b.max), float(Ref.tame(BR.BOAR).hp), "tamed hp = TAME.hp")
 	b.pos = P.pos + Vector3(1.0, 0, 0)
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.kind == BR.BOAR, "ride it with H")
 	h.ok(b.ridden, "the boar is ridden")
 	var spd := _ride_speed(w, false)
@@ -271,6 +272,7 @@ func _free_tame_ride(h) -> void:
 	w.input.run = false
 	h.ok(wolf.gone or wolf.hp < whp, "riding at a charge rams the wolf ahead")
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount == null and not b.ridden, "H again: dismount")
 
 
@@ -450,3 +452,11 @@ func _visual(h) -> void:
 	h.eq(String(rv.civ_race), "enano", "the rider wears the dwarf body")
 	rv.free()
 	v.free()
+
+
+## Getting on / off takes a moment now (pets.gd mount_tick): step the world until it is done.
+func _settle_mount(w) -> void:
+	for i in 300:
+		if not w.P.has_meta("mnt"):
+			return
+		w.sim(1.0 / 60.0)

@@ -375,6 +375,19 @@ func open_inv() -> void:
 	inv.refresh_inv(w)
 
 
+## P: the Mascotas tab, with the pet you aim at chosen and the enemy you aim at kept for «Atacar mi objetivo».
+func open_pets(origin: Vector3, fwd: Vector3) -> void:
+	var PO = load("res://scripts/sim/pet_orders.gd")
+	var o = PO.aim_pet(w, origin, fwd)
+	if o != null:
+		w.set_meta("pet_sel", String(o.id))
+	var e = PO.aim_enemy(w, fwd)
+	w.set_meta("pet_aim", String(e.id) if e != null else "")
+	w.set_meta("iv_tab", "pets")
+	open_inv()
+	_sync_panels()
+
+
 ## Admin: P.adm always exists in the reference (P.adm={god:false,…}, mundo.html 952), so the console is
 ## always available; this only refuses when a World has no adm state.
 func adm_enabled() -> bool:
@@ -762,8 +775,10 @@ func handle_input(e: InputEvent) -> bool:
 				close_panels()
 			return true
 		"inv":
-			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L) and not e.echo):
+			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L or k == KEY_P) and not e.echo):
 				close_panels()
+			elif k >= KEY_1 and k <= KEY_6 and not e.echo: # Mascotas: órdenes 1-6 (pet_orders.gd)
+				inv.pet_key(k - KEY_1)
 			return true
 	if not w.playing or e.echo:
 		return false

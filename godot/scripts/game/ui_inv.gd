@@ -16,6 +16,7 @@ const Skills := preload("res://scripts/sim/skills.gd")
 const Attr := preload("res://scripts/sim/attributes.gd")
 const Civs := preload("res://scripts/sim/civs.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
+const PetOrders := preload("res://scripts/sim/pet_orders.gd")
 
 const TXT := Color("#ece4f6")
 const SUB := Color("#9a88b8")
@@ -123,7 +124,7 @@ func update(w_) -> void:
 	var P = w.P
 	Civs.check_trade(w) # el comercio se cierra al alejarte del mercader
 	var s := "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig()]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig() + _pets_sig()]
 	if s != _sig:
 		refresh_inv(w)
 
@@ -202,7 +203,7 @@ func refresh_inv(w_) -> void:
 		"trade": _trade_tab()
 		_: _bag_tab()
 	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
-		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig()]
+		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig() + _pets_sig()]
 
 
 func set_tab(id: String) -> void:
@@ -665,34 +666,271 @@ func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, o
 	return p
 
 
-# ---------------- Mascotas ----------------
+# ---------------- Mascotas: órdenes, montura y alforjas (pet_orders.gd) ----------------
+static func pet_sel(w) -> String:
+	var id := String(w.get_meta("pet_sel", "")) if w.has_meta("pet_sel") else ""
+	if id != "" and PetOrders.entry(w, id) == null:
+		w.set_meta("pet_sel", "")
+		return ""
+	return id
+
+
 func _pets_tab() -> void:
 	var P = w.P
-	body.add_child(_sec("Tus mascotas · %d/%d" % [P.pets.size(), P.max_pets()]))
-	if P.pets.size():
+	var sid := pet_sel(w)
+	body.add_child(_sec("Órdenes a todas", "teclas 1-6 sin ninguna elegida"))
+	var ga := HFlowContainer.new()
+	ga.add_theme_constant_override("h_separation", 6)
+	ga.add_theme_constant_override("v_separation", 6)
+	for i in PetOrders.ORDERS.size():
+		var r: Array = PetOrders.ORDERS[i]
+		var b := _act_button("%d · %s" % [i + 1, r[1]], "pord_all_" + String(r[0]), _pet_order.bind("", String(r[0])))
+		b.disabled = P.pets.is_empty()
+		ga.add_child(b)
+	body.add_child(ga)
+	body.add_child(_sec("Tus mascotas · %d/%d" % [P.pets.size(), P.max_pets()], "pulsa una para darle órdenes solo a ella"))
+	if P.pets.is_empty():
+		var e := Kit.label("Aún no tienes mascotas.\nDebilita un lobo o un jabalí y pulsa E con comida para domarlo.", 13, Color("#7a6c94"))
+		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(e)
+	else:
 		var gr := GridContainer.new()
 		gr.columns = 3
 		gr.add_theme_constant_override("h_separation", 9)
 		gr.add_theme_constant_override("v_separation", 9)
 		for p in P.pets:
-			var o = w.find_ent(p.id)
-			var M := Ref.mob(p.kind)
-			var hp: int = maxi(0, int(JS.js_round(o.hp))) if o != null else 0
-			var sm := ("Vida %d/%d" % [hp, int(o.max)]) if o != null else "Lejos de ti"
-			if P.mount != null and P.mount.id == p.id:
-				sm += " · montado"
-			var card := _card(Kit.ico_s("paw", String(M.col)), 0, String(M.n), sm, [], false)
-			if o != null:
-				var b := Kit.bar(7, Color("#5ac07a"))
-				b.value = hp / float(o.max)
-				card.get_child(0).get_child(1).add_child(b)
-			gr.add_child(card)
+			gr.add_child(_pet_card(String(p.id), String(p.id) == sid))
 		body.add_child(gr)
+	if sid != "":
+		_pet_detail(sid)
+	var h := Kit.label("P: abre este panel (eligiendo la mascota a la que apuntas). H: montar. Una mascota más cada 5 niveles.", 12, Color("#8a7ca4"))
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(h)
+
+
+func _pet_card(id: String, on: bool) -> Control:
+	var I := PetOrders.info(w, id)
+	var M := Ref.mob(String(I.kind))
+	var sm := "%s · Nivel %d" % [String(I.kn), int(I.lvl)]
+	sm += ("\n" + _cap(PetOrders.order_text(String(I.ord)))) if bool(I.here) else "\nLejos de ti"
+	if bool(I.ridden):
+		sm += " · montado"
+	var b := Button.new()
+	b.name = "pet_" + id
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(300, 84)
+	b.toggle_mode = false
+	var nb := Kit.box(Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.28) if on else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Kit.A_GOLD if on else Color("#33264d"), 11, 2 if on else 1, 9)
+	b.add_theme_stylebox_override("normal", nb)
+	b.add_theme_stylebox_override("hover", Kit.box(Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.2), PURPLE, 11, 1, 9))
+	b.add_theme_stylebox_override("pressed", nb)
+	var hb := HBoxContainer.new()
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 9)
+	hb.add_theme_constant_override("separation", 10)
+	var ib := _ivdi(Kit.ico_s("paw", String(M.get("col", "#c9a8ff"))), 0, 54)
+	ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(ib)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 2)
+	v.add_child(Kit.label(String(I.nm), 14, Color.WHITE if on else TXT, true))
+	v.add_child(Kit.label(sm, 11, SUB))
+	if bool(I.here):
+		var bar := Kit.bar(7, Color("#5ac07a"))
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.value = clampf(float(I.hp) / maxf(1.0, float(I.max)), 0.0, 1.0)
+		v.add_child(bar)
+	hb.add_child(v)
+	b.add_child(hb)
+	b.pressed.connect(_pick_pet.bind("" if on else id))
+	return b
+
+
+func _pet_detail(id: String) -> void:
+	var I := PetOrders.info(w, id)
+	var box := _box(12)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 7)
+	box.add_child(v)
+	var head := HBoxContainer.new()
+	var t := Kit.label(String(I.nm), 20, Color("#ffe6a8"), true)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var x := Kit.button("Todas", Color(1, 1, 1, 0.05), Color("#5a4380"), Color("#e0cfff"), 12, 30)
+	x.name = "pet_unpick"
+	x.tooltip_text = "Volver a dar órdenes a todas"
+	x.pressed.connect(_pick_pet.bind(""))
+	head.add_child(x)
+	v.add_child(head)
+	var line := "%s · Nivel %d" % [String(I.kn), int(I.lvl)]
+	if bool(I.here):
+		line += " · Vida %d/%d · %s" % [int(JS.js_round(float(I.hp))), int(float(I.max)), PetOrders.order_text(String(I.ord))]
 	else:
-		var e := Kit.label("Aún no tienes mascotas.\nDebilita un lobo o un jabalí y pulsa E con comida para domarlo.", 13, Color("#7a6c94"))
-		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		body.add_child(e)
-	body.add_child(Kit.label("Pulsa H para montar. Puedes tener una mascota más cada 5 niveles.", 12, Color("#8a7ca4")))
+		line += " · lejos de ti"
+	v.add_child(Kit.label(line, 13, SUB))
+	v.add_child(_sec("Órdenes", "teclas 1-6"))
+	var go := HFlowContainer.new()
+	go.add_theme_constant_override("h_separation", 6)
+	go.add_theme_constant_override("v_separation", 6)
+	for i in PetOrders.ORDERS.size():
+		var r: Array = PetOrders.ORDERS[i]
+		var cur: bool = String(r[0]) == String(I.ord)
+		var b := Kit.button("%d · %s" % [i + 1, r[1]], Color("#7048c4") if not cur else Color("#a07af0"), Kit.A_GOLD if cur else PURPLE, Color("#f1ece4"), 13, 34)
+		b.name = "pord_one_" + String(r[0])
+		b.pressed.connect(_pet_order.bind(id, String(r[0])))
+		go.add_child(b)
+	v.add_child(go)
+	if bool(I.mount): # silla de montar
+		var MT := Ref.mount(String(I.kind))
+		v.add_child(_sec("Montura", "silla puesta · paso %s · galope %s" % [_jsn(MT.get("spd", 0)), _jsn(MT.get("run", 0))]))
+		var mb := _act_button("Desmontar" if bool(I.ridden) else "Montar", "pet_mount", _pet_mount.bind(id))
+		mb.disabled = not bool(I.here) or (not bool(I.ridden) and float(I.dist) > 4.5)
+		mb.tooltip_text = "" if not mb.disabled else "Acércate a ella (o dale la orden «Volver a mí»)"
+		var mh := HBoxContainer.new()
+		mh.add_theme_constant_override("separation", 10)
+		mh.add_child(mb)
+		mh.add_child(Kit.label("También con H junto a ella", 12, Color("#8a7ca4")))
+		v.add_child(mh)
+	if bool(I.bag):
+		_pet_bag(v, id)
+	body.add_child(box)
+
+
+func _pet_bag(v: VBoxContainer, id: String) -> void:
+	var P = w.P
+	var p = PetOrders.entry(w, id)
+	var bag: Dictionary = PetOrders.bag_of(p)
+	var cap := PetOrders.bag_cap(String(p.kind))
+	var ld := PetOrders.bag_load(bag)
+	var near := PetOrders.bag_near(w, id)
+	v.add_child(_sec("Alforjas", "%s / %s kg%s" % [_kg(ld), _kg(cap), "" if near else " · acércate para usarlas"]))
+	var lb := Kit.bar(7, Color("#c9a24a"))
+	lb.value = clampf(ld / cap, 0.0, 1.0)
+	v.add_child(lb)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 14)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(Kit.label("En las alforjas · clic: sacar 1 · clic derecho: todo", 12, SEC))
+	var lf := HFlowContainer.new()
+	lf.add_theme_constant_override("h_separation", 5)
+	lf.add_theme_constant_override("v_separation", 5)
+	var keys: Array = bag.keys()
+	keys.sort()
+	for k in keys:
+		lf.add_child(_move_cell(String(k), int(bag[k]), "bagout_", _bag_move.bind(id, String(k), false), near))
+	if keys.is_empty():
+		lf.add_child(Kit.label("Vacías", 12, Color("#7a6c94")))
+	left.add_child(lf)
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(Kit.label("Tu mochila · clic: guardar 1 · clic derecho: todo", 12, SEC))
+	var rf := HFlowContainer.new()
+	rf.add_theme_constant_override("h_separation", 5)
+	rf.add_theme_constant_override("v_separation", 5)
+	for k in Inv.bag(P, "all"):
+		if not Ref.t("ITEMS").has(String(k)):
+			continue
+		rf.add_child(_move_cell(String(k), Inv.count(P, String(k)), "bagin_", _bag_move.bind(id, String(k), true), near))
+	right.add_child(rf)
+	cols.add_child(right)
+	v.add_child(cols)
+
+
+static func _cap(t: String) -> String:
+	return t.substr(0, 1).to_upper() + t.substr(1)
+
+
+static func _kg(f: float) -> String:
+	return str(int(f)) if is_equal_approx(f, floor(f)) else "%.1f" % f
+
+
+## An item button that moves one (left click) or all (right click).
+func _move_cell(k: String, n: int, pre: String, cb: Callable, on: bool) -> Button:
+	var r := Inv.rar(k)
+	var b := Button.new()
+	b.name = pre + k
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = "%s · %s kg" % [Ref.item_name(k), _kg(Attr.item_weight(k))]
+	b.custom_minimum_size = Vector2(54, 54)
+	b.disabled = not on
+	var bg: Color = Color(1, 1, 1, 0.07) if r < 2 else Kit.RB[r] * Color(1, 1, 1, 0.22)
+	b.add_theme_stylebox_override("normal", Kit.box(bg, Kit.RB[r], 10, 1, 0))
+	b.add_theme_stylebox_override("hover", Kit.box(bg.lightened(0.12), PURPLE.lightened(0.2), 10, 2, 0))
+	b.add_theme_stylebox_override("pressed", Kit.box(bg, Color.WHITE, 10, 2, 0))
+	b.add_theme_stylebox_override("disabled", Kit.box(Color(0, 0, 0, 0.3), Color("#33264d"), 10, 1, 0))
+	b.icon = Kit.ico(k)
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_constant_override("icon_max_width", 34)
+	var nl := Kit.label(str(n), 11, Color.WHITE, true)
+	nl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	nl.offset_left = -28
+	nl.offset_top = -17
+	nl.offset_right = -3
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	b.add_child(nl)
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and not b.disabled:
+			cb.call(true))
+	b.pressed.connect(func(): cb.call(false))
+	return b
+
+
+func _pick_pet(id: String) -> void:
+	w.set_meta("pet_sel", id)
+	refresh_inv(w)
+
+
+## Order for pet `id` ("" = every pet).
+func _pet_order(id: String, ord: String) -> void:
+	var tid := String(w.get_meta("pet_aim", "")) if w.has_meta("pet_aim") else ""
+	if id == "":
+		PetOrders.order_all(w, ord, tid)
+	else:
+		PetOrders.order_one(w, id, ord, tid)
+	refresh_inv(w)
+
+
+## Keys 1-6 while this tab is open (ui_root.gd): the order for the chosen pet, or for all.
+func pet_key(i: int) -> bool:
+	if tab(w) != "pets" or i < 0 or i >= PetOrders.ORDERS.size():
+		return false
+	_pet_order(pet_sel(w), String(PetOrders.ORDERS[i][0]))
+	return true
+
+
+func _pet_mount(id: String) -> void:
+	var riding: bool = w.P.mount != null
+	if riding or PetOrders.info(w, id).get("dist", INF) <= 4.5:
+		close_requested.emit() # the climb needs the panel closed (pets.gd mount_tick)
+	PetOrders.mount_pet(w, id)
+
+
+func _bag_move(all: bool, id: String, k: String, put: bool) -> void:
+	var n := 9999 if all else 1
+	if put:
+		PetOrders.bag_put(w, id, k, n)
+	else:
+		PetOrders.bag_take(w, id, k, n)
+	refresh_inv(w)
+
+
+## The pets tab rebuilds when a pet's health, order, distance or the chosen pet changes.
+func _pets_sig() -> String:
+	if tab(w) != "pets":
+		return ""
+	var s := pet_sel(w)
+	for p in w.P.pets:
+		var o = w.find_ent(String(p.id))
+		if o != null:
+			s += "|%d|%s|%s|%s" % [int(o.hp), str(o.get("pord", {}).get("o", "")), PetOrders.bag_near(w, String(p.id)),
+				JS.hypot(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z) <= 4.5] # Montar turns on within reach
+	return s
 
 
 # ---------------- Construcción ----------------

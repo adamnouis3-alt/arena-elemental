@@ -21,6 +21,18 @@ const TAME_HP_FRAC := 0.4
 const TAME_DIST := 3.8
 const MOUNT_DIST := 4.5
 const MOUNT_DY := 2.5
+## Getting on and off (user request "make the mounting better"; not in the reference): instead of snapping into
+## the saddle you walk to the mount's side (at WALK_SPD, up to WALK_MAX s), set a foot in the stirrup and swing
+## up (MOUNT_DUR s); H again swings a leg over and steps down beside it (DISMOUNT_DUR s). The mount stands still
+## meanwhile. State: P meta "mnt" {id, kind, up, t, dur, walk (s of it), at (the mount's spot), a (its facing),
+## from, pk (pose progress, -1 while walking)}; held each step by mount_tick (called from horses.gd tick, which
+## world.gd sim() runs after the player's own update). Pose: takedowns.gd pose_state → freerun_pose.gd.
+## Forced dismounts (swimming, flying, death: player_sim.gd) stay instant.
+const MOUNT_DUR := 1.3
+const DISMOUNT_DUR := 0.95
+const WALK_SPD := 3.2
+const WALK_MAX := 1.2
+const STIRRUP_SIDE := 0.8
 const TAME_SCALE := 1.3
 const TAME_XP := 50
 
@@ -171,6 +183,7 @@ static func pet_die(w, o: Dictionary) -> void:
 
 static func on_pet_die(w, id: String, kind: String) -> void:
 	var P = w.P
+	load("res://scripts/sim/pet_orders.gd").on_died(w, id) # its saddlebags fall where it died
 	P.pets = P.pets.filter(func(p): return p.id != id)
 	if P.mount != null and P.mount.id == id:
 		P.mount = null
@@ -209,8 +222,10 @@ static func mount_press(w) -> void:
 	var P = w.P
 	if not w.playing or w.ui_open or P.dead > 0:
 		return
+	if P.has_meta("mnt"):
+		return
 	if P.mount != null:
-		dismount(w)
+		_dismount_start(w)
 		return
 	var o = near_pet(w)
 	if o == null:
@@ -220,13 +235,108 @@ static func mount_press(w) -> void:
 		return
 	if P.fly:
 		load("res://scripts/sim/player_sim.gd").set_fly(w, false)
+	var a: float = float(o.rot_y)
+	var stir := _stirrup(o.pos, a)
+	var walk := minf(WALK_MAX, Vector2(P.pos.x - stir.x, P.pos.z - stir.z).length() / WALK_SPD)
+	P.set_meta("mnt", {"id": o.id, "kind": o.kind, "up": true, "t": 0.0, "dur": walk + MOUNT_DUR, "walk": walk,
+			"at": o.pos, "a": a, "from": P.pos, "pk": -1.0})
+
+
+## In the saddle (the end of the climb).
+static func _ride_on(w, o: Dictionary) -> void:
+	var P = w.P
 	P.mount = {"id": o.id, "kind": o.kind}
 	if Coop.auth(w):
 		o.ridden = true
 	else:
 		Coop.of(w).send_ride(o.id, true)
 	P.face = o.rot_y
+	P.vis_rot = o.rot_y
 	w.msg("Montas a tu %s" % String(Ref.mob(o.kind).n).to_lower())
+
+
+## Where you stand to get on: beside the mount, at the stirrup (ground height).
+static func _stirrup(at: Vector3, a: float) -> Vector3:
+	var x := at.x + cos(a) * STIRRUP_SIDE - sin(a) * 0.05
+	var z := at.z - sin(a) * STIRRUP_SIDE - cos(a) * 0.05
+	return Vector3(x, Terrain.ground(x, z), z)
+
+
+## H while riding: the mount stays where it is and you swing down beside it.
+static func _dismount_start(w) -> void:
+	var P = w.P
+	var id: String = P.mount.id
+	var kind: String = P.mount.kind
+	var o = w.find_ent(id)
+	if o == null:
+		dismount(w)
+		return
+	var a: float = float(P.face)
+	var at := Vector3(P.pos.x, Terrain.ground(P.pos.x, P.pos.z), P.pos.z)
+	P.mount = null
+	if Coop.auth(w):
+		o.ridden = false
+		o.pos = at
+		o.rot_y = a
+	else:
+		Coop.of(w).send_ride(id, false, at.x, at.z)
+	P.set_meta("mnt", {"id": id, "kind": kind, "up": false, "t": 0.0, "dur": DISMOUNT_DUR, "walk": 0.0,
+			"at": at, "a": a, "from": at, "pk": 0.0})
+
+
+## Every step (horses.gd tick): holds you and the mount through getting on or off.
+static func mount_tick(w, dt: float) -> void:
+	var P = w.P
+	if not P.has_meta("mnt"):
+		return
+	var M: Dictionary = P.get_meta("mnt")
+	var o = w.find_ent(String(M.id))
+	if o == null or o.gone or P.dead > 0 or P.mount != null or (bool(M.up) and (P.swim or P.fly)):
+		P.remove_meta("mnt")
+		return
+	M.t = float(M.t) + dt
+	var a: float = float(M.a)
+	var at: Vector3 = M.at
+	var stir := _stirrup(at, a)
+	var seat := float(Ref.mount(String(M.kind)).get("seat", 1.0))
+	var to_side := atan2(-cos(a), sin(a)) # facing the mount's flank
+	# the mount stands for it
+	o.pos = at
+	o.rot_y = a
+	for key in ["vx", "vz", "kx", "kz"]:
+		if o.has(key):
+			o[key] = 0.0
+	P.vel = Vector3.ZERO
+	var walk := float(M.walk)
+	if bool(M.up) and float(M.t) < walk: # walking up to the stirrup
+		var from: Vector3 = M.from
+		var k := float(M.t) / maxf(walk, 1e-4)
+		var p := from.lerp(stir, k)
+		P.pos = Vector3(p.x, Terrain.ground(p.x, p.z), p.z)
+		var d := Vector2(stir.x - from.x, stir.z - from.z)
+		if d.length() > 0.05:
+			P.face = atan2(d.x, d.y)
+		P.vis_rot = P.face
+		P.hs = WALK_SPD
+		M.pk = -1.0
+		return
+	var q := clampf((float(M.t) - walk) / (float(M.dur) - walk), 0.0, 1.0)
+	var u := q if bool(M.up) else 1.0 - q # 0 standing at the stirrup .. 1 in the saddle
+	M.pk = q
+	P.hs = 0.0
+	var over := JS.smooth(0.4, 0.85, u)
+	var p := stir.lerp(Vector3(at.x, stir.y, at.z), over)
+	P.pos = Vector3(p.x, lerpf(stir.y, at.y, over) + seat * JS.smooth(0.25, 0.8, u), p.z)
+	P.face = lerp_angle(to_side, a, JS.smooth(0.45, 0.9, u))
+	P.vis_rot = P.face
+	if q >= 1.0:
+		P.remove_meta("mnt")
+		if bool(M.up):
+			P.pos = at
+			_ride_on(w, o)
+		else:
+			P.pos = stir
+			P.face = to_side
 
 
 ## function dismount()

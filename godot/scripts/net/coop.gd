@@ -846,6 +846,9 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			load("res://scripts/sim/builders.gd").on_msg(w, m, from, self)
 		"rw": # guerras entre razas: dueños de los campamentos, noticias, frases (race_wars.gd; host → clients)
 			load("res://scripts/sim/race_wars.gd").on_msg(w, m, from, self)
+		"pord": # órdenes a las mascotas de un invitado (pet_orders.gd); el anfitrión las aplica
+			if H:
+				load("res://scripts/sim/pet_orders.gd").apply(w, from, m)
 		"rec": # hombres de la colina reclutados (recruits.gd): hire / orders / gear / spawn requests, replies
 			load("res://scripts/sim/recruits.gd").on_msg(w, m, from, self)
 		"sg": # asedios: murallas, rampas y arietes (siege.gd; host → clients)

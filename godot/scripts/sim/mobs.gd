@@ -300,13 +300,17 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				o.hp = minf(o.max, o.hp + 2 * dt)
 				continue
 			var dw := JS.hypot(ow.pos.x - gp.x, ow.pos.z - gp.z)
-			if dw > 45:
+			# the owner's order (pet_orders.gd): seg is the reference's behaviour below
+			var PO = load("res://scripts/sim/pet_orders.gd")
+			var po: Dictionary = PO.plan(w, o, ow)
+			if dw > 45 and po.tele:
 				var a: float = w.r() * 6.28
 				gp = Vector3(ow.pos.x + sin(a) * 2, 0, ow.pos.z + cos(a) * 2)
 				gp.y = Terrain.ground(gp.x, gp.z)
-			var best = null
+			var best = po.tgt
 			var bd := 22.0
-			if dw < 30 and not (o.kind in CALM_PETS):
+			var near_c: bool = dw < 30 or po.hold != null
+			if best == null and near_c and not (o.kind in CALM_PETS):
 				for e in w.ents:
 					if e == o or e.tame or e.dead or e.gone or e.kind == "golem":
 						continue
@@ -314,7 +318,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 						continue
 					var ex: float = e.pos.x
 					var ez: float = e.pos.z
-					if JS.hypot(ex - ow.pos.x, ez - ow.pos.z) > 18:
+					if not PO.wants(po, e):
 						continue
 					var dd := JS.hypot(ex - gp.x, ez - gp.z)
 					if dd < bd:
@@ -340,6 +344,14 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 						o.pose_t = 0.36
 					var tdm: float = load("res://scripts/sim/pets.gd").pet_damage(o.kind, ow.lvl, ow.pb)
 					Combat.hurt(w, best, tdm, "", dx / l * 3, dz / l * 3)
+			elif po.hold != null: # esperar aquí: back to the spot, then stand there
+				o.hp = minf(o.max, o.hp + 3 * dt)
+				var hp3: Vector3 = po.hold
+				var dh := JS.hypot(hp3.x - gp.x, hp3.z - gp.z)
+				if dh > PO.HOLD_SLACK:
+					sp = minf(float(def.spd) * (1.2 if dh > 10 else 0.8), dh + 0.5)
+					mx = (hp3.x - gp.x) / dh
+					mz = (hp3.z - gp.z) / dh
 			else:
 				o.hp = minf(o.max, o.hp + 3 * dt)
 				if dw > 4:
@@ -347,6 +359,8 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 					var dz2: float = ow.pos.z - gp.z
 					# a calm trot after you; only far behind do they run (user: pets were too fast)
 					sp = minf(float(def.spd) * (1.5 if dw > 14 else 0.9), (dw - 3.0) * 1.0 + 1.0)
+					if po.run: # volver a mí: at a run all the way
+						sp = maxf(sp, float(def.spd) * 1.5)
 					mx = dx2 / dw
 					mz = dz2 / dw
 		elif Duel.is_stunned(o):

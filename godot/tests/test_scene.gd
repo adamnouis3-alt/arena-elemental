@@ -92,7 +92,7 @@ func run(h) -> void:
 	Pets.add_pet(w, wolf.id, wolf.kind)
 	wolf.pos = P.pos + Vector3(1, 0, 0)
 	w.mount_press()
-	for i in 30:
+	for i in 200: # walking up to the stirrup and climbing on (pets.gd mount_tick)
 		main._process(1 / 60.0)
 	h.ok(P.mount != null, "mounted from the scene")
 	h.ok(main.mount_vis != null and main.mount_vis.wild, "mount visual uses the GLB wolf")
@@ -102,11 +102,13 @@ func run(h) -> void:
 	if ov != null:
 		h.ok(not ov.visible, "ridden pet's overlay hidden")
 		w.mount_press() # dismount: pet on foot shows 'Tu lobo', no mob label
-		main._process(1 / 60.0)
+		for i in 80:
+			main._process(1 / 60.0)
 		h.ok(ov.visible and not ov.lbl1.visible, "mob label hidden once tame")
 		h.ok(ov.pet_lbl.visible and ov.pet_lbl.text == "Tu lobo", "pet label 'Tu lobo'")
 		w.mount_press()
-		main._process(1 / 60.0)
+		for i in 200:
+			main._process(1 / 60.0)
 	# a killed enemy leaves its body: it falls over, lies there, then sinks and goes (main.gd _sync_corpses)
 	var bv = main.visuals.get(boar.id)
 	load("res://scripts/sim/combat.gd").hurt(w, boar, 99999.0)
@@ -128,6 +130,8 @@ func run(h) -> void:
 	# build mode in the scene: a floor placed through building.gd gets a node; removing it frees the node
 	if P.mount != null:
 		w.mount_press()
+		for i in 80:
+			main._process(1 / 60.0)
 	load("res://scripts/sim/building.gd").toggle_build(w)
 	h.ok(w.bm.on, "B turns build mode on")
 	load("res://scripts/sim/building.gd").select_piece(w, 1) # 2 = suelo (PIECES[1])

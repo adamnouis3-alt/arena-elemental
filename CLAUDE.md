@@ -173,6 +173,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - `P.cls` es la clase (mago, guerrero, espadachin, domador, asesino; `""` = sin elegir). Se elige una vez con `choose_class` y es definitiva. Bonus del 25 % (`class_mul`); el espadachín reparte la mitad a magia y a cuerpo a cuerpo.
 - Se leen en `mhp`, `mmp`, `mst` (estamina máxima), `spd_mul` y `max_pets` de `player_state.gd`, en el daño de `combat.gd` y `spells.gd` y en la doma de `pets.gd`. Tecla L, pestaña «Atributos». Se guardan en `s.at` y `s.cls`.
 
+### Órdenes a las mascotas (solo en Godot)
+
+- `godot/scripts/sim/pet_orders.gd`: órdenes `seg` (seguir, la de siempre), `esp` (esperar aquí), `atq` (atacar tu objetivo), `def` (defenderte), `pas` (pasivo) y `ven` (volver). En la mascota (anfitrión) van en `o.pord`; en el dueño, en `P.pets[i]` (`nm`, `ord`, `hx`, `hz`, `bag`), que se guarda. La IA está en la rama de mascotas de `mobs.gd` (`plan`, `wants`).
+- Alforjas: `BAG_CAP` (kg, con el peso de `attributes.gd`) para caballo, jabalí acorazado, corcel, oso, jabalí y ciervo. El contenido vive en `P.pets[i].bag` y cae al suelo si la mascota muere.
+- Tecla P: pestaña «Mascotas» del inventario con la mascota a la que apuntas elegida; 1-6 dan la orden a esa mascota o a todas. Mensaje de red: `{t:'pord', ids, ord, tid, x, z}` (cliente → anfitrión).
+
 ### Árbol de habilidades
 
 - `SK` tiene 3 ramas (Guerrero, Arcano y Explorador) de 5 habilidades, con 5 rangos cada una. Se gana 1 punto por nivel y para subir una habilidad hace falta tener 1 rango en la anterior de su rama. Reiniciar es gratis.

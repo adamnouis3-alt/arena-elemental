@@ -74,6 +74,7 @@ const KEYS := [
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
 	["P / N / K (construyendo)", "Plano gratis · casas hechas (Cabaña, Casa de piedra, Torre de vigía, Muralla) · contratar constructores con monedas"],
 	["I / Tab", "Mochila"],
+	["P", "Mascotas: órdenes a todas o a la que apuntas (1 seguir · 2 esperar · 3 atacar tu objetivo · 4 defenderte · 5 pasivo · 6 volver), montura y alforjas"],
 	["O", "Mando: órdenes a tus hombres de la colina (1 seguir · 2 esperar · 3 atacar tu objetivo · 4 a casa · 5 llamar) y mapa de guerra"],
 	["º / F2", "Consola de administrador"], ["Esc", "Pausa (guarda) / cerrar panel"],
 ]

@@ -20,6 +20,10 @@ static func move(s: Dictionary, t: float, c: Dictionary) -> void:
 	if s.has("tkd"):
 		if String(s.tkd) == "sigilo":
 			_stealth(float(s.get("tkp", 0.0)), c)
+		elif String(s.tkd) == "montar": # getting on a mount (pets.gd)
+			_mount(float(s.get("tkp", 0.0)), c)
+		elif String(s.tkd) == "desmontar": # and off: the same climb played back
+			_mount(1.0 - float(s.get("tkp", 0.0)), c)
 		else:
 			_execute(float(s.get("tkp", 0.0)), c)
 		return
@@ -119,6 +123,31 @@ static func _stealth(k: float, c: Dictionary) -> void:
 	c.by = 0.5 - 0.06 * grab * (1.0 - drop)
 	c.bz = 0.0
 	c.head_r = Vector3(0.15 * grab * (1.0 - drop), 0.0, 0.0)
+
+
+## Getting on a mount, k 0..1 (pets.gd mount_tick moves the body up and over): facing the flank, the left foot
+## goes up into the stirrup and both hands to the saddle; the right leg pushes off, swings high behind and over
+## the croup; then you settle into the riding seat, hands to the reins.
+static func _mount(k: float, c: Dictionary) -> void:
+	var reach := JS.smooth(0.0, 0.25, k)
+	var push := JS.smooth(0.25, 0.45, k)
+	var swing := JS.smooth(0.45, 0.8, k)
+	var sit := JS.smooth(0.78, 1.0, k)
+	c.aL = lerpf(lerpf(-0.4, -1.55, reach), -0.7, sit)
+	c.aR = lerpf(lerpf(-0.4, -1.7, reach), -0.7, sit)
+	c.aLz = 0.15 * reach * (1.0 - sit)
+	c.aRz = -0.15 * reach * (1.0 - sit)
+	c.arm_zx = 0.0
+	c.lL = lerpf(-1.4 * reach + 0.5 * push, -0.55, sit)
+	c.lR = lerpf(0.55 * push * (1.0 - swing) + 1.0 * swing * (1.0 - swing) * 2.0, -0.55, sit)
+	c.leg_zx = lerpf(0.75 * swing, 0.35, sit)
+	c.lean = lerpf(0.12 * reach + 0.35 * push - 0.1 * swing, 0.08, sit)
+	c.twist = 0.0
+	c.twist_x = 0.0
+	c.roll_z = 0.12 * swing * (1.0 - sit)
+	c.by = 0.5
+	c.bz = 0.0
+	c.head_r = Vector3(0.1 * reach * (1.0 - sit), 0.0, 0.0)
 
 
 ## Execution (takedowns.gd, kill at 0.55, slow motion 0.42..0.72): both hands raise the weapon high over the

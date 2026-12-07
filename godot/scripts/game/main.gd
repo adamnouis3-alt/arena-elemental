@@ -327,6 +327,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_SPACE: Freerun.space_press(world, Time.get_ticks_msec())
 			KEY_C: world.dash()
 			KEY_H: world.mount_press()
+			KEY_P: ui.open_pets(cam.global_position, -cam.global_transform.basis.z) # órdenes a tus mascotas (pet_orders.gd)
 			KEY_E: world.interact()
 			KEY_J: Projectiles.throw_weapon(world, cam.global_position, -cam.global_transform.basis.z) # lanzar el arma de la mano
 			KEY_U: Projectiles.throw_item(world, cam.global_position, -cam.global_transform.basis.z) # lanzar una arrojadiza

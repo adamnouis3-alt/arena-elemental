@@ -262,6 +262,10 @@ static func _prompt_now(w) -> String:
 
 ## Pose state for the hero (hero_visual.gd state_of): ["sigilo" | "ejec" | "", progress 0..1].
 static func pose_state(P) -> Array:
+	if P is Object and P.has_meta("mnt"): # getting on or off a mount (pets.gd mount_tick): same pose hook
+		var N: Dictionary = P.get_meta("mnt")
+		if float(N.get("pk", -1.0)) >= 0.0:
+			return ["montar" if bool(N.up) else "desmontar", float(N.pk)]
 	if not (P is Object) or not P.has_meta("tkd"):
 		return ["", 0.0]
 	var M: Dictionary = P.get_meta("tkd")
