@@ -28,6 +28,15 @@ const SWING := {"sl+": "c_sl_a", "sl-": "c_sl_b", "ov": "c_ov", "pk": "c_pk"}
 const W_END := 0.38
 const R_END := 0.56
 const BLADES := ["espada", "katana", "elfica", "mandoble"]
+## Sword look in use (user choice 2026-12-07: back to the free-pack one-handed clips). "pack": Quaternius' UAL
+## sword clips (one hand, the swing and the sword guard; parries and the drawn stance stay procedural);
+## "chiv": the two-handed longsword keyed above (stance, parry, feint).
+const STYLE := "pack"
+## pack clips: [clip, end of the windup, end of the release, where the recovery stops] in clip seconds
+const SWING_PACK := {"sl+": ["atk_sl_a", 0.22, 0.36, 1.0], "sl-": ["atk_sl_b", 0.22, 0.36, 1.05],
+	"ov": ["sword_attack", 0.33, 0.5, 1.15], "pk": ["sword_dash", 0.26, 0.42, 1.0], "big": ["sword_c", 0.58, 0.78, 1.4]}
+const BLADES_PACK := ["espada", "katana", "elfica", "daga"]
+const GUARD_AT := 0.32 # sword_block (1.23 s): the blade up across the body
 const CLIMB_UP_FROM := 0.6 # free-run tall climb: hand over hand until here, then climb_up over the top
 ## bones the sword clips drive while the legs run (upper-body layer)
 const LOWER := ["Hips", "Root", "UpperLeg", "LowerLeg", "Foot", "Toes"]
@@ -140,7 +149,11 @@ static func combat(s: Dictionary) -> Array:
 	var A = s.get("atk")
 	if A is Dictionary:
 		return swing(A)
-	if gw == null or not BLADES.has(String(gw)):
+	if gw == null or not _blades().has(String(gw)):
+		return ["", 1.0, -1.0]
+	if STYLE == "pack":
+		if _on(s.get("guard")) and not _on(s.get("pry")) and not _on(s.get("blk")):
+			return ["sword_block", 1.0, GUARD_AT / _len("sword_block")]
 		return ["", 1.0, -1.0]
 	for k in ["pry", "blk"]: # 1 → 0 (hero_visual.gd PRY_T / BLK_T)
 		if _on(s.get(k)):
@@ -152,13 +165,21 @@ static func combat(s: Dictionary) -> Array:
 	return ["", 1.0, -1.0]
 
 
+static func _blades() -> Array:
+	return BLADES_PACK if STYLE == "pack" else BLADES
+
+
 ## [clip, 1, progress] for a swing P.atk (melee.gd), or no clip for weapons the clips do not fit.
 static func swing(A: Dictionary) -> Array:
-	if not A.has("wu") or not BLADES.has(String(A.get("w", ""))):
+	if not A.has("wu") or not _blades().has(String(A.get("w", ""))):
 		return ["", 1.0, -1.0]
 	var ty := String(A.get("ty", "sl"))
 	var key := ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-")
-	var S: Array = [SWING.get(key, SWING["sl+"]), W_END, R_END, 1.0]
+	var S: Array
+	if STYLE == "pack":
+		S = SWING_PACK.get("big" if bool(A.get("big", false)) else key, SWING_PACK["sl+"])
+	else:
+		S = [SWING.get(key, SWING["sl+"]), W_END, R_END, 1.0]
 	var t := float(A.t)
 	var wu := maxf(0.001, float(A.wu))
 	var rl := maxf(0.001, float(A.rl))
