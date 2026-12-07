@@ -249,7 +249,13 @@ func _tricks(h) -> void:
 		P.on_ground = true
 		P.vel = Vector3(sdir.x * 11.0, 0, sdir.y * 11.0)
 		P.chain_t = 1.0
+		P.st = 100.0
 		w.jump_press(n * 1000.0)
+		if P.trick != "":
+			h.ok(false, "a normal running jump does no trick (%s)" % P.trick)
+		for i in 8: # subiendo: el doble salto (las acrobacias de salto son solo suyas)
+			w.sim(DT)
+		w.jump_press(n * 1000.0 + 150.0)
 		if P.trick == "":
 			continue
 		seen[P.trick] = true
@@ -286,6 +292,62 @@ func _tricks(h) -> void:
 		while not P.on_ground:
 			w.sim(DT)
 	h.ok(not any, "standing jump: plain jump, no trick")
+	_fly_tricks(h)
+
+
+## Acrobacias de vuelo (player_sim.gd FTRICKS): salen volando rápido, distintas, nunca dos iguales seguidas, con
+## pausa entre ellas, no mueven al jugador más que el vuelo normal y se acaban al dejar de volar.
+func _fly_tricks(h) -> void:
+	var w = fresh()
+	var P = w.P
+	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y) + 30.0, spot.y)
+	P.mp = 100.0
+	PlayerSim.set_fly(w, true)
+	h.ok(P.fly and P.fly_t == 0.0 and P.ftrick == "", "takeoff: flying, the takeoff clock reset")
+	var seen := {}
+	var order: Array = []
+	var starts: Array = []
+	var t := 0.0
+	var prev := ""
+	var boost_hits := 0
+	while t < 90.0:
+		P.mp = 100.0
+		P.pos.y = maxf(P.pos.y, Terrain.ground(P.pos.x, P.pos.z) + 30.0)
+		w.input.fw = 1.0
+		w.input.run = fmod(t, 6.0) > 3.0 # turbo a ratos: cada arranque puede dar un impulso o una voltereta
+		w.sim(DT)
+		t += DT
+		if P.ftrick != "" and P.ftrick != prev:
+			seen[P.ftrick] = true
+			order.append(String(P.ftrick))
+			starts.append(t)
+			if String(P.ftrick) == "impulse" or String(P.ftrick) == "flip":
+				boost_hits += 1
+		prev = String(P.ftrick)
+	h.ok(seen.size() >= 3, "flying: several different flight tricks (%s)" % [seen.keys()])
+	h.ok(boost_hits > 0, "a boost start can throw an impulse or a flip")
+	var rep := 0
+	for i in range(1, order.size()):
+		if order[i] == order[i - 1]:
+			rep += 1
+	h.eq(rep, 0, "never the same flight trick twice in a row")
+	var gap := 99.0
+	for i in range(1, starts.size()):
+		gap = minf(gap, float(starts[i]) - float(starts[i - 1]))
+	h.ok(gap >= PlayerSim.FTRICK_CD, "a pause between flight tricks (%.2f s)" % gap)
+	h.ok(order.size() <= int(90.0 / PlayerSim.FTRICK_CD) + 1, "tricks are occasional (%d in 90 s)" % order.size())
+	# el giro es solo del modelo: la velocidad del vuelo no cambia por empezar una acrobacia
+	P.ftrick = ""
+	P.f_cd = 0.0
+	var v0: Vector3 = P.vel
+	PlayerSim.start_ftrick(w, "barrel")
+	w.sim(DT)
+	h.ok(P.ftrick == "barrel" and P.vel.distance_to(v0) < 2.0, "a flight trick leaves the flight physics alone")
+	PlayerSim.set_fly(w, false)
+	w.sim(DT)
+	h.eq(P.ftrick, "", "no flight trick once the flight ends")
+	PlayerSim.start_ftrick(w, "barrel")
+	h.eq(P.ftrick, "", "no flight trick on foot")
 
 
 # ---------------------------------------------------------------- slide

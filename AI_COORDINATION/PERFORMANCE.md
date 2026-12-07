@@ -9,6 +9,7 @@ en línea recta (171 m). Equipo: Ryzen 5 5500, RTX 5060 8 GB, 16 GB de RAM, Wind
 | 2026-12-07 | v0.1.9 (`a2efc81`) | 35,1 / 11,6 FPS | 19,0 / 7,0 FPS / 148 ms |
 | 2026-12-07 | v0.1.10 (`f6f00cd`) | 64,6 / 30,2 FPS | 46,9 / 17,2 FPS / 147 ms |
 | 2026-12-07 | `mi-version` (v0.1.10 + movimiento anime) | 64,6 / 31,0 FPS | 45,4 / 21,8 FPS / 130 ms |
+| 2026-12-07 | `mi-version` + vuelo y guardia nuevos (sobre `de80707`) | 65,2 / 37,2 FPS | 49,1 / 11,9 FPS / 148 ms |
 
 La diferencia entre las dos últimas filas está dentro del ruido entre ejecuciones.
 

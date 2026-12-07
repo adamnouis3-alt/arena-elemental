@@ -124,6 +124,19 @@ var trick_t := 0.0
 var trick_dur := 0.0
 var air_t := 0.0
 var chain_t := 0.0
+## Vuelo anime (player_sim.gd _fly_feel; solo aspecto, no cambia las físicas): tiempo volando, altura sobre el suelo,
+## frenada 0..1, acrobacia de vuelo en curso y lo que hace falta para decidir la siguiente.
+var fly_t := 0.0
+var fly_h := 0.0
+var fbrk := 0.0
+var ftrick := ""
+var ftrick_t := 0.0
+var ftrick_dur := 0.0
+var f_cd := 0.0
+var f_next := 0.0
+var f_boost := false
+var f_hs := 0.0
+var f_dir := Vector2.ZERO
 
 
 ## const sk=k=>P.sk[k]|0

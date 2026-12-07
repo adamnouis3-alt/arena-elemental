@@ -46,7 +46,7 @@ func run(h) -> void:
 	h.eq(HC.pick({"atk": M})[0], "sword_attack", "greatsword overhead: the pack overhead")
 	h.eq(HC.pick({"guard": true, "gw": "mandoble"})[0], "sword_block", "greatsword guard: the pack guard")
 	h.ok(HC.TWO_HANDED.has("mandoble") and HC.TWO_HANDED.has("lanza") and HC.TWO_HANDED.has("katana"), "two-handed: greatsword, spear, katana")
-	h.eq(HC.pick({"drawn": true, "gw": "mandoble", "hs": 0.0})[0], "sword_idle", "greatsword drawn: the ready stance")
+	h.eq(HC.pick({"drawn": true, "gw": "mandoble", "hs": 0.0})[0], "armed_idle", "greatsword drawn: the ready stance")
 	h.eq(HC.pick({"guard": true, "gw": "espada"})[0], "sword_block", "one-handed swords keep the free-pack guard")
 	# a feint winds the swing back instead of dropping it
 	var inst = HC.new()
@@ -104,8 +104,8 @@ func run(h) -> void:
 	h.eq(HC.pick({"hurt": 0.6, "guard": true, "gw": "espada"})[0], "sword_block", "struck in the guard: the guard holds")
 	h.eq(HC.pick({"guard": true, "gw": "espada"})[0], "sword_block", "sword guard")
 	h.eq(HC.pick({"pry": 0.8, "gw": "espada"})[0], "sword_block", "parry: the blade beats the blow aside (sword_block)")
-	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 0.0})[0], "sword_idle", "sword drawn, standing: the ready stance")
-	h.eq(HC.combat({"drawn": true, "gw": "katana", "hs": 5.0})[0], "sword_idle", "katana drawn, running: the ready stance over the arms")
+	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 0.0})[0], "armed_idle", "sword drawn, standing: the ready stance")
+	h.eq(HC.combat({"drawn": true, "gw": "katana", "hs": 5.0})[0], "armed_idle", "katana drawn, running: the ready stance over the arms")
 	h.eq(HC.pick({"drawn": true, "gw": "katana", "hs": 5.0})[0], "jog", "blade drawn, running: jog")
 	A.w = "espada"
 	h.eq(HC.combat({"atk": A, "hs": 5.0})[0], "atk_sl_b", "a swing while running plays on the upper body")
@@ -145,7 +145,7 @@ func run(h) -> void:
 	h.ok(HC.lib().has_animation("kick"), "clip kick baked")
 	h.eq(HC.pick({"kick": 0.43, "gw": "espada"}), ["kick", 1.0, 0.43], "kick plays by its progress")
 	h.eq(HC.pick({"kick": -1.0, "stun": true})[0], "", "reeling stays procedural")
-	h.eq(HC.combat({"kick": 0.4, "drawn": true, "gw": "mandoble"})[0], "sword_idle", "greatsword kick: the stance stays on the arms")
+	h.eq(HC.combat({"kick": 0.4, "drawn": true, "gw": "mandoble"})[0], "armed_idle", "greatsword kick: the stance stays on the arms")
 	var ka: Animation = HC.lib().get_animation("kick")
 	h.ok(absf(ka.length - 0.7) < 0.01, "kick clip lasts duel.gd KICK_DUR")
 	# the weapon stays in hand until sheathed (M)

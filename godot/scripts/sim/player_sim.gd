@@ -37,10 +37,19 @@ const SUBSTEP := 0.3 # m: a más velocidad el movimiento se divide en pasos así
 const BODY_R := 0.38
 ## Acrobacias aéreas: probabilidad al saltar corriendo, en el doble salto y extra al encadenar (tras un dash o
 ## un aterrizaje). Usan su propio generador, nunca el del mundo (el cooperativo genera el mismo mundo con él).
-const TRICK_RUN_P := 0.35
-const TRICK_DBL_P := 0.55
-const TRICK_CHAIN_P := 0.3
-const TRICKS := ["giro_lateral", "voltereta", "giro360", "combate", "estela"]
+## Acrobacias de salto: solo en el doble salto (las más vistosas son del vuelo, FTRICKS).
+const TRICK_DBL_P := 0.4
+const TRICK_CHAIN_P := 0.25
+const TRICKS := ["giro_lateral", "voltereta", "estela"]
+## Acrobacias de vuelo (clips ft_* de tools/blender/hero_moves.py) y su duración en s. Solo giran el modelo: la
+## posición, la cámara y las colisiones siguen igual. Salen al dar turbo, al cambiar mucho de rumbo y de vez en
+## cuando al volar rápido, nunca dos iguales seguidas y con una pausa entre ellas.
+const FTRICKS := {"barrel": 1.0, "drill": 1.1, "flip": 0.9, "turn": 0.9, "impulse": 0.8}
+const FTRICK_CD := 3.5 # s mínimos entre dos acrobacias de vuelo
+const FTRICK_EVERY := [7.0, 13.0] # s volando rápido hasta la siguiente acrobacia espontánea
+const FTURN_ANG := 1.9 # rad de cambio de rumbo (en ~0,3 s) que dispara el giro acrobático
+const FLY_TAKEOFF := 0.6 # s del despegue (fly_takeoff)
+static var _last_ftrick := ""
 static var _trng := RandomNumberGenerator.new()
 static var _last_trick := ""
 
@@ -164,6 +173,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.x = JS.lerp_js(vel.x, vx * spd, k)
 			vel.z = JS.lerp_js(vel.z, vz * spd, k)
 		vel.y = JS.lerp_js(vel.y, vy * spd * 0.8, k)
+		_fly_feel(w, P, dt, boost, Vector2(vel.x, vel.z))
 		P.mp -= (9.0 if boost else 4.0) * dt * (0.6 if P.bonus.fly else 1.0) * (1.0 - P.skv("ala") * 0.08) # Alas ligeras
 		if P.mp <= 0:
 			P.mp = 0
@@ -171,6 +181,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 			w.msg("Sin maná: dejas de volar")
 		P.climb = false
 	else:
+		P.fly_t = 0.0
+		P.fbrk = 0.0
+		P.ftrick = ""
 		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not (g0 < -0.9 and P.pos.y < 0.0) # no sprint bobbing at the water line
 		want_run = Freerun.winded(P, want_run, shift and wl > 0.1) # out of breath: walk until FR_REST stamina (no 2-stamina flicker)
 		var speed: float
@@ -282,6 +295,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
 	var g: float = w.ground_at(pos.x, pos.z, pos.y)
 	if P.fly:
+		P.fly_h = pos.y - g
 		if pos.y <= g:
 			pos.y = g
 			if not up and vel.y <= 0.5:
@@ -399,6 +413,10 @@ static func set_fly(w, on: bool) -> void:
 		if P.mount != null:
 			Pets.dismount(w)
 		P.fly = true
+		P.fly_t = 0.0
+		P.ftrick = ""
+		P.f_dir = Vector2.ZERO
+		P.f_next = _trng.randf_range(4.0, 8.0)
 		P.jumps = 2
 		P.on_ground = false
 		P.vel.y = maxf(P.vel.y, 5)
@@ -512,13 +530,67 @@ static func _dash_hit(w, P, pos: Vector3):
 
 ## Acrobacia aérea ocasional al saltar (dbl: doble salto). Nunca la misma dos veces seguidas, y su duración se
 ## ajusta al tiempo en el aire previsto (air_time: con la altura del suelo donde va a caer) para acabar antes.
+## Vuelo anime (aspecto): tiempo volando, frenada (desaceleración sin turbo), y cuándo empieza una acrobacia de vuelo.
+## La aleatoriedad es cosmética (_trng), no la del mundo: no cambia nada del cooperativo.
+static func _fly_feel(w, P, dt: float, boost: bool, hv: Vector2) -> void:
+	P.fly_t += dt
+	var hs := hv.length()
+	var dec := (float(P.f_hs) - hs) / maxf(dt, 0.001)
+	P.f_hs = hs
+	var want_b := clampf((dec - 6.0) / 14.0, 0.0, 1.0) if hs > 2.0 else 0.0
+	P.fbrk = move_toward(float(P.fbrk), want_b, dt * (6.0 if want_b > float(P.fbrk) else 2.5))
+	P.f_cd = maxf(0.0, float(P.f_cd) - dt)
+	if String(P.ftrick) != "":
+		P.ftrick_t += dt
+		if P.ftrick_t >= P.ftrick_dur:
+			P.ftrick = ""
+		P.f_boost = boost
+		return
+	var dir := hv / hs if hs > 0.5 else Vector2.ZERO
+	var turned := 0.0
+	if P.f_dir != Vector2.ZERO and dir != Vector2.ZERO:
+		turned = absf(P.f_dir.angle_to(dir))
+	P.f_dir = P.f_dir.lerp(dir, minf(1.0, dt * 3.0)).normalized() if P.f_dir != Vector2.ZERO else dir
+	var ok: bool = P.f_cd <= 0.0 and P.fly_t > FLY_TAKEOFF + 0.3 and P.atk == null and P.cast_t <= 0 and P.cam != "1p" 		and float(P.fly_h) > 2.5
+	if ok and boost and not P.f_boost and hs > 8.0 and _trng.randf() < 0.6: # arranque del turbo
+		var bo := ["impulse", "flip"]
+		bo.erase(_last_ftrick)
+		start_ftrick(w, String(bo[_trng.randi() % bo.size()]))
+	elif ok and turned > FTURN_ANG and hs > 7.0 and _last_ftrick != "turn" and _trng.randf() < 0.7: # cambio brusco de rumbo
+		start_ftrick(w, "turn")
+	else:
+		if hs > 9.0:
+			P.f_next -= dt
+		if P.f_next <= 0.0:
+			if ok and hs > 9.0:
+				var opts := ["barrel", "drill"] if hs > 16.0 else ["barrel"]
+				opts.erase(_last_ftrick)
+				if not opts.is_empty():
+					start_ftrick(w, String(opts[_trng.randi() % opts.size()]))
+			P.f_next = _trng.randf_range(FTRICK_EVERY[0], FTRICK_EVERY[1])
+	P.f_boost = boost
+
+
+## Empieza la acrobacia de vuelo k (FTRICKS). También la usan las herramientas de capturas.
+static func start_ftrick(_w, k: String) -> void:
+	var P = _w.P
+	if not FTRICKS.has(k) or not P.fly:
+		return
+	P.ftrick = k
+	P.ftrick_t = 0.0
+	P.ftrick_dur = float(FTRICKS[k])
+	P.f_cd = FTRICK_CD + P.ftrick_dur
+	_last_ftrick = k
+
+
 static func pick_trick(w, P, dbl: bool) -> void:
 	P.trick = ""
 	if P.mount != null or P.swim or P.fly or P.cam == "1p":
 		return
-	var hs := Vector2(P.vel.x, P.vel.z).length()
-	var p := TRICK_DBL_P if dbl else (TRICK_RUN_P if hs > 9.0 else 0.0)
-	if P.chain_t > 0 and (dbl or hs > 5.0):
+	if not dbl: # el salto normal no hace acrobacias (se reservan para el doble salto y el vuelo)
+		return
+	var p := TRICK_DBL_P
+	if P.chain_t > 0:
 		p += TRICK_CHAIN_P
 	if _trng.randf() >= p:
 		return
@@ -527,8 +599,6 @@ static func pick_trick(w, P, dbl: bool) -> void:
 		return
 	var opts: Array = TRICKS.duplicate()
 	opts.erase(_last_trick)
-	if not dbl:
-		opts.erase("estela") # el impulso con estela es del doble salto
 	var k: String = opts[_trng.randi() % opts.size()]
 	P.trick = k
 	P.trick_t = 0.0

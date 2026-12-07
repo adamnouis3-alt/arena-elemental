@@ -11,3 +11,10 @@
 - `tools/bench_fps.gd`: banco de FPS.
 - Pose del dash corregida (zancada baja, no patada); imágenes residuales más tenues y tomadas ya en la pose.
   `tools/shot_moves.gd`: capturas del dash, las acrobacias y la caída libre.
+- Vuelo nuevo con animaciones de esqueleto hechas en Blender: estacionario, lento y rápido distintos, despegue,
+  frenada y llegada al suelo; el cuerpo se inclina en los giros y cabecea al subir o bajar.
+- Acrobacias de vuelo ocasionales (tonel, taladro, voltereta, giro acrobático, impulso anime). El salto normal ya
+  no hace acrobacias; el doble salto conserva tres.
+- Guardia con el arma en la mano corregida (`armed_idle`): brazos delante, la hoja hacia delante, respiración y
+  cambio de peso. Al saltar los brazos siguen el salto; al aterrizar parado se ve `jump_land`.
+- Herramientas: `tools/blender/hero_moves.py`, `tools/shot_poses.gd` (capturas de poses en el juego).
