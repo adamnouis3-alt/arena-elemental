@@ -112,6 +112,18 @@ var fr_roll := 0.0
 var sp_down := -1.0
 var sp_used := false
 var fr_tired := false # sprint ran the stamina out: walking until it recovers to Freerun.FR_REST
+## Anime Dash (player_sim.gd dash, sustituye a la voltereta del esquive; no se guarda): segundos que quedan,
+## dirección (x, z) y si empezó en el aire
+var adash_t := 0.0
+var adash_dir := Vector2.ZERO
+var adash_air := false
+## acrobacias aéreas (player_sim.gd jump_press): nombre ("" = ninguna), segundos transcurridos y duración prevista;
+## segundos en el aire y ventana tras un dash o un aterrizaje en la que el salto encadena una acrobacia
+var trick := ""
+var trick_t := 0.0
+var trick_dur := 0.0
+var air_t := 0.0
+var chain_t := 0.0
 
 
 ## const sk=k=>P.sk[k]|0

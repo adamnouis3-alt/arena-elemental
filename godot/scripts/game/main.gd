@@ -40,6 +40,19 @@ const Toon := preload("res://scripts/game/toon_kit.gd")
 
 var world
 var cam: Camera3D
+var move_fx # anime_move_fx.gd: residuales y estela del dash, líneas de velocidad, polvo al aterrizar
+## Cámara en tercera persona (_update_cam). Rapidez de seguimiento en 1/s: igual a cualquier FPS.
+@export var cam_follow := 22.0 ## horizontal: el héroe nunca se queda atrás al correr
+@export var cam_follow_y := 9.0 ## vertical: saltos y aterrizajes sin sacudir la imagen
+@export var cam_dash_lag := 0.9 ## metros que el héroe se adelanta a la cámara en el dash (sensación de aceleración)
+@export var cam_sprint_fov := 7.0 ## grados extra a velocidad máxima de esprint
+@export var cam_dash_fov := 9.0 ## grados extra en el pico del dash
+@export var cam_land_dip := 0.14 ## metros que baja la cámara en el aterrizaje más fuerte
+@export var cam_min_r := 0.8 ## los colisionadores más finos (troncos, postes) no acercan la cámara
+var _cam_body := Vector3.INF # posición del héroe suavizada (la rotación con el ratón no se suaviza: es directa)
+var _cam_dist := -1.0
+var _dip_a := 0.0
+var _dip_t := 1.0
 var sun: DirectionalLight3D
 var env: Environment
 var toon: Node = null # toon_kit.gd Converter (estilo anime)
@@ -115,6 +128,9 @@ func _ready() -> void:
 	fx = FxRoot.new()
 	add_child(fx)
 	fx.setup(self)
+	move_fx = load("res://scripts/game/anime_move_fx.gd").new()
+	move_fx.name = "AnimeMoveFx"
+	add_child(move_fx)
 	sfx = load("res://scripts/audio/sfx.gd").new()
 	add_child(sfx)
 	add_child(load("res://scripts/game/projectile_visual.gd").new(self)) # thrown weapons / bow (projectiles.gd)
@@ -520,6 +536,10 @@ func _process(delta: float) -> void:
 	for ev in world.events:
 		if ev.k == "shake":
 			shake_a = maxf(shake_a, ev.a)
+		elif ev.k == "land" and not ev.get("_net", false): # aterrizaje del jugador local (player_sim.gd)
+			move_fx.land(fx, ev.p, float(ev.f))
+			_dip_a = cam_land_dip * float(ev.f)
+			_dip_t = 0.0
 	var hs_req: float = HeroVisual.hit_stop_for(world.events, world.P)
 	if hs_req > hit_stop:
 		hit_stop += HeroVisual.hs_grant(hs_hist, hs_clock, hs_req - hit_stop)
@@ -532,6 +552,7 @@ func _process(delta: float) -> void:
 	_sync_cells()
 	_sync_gibs()
 	_sync_hero(dt)
+	move_fx.update(world, hero, fx, dt)
 	_sync_build()
 	_sync_remotes()
 	_update_sky()
@@ -1014,11 +1035,11 @@ func _update_cam(dt: float) -> void:
 	var jx := (randf() - 0.5) * shake_a * 0.25
 	var jy := (randf() - 0.5) * shake_a * 0.25
 	shake_a = maxf(0, shake_a - dt * 1.8)
-	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0) + Freerun.cam_kick(P)
+	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 and float(P.adash_t) <= 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0) + Freerun.cam_kick(P)
 	kick -= Projectiles.aim_zoom(world) # bow drawn: zoom in (projectiles.gd)
 	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
-		cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + 12.0 + kick, 0.2)
+		cam.fov = lerpf(cam.fov, float(ui.settings.fov) + 12.0 + kick, 1.0 - exp(-dt * 13.0))
 		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
 		hero.visible = true # own arms and weapon in view; head, collar and cape hidden (hero_model.gd)
 		hero.model.set_first_person(true)
@@ -1031,25 +1052,73 @@ func _update_cam(dt: float) -> void:
 	hero.model.set_first_person(false)
 	if mount_vis:
 		mount_vis.visible = true
-	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick, 0.15)
-	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0) - r * 0.55
+	# FOV: base + vuelo / montura + esprint + pico del dash, suavizado igual a cualquier FPS
+	var run_fov := cam_sprint_fov * clampf((float(P.hs) - 7.0) / 7.0, 0.0, 1.0) if P.on_ground and P.mount == null and not P.fly else 0.0
+	var dash_fov := 0.0
+	if float(P.adash_t) > 0:
+		var dk := 1.0 - float(P.adash_t) / 0.24 # player_sim.gd DASH_T
+		dash_fov = cam_dash_fov * sin(minf(1.0, dk * 2.2) * PI * 0.5)
+	cam.fov = lerpf(cam.fov, float(ui.settings.fov) + kick + run_fov + dash_fov, 1.0 - exp(-dt * 9.0))
+	# seguimiento suave del cuerpo (no de la rotación): en el dash el héroe se adelanta un poco y la cámara lo alcanza
+	var body: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0)
+	if _cam_body == Vector3.INF or _cam_body.distance_to(body) > 8.0: # aparición, teletransporte: sin barrido
+		_cam_body = body
+	else:
+		var kh := 1.0 - exp(-dt * cam_follow * (0.3 if float(P.adash_t) > 0 else 1.0))
+		var ky := 1.0 - exp(-dt * (cam_follow_y if not P.on_ground else cam_follow_y * 1.8))
+		_cam_body.x = lerpf(_cam_body.x, body.x, kh)
+		_cam_body.z = lerpf(_cam_body.z, body.z, kh)
+		_cam_body.y = lerpf(_cam_body.y, body.y, ky)
+		var lag := Vector2(body.x - _cam_body.x, body.z - _cam_body.z)
+		if lag.length() > cam_dash_lag:
+			lag = lag.normalized() * cam_dash_lag
+			_cam_body.x = body.x - lag.x
+			_cam_body.z = body.z - lag.y
+		_cam_body.y = clampf(_cam_body.y, body.y - 1.2, body.y + 1.2)
+	_dip_t = minf(1.0, _dip_t + dt / 0.28)
+	var dip := _dip_a * sin(_dip_t * PI) if _dip_t < 1.0 else 0.0 # baja y sube una vez al aterrizar
+	var piv: Vector3 = _cam_body - r * 0.55 - Vector3(0, dip, 0)
 	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3)
 	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
+	var want := dist
 	var d := 0.5
 	while d <= dist:
 		var x := piv.x - f.x * d * cp
 		var y := piv.y + d * spp
 		var z := piv.z - f.z * d * cp
 		var ug = world.cols.cave_at(x, z, y) if world.generated else null # dungeon (dungeons.gd): rock walls / ceiling
-		if ((y < Terrain.ground(x, z) + 0.35 or Landmarks.cam_blocked(world, x, y, z)) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z)): # landmark mass: pull in (landmarks.gd)
-			dist = maxf(0.6, d - 0.25)
+		if ((y < Terrain.ground(x, z) + 0.35 or Landmarks.cam_blocked(world, x, y, z) or _cam_hits(x, y, z)) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z)): # landmark mass: pull in (landmarks.gd)
+			want = maxf(0.6, d - 0.3)
 			break
 		d += 0.25
+	# acercarse al instante (nunca atraviesa) y volver a alejarse con suavidad (sin saltos de zoom)
+	if _cam_dist < 0.0 or want < _cam_dist:
+		_cam_dist = want
+	else:
+		_cam_dist = lerpf(_cam_dist, want, 1.0 - exp(-dt * 4.0))
+	dist = _cam_dist
 	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
 	cam.position = cam_pos + Vector3(jx, jy, 0)
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
+
+
+## La cámara choca con rocas, muros y edificios (colisionadores de collision.gd de radio >= cam_min_r y cajas),
+## no con troncos ni postes finos: pasar junto a un árbol no la hace saltar.
+func _cam_hits(x: float, y: float, z: float) -> bool:
+	if not world.generated:
+		return false
+	var cols = world.cols
+	for o in cols.near_cols(x, z):
+		if o.off or o.nb or float(o.r) < cam_min_r:
+			continue
+		if (x - o.x) * (x - o.x) + (z - o.z) * (z - o.z) < (o.r + 0.2) * (o.r + 0.2) and cols.spans(o, y - 0.2, 0.4):
+			return true
+	for b in cols.boxes:
+		if x > b.x0 - 0.2 and x < b.x1 + 0.2 and z > b.z0 - 0.2 and z < b.z1 + 0.2 and y > b.y0 and y < b.y1:
+			return true
+	return false
 
 
 ## Interaction prompt (hud(): tame target, mount/dismount, flying, death)

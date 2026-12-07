@@ -20,6 +20,10 @@ const WALK_MAX := 2.8
 const JOG_MAX := 8.6
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
+## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
+## acrobacias aéreas y caída libre larga. La capa se apaga deprisa (OFF_FAST) para que la pose se vea entera.
+const PROC_KEYS := ["adash", "trick", "ffall"]
+const OFF_FAST := 30.0
 ## Chivalry-style longsword, both hands on the hilt (clips keyed in tools/bake_hero_clips.gd _chiv). A swing
 ## clip runs guard → windup → strike → follow-through → guard; melee.gd's windup / release / recovery are mapped
 ## onto [0, W_END] / [W_END, R_END] / [R_END, 1] of it. Slashes alternate sides (P.atk.side); a heavy is the
@@ -103,6 +107,9 @@ static func _tr(nm: String) -> Array:
 static func pick(s: Dictionary) -> Array:
 	for k in OFF_KEYS:
 		if _on(s.get(k)):
+			return ["", 1.0, -1.0]
+	for k in PROC_KEYS:
+		if s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)):
 			return ["", 1.0, -1.0]
 	if s.has("tkd"): # stealth kill / execution (takedowns.gd), getting on / off a mount (pets.gd), by progress
 		var tp := clampf(float(s.get("tkp", 0.0)), 0.0, 1.0)
@@ -363,7 +370,10 @@ func update(hm, s: Dictionary, dt: float) -> void:
 				up = fe
 	_upper_state(up, dt)
 	var want: String = p[0]
-	w = move_toward(w, 1.0 if want != "" else 0.0, dt * LAYER_IN)
+	var fast := false
+	for k in PROC_KEYS:
+		fast = fast or (s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)))
+	w = move_toward(w, 1.0 if want != "" else 0.0, dt * (OFF_FAST if fast else LAYER_IN))
 	if want != "" and want != cur:
 		var loco := ["walk", "jog", "sprint", "crouch_walk"]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint

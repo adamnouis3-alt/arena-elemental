@@ -88,6 +88,7 @@ static func limit_twist(tw: float) -> float:
 	if a <= TWIST_SOFT:
 		return tw
 	return signf(tw) * (TWIST_SOFT + (TWIST_LIM - TWIST_SOFT) * tanh((a - TWIST_SOFT) / (TWIST_LIM - TWIST_SOFT)))
+var _spin_y := 0.0 # giro 360 de una acrobacia aérea (se suma tras dar forma al giro del torso)
 var vrm = null # hero_vrm.gd: modelo VRoid del estilo anime (se monta en el primer anim dentro del árbol)
 var _vrm_tried := false
 
@@ -1033,6 +1034,88 @@ func anim(s: Dictionary, t: float) -> void:
 			by = cy - 0.25 * cos(th)
 			bz = -0.25 * sin(th)
 			head_r = Vector3(0.7 * tuck, 0, 0)
+		var adk: float = float(s.get("adash", -1.0)) if s.get("adash") != null else -1.0
+		if adk >= 0.0 and ride == "" and roll_k < 0.0: # Anime Dash (player_sim.gd): cuerpo lanzado, brazos atrás
+			var e := JS.smooth(0.0, 0.16, adk) * (1.0 - JS.smooth(0.72, 1.0, adk)) # anticipación corta, suelta al final
+			var air_d: bool = s.get("adash_air", false)
+			lean = lerpf(lean, 1.0 if air_d else 0.72, e)
+			aL = lerpf(aL, 1.05, e)
+			aR = lerpf(aR, 1.2, e)
+			aLz = lerpf(aLz, 0.3, e)
+			aRz = lerpf(aRz, -0.3, e)
+			lL = lerpf(lL, -0.35 if air_d else -0.8, e)
+			lR = lerpf(lR, 0.7 if air_d else 0.9, e)
+			by = lerpf(by, 0.5 if air_d else 0.4, e)
+			twist = lerpf(twist, 0.0, e)
+			twist_x = lerpf(twist_x, 0.0, e)
+			roll_z = lerpf(roll_z, 0.0, e)
+			arm_zx = lerpf(arm_zx, 0.0, e)
+			head_r = head_r.lerp(Vector3(-0.15, 0, 0), e)
+		var trick: String = str(s.get("trick", "")) if s.get("trick") != null else ""
+		if trick != "" and not ground and ride == "" and roll_k < 0.0 and adk < 0.0 and A == null:
+			var tk: float = clampf(float(s.get("trick_k", 0.0)), 0.0, 1.0)
+			var e := JS.smooth(0.0, 0.14, tk) * (1.0 - JS.smooth(0.84, 1.0, tk)) # entra y sale de la pose sin saltos
+			var th := TAU * JS.smooth(0.1, 0.86, tk) # giro completo: arranca con anticipación y frena antes de caer
+			var tuck := sin(tk * PI)
+			match trick:
+				"voltereta": # voltereta hacia delante, recogido, alrededor del pecho
+					lean = th
+					by = 0.68 - 0.22 * cos(th)
+					bz = -0.22 * sin(th)
+					lL = lerpf(lL, -1.5, e * tuck)
+					lR = lerpf(lR, -1.35, e * tuck)
+					aL = lerpf(aL, -1.1, e * tuck)
+					aR = lerpf(aR, -1.1, e * tuck)
+					head_r = Vector3(0.6 * tuck, 0, 0)
+				"giro_lateral": # rueda lateral en el aire con las piernas abiertas
+					var sd := -1.0 if float(s.get("turn", 0.0)) < 0.0 else 1.0 # hacia el lado al que gira
+					roll_z = sd * th
+					sway_x = sd * 0.18 * sin(th)
+					by = 0.62 - 0.14 * cos(th)
+					leg_zx = 0.55 * e
+					arm_zx = 0.9 * e
+					lL = lerpf(lL, -0.3, e)
+					lR = lerpf(lR, 0.2, e)
+				"giro360": # tornillo vertical: brazos pegados, piernas juntas, un poco recogido
+					_spin_y = th
+					aLz = lerpf(aLz, -0.15, e)
+					aRz = lerpf(aRz, 0.15, e)
+					aL = lerpf(aL, -0.6, e)
+					aR = lerpf(aR, -0.6, e)
+					lL = lerpf(lL, -0.55, e * tuck)
+					lR = lerpf(lR, -0.15, e * tuck)
+					lean = lerpf(lean, 0.15, e)
+				"combate": # postura de combate en el aire: arma arriba, brazo guía delante, piernas en tijera
+					aR = lerpf(aR, -2.5, e)
+					aRz = lerpf(aRz, -0.35, e)
+					aL = lerpf(aL, -1.3, e)
+					aLz = lerpf(aLz, 0.45, e)
+					lL = lerpf(lL, -1.1, e)
+					lR = lerpf(lR, 0.75, e)
+					lean = lerpf(lean, 0.25, e)
+					twist = lerpf(twist, 0.45, e)
+					head_r = head_r.lerp(Vector3(0.0, -0.3, 0), e)
+				"estela": # impulso aéreo con estela: lanzado en horizontal, brazos atrás
+					lean = lerpf(lean, 1.15, e)
+					aL = lerpf(aL, 1.1, e)
+					aR = lerpf(aR, 1.1, e)
+					aLz = lerpf(aLz, 0.4, e)
+					aRz = lerpf(aRz, -0.4, e)
+					lL = lerpf(lL, 0.2, e)
+					lR = lerpf(lR, 0.55, e)
+					head_r = head_r.lerp(Vector3(-0.45, 0, 0), e)
+		# caída libre larga: brazos abiertos, piernas sueltas, la ropa ondea (sin acrobacia ni dash)
+		var vy_f: float = float(s.get("vy", 0.0)) if s.get("vy") != null else 0.0
+		if bool(s.get("ffall", false)) and roll_k < 0.0 and ride == "" and vy_f < -9.0: # hero_visual.gd decide cuándo
+			var fk := JS.smooth(9.0, 18.0, -vy_f)
+			var fl := sin(t * 13.0) * 0.06 * fk
+			aL = lerpf(aL, -0.5 + fl, fk)
+			aR = lerpf(aR, -0.5 - fl, fk)
+			aLz = lerpf(aLz, 1.15, fk)
+			aRz = lerpf(aRz, -1.15, fk)
+			lL = lerpf(lL, -0.45 - fl, fk)
+			lR = lerpf(lR, 0.25 + fl, fk)
+			lean = lerpf(lean, 0.3, fk)
 		if FreerunPose.wants(s): # free-run vault / climb / gap leap (freerun_pose.gd)
 			var fc := {"lL": lL, "lR": lR, "aL": aL, "aR": aR, "aLz": aLz, "aRz": aRz, "lean": lean, "by": by, "bz": bz,
 				"twist": twist, "twist_x": twist_x, "roll_z": roll_z, "arm_zx": arm_zx, "leg_zx": leg_zx, "head_r": head_r}
@@ -1098,7 +1181,8 @@ func anim(s: Dictionary, t: float) -> void:
 	arm_l.rotation.z = aLz + arm_zx
 	body.position.y = by
 	body.rotation.x = lean
-	body.rotation.y = twist + (twist_x if A == null and not guard else 0.0)
+	body.rotation.y = twist + (twist_x if A == null and not guard else 0.0) + _spin_y
+	_spin_y = 0.0
 	body.rotation.z = roll_z
 	body.position.x = sway_x
 	body.position.z = bz
