@@ -391,15 +391,14 @@ func _visual(h) -> void:
 		var o := {"wob": 0.3, "pose": 0, "atk": 0.5}
 		cv.anim(o, 0.0, 0.0, DT)
 		h.eq(cv.orc_anim, "Idle", "%s: standing → Idle" % k)
-		h.eq(String(ap.current_animation), "Idle", "%s: player on Idle" % k)
+		h.eq(String(ap.current_animation), "ual/idle", "%s: player on the pack idle (elf_motion.gd)" % k)
 		cv.anim(o, 6.0, DT, DT)
 		h.eq(cv.orc_anim, "March", "%s: moving → March" % k)
-		h.eq(String(ap.current_animation), "March", "%s: player on March" % k)
-		h.ok(ap.speed_scale > 1.0, "%s: March sped up when running (%.2f)" % [k, ap.speed_scale])
+		h.ok(String(ap.current_animation) in ["ual/jog", "ual/sprint"], "%s: player on a running gait (%s)" % [k, ap.current_animation])
 		o.atk = cd # the sim just landed a hit (atk reset to MOB.cd)
 		cv.anim(o, 6.0, 2 * DT, DT)
 		h.eq(cv.orc_anim, "Attack", "%s: hit → Attack" % k)
-		h.eq(String(ap.current_animation), "Attack", "%s: player on Attack" % k)
+		h.ok(String(ap.current_animation).begins_with("ual/sword"), "%s: player on a sword swing (%s)" % [k, ap.current_animation])
 		for i in 60:
 			o.atk = cd - (i + 1) * DT
 			cv.anim(o, 0.0, (3 + i) * DT, DT)

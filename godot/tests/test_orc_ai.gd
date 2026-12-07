@@ -94,6 +94,6 @@ func run(h) -> void:
 			h.ok(m.scale.x < 0.95, "%s: goblin size (%.2f)" % [k, m.scale.x])
 		var o := {"id": "t", "kind": k, "hp": 10, "max": 10}
 		v.anim(o, 3.0, 0.0, 0.05)
-		h.eq(String(v.anim_player.current_animation), "March", "%s: marches when moving" % k)
+		h.ok(String(v.anim_player.current_animation) in ["ual/walk", "ual/jog"], "%s: walks when moving (%s)" % [k, v.anim_player.current_animation])
 		v.free()
 	h.finished = true
