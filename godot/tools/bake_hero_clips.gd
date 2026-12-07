@@ -283,6 +283,7 @@ func _extras(lib: AnimationLibrary) -> void:
 	lib.add_animation("atk_sl_b", _compose(lib, 1.56, [["sword_b", 0.0, 0.53, 0.0, 0.53], ["sword_b_rec", 0.0, 1.03, 0.53, 1.56]], []))
 	print("composed tk_sigilo, tk_ejec, atk_sl_a, atk_sl_b")
 	_chiv(lib)
+	_footwork(lib)
 
 
 func _order() -> Array:
@@ -676,3 +677,91 @@ func _chiv(lib: AnimationLibrary) -> void:
 	lib.add_animation("c_block", _keyed(lib, 1.0, true, [[0.0, blk], [1.0, blk]]))
 	lib.add_animation("c_parry", _keyed(lib, 0.5, false, [[0.0, blk], [0.1, knock], [0.5, blk]]))
 	print("keyed c_guard, c_sl_a, c_sl_b, c_ov, c_pk, c_block, c_parry")
+
+
+# ============================================================ duel footwork (legs and hips only)
+## Chiv2-style footwork while guarding or swinging (hero_clips.gd footwork): the hero faces the camera and steps
+## forward, back or sideways. The CC0 packs have no strafe or backpedal clips, so: fw_fwd is the walk's legs,
+## fw_back the walk run backwards, fw_side_l a keyed step-together shuffle to the character's left and fw_side_r
+## the same run backwards (a step-together reversed moves the other way). Only hip and leg tracks: the upper
+## body keeps the sword clip or the procedural arms of any weapon.
+const FW_LOWER := ["Hips", "UpperLeg", "LowerLeg", "Foot", "Toes"]
+const FW_DROP := 0.04 # hips lowered (in hip heights): knees bent in the guard
+
+
+func _fw_bone(bn: String) -> bool:
+	for l in FW_LOWER:
+		if bn.contains(l):
+			return true
+	return false
+
+
+## Lower-body copy of `src` (optionally played backwards), the hips lowered by FW_DROP.
+func _fw_from(src: Animation, reverse: bool, lower_hips := true) -> Animation:
+	var out := Animation.new()
+	out.length = src.length
+	out.loop_mode = Animation.LOOP_LINEAR
+	var F := _t_frame().orthonormalized()
+	var t_hips := tgt.find_bone("Hips")
+	var p0 := tgt.get_bone_parent(t_hips)
+	var off: Vector3 = F * Vector3(0, -FW_DROP, 0) * t_hip_h
+	var drop: Vector3 = ((t_rest[p0] as Transform3D).basis.inverse() * off) if p0 >= 0 else off
+	if not lower_hips:
+		drop = Vector3.ZERO
+	var n := int(round(src.length * FPS))
+	for i in src.get_track_count():
+		var path := src.track_get_path(i)
+		var bn := String(path).get_slice(":", 1)
+		if not _fw_bone(bn):
+			continue
+		var ty := src.track_get_type(i)
+		if ty != Animation.TYPE_ROTATION_3D and ty != Animation.TYPE_POSITION_3D:
+			continue
+		var tr := out.add_track(ty)
+		out.track_set_path(tr, path)
+		for f in n + 1:
+			var t := minf(src.length, f / FPS)
+			var ts := src.length - t if reverse else t
+			if ty == Animation.TYPE_ROTATION_3D:
+				out.rotation_track_insert_key(tr, t, src.rotation_track_interpolate(i, ts))
+			else:
+				out.position_track_insert_key(tr, t, src.position_track_interpolate(i, ts) + drop)
+	return out
+
+
+func _footwork(lib: AnimationLibrary) -> void:
+	var walk: Animation = lib.get_animation("walk")
+	lib.add_animation("fw_fwd", _fw_from(walk, false))
+	lib.add_animation("fw_back", _fw_from(walk, true))
+	# step-together to the character's left (x+ = its left), right foot a little forward (the duel stance):
+	# stance → left foot lifts and reaches out → wide → right foot lifts and comes in → stance
+	var hip := Vector3(0, -FW_DROP, 0)
+	var NO_IK := {"Left": [Vector3(0, -1, 0), Vector3(0, 0, -1), null, null]} # arms are dropped below
+	var stance := {"ik": NO_IK, "hip": hip, "rot": {"Hips": Vector3(0.05, 0, 0)}, "dirs": {
+		"LeftUpperLeg": Vector3(0.14, -0.98, -0.1), "LeftLowerLeg": Vector3(0.1, -0.97, -0.2), "LeftFoot": Vector3(0.25, -0.45, 0.86),
+		"RightUpperLeg": Vector3(-0.12, -0.97, 0.18), "RightLowerLeg": Vector3(-0.08, -0.99, -0.08), "RightFoot": Vector3(-0.1, -0.4, 0.91)}}
+	var reach := {"ik": NO_IK, "hip": hip + Vector3(-0.03, 0.01, 0), "rot": {"Hips": Vector3(0.05, 0, -0.04)}, "dirs": {
+		"LeftUpperLeg": Vector3(0.5, -0.76, 0.3), "LeftLowerLeg": Vector3(0.16, -0.84, -0.52), "LeftFoot": Vector3(0.25, -0.3, 0.92),
+		"RightUpperLeg": Vector3(-0.05, -0.99, 0.12), "RightLowerLeg": Vector3(-0.04, -0.99, -0.06), "RightFoot": Vector3(-0.1, -0.4, 0.91)}}
+	var wide := {"ik": NO_IK, "hip": hip + Vector3(0.04, -0.03, 0), "rot": {"Hips": Vector3(0.05, 0, 0.02)}, "dirs": {
+		"LeftUpperLeg": Vector3(0.36, -0.92, -0.08), "LeftLowerLeg": Vector3(0.2, -0.96, -0.18), "LeftFoot": Vector3(0.25, -0.45, 0.86),
+		"RightUpperLeg": Vector3(-0.32, -0.92, 0.16), "RightLowerLeg": Vector3(-0.2, -0.97, -0.06), "RightFoot": Vector3(-0.15, -0.4, 0.9)}}
+	var gather := {"ik": NO_IK, "hip": hip + Vector3(0.05, 0.01, 0), "rot": {"Hips": Vector3(0.05, 0, 0.04)}, "dirs": {
+		"LeftUpperLeg": Vector3(0.06, -0.99, -0.08), "LeftLowerLeg": Vector3(0.05, -0.98, -0.16), "LeftFoot": Vector3(0.25, -0.45, 0.86),
+		"RightUpperLeg": Vector3(-0.1, -0.8, 0.58), "RightLowerLeg": Vector3(-0.05, -0.84, -0.54), "RightFoot": Vector3(-0.1, -0.3, 0.95)}}
+	var side := _keyed(lib, 0.7, true, [[0.0, stance], [0.175, reach], [0.35, wide], [0.525, gather], [0.7, stance]])
+	var lower := Animation.new() # legs and hips only
+	lower.length = side.length
+	lower.loop_mode = Animation.LOOP_LINEAR
+	for i in side.get_track_count():
+		var path := side.track_get_path(i)
+		if not _fw_bone(String(path).get_slice(":", 1)):
+			continue
+		var ty := side.track_get_type(i)
+		var tr := lower.add_track(ty)
+		lower.track_set_path(tr, path)
+		for k in side.track_get_key_count(i):
+			lower.track_insert_key(tr, side.track_get_key_time(i, k), side.track_get_key_value(i, k))
+	lib.add_animation("fw_side_l", lower)
+	lib.add_animation("fw_side_r", _fw_from(lower, true, false))
+	print("authored fw_fwd, fw_back, fw_side_l, fw_side_r")

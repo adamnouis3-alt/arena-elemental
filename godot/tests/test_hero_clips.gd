@@ -45,4 +45,29 @@ func run(h) -> void:
 	h.ok(not HC._overlay_ok({"climb": true}), "no sword layer while climbing")
 	h.eq(HC.pick({"guard": true, "gw": "puno"})[0], "", "fists keep the procedural guard")
 	h.eq(HC.pick({"ride": "caballo", "hs": 5.0})[0], "", "riding stays procedural")
+	# duel footwork: guard or swing on the move, by the direction relative to the facing
+	for nm in ["fw_fwd", "fw_back", "fw_side_l", "fw_side_r"]:
+		var a: Animation = HC.lib().get_animation(nm)
+		var arms := 0
+		for i in a.get_track_count():
+			if String(a.track_get_path(i)).contains("Arm") or String(a.track_get_path(i)).contains("Spine"):
+				arms += 1
+		h.ok(a.get_track_count() > 4 and arms == 0, "%s: legs and hips only (%d tracks)" % [nm, a.get_track_count()])
+	var G := {"guard": true, "gw": "espada", "hs": 2.5}
+	G.mv = Vector2(2.5, 0.0)
+	h.eq(HC.pick(G)[0], "fw_fwd", "guard, stepping in")
+	G.mv = Vector2(-2.5, 0.3)
+	h.eq(HC.pick(G)[0], "fw_back", "guard, backing off")
+	G.mv = Vector2(0.4, 2.5)
+	h.eq(HC.pick(G)[0], "fw_side_l", "guard, sidestep to the left")
+	G.mv = Vector2(0.4, -2.5)
+	h.eq(HC.pick(G)[0], "fw_side_r", "guard, sidestep to the right")
+	h.eq(HC.combat(G)[0], "sword_block", "the sword guard stays on the upper body while stepping")
+	G.gw = "lanza"
+	h.eq(HC.pick(G)[0], "fw_side_r", "any weapon gets the footwork (arms stay procedural)")
+	A.t = 0.0
+	h.eq(HC.pick({"atk": A, "hs": 3.0, "mv": Vector2(-3.0, 0.0)})[0], "fw_back", "swinging while backing off")
+	h.eq(HC.pick({"guard": true, "gw": "espada", "hs": 0.2, "mv": Vector2(0.2, 0.0)})[0], "sword_block", "guard standing still: whole-body guard")
+	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 2.0, "mv": Vector2(0.0, 2.0)})[0], "walk", "blade drawn, no guard: normal walk")
+	h.eq(HC.pick({"guard": true, "gw": "espada", "hs": 2.5, "mv": Vector2(0, 2.5), "sneak": true})[0], "crouch_walk", "sneaking keeps the crouch")
 	h.finished = true

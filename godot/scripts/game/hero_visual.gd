@@ -131,6 +131,10 @@ func anim(P, t: float, _dt: float) -> void:
 		# weapons already in hand included: build the gear again so they show
 		model.gear_k = ""
 		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
+	var v = P.get("vel")
+	if v is Vector3 and vr != null: # duel footwork (hero_clips.gd): velocity in the hero's frame [forward, to its left]
+		var fr := float(vr)
+		st.mv = Vector2(v.x * sin(fr) + v.z * cos(fr), v.x * cos(fr) - v.z * sin(fr))
 	st.gw = load("res://scripts/data/ref_data.gd").wpn(P.held_w()).get("t", "") if P.hand == "arma" else "" # guard clip (hero_clips.gd)
 	_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:

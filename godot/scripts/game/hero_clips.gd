@@ -40,6 +40,11 @@ const GUARD_AT := 0.32 # sword_block (1.23 s): the blade up across the body
 const CLIMB_UP_FROM := 0.6 # free-run tall climb: hand over hand until here, then climb_up over the top
 ## bones the sword clips drive while the legs run (upper-body layer)
 const LOWER := ["Hips", "Root", "UpperLeg", "LowerLeg", "Foot", "Toes"]
+## Duel footwork (Chiv2 controls: guarding or swinging, the hero faces the camera and steps any way). Clips of
+## the legs and hips only (tools/bake_hero_clips.gd _footwork); the arms keep the sword clip or the procedural
+## pose of any weapon. m/s each clip covers at rate 1, and the fastest step speed that still uses them.
+const FW_V := {"fw_fwd": 1.5, "fw_back": 1.3, "fw_side_l": 1.1, "fw_side_r": 1.1}
+const FW_MAX := 6.5
 
 static var _lib: AnimationLibrary = null
 static var _tracks := {} # clip -> Array[[track, bone name, is_position]]
@@ -86,6 +91,9 @@ static func pick(s: Dictionary) -> Array:
 	var c := combat(s)
 	if String(c[0]) != "" and _planted(s):
 		return c
+	var fw := footwork(s)
+	if String(fw[0]) != "":
+		return fw
 	if s.get("atk") is Dictionary or _on(s.get("guard")) or _on(s.get("blk")) or _on(s.get("pry")):
 		if String(c[0]) == "":
 			return ["", 1.0, -1.0] # other weapons: the procedural swing / guard
@@ -122,6 +130,25 @@ static func pick(s: Dictionary) -> Array:
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## Duel footwork clip for a guard / swing on the move: forward, back or a sidestep by the way the hero moves
+## relative to its facing (s.mv = [forward, to its left] m/s, hero_visual.gd), or no clip.
+static func footwork(s: Dictionary) -> Array:
+	if not (s.get("atk") is Dictionary or _on(s.get("guard")) or _on(s.get("blk")) or _on(s.get("pry"))):
+		return ["", 1.0, -1.0]
+	if not bool(s.get("ground", true)) or bool(s.get("sneak", false)) or not _overlay_ok(s) or s.get("mv") == null:
+		return ["", 1.0, -1.0]
+	var hs := float(s.get("hs", 0.0))
+	if hs < 0.6 or hs > FW_MAX:
+		return ["", 1.0, -1.0]
+	var mv: Vector2 = s.mv
+	var nm := "fw_fwd"
+	if absf(mv.y) > absf(mv.x) * 1.2: # mostly sideways
+		nm = "fw_side_l" if mv.y > 0.0 else "fw_side_r"
+	elif mv.x < 0.0:
+		nm = "fw_back"
+	return [nm, clampf(hs / float(FW_V[nm]), 0.6, 2.4), -1.0]
 
 
 ## Standing (the whole body takes the sword clip) or moving (only the upper body, over the legs' clip).
