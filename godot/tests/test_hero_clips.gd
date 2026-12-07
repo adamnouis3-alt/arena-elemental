@@ -9,7 +9,7 @@ func run(h) -> void:
 	h.eq(HC.STYLE, "pack", "sword look: the free-pack clips (user choice)")
 	for nm in ["climb_wall", "tk_sigilo", "tk_ejec", "sword_combo", "jab", "throw"]:
 		h.ok(HC.lib().has_animation(nm), "clip %s baked" % nm)
-	h.eq(HC.pick({"hs": 0.0})[0], "idle", "standing: idle")
+	h.eq(HC.pick({"hs": 0.0})[0], "idle_relaxed", "standing unarmed: the relaxed idle (hero_moves.py)")
 	h.eq(HC.pick({"hs": 1.0, "climb": true})[0], "climb_wall", "steep slope: hand over hand")
 	h.eq(HC.pick({"fr": "climb", "mantle": 0.3})[0], "climb_wall", "tall climb: hand over hand first")
 	h.eq(HC.pick({"fr": "climb", "mantle": 0.9})[0], "climb_up", "tall climb: over the top at the end")
@@ -163,4 +163,61 @@ func run(h) -> void:
 	P.eq.arma = null
 	h.ok(not HV.held_drawn(P), "no weapon: nothing drawn")
 	h.ok(not HV.held_drawn({"eq": {"arma": "espada"}, "hand": "arma"}), "a plain dictionary is not a player")
+	_air(h)
 	h.finished = true
+
+
+## Combate en vuelo: clips aéreos propios (no los de tierra), golpe del clip donde melee.gd pone el impacto, combo
+## de tres encadenado y vuelta al vuelo al terminar.
+func _air(h) -> void:
+	for nm in ["idle_relaxed", "armed_idle", "air_slash_h", "air_slash_up", "air_slash_down", "air_spin360", "air_lunge",
+			"air_heavy_flip", "air_combo3"]:
+		h.ok(HC.lib().has_animation(nm), "clip %s baked" % nm)
+	var A := {"w": "katana", "ty": "sl", "side": 1, "t": 0.1, "wu": 0.4, "rl": 0.23, "rc": 0.32, "big": false, "n": 1, "cb": false}
+	var st := {"fly": true, "atk": A, "hs": 6.0, "gw": "katana", "ground": false}
+	h.eq(HC.pick(st)[0], "air_slash_h", "flying slash: the horizontal air cut")
+	A.side = -1
+	A.n = 2
+	h.eq(HC.pick(st)[0], "air_slash_up", "flying slash from the other side: rising diagonal")
+	A.ty = "ov"
+	A.n = 3
+	h.eq(HC.pick(st)[0], "air_slash_down", "flying overhead: descending diagonal")
+	A.ty = "pk"
+	A.n = 4
+	h.eq(HC.pick(st)[0], "air_lunge", "flying stab: the forward lunge")
+	A.ty = "sl"
+	A.big = true
+	A.n = 6
+	h.eq(HC.pick(st)[0], "air_heavy_flip", "flying heavy: the flip")
+	A.n = 7
+	h.eq(HC.pick(st)[0], "air_spin360", "the next flying heavy: the 360° spin")
+	A.big = false
+	A.side = 1
+	A.n = 8
+	h.eq(HC.pick(st)[0], "air_slash_h", "a fresh flying slash")
+	var seen := []
+	for i in 3: # chained blows walk through the three-hit combo
+		A.n = 9 + i
+		A.cb = true
+		A.t = 0.0
+		var c := HC.pick(st)
+		seen.append([c[0], snappedf(float(c[2]) * HC.lib().get_animation("air_combo3").length, 0.01)])
+	h.eq([seen[0][0], seen[1][0], seen[2][0]], ["air_combo3", "air_combo3", "air_combo3"], "chained flying blows: the three-hit combo")
+	h.ok(seen[0][1] < seen[1][1] and seen[1][1] != seen[2][1], "each chained blow starts its own part of the combo %s" % [seen])
+	# el golpe del clip (0,55 del tramo amago → golpe) cae en el impacto de melee.gd
+	A.cb = false
+	A.n = 20
+	A.t = A.wu + A.rl * float(HC.HIT_AT.sl)
+	var ln: float = HC.lib().get_animation("air_slash_h").length
+	var ct: float = HC.pick(st)[2] * ln
+	h.ok(absf(ct - (0.30 + 0.55 * 0.22)) < 0.02, "air slash: the blow lands on the clip's contact frame (%.2f s)" % ct)
+	# sin ataque vuelve al vuelo; puños en vuelo no usan los clips de katana
+	h.ok(String(HC.pick({"fly": true, "hs": 6.0, "gw": "katana"})[0]).begins_with("fly_"), "after the air attack: back to the flight clips")
+	var F := A.duplicate()
+	F.w = "puno"
+	h.ok(not String(HC.pick({"fly": true, "atk": F, "hs": 6.0})[0]).begins_with("air_"), "fists in the air: not the katana air set")
+	# en tierra el ataque sigue con sus clips de siempre
+	A.n = 30
+	h.ok(not String(HC.pick({"atk": A, "hs": 0.0, "gw": "katana"})[0]).begins_with("air_"), "on the ground: the ground swings")
+	h.eq(HC.combat({"drawn": true, "gw": "katana"})[0], "armed_idle", "katana drawn: its own combat stance")
+	h.ok(HC.ONE_HAND_CLIPS.has("armed_idle"), "the katana stance leaves the left hand free (no reach behind the body)")

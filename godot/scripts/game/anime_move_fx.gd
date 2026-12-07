@@ -1,5 +1,6 @@
 ## Efectos de movimiento estilo anime del jugador local (no está en la referencia): imágenes residuales y estela
-## del Anime Dash, líneas de velocidad en pantalla, estela de viento al esprintar y polvo / onda al aterrizar.
+## del Anime Dash, líneas de velocidad en pantalla, estela de viento al esprintar, polvo / onda al aterrizar y, en
+## los ataques con hoja en vuelo, la estela de la hoja (una cinta que se rehace cada fotograma) y ráfagas de viento.
 ## Todo se reutiliza: un grupo fijo de fantasmas (mallas horneadas en el sitio), un solo rectángulo de pantalla con
 ## shader y las partículas compartidas de fx_root (fx_particles.gd). No crea nodos mientras se juega.
 ## main.gd lo crea una vez y llama a update() cada fotograma, después de animar al héroe.
@@ -15,6 +16,16 @@ extends Node3D
 ## A partir de esta velocidad (m/s) aparecen líneas de velocidad suaves al esprintar.
 @export var lines_sprint_hs := 11.0
 @export var trail_color := Color(0.8, 0.95, 1.0)
+## Estela de la hoja en los ataques en vuelo: color, segundos que dura cada tramo y tramos guardados.
+@export var blade_color := Color(0.75, 0.9, 1.0, 0.75)
+@export var blade_life := 0.14
+const BLADE_N := 16
+
+var _bl_mi: MeshInstance3D
+var _bl_mesh: ImmediateMesh
+var _bl_pts: Array = [] # [base, punta, edad]
+var _bl_len := {} # nodo del arma → [signo, largo]
+var _bl_was := false
 
 var _pool: Array = [] # {node: Node3D, mis: Array[MeshInstance3D], meshes: Array[ArrayMesh], t: float}
 var _mat: ShaderMaterial
@@ -26,7 +37,7 @@ var _next_ghost := 0.0
 var _ghost_i := 0
 var _was_dash := false
 ## Recuentos para pruebas.
-var stats := {"ghosts": 0, "trail": 0, "land": 0}
+var stats := {"ghosts": 0, "trail": 0, "land": 0, "blade": 0, "wind": 0}
 
 const GHOST_SHADER := """
 shader_type spatial;
@@ -37,6 +48,16 @@ void fragment() {
 	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float a = (0.25 + 0.75 * pow(rim, 1.6)) * tint.a * fade;
 	ALBEDO = tint.rgb * a * 2.0;
+}
+"""
+
+const BLADE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+void fragment() {
+	// UV.x 0 = tramo más viejo, 1 = la hoja ahora; UV.y 0 = cerca del puño, 1 = punta
+	float a = COLOR.a * smoothstep(0.0, 0.35, UV.y) * (0.35 + 0.65 * UV.y) * UV.x;
+	ALBEDO = COLOR.rgb * a * 1.6;
 }
 """
 
@@ -80,6 +101,20 @@ func _ready() -> void:
 	gs.code = GHOST_SHADER
 	_mat.shader = gs
 	_mat.set_shader_parameter("tint", ghost_color)
+	_bl_mesh = ImmediateMesh.new()
+	_bl_mi = MeshInstance3D.new()
+	_bl_mi.name = "EstelaHoja"
+	_bl_mi.top_level = true
+	_bl_mi.mesh = _bl_mesh
+	_bl_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bl_mi.extra_cull_margin = 8.0
+	var bm := ShaderMaterial.new()
+	var bs := Shader.new()
+	bs.code = BLADE_SHADER
+	bm.shader = bs
+	_bl_mi.material_override = bm
+	_bl_mi.visible = false
+	add_child(_bl_mi)
 
 
 ## Fantasmas: una copia por malla con piel del VRM, con su propia ArrayMesh que se rehornea en cada uso.
@@ -148,6 +183,7 @@ func update(w, hero, fx, dt: float) -> void:
 			_next_ghost = 0.055
 		_trail(fx, P, 6)
 	_was_dash = dash
+	_blade(w, hero, fx, dt)
 	if String(P.get("trick") if P.get("trick") != null else "") == "estela" and not P.on_ground: # impulso aéreo con estela
 		_trail(fx, P, 3)
 	# estela de viento al esprintar rápido o caer muy deprisa
@@ -172,6 +208,91 @@ func update(w, hero, fx, dt: float) -> void:
 		var sm := _rect.material as ShaderMaterial
 		sm.set_shader_parameter("amount", _lines)
 		sm.set_shader_parameter("t", float(w.T))
+
+
+## Estela de la hoja y viento en un ataque con hoja en vuelo, desde el final del amago hasta poco después del golpe.
+func _blade(w, hero, fx, dt: float) -> void:
+	var P = w.P
+	var A = P.get("atk")
+	var on := false
+	var wn: Node3D = null
+	if P.fly and A is Dictionary and A.has("wu") and hero != null and hero.model != null:
+		var t := float(A.t)
+		on = t > float(A.wu) - 0.04 and t < float(A.wu) + float(A.rl) + 0.08
+		var hn = hero.model.get("w_hand")
+		if hn is Node3D and (hn as Node3D).is_visible_in_tree():
+			wn = hn
+		else:
+			on = false
+	for p in _bl_pts:
+		p[2] += dt
+	while not _bl_pts.is_empty() and float(_bl_pts[0][2]) > blade_life:
+		_bl_pts.pop_front()
+	if on:
+		var ax := _blade_axis(wn)
+		var g := wn.global_transform
+		var dir: Vector3 = (g.basis.y.normalized()) * float(ax[0])
+		var base: Vector3 = g.origin + dir * float(ax[1]) * 0.22
+		var tip: Vector3 = g.origin + dir * float(ax[1])
+		if not _bl_was and fx != null and fx.parts != null: # ráfaga al arrancar el golpe
+			_wind(fx, P, tip, base, 8 + (6 if bool(A.get("big", false)) else 0))
+		elif fx != null and fx.parts != null and not _bl_pts.is_empty() and fx.rng.randf() < 0.5:
+			_wind(fx, P, tip, _bl_pts[-1][1], 1)
+		_bl_pts.append([base, tip, 0.0])
+		if _bl_pts.size() > BLADE_N:
+			_bl_pts.pop_front()
+		stats.blade += 1
+	_bl_was = on
+	_bl_mesh.clear_surfaces()
+	_bl_mi.visible = _bl_pts.size() >= 2
+	if not _bl_mi.visible:
+		return
+	_bl_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var n := _bl_pts.size()
+	for i in n:
+		var p: Array = _bl_pts[i]
+		var k := clampf(1.0 - float(p[2]) / blade_life, 0.0, 1.0)
+		var c := Color(blade_color.r, blade_color.g, blade_color.b, blade_color.a * k)
+		var u := float(i) / float(n - 1)
+		_bl_mesh.surface_set_color(c)
+		_bl_mesh.surface_set_uv(Vector2(u, 0.0))
+		_bl_mesh.surface_add_vertex(p[0])
+		_bl_mesh.surface_set_color(c)
+		_bl_mesh.surface_set_uv(Vector2(u, 1.0))
+		_bl_mesh.surface_add_vertex(p[1])
+	_bl_mesh.surface_end()
+
+
+## Signo y largo de la hoja a lo largo de +y del nodo del arma (hero_model.gd w_mesh), por su caja.
+func _blade_axis(wn: Node3D) -> Array:
+	if _bl_len.has(wn):
+		return _bl_len[wn]
+	var lo := 0.0
+	var hi := 0.0
+	var inv := wn.global_transform.affine_inverse()
+	for mi in wn.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = (inv * (mi as MeshInstance3D).global_transform) * (mi as MeshInstance3D).get_aabb()
+		lo = minf(lo, bb.position.y)
+		hi = maxf(hi, bb.end.y)
+	var r := [-1.0, -lo] if -lo > hi else [1.0, hi]
+	if float(r[1]) < 0.3:
+		r[1] = 0.9
+	if _bl_len.size() > 8:
+		_bl_len.clear()
+	_bl_len[wn] = r
+	return r
+
+
+## Rayas de viento que salen de la hoja en el sentido del corte.
+func _wind(fx, P, tip: Vector3, prev: Vector3, n: int) -> void:
+	var mv := tip - prev
+	var d := mv.normalized() if mv.length() > 0.01 else Vector3.UP
+	for i in n:
+		var o := tip.lerp(P.pos + Vector3(0, 1.0, 0), fx.rng.randf() * 0.5) + Vector3(fx.rng.randf_range(-0.15, 0.15),
+			fx.rng.randf_range(-0.15, 0.15), fx.rng.randf_range(-0.15, 0.15))
+		fx.parts.emit(o, d * fx.rng.randf_range(5.0, 10.0) + P.vel * 0.6, fx.rng.randf_range(0.14, 0.24),
+			Color(trail_color.r, trail_color.g, trail_color.b) * 0.7, 0.2, 0.0, 4)
+	stats.wind += n
 
 
 ## Rayas de viento que salen hacia atrás desde el cuerpo (partículas alargadas, forma 4).

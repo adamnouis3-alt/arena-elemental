@@ -20,7 +20,15 @@ const TOMAS := [
 	["idle_arma", 90], ["idle_envainada", 90], ["vuelo_quieto", 100], ["vuelo_lento", 100], ["vuelo_rapido", 110],
 	["vuelo_giro", 70], ["vuelo_frena", 18], ["vuelo_tr_barrel", 0], ["vuelo_tr_drill", 0], ["vuelo_tr_flip", 0],
 	["vuelo_tr_turn", 0], ["vuelo_tr_impulse", 0], ["salto_sube", 7], ["salto_cima", 22], ["salto_cae", 40],
-	["aterriza", 0]]
+	["aterriza", 0], ["idle_arma_frente", 90], ["idle_envainada_frente", 90], ["idle_arma_lado", 90],
+	["aire_h", 0], ["aire_up", 0], ["aire_down", 0], ["aire_lunge", 0], ["aire_flip", 0], ["aire_spin", 0],
+	["aire_combo", 0], ["aire_h_amago", 0], ["aire_h_fin", 0], ["aire_h_frente", 0]]
+## Ataques en vuelo: [tipo, fuerte, encadenado, combo previo (P.combo), momento: "golpe" / "amago" / "fin", ángulo]
+const AIRE := {"aire_h": ["sl", false, false, 0, "golpe", 0.75], "aire_up": ["sl", false, false, 1, "golpe", 0.75],
+	"aire_down": ["ov", false, false, 0, "golpe", 0.75], "aire_lunge": ["pk", false, false, 0, "golpe", 0.5],
+	"aire_flip": ["sl", true, false, 1, "golpe", 0.5], "aire_spin": ["sl", true, false, 0, "golpe", 0.75],
+	"aire_combo": ["sl", false, true, 1, "golpe", 0.75], "aire_h_amago": ["sl", false, false, 0, "amago", 0.75],
+	"aire_h_fin": ["sl", false, false, 0, "fin", 0.75], "aire_h_frente": ["sl", false, false, 0, "golpe", 1.0]}
 
 
 func _initialize() -> void:
@@ -97,6 +105,36 @@ func _process(_dt: float) -> bool:
 					_step = 6
 					return false
 				_step = 3
+		7: # ataque en vuelo: espera al momento pedido por el propio tiempo del golpe
+			var A = main.world.P.atk
+			var cfg: Array = AIRE[_aire]
+			if A == null:
+				_wait -= 1
+				if String(cfg[4]) != "fin" or _wait <= -12: # «fin»: ~0,2 s después de acabar, ya en vuelo
+					_step = 3
+					_wait = 0
+			elif String(cfg[4]) == "amago" and float(A.t) >= float(A.wu) * 0.97:
+				_step = 3
+				_wait = 0
+			elif String(cfg[4]) == "golpe" and float(A.t) >= float(A.wu) + float(A.rl) * 0.4:
+				_step = 3
+				_wait = 0
+		8: # ataque en vuelo: vuela un rato quieto y lanza el golpe
+			_wait -= 1
+			if _wait <= 0:
+				var w = main.world
+				var cfg: Array = AIRE[_aire]
+				var M = load("res://scripts/sim/melee.gd")
+				w.P.yaw = w.P.face + PI * float(cfg[5])
+				w.P.atk_cd = 0.0
+				if bool(cfg[2]): # encadenado: lanza uno antes y encadena el siguiente
+					w.P.combo = 0
+					M.start(w, "sl", false)
+					w.P.atk = null
+				w.P.combo = int(cfg[3])
+				M.start(w, String(cfg[0]), bool(cfg[1]), bool(cfg[2]))
+				_step = 7
+				_wait = 0
 		6: # a mitad de la acrobacia (por su propio tiempo, no por fotogramas: capturando va a menos FPS)
 			var P = main.world.P
 			if String(P.ftrick) == "" or float(P.ftrick_t) >= float(P.ftrick_dur) * float(OS.get_environment("TRICK_AT") if OS.get_environment("TRICK_AT") != "" else "0.5"):
@@ -161,7 +199,20 @@ func _start(k: String) -> void:
 	var w = main.world
 	var P = w.P
 	_wait = int(_shots[_i][1])
+	if AIRE.has(k):
+		_fly_to(w, 8.0)
+		_aire = k
+		_wait = 70
+		_step = 8
+		return
 	match k:
+		"idle_arma_frente":
+			P.yaw = P.face + PI
+		"idle_envainada_frente":
+			P.set_meta("sheathed", true)
+			P.yaw = P.face + PI
+		"idle_arma_lado":
+			P.yaw = P.face + PI * 0.5
 		"idle_arma":
 			P.yaw = P.face + PI * 0.75 # de frente y un poco de lado
 		"idle_envainada":
@@ -204,6 +255,7 @@ func _start(k: String) -> void:
 
 
 var _trick_name := ""
+var _aire := ""
 var _spin := 0.0 # rad/fotograma que gira la cámara (y con ella el rumbo) en la toma de giro
 
 

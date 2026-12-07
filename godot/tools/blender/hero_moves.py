@@ -16,6 +16,9 @@
 #   pL / pR: normal de la palma (marco del pecho) · gL / gR: puño 0 (relajada) .. 1 (cerrada)
 #   fL / fR: pie (desde la cadera, en largos de pierna, marco de la cadera) · kL / kR: polo de la rodilla
 #   tL / tR: punta del pie (rad, + estirada)
+#   wL / wR: dirección de la hoja del arma en esa mano (marco del pecho; (0,0,0) = sin arma: manda la palma) y
+#   xL / xR: hacia dónde apuntan los nudillos (el filo, como en tools/bake_hero_clips.gd _pose: Basis(hoja×filo,
+#   hoja, filo)). La hoja sale del lado del pulgar, perpendicular a los dedos, igual que el agarre del juego.
 #
 # Uso: blender -b --factory-startup -P tools/blender/hero_moves.py -- <ual1.glb> <salida.glb> [carpeta_png]
 import bpy, sys, os, math
@@ -141,9 +144,33 @@ DEF_POSE = {
     "hR": (-0.25, -0.9, 0.05), "eR": (-0.2, 0.0, -1.0), "pR": (1.0, 0.0, 0.0), "gR": 0.15,
     "fL": (0.05, -0.98, 0.0), "kL": (0.0, 0.0, 1.0), "tL": 0.0,
     "fR": (-0.05, -0.98, 0.0), "kR": (0.0, 0.0, 1.0), "tR": 0.0,
+    "wL": (0.0, 0.0, 0.0), "xL": (0.0, 0.0, 1.0), "wR": (0.0, 0.0, 0.0), "xR": (0.0, 0.0, 1.0),
 }
 
 HIP_REST = arm.data.bones["DEF-hips"].head_local.copy()
+
+
+def grip_axes(side):
+    """dedos (f) y hoja (b) de la mano en reposo, en la armadura: el agarre de hero_clips.gd grip()"""
+    bn = arm.data.bones
+    h = bn["DEF-hand." + side].head_local
+    f = (bn["DEF-f_middle.01." + side].head_local - h).normalized()
+    b = bn["DEF-f_index.01." + side].head_local - bn["DEF-f_pinky.01." + side].head_local
+    b = (b - f * b.dot(f)).normalized()
+    return f, b
+
+
+GRIP = {sd: grip_axes(sd) for sd in ("L", "R")}
+
+
+def hand_to_blade(side, blade, knuck):
+    """giro de la mano para que la hoja apunte a blade y los nudillos (dedos) a knuck"""
+    f0, b0 = GRIP[side]
+    B0 = Matrix((b0, f0, b0.cross(f0))).transposed()
+    b1 = blade.normalized()
+    f1 = (knuck - b1 * knuck.dot(b1)).normalized()
+    B1 = Matrix((b1, f1, b1.cross(f1))).transposed()
+    set_rot("DEF-hand." + side, B1 @ B0.inverted() @ rest3("DEF-hand." + side))
 
 
 def solve(P):
@@ -166,9 +193,14 @@ def solve(P):
     for s, side in (("L", "L"), ("R", "R")):
         rel("DEF-shoulder." + side, P["c" + s], "DEF-spine.003")
         fore = limb("DEF-upper_arm." + side, "DEF-forearm." + side, None, P["h" + s], P["e" + s], "DEF-spine.003")
-        palm = delta("DEF-spine.003") @ A(P["p" + s])
-        # palma: +X local de la mano izquierda, -X de la derecha (reposo del paquete en pose T)
-        set_rot("DEF-hand." + side, basis(fore, palm if side == "L" else -palm))
+        Dc = delta("DEF-spine.003")
+        wv = Vector(P["w" + s])
+        if wv.length > 0.1: # con arma: la mano se orienta para que la hoja apunte donde se pide
+            hand_to_blade(side, Dc @ A(wv), Dc @ A(P["x" + s]))
+        else:
+            palm = Dc @ A(P["p" + s])
+            # palma: +X local de la mano izquierda, -X de la derecha (reposo del paquete en pose T)
+            set_rot("DEF-hand." + side, basis(fore, palm if side == "L" else -palm))
         g = max(0.0, min(1.0, P["g" + s]))
         for n in FING:
             if n.endswith("." + side):
@@ -373,6 +405,153 @@ def spin(total, a=0.12, b=0.85):
     return lambda u: total * ease(max(0.0, min(1.0, (u - a) / (b - a))))
 
 
+# ---------------------------------------------------------------- quieto sin arma
+# Contrapposto relajado: el peso en la pierna derecha (cadera algo hacia ese lado), la izquierda suelta con la rodilla
+# un poco doblada y el pie adelantado y abierto; hombros caídos, codos algo doblados, manos un poco por delante de
+# los muslos con los dedos sueltos; la cabeza ligeramente ladeada. Respira (el pecho sube) y reparte el peso.
+IDLE_A = {"body": (0.0, 0.035, 0.03), "off": (-0.03, -0.012, 0.0), "spine1": (0.0, -0.03, 0.0), "spine2": (-0.02, -0.02, -0.02),
+          "spine3": (-0.03, -0.01, -0.02), "neck": (0.03, 0.0, 0.04), "head": (0.02, -0.05, 0.08),
+          "cL": (0.0, 0.0, -0.04), "cR": (0.0, 0.0, 0.04),
+          "hL": (0.17, -0.86, 0.2), "eL": (0.35, -0.2, -1.0), "pL": (-0.85, 0.0, -0.2), "gL": 0.4,
+          "hR": (-0.14, -0.86, 0.17), "eR": (-0.35, -0.2, -1.0), "pR": (0.85, 0.0, -0.2), "gR": 0.45,
+          "fL": (0.17, -0.95, 0.13), "kL": (0.35, 0.0, 1.0), "tL": 0.12,
+          "fR": (-0.07, -0.99, 0.0), "kR": (-0.1, 0.0, 1.0), "tR": 0.0}
+IDLE_B = dict(IDLE_A, **{"off": (-0.028, -0.006, 0.0), "spine2": (-0.04, -0.02, -0.02), "spine3": (-0.055, -0.01, -0.02),
+                         "cL": (0.0, 0.0, -0.01), "cR": (0.0, 0.0, 0.01), "head": (0.0, -0.04, 0.1),
+                         "hL": (0.18, -0.85, 0.22), "hR": (-0.15, -0.85, 0.19)})
+IDLE_C = dict(IDLE_A, **{"body": (0.0, 0.02, -0.02), "off": (-0.018, -0.01, 0.0), "head": (0.03, -0.03, -0.05),
+                         "fL": (0.16, -0.96, 0.1), "hL": (0.16, -0.86, 0.18), "hR": (-0.15, -0.86, 0.2)})
+
+
+# ---------------------------------------------------------------- guardia con katana (de pie)
+# Guardia baja a una mano, lista para pelear: pie izquierdo delante y el derecho atrás con el talón algo levantado,
+# rodillas dobladas, el cuerpo un poco girado y bajado; la katana en la derecha, al costado y por delante de la
+# cadera con la punta adelante y abajo (el filo hacia abajo); la mano izquierda abierta delante, a la altura del
+# estómago. Nada queda detrás del cuerpo. Respira y se balancea un poco sobre las piernas.
+ARMED_A = {"body": (0.1, 0.0, -0.22), "off": (0.0, -0.07, 0.0), "spine1": (0.02, 0, 0.04), "spine2": (0.03, 0.0, 0.06),
+           "spine3": (0.02, 0.0, 0.06), "neck": (-0.03, 0, 0.03), "head": (-0.08, 0.0, 0.05),
+           "cL": (0.0, 0.0, -0.02), "cR": (0.0, 0.0, 0.02),
+           "hL": (0.22, -0.42, 0.62), "eL": (0.7, -0.6, -0.3), "pL": (-0.35, -0.45, 0.8), "gL": 0.2,
+           "hR": (-0.38, -0.6, 0.42), "eR": (-0.85, -0.4, -0.3), "wR": (-0.18, -0.42, 0.89), "xR": (0.0, -0.9, -0.42), "gR": 1.0,
+           "fL": (0.12, -0.9, 0.3), "kL": (0.2, 0.0, 1.0), "tL": 0.0,
+           "fR": (-0.2, -0.9, -0.24), "kR": (-0.35, 0.0, 1.0), "tR": 0.25}
+ARMED_B = dict(ARMED_A, **{"off": (0.0, -0.082, 0.0), "spine2": (0.0, 0.0, 0.06), "spine3": (-0.015, 0.0, 0.06),
+                           "hL": (0.23, -0.4, 0.63), "hR": (-0.38, -0.61, 0.43), "wR": (-0.17, -0.4, 0.9)})
+ARMED_C = dict(ARMED_A, **{"off": (0.012, -0.075, 0.0), "body": (0.1, 0.02, -0.2), "head": (-0.08, 0.0, 0.02),
+                           "hR": (-0.37, -0.59, 0.43), "wR": (-0.2, -0.43, 0.88)})
+
+
+# ---------------------------------------------------------------- combate en vuelo (katana en la derecha)
+def _n(v):
+    l = math.sqrt(sum(x * x for x in v)) or 1.0
+    return tuple(x / l for x in v)
+
+
+def _x(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def sw(base, h, d, axis, **over):
+    """pose de golpe: mano derecha en h, la hoja hacia d y el filo hacia donde avanza el corte (giro alrededor
+    de axis, regla de la mano derecha)"""
+    o = dict(base)
+    o.update({"hR": h, "wR": _n(d), "xR": _n(_x(axis, _n(d))), "gR": 1.0})
+    o.update(over)
+    return o
+
+
+UP = (0, 1, 0); DOWN = (0, -1, 0); LEFT = (1, 0, 0); RIGHT = (-1, 0, 0)
+# en vuelo, lista: algo inclinado, piernas en el aire (una rodilla delante, la otra atrás), la hoja delante
+AIR = {"body": (0.3, 0.0, 0.0), "spine3": (-0.04, 0, 0), "neck": (-0.12, 0, 0), "head": (-0.12, 0, 0),
+       "hL": (0.6, -0.5, 0.25), "eL": (0.6, -0.3, -0.7), "pL": (0.0, -1.0, 0.2), "gL": 0.15,
+       "fL": (0.08, -0.78, 0.25), "kL": (0.1, 0.0, 1.0), "tL": 0.6,
+       "fR": (-0.06, -0.9, -0.28), "kR": (0.0, 0.0, 1.0), "tR": 0.8,
+       "eR": (-0.7, -0.6, -0.4)}
+AIR = sw(AIR, (-0.22, -0.45, 0.55), (0.1, 0.45, 0.88), LEFT)
+LEGS_TUCK = {"fL": (0.08, -0.5, 0.38), "fR": (-0.08, -0.55, 0.3), "tL": 0.7, "tR": 0.7}
+LEGS_SPLIT = {"fL": (0.15, -0.9, 0.3), "fR": (-0.1, -0.82, -0.48), "tL": 0.8, "tR": 0.9}
+LEGS_LONG = {"fL": (0.04, -0.98, -0.12), "fR": (-0.04, -0.95, -0.25), "tL": 0.95, "tR": 0.95}
+LEGS_WIDE = {"fL": (0.35, -0.9, 0.05), "fR": (-0.35, -0.9, -0.05), "tL": 0.9, "tR": 0.9}
+
+
+def m(*ds, **over):
+    o = {}
+    for d in ds:
+        o.update(d)
+    o.update(over)
+    return o
+
+
+def slash_h(t0, w, r, e, wide=1.0):
+    """corte horizontal de derecha a izquierda: [(t, pose)] con el golpe a 0,55 del tramo w → r"""
+    c = w + 0.55 * (r - w)
+    return [(w, sw(m(AIR, LEGS_TUCK, body=(0.35, 0.0, -0.25 * wide), spine2=(0, 0, -0.35), spine3=(0, 0, -0.3),
+                     hL=(0.45, -0.1, 0.6)), (-0.8, 0.05, -0.1), (-0.55, 0.1, -0.83), UP)),
+            ((w + c) / 2, sw(m(AIR, body=(0.35, 0.05, -0.12 * wide), spine2=(0, 0, -0.18), spine3=(0, 0, -0.15)),
+                             (-0.55, 0.05, 0.6), (-0.75, 0.05, 0.65), UP)),
+            (c, sw(m(AIR, body=(0.35, 0.1, 0.0), hL=(0.65, -0.3, 0.1)), (0.02, 0.2, 0.85), (0.0, 0.34, 0.94), UP)),
+            ((c + r) / 2, sw(m(AIR, LEGS_SPLIT, body=(0.35, 0.12, 0.15 * wide), spine2=(0, 0, 0.15), spine3=(0, 0, 0.15),
+                               hL=(0.7, -0.4, -0.25)), (0.4, 0.05, 0.65), (0.7, 0.0, 0.7), UP)),
+            (r, sw(m(AIR, LEGS_SPLIT, body=(0.35, 0.12, 0.3 * wide), spine2=(0, 0, 0.3), spine3=(0, 0, 0.3),
+                     hL=(0.7, -0.4, -0.4)), (0.6, 0.05, 0.4), (0.85, 0.0, -0.25), UP))]
+
+
+def slash_back(w, r):
+    """revés de izquierda a derecha"""
+    c = w + 0.55 * (r - w)
+    return [(w, sw(m(AIR, LEGS_TUCK, body=(0.35, -0.05, 0.3), spine2=(0, 0, 0.35), spine3=(0, 0, 0.3), hL=(0.7, -0.5, -0.3)),
+                   (0.65, 0.1, 0.2), (0.8, 0.05, -0.6), DOWN)),
+            ((w + c) / 2, sw(m(AIR, body=(0.35, -0.05, 0.15), spine2=(0, 0, 0.15)), (0.45, 0.08, 0.6), (0.75, 0.05, 0.65), DOWN)),
+            (c, sw(m(AIR, body=(0.35, -0.1, 0.0), hL=(0.55, -0.2, 0.4)), (0.0, 0.22, 0.85), (0.0, 0.34, 0.94), DOWN)),
+            ((c + r) / 2, sw(m(AIR, LEGS_SPLIT, body=(0.35, -0.12, -0.15), spine2=(0, 0, -0.15), hL=(0.6, -0.1, 0.6)),
+                             (-0.45, 0.05, 0.6), (-0.7, 0.0, 0.7), DOWN)),
+            (r, sw(m(AIR, LEGS_SPLIT, body=(0.35, -0.12, -0.3), spine2=(0, 0, -0.3), spine3=(0, 0, -0.25), hL=(0.6, -0.1, 0.6)),
+                   (-0.6, 0.05, 0.4), (-0.85, 0.0, -0.2), DOWN))]
+
+
+def slash_up(w, r, extra=None):
+    """corte diagonal ascendente: de abajo a la derecha hacia arriba a la izquierda; el cuerpo sube y se arquea"""
+    c = w + 0.55 * (r - w)
+    ax = _n((-0.75, 0.0, 0.0) if False else (-0.8, -0.45, 0.35))
+    return [(w, sw(m(AIR, LEGS_TUCK, body=(0.5, 0.0, -0.3), spine2=(0.1, 0, -0.3), spine3=(0.05, 0, -0.25), hL=(0.5, 0.0, 0.55)),
+                   (-0.55, -0.7, 0.0), (-0.4, -0.6, -0.7), ax)),
+            ((w + c) / 2, sw(m(AIR, body=(0.4, 0.0, -0.15), spine2=(0.05, 0, -0.15)), (-0.35, -0.45, 0.6), (-0.4, -0.35, 0.85), ax)),
+            (c, sw(m(AIR, body=(0.2, 0.05, 0.0), hL=(0.7, -0.3, 0.1)), (0.0, 0.05, 0.85), (0.15, 0.35, 0.92), ax)),
+            ((c + r) / 2, sw(m(AIR, LEGS_LONG, body=(0.0, 0.08, 0.15), spine2=(-0.1, 0, 0.15), spine3=(-0.1, 0, 0.1),
+                               hL=(0.7, -0.5, -0.3)), (0.35, 0.45, 0.6), (0.5, 0.75, 0.4), ax)),
+            (r, sw(m(AIR, LEGS_LONG, body=(-0.25, 0.08, 0.25), spine2=(-0.15, 0, 0.2), spine3=(-0.12, 0, 0.15), head=(0.1, 0, 0),
+                     hL=(0.7, -0.6, -0.4)), (0.45, 0.8, 0.25), (0.45, 0.75, -0.5), ax))]
+
+
+def slash_down(w, r):
+    """corte diagonal descendente: desde arriba a la derecha hacia abajo a la izquierda; el cuerpo se lanza en picado"""
+    c = w + 0.55 * (r - w)
+    ax = _n((0.85, -0.35, -0.3))
+    return [(w, sw(m(AIR, body=(-0.15, 0.0, -0.2), spine2=(-0.1, 0, -0.2), spine3=(-0.15, 0, -0.15), head=(0.05, 0, 0),
+                     hL=(0.6, 0.2, 0.4), fL=(0.08, -0.6, 0.4), fR=(-0.08, -0.85, -0.1)),
+                   (-0.3, 0.85, -0.1), (-0.25, 0.4, -0.88), ax)),
+            ((w + c) / 2, sw(m(AIR, body=(0.1, 0.0, -0.1), spine2=(-0.05, 0, -0.1)), (-0.2, 0.75, 0.4), (-0.2, 0.85, 0.45), ax)),
+            (c, sw(m(AIR, body=(0.45, 0.0, 0.0), hL=(0.6, -0.3, 0.1)), (0.0, 0.2, 0.85), (0.15, 0.0, 1.0), ax)),
+            ((c + r) / 2, sw(m(AIR, body=(0.7, 0.0, 0.1), spine2=(0.12, 0, 0.1), fL=(0.06, -0.7, -0.4), fR=(-0.06, -0.6, -0.6),
+                               hL=(0.7, -0.4, -0.3)), (0.25, -0.3, 0.65), (0.35, -0.65, 0.65), ax)),
+            (r, sw(m(AIR, body=(0.85, 0.0, 0.2), spine2=(0.15, 0, 0.15), spine3=(0.1, 0, 0.1), fL=(0.06, -0.75, -0.4),
+                     fR=(-0.06, -0.65, -0.6), tL=0.9, tR=0.9, hL=(0.7, -0.5, -0.4)), (0.4, -0.6, 0.35), (0.45, -0.85, 0.15), ax))]
+
+
+def body_keys(keys, part, vals):
+    """sustituye una componente de body (0 cabeceo, 1 alabeo, 2 guiñada) en las poses [(t, pose)] por los valores
+    (t → valor) dados, para giros completos del cuerpo"""
+    out = []
+    for t, P in keys:
+        P = dict(P)
+        b = list(full(P)["body"])
+        if t in vals:
+            b[part] = vals[t]
+        P["body"] = tuple(b)
+        out.append((t, P))
+    return out
+
+
 def build():
     for a in list(bpy.data.actions):
         if a.name != "A_TPose":
@@ -403,11 +582,79 @@ def build():
     IMP_B = mix(FAST_A, {}, body=(1.45, 0, 0), spine2=(-0.2, 0, 0), spine3=(-0.15, 0, 0), head=(-0.6, 0, 0),
                 hL=(0.08, 0.7, 0.68), hR=(-0.36, -0.9, -0.18), fL=(0.03, -0.99, -0.1), fR=(-0.03, -0.99, -0.1))
     make("FT_Impulse", 0.8, False, [(0.0, CRUISE_A), (0.22, IMP_A), (0.4, IMP_B), (0.62, IMP_B), (0.8, FAST_A)])
+    # quieto sin arma (5 s: dos respiraciones y un cambio de peso)
+    make("Idle_Relaxed_Loop", 5.0, True, [(0.0, IDLE_A), (1.25, IDLE_B), (2.5, IDLE_C), (3.75, IDLE_B)])
+    # guardia con katana (3 s: respira y se balancea)
+    make("Armed_Stance_Loop", 3.0, True, [(0.0, ARMED_A), (0.75, ARMED_B), (1.5, ARMED_C), (2.25, ARMED_B)])
+    # ---- combate en vuelo. Marcas [fin del amago, fin del golpe, fin de la recuperación] en hero_clips.gd AIR_SWING
+    # 1) corte horizontal (0,30 / 0,52 / 1,1)
+    make("Air_Slash_H", 1.1, False, [(0.0, AIR)] + slash_h(0.0, 0.30, 0.52, 1.1) + [(0.8, m(AIR, body=(0.32, 0.04, 0.1))), (1.1, AIR)])
+    # 2) diagonal ascendente (0,28 / 0,50 / 1,05)
+    make("Air_Slash_Up", 1.05, False, [(0.0, AIR)] + slash_up(0.28, 0.5) + [(0.78, m(AIR, body=(0.15, 0.03, 0.1))), (1.05, AIR)])
+    # 3) diagonal descendente (0,32 / 0,52 / 1,1)
+    make("Air_Slash_Down", 1.1, False, [(0.0, AIR)] + slash_down(0.32, 0.52) + [(0.82, m(AIR, body=(0.5, 0.0, 0.08))), (1.1, AIR)])
+    # 4) giro de 360° con la hoja extendida (0,35 / 0,75 / 1,3): golpea al pasar por delante (guiñada π/2)
+    SP = sw(m(AIR, LEGS_WIDE, body=(0.2, 0.25, 0.0), hL=(0.2, -0.1, 0.45), eL=(0.6, -0.5, -0.4)), (-0.95, 0.0, 0.15), (-1.0, 0.05, 0.15), UP)
+    sk = [(0.0, AIR), (0.2, m(SP, LEGS_TUCK)), (0.35, SP), (0.46, SP), (0.57, SP), (0.66, SP), (0.75, SP),
+          (1.0, m(AIR, body=(0.3, 0.0, 0.0))), (1.3, AIR)]
+    make("Air_Spin360", 1.3, False, body_keys(sk, 2, {0.2: -0.6, 0.35: -0.9, 0.46: 0.25, 0.57: math.pi / 2, 0.66: 3.6,
+                                                      0.75: 2 * math.pi, 1.0: 2 * math.pi, 1.3: 2 * math.pi}))
+    # 5) estocada con impulso hacia delante (0,30 / 0,48 / 1,0)
+    COIL = sw(m(AIR, LEGS_TUCK, body=(0.15, 0.0, -0.1), off=(0.0, 0.0, -0.15), hL=(0.15, 0.0, 0.8), pL=(0.0, 0.0, 1.0)),
+              (-0.3, -0.3, -0.15), (0.0, 0.05, 1.0), LEFT)
+    THR = sw(m(AIR, LEGS_LONG, body=(1.15, 0.0, 0.05), off=(0.0, 0.0, 0.5), spine3=(-0.1, 0, 0), neck=(-0.4, 0, 0), head=(-0.4, 0, 0),
+               hL=(0.35, -0.85, -0.2), pL=(0.0, 0.0, -1.0)), (0.0, 0.72, 0.62), (0.0, 0.91, 0.41), LEFT, xR=(-1.0, 0.0, 0.0))
+    make("Air_Lunge", 1.0, False, [(0.0, AIR), (0.3, COIL), (0.4, THR), (0.48, THR), (0.72, m(AIR, body=(0.5, 0, 0), off=(0, 0, 0.2))), (1.0, AIR)])
+    # 6) golpe fuerte con voltereta hacia delante (0,40 / 0,80 / 1,4): la hoja sobre la cabeza da la vuelta con el cuerpo
+    OV = sw(m(AIR, TUCK, hL=(0.7, 0.1, 0.3), gL=0.2), (-0.05, 0.95, 0.2), (0.0, 0.95, 0.3), LEFT)
+    WU = sw(m(AIR, body=(-0.45, 0, 0), hL=(0.8, 0.2, 0.1), fL=(0.08, -0.85, 0.35), fR=(-0.08, -0.9, 0.2)), (-0.1, 0.9, -0.25), (0.0, 0.35, -0.94), LEFT)
+    HIT = sw(m(AIR, LEGS_SPLIT, hL=(0.7, -0.4, -0.3), spine2=(0.15, 0, 0), spine3=(0.1, 0, 0)), (0.0, 0.15, 0.85), (0.0, -0.2, 1.0), LEFT)
+    FOL = sw(m(AIR, LEGS_SPLIT, hL=(0.75, -0.5, -0.4), spine2=(0.2, 0, 0), spine3=(0.12, 0, 0)), (0.12, -0.5, 0.55), (0.1, -0.85, 0.5), LEFT)
+    fk = [(0.0, AIR), (0.4, WU), (0.48, OV), (0.555, OV), (0.62, HIT), (0.8, FOL), (1.1, m(AIR, LEGS_LONG)), (1.4, AIR)]
+    make("Air_Heavy_Flip", 1.4, False, body_keys(fk, 0, {0.0: 0.3, 0.4: -0.45, 0.48: 1.5, 0.555: 3.9, 0.62: 2 * math.pi + 0.45,
+                                                         0.8: 2 * math.pi + 0.6, 1.1: 2 * math.pi + 0.3, 1.4: 2 * math.pi + 0.3}))
+    # 7) combo de tres golpes: horizontal (0 · 0,22 / 0,36 / 0,5), revés (0,5 · 0,62 / 0,76 / 0,9) y ascendente con giro
+    #    (0,9 · 1,05 / 1,25 / 1,75)
+    c3 = [(0.0, AIR)] + slash_h(0.0, 0.22, 0.36, 0.5) + [(0.5, slash_h(0, 0.22, 0.36, 0.5)[-1][1])] + slash_back(0.62, 0.76) + \
+         [(0.9, slash_back(0.62, 0.76)[-1][1])] + slash_up(1.05, 1.25) + [(1.5, m(AIR, body=(0.1, 0.0, 0.0))), (1.75, AIR)]
+    c3 = sorted(dict((round(t, 4), P) for t, P in c3).items())
+    b3 = {}
+    for t, P in c3: # la guiñada del cuerpo de cada pose, más una vuelta entera después del tercer golpe
+        y = full(P)["body"][2]
+        b3[t] = y + (2 * math.pi if t >= 1.5 else 0.0) + (math.pi if 1.25 < t < 1.5 else 0.0)
+    make("Air_Combo3", 1.75, False, body_keys(c3, 2, b3))
+
+
+def proxy_blade():
+    """katana de prueba (solo para los renders): una lámina pegada a la mano derecha a lo largo del eje de la hoja"""
+    for pb in PB:
+        pb.rotation_quaternion = Quaternion(); pb.location = Vector()
+    upd()
+    f0, b0 = GRIP["R"]
+    me = bpy.data.meshes.new("blade")
+    L = 0.95; Wd = 0.035; T = 0.012
+    vs = [(x, y, z) for x in (-T, T) for y in (-Wd, Wd) for z in (-0.18, L)]
+    bm_faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    me.from_pydata(vs, [], bm_faces)
+    ob = bpy.data.objects.new("ProxyBlade", me)
+    sc.collection.objects.link(ob)
+    bn = arm.data.bones["DEF-hand.R"]
+    grip = bn.head_local + f0 * 0.085 # en el centro del puño
+    side = b0.cross(f0).normalized()
+    Mw = Matrix((side, f0, b0)).transposed().to_4x4() # z local = hoja, y = filo (hacia los nudillos)
+    Mw.translation = grip
+    pbm = PB["DEF-hand.R"].matrix.copy()
+    pbm.translation = PB["DEF-hand.R"].tail
+    ob.parent = arm; ob.parent_type = 'BONE'; ob.parent_bone = "DEF-hand.R"
+    ob.matrix_parent_inverse = (arm.matrix_world @ pbm).inverted()
+    ob.matrix_basis = arm.matrix_world @ Mw
+    return ob
 
 
 def render(names):
-    """vista lateral y de tres cuartos de cada acción, en fotogramas repartidos (comprobación a ojo)"""
+    """vista lateral, de tres cuartos y de frente de cada acción, en fotogramas repartidos (comprobación a ojo)"""
     os.makedirs(PNG, exist_ok=True)
+    blade = proxy_blade()
     sc.render.engine = 'BLENDER_WORKBENCH'
     sc.render.resolution_x = 360; sc.render.resolution_y = 360
     sc.display.shading.light = 'STUDIO'
@@ -421,20 +668,36 @@ def render(names):
         arm.animation_data.action = act
         if hasattr(arm.animation_data, "action_slot") and act.slots:
             arm.animation_data.action_slot = act.slots[0]
+        blade.hide_render = not (nm.startswith("Air_") or nm.startswith("Armed"))
         f0, f1 = [int(x) for x in act.frame_range]
-        for i, fr in enumerate([f0 + (f1 - f0) * k // 4 for k in range(5)]):
+        frs = RFRAMES.get(nm) or [f0 + (f1 - f0) * k // 4 for k in range(5)]
+        for i, fr in enumerate(frs):
             sc.frame_set(fr)
             for vn, loc, rot in (("lado", (4.0, 0.0, 1.0), (math.pi / 2, 0, math.pi / 2)),
-                                 ("3q", (2.8, -2.8, 1.4), (math.radians(82), 0, math.radians(45)))):
+                                 ("3q", (2.8, -2.8, 1.4), (math.radians(82), 0, math.radians(45))),
+                                 ("frente", (0.0, -4.0, 1.0), (math.pi / 2, 0, 0))):
                 cam.location = loc; cam.rotation_euler = rot
                 sc.render.filepath = os.path.join(PNG, "%s_%d_%s.png" % (nm, i, vn))
                 bpy.ops.render.render(write_still=True)
     arm.animation_data.action = None
 
 
+# fotogramas que se renderizan de cada ataque: inicio, fin del amago, golpe (0,55 del tramo), fin del golpe, mitad de la
+# recuperación y final
+def _marks(w, r, e):
+    c = w + 0.55 * (r - w)
+    return [0, int(w * FPS), int(c * FPS), int(r * FPS), int((r + e) / 2 * FPS), int(e * FPS)]
+RFRAMES = {"Air_Slash_H": _marks(0.30, 0.52, 1.1), "Air_Slash_Up": _marks(0.28, 0.5, 1.05),
+           "Air_Slash_Down": _marks(0.32, 0.52, 1.1), "Air_Spin360": [0, 6, 10, 14, 17, 20, 23, 30, 39],
+           "Air_Lunge": _marks(0.3, 0.48, 1.0), "Air_Heavy_Flip": [0, 12, 14, 17, 19, 24, 33, 42],
+           "Air_Combo3": [0, 7, 9, 15, 20, 22, 27, 32, 34, 38, 46, 52]}
+NEW = set()
+_before = set(a.name for a in bpy.data.actions)
 build()
+NEW = set(a.name for a in bpy.data.actions) - _before
 if PNG:
-    render([a.name for a in bpy.data.actions if a.name != "A_TPose"])
+    only = os.environ.get("RENDER_ONLY", "")
+    render([a for a in sorted(NEW) if not only or any(a.startswith(o) for o in only.split(","))])
 for o in list(bpy.data.objects):
     if o.type not in ('ARMATURE', 'MESH') or (o.type == 'MESH' and o.name != "Mannequin"):
         bpy.data.objects.remove(o, do_unlink=True)

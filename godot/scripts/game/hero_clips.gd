@@ -40,7 +40,19 @@ const PITCH_MAX := 0.4
 const LAND_FROM := 0.12
 const LAND_END := 0.95
 const LAND_RATE := 1.35
-const LAND_KEEP := ["idle", "armed_idle", "walk", "crouch_idle"]
+const LAND_KEEP := ["idle", "idle_relaxed", "armed_idle", "walk", "crouch_idle"]
+## Combate en vuelo con hoja (clips de tools/blender/hero_moves.py): [clip, fin del amago, fin del golpe, fin de la
+## recuperación, inicio] en segundos del clip; el golpe del clip está a 0,55 del tramo amago → golpe, donde
+## ease_release pone el impacto de melee.gd (HIT_AT). Tajo a un lado: horizontal; al otro: diagonal ascendente;
+## por arriba: diagonal descendente; estocada: impulso adelante; fuerte: voltereta o giro de 360° alternos. Los
+## golpes encadenados (A.cb) siguen el combo de tres (revés y ascendente con giro) y vuelven a empezar.
+const AIR_SWING := {"sl+": ["air_slash_h", 0.30, 0.52, 1.1], "sl-": ["air_slash_up", 0.28, 0.5, 1.05],
+	"ov": ["air_slash_down", 0.32, 0.52, 1.1], "pk": ["air_lunge", 0.3, 0.48, 1.0],
+	"big0": ["air_heavy_flip", 0.4, 0.8, 1.4], "big1": ["air_spin360", 0.35, 0.75, 1.3]}
+const AIR_COMBO := [["air_combo3", 0.22, 0.36, 0.5, 0.0], ["air_combo3", 0.62, 0.76, 0.9, 0.5],
+	["air_combo3", 1.05, 1.25, 1.72, 0.9]]
+static var _air_n := -1 # golpe (A.n) cuyo eslabón del combo ya está decidido
+static var _air_i := 0
 ## Chivalry-style longsword, both hands on the hilt (clips keyed in tools/bake_hero_clips.gd _chiv). A swing
 ## clip runs guard → windup → strike → follow-through → guard; melee.gd's windup / release / recovery are mapped
 ## onto [0, W_END] / [W_END, R_END] / [R_END, 1] of it. Slashes alternate sides (P.atk.side); a heavy is the
@@ -130,6 +142,10 @@ static func _tr(nm: String) -> Array:
 static func pick(s: Dictionary) -> Array:
 	if _on(s.get("fly")) and not _on(s.get("cast")) and not _on(s.get("dead")) and not (s.get("atk") is Dictionary) 			and not _on(s.get("guard")) and lib() != null and _has("fly_hover"):
 		return fly_clip(s)
+	if _on(s.get("fly")) and s.get("atk") is Dictionary and not _on(s.get("dead")):
+		var ac := air_swing(s.atk)
+		if String(ac[0]) != "":
+			return ac
 	for k in OFF_KEYS:
 		if _on(s.get(k)):
 			return ["", 1.0, -1.0]
@@ -186,8 +202,8 @@ static func pick(s: Dictionary) -> Array:
 		return ["jump_start", 1.0, clampf(0.55 + 0.1 * vy / 8.0, 0.35, 0.65)] if vy > 1.5 else ["jump_loop", 1.0, -1.0]
 	if bool(s.get("sneak", false)):
 		return ["crouch_walk", clampf(hs / 1.2, 0.6, 2.2), -1.0] if hs > 0.3 else ["crouch_idle", 1.0, -1.0]
-	if hs < 0.3:
-		return ["idle", 1.0, -1.0]
+	if hs < 0.3: # quieto sin arma desenvainada: el reposo relajado (hero_moves.py), si está horneado
+		return ["idle_relaxed" if _has("idle_relaxed") else "idle", 1.0, -1.0]
 	if hs < WALK_MAX:
 		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
 	if hs < JOG_MAX:
@@ -217,6 +233,28 @@ static func fly_clip(s: Dictionary) -> Array:
 	if hs < FLY_FAST:
 		return ["fly_cruise", clampf(0.7 + hs / 20.0, 0.8, 1.3), -1.0]
 	return ["fly_fast", clampf(hs / 18.0, 1.0, 1.5), -1.0]
+
+
+## Ataque en vuelo con hoja: clip aéreo y su progreso (mismo reparto de tiempos que swing), o ningún clip (puños y
+## armas sin hoja siguen el swing de siempre).
+static func air_swing(A: Dictionary) -> Array:
+	if not A.has("wu") or not _blades().has(String(A.get("w", ""))) or not _has("air_slash_h"):
+		return ["", 1.0, -1.0]
+	var n := int(A.get("n", 0))
+	if n != _air_n:
+		_air_i = (_air_i + 1) if bool(A.get("cb", false)) else 0
+		_air_n = n
+	var ty := String(A.get("ty", "sl"))
+	var S: Array
+	if bool(A.get("big", false)):
+		S = AIR_SWING["big%d" % (n % 2)]
+	elif _air_i > 0 and _has("air_combo3"):
+		S = AIR_COMBO[_air_i % AIR_COMBO.size()]
+	else:
+		S = AIR_SWING.get(ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-"), AIR_SWING["sl+"])
+	if not _has(String(S[0])):
+		return ["", 1.0, -1.0]
+	return _swing_clip(S, A, ty)
 
 
 ## Duel footwork clip for a guard / swing on the move: forward, back or a sidestep by the way the hero moves
@@ -348,6 +386,11 @@ static func swing(A: Dictionary) -> Array:
 		S = (MIX.get(String(A.get("w", "")), {}) as Dictionary).get(k2, SWING_PACK.get(k2, SWING_PACK["sl+"]))
 	else:
 		S = [_set_of(String(A.get("w", ""))) + String(SWING.get(key, SWING["sl+"])).trim_prefix("c_"), W_END, R_END, 1.0]
+	return _swing_clip(S, A, ty)
+
+
+## S = [clip, fin del amago, fin del golpe, fin de la recuperación, inicio?] → [clip, 1, progreso] para el tiempo de A.
+static func _swing_clip(S: Array, A: Dictionary, ty: String) -> Array:
 	var t := float(A.t)
 	var wu := maxf(0.001, float(A.wu))
 	var rl := maxf(0.001, float(A.rl))
@@ -400,6 +443,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 			_bi[sk.get_bone_name(i)] = i
 	riding = _on(s.get("ride"))
 	flying = _on(s.get("fly"))
+	_dt = dt
 	hm_first_person = bool(hm.get("first_person"))
 	var p := pick(s)
 	p = _landing(s, p, dt)
@@ -438,7 +482,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur = want
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
-		_fade_len = FLY_FADE if (cur.begins_with("fly_") and prev.begins_with("f")) or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
+		_fade_len = FLY_FADE if (cur.begins_with("fly_") and (prev.begins_with("f") or prev.begins_with("air_"))) 			or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
 	_gw = String(s.get("gw", "")) if s.get("gw") != null else ""
 	var rh := 0.0 if _gw == "arco" or _gw == "" else 1.0 # melee weapons always sit in the right hand (the bow: left)
 	if cur == "" and uw <= 0.001:
@@ -737,15 +781,23 @@ func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 
 
 var _gw := ""
+## Clips en los que la mano izquierda va libre aunque el arma sea a dos manos.
+const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed"]
+const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
+var _th := 0.0 # peso de la mano izquierda en el mango
+var _dt := 0.016
 
 
 ## Two-handed weapons (TWO_HANDED): the left arm reaches the handle a gap below the right hand, by a two-bone IK
 ## on top of whatever the clip or the procedural pose did (the elbow keeps its side).
 func _two_hand(hm, sk: Skeleton3D, k: float) -> void:
-	if k <= 0.001 or not TWO_HANDED.has(_gw) or riding or (flying and cur.begins_with("f")): # en vuelo, brazos libres
-		return
 	var wn = hm.get("w_hand")
-	if wn == null or not (wn is Node3D) or not (wn as Node3D).is_inside_tree():
+	var ok: bool = TWO_HANDED.has(_gw) and not riding and wn != null and wn is Node3D and (wn as Node3D).is_inside_tree() 		and (wn as Node3D).is_visible_in_tree() and not ONE_HAND_CLIPS.has(cur) and not cur.begins_with("air_") 		and not (flying and cur.begins_with("f")) and not (ucur == "armed_idle" and uw > 0.5)
+	# envainada (el arma de la mano oculta), en la guardia a una mano, en vuelo y en los ataques aéreos la mano
+	# izquierda queda libre; el cambio se funde para que el brazo no salte
+	_th = move_toward(_th, 1.0 if ok else 0.0, _dt * TH_RATE)
+	k *= _th
+	if k <= 0.001 or wn == null or not (wn is Node3D) or not (wn as Node3D).is_inside_tree():
 		return
 	for b in ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand"]:
 		if not _bi.has(b):

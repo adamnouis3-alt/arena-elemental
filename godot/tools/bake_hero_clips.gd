@@ -71,6 +71,11 @@ const CLIPS := [
 	["anime", "Fly_Takeoff", "fly_takeoff"], ["anime", "Fly_Brake", "fly_brake"], ["anime", "Fly_Land", "fly_land"],
 	["anime", "FT_Barrel", "ft_barrel"], ["anime", "FT_Drill", "ft_drill"], ["anime", "FT_Flip", "ft_flip"],
 	["anime", "FT_Turn", "ft_turn"], ["anime", "FT_Impulse", "ft_impulse"],
+	# quieto sin arma, guardia con katana y combate en vuelo (tools/blender/hero_moves.py)
+	["anime", "Idle_Relaxed_Loop", "idle_relaxed"], ["anime", "Armed_Stance_Loop", "armed_idle"],
+	["anime", "Air_Slash_H", "air_slash_h"], ["anime", "Air_Slash_Up", "air_slash_up"],
+	["anime", "Air_Slash_Down", "air_slash_down"], ["anime", "Air_Spin360", "air_spin360"],
+	["anime", "Air_Lunge", "air_lunge"], ["anime", "Air_Heavy_Flip", "air_heavy_flip"], ["anime", "Air_Combo3", "air_combo3"],
 ]
 
 var tgt: Skeleton3D
@@ -299,8 +304,8 @@ func _extras(lib: AnimationLibrary) -> void:
 	print("authored mount_on")
 	lib.add_animation("kick", _kick(lib))
 	print("authored kick")
-	lib.add_animation("armed_idle", _armed_idle(lib))
-	print("authored armed_idle")
+	# armed_idle ya no se teclea aquí: es Armed_Stance_Loop de Blender (paquete "anime"). _armed_idle queda como
+	# alternativa si se quisiera la guardia anterior a dos manos.
 
 
 func _order() -> Array:
