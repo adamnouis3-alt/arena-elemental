@@ -88,6 +88,12 @@ func _tint(h) -> void:
 	h.tree.root.add_child(d)
 	e.setup("elfo_gue")
 	d.setup("delfo_gue")
+	if String(e.model_path).begins_with("res://assets/elf_ai/"): # cuerpos de IA: piel y ojos en su propia textura
+		h.ok(_mat_named(e, "Elf_AI") != null and _mat_named(d, "Elf_AI") != null, "AI elf material on both")
+		h.ok(String(d.model_path) != String(e.model_path), "dark elves get their own AI model")
+		e.free()
+		d.free()
+		return
 	var es := _mat_named(e, "Elf_Skin")
 	var ds := _mat_named(d, "Elf_Skin")
 	h.ok(es != null and ds != null, "elf skin material on both")
@@ -121,7 +127,8 @@ func _anims(h) -> void:
 		o.sw = 1.0
 		v.anim(o, 4.0, 0.2, 0.016)
 		h.eq(v.orc_anim, "Attack", "%s: swing (sw) → Attack" % k)
-		h.eq(String(v.anim_player.current_animation), "Attack", "%s: player plays Attack" % k)
+		var ca := String(v.anim_player.current_animation) # elfos de IA: un tajo de la biblioteca "ual" (elf_motion.gd)
+		h.ok(ca == "Attack" or (v.has_meta("elf_ual") and ca.begins_with("ual/sword")), "%s: player plays an attack (%s)" % [k, ca])
 		o.sw = 0.0
 		for i in 60:
 			v.anim(o, 0.0, 0.3 + i * 0.016, 0.016)

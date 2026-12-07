@@ -334,8 +334,9 @@ func _npcs(h) -> void:
 		h.eq(String(v.get_meta("elf_blade", "")), Gear.npc_gear(k)[0], "%s: la espada que le toca" % k)
 		var old := v.find_child("Elf_Curved_Sword", true, false) as Node3D
 		h.ok(old == null or not old.visible, "%s: la espada del modelo, oculta" % k)
+		var ai: bool = String(v.model_path).begins_with("res://assets/elf_ai/") # el cuerpo de IA trae su armadura
 		for n in ["ElfArmorChest", "ElfArmorSkirt", "ElfArmorPauldronL", "ElfArmorPauldronR"]:
-			h.ok(v.find_child(n, true, false) != null, "%s: %s" % [k, n])
+			h.ok((v.find_child(n, true, false) != null) != ai, "%s: %s %s" % [k, n, "no (cuerpo IA)" if ai else ""])
 		if v.sword is MeshInstance3D:
 			var bb: AABB = (v.sword as MeshInstance3D).mesh.get_aabb()
 			var tip: Vector3 = v.sword.transform * Vector3(0, bb.end.y, 0)

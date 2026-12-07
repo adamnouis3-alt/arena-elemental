@@ -64,6 +64,8 @@ const FILES := [
 	"res://tests/test_npc_brains.gd",
 	"res://tests/test_takedowns.gd",
 	"res://tests/test_hero_clips.gd",
+	"res://tests/test_elf_ai.gd",
+	"res://tests/test_orc_ai.gd",
 	"res://tests/test_freerun.gd",
 	"res://tests/test_movement_feel.gd",
 	"res://tests/test_shadow_riders.gd",
@@ -72,6 +74,7 @@ const FILES := [
 	"res://tests/test_air.gd",
 	"res://tests/test_npc_life.gd",
 	"res://tests/test_online.gd",
+	"res://tests/test_pet_orders.gd",
 ]
 
 

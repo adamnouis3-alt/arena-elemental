@@ -241,7 +241,7 @@ static func dress_hero(model, armadura) -> void:
 
 # ======================================================================= elfos de la civilización
 ## Espada y armadura élficas sobre un elfo glTF (creature_visual.gd), según elf_gear.gd NPC_GEAR.
-static func dress_civ(cv: Node3D, kind: String) -> void:
+static func dress_civ(cv: Node3D, kind: String, armor := true) -> void: # armor=false: el cuerpo de IA ya la lleva
 	var gear: Array = Gear.npc_gear(kind)
 	var skel: Skeleton3D = cv.get("skel_ref")
 	if gear.is_empty() or skel == null:
@@ -258,7 +258,7 @@ static func dress_civ(cv: Node3D, kind: String) -> void:
 		old.visible = false
 		cv.set("sword", blade)
 		cv.set_meta("elf_blade", String(gear[0]))
-	if gear.size() > 1 and String(gear[1]) == Gear.ARMOR:
+	if armor and gear.size() > 1 and String(gear[1]) == Gear.ARMOR:
 		_civ_armor(cv, skel)
 		cv.set_meta("elf_armor", String(gear[1]))
 

@@ -180,7 +180,8 @@ func creature_anim(h) -> void:
 	var m0 := cv.mats[0] as StandardMaterial3D
 	h.ok(m0.emission_enabled and m0.emission.r > 1.9, "hit flash on procedural materials")
 	cv.free()
-	# goblin warrior swing and idle head
+	# goblin warrior swing and idle head (the procedural goblin: the AI body has no such pivots, test_orc_ai.gd)
+	CreatureVisual.goblin_ai = false
 	var gb = CreatureVisual.new()
 	gb.setup("gob_gue")
 	var ex: Dictionary = gb.get_meta("mm_extra")
@@ -214,6 +215,7 @@ func creature_anim(h) -> void:
 	gh.anim(_ent({"lvl": 16}), 0.0, 1.0, 1.0 / 60)
 	h.near((gh.mats[0] as StandardMaterial3D).albedo_color.a, 1.0 + (0.22 - 1.0) * 0.1, 1e-5, "asesino opacity lerps to .22")
 	gh.free()
+	CreatureVisual.goblin_ai = true
 	# golem: element colour, core bob, slow tint, arms
 	var gl = CreatureVisual.new()
 	gl.setup("golem")

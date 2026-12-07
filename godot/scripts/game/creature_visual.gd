@@ -35,7 +35,21 @@ const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
 const DEER := "res://assets/ciervo-deer.glb" # deer (ciervo): tawny deer with antlers, same pivot scheme (prefix "ciervo")
 const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/high_orc.glb"}
+## Cuerpos de IA (TRELLIS, tools/orc_ai) sobre los esqueletos y clips de assets/orc. Orcos: solo el caudillo
+## pálido (rol rey, rig orco_jefe.gltf con escudo y cuchilla); el resto de orcos y el jefe de mazmorra siguen
+## con sus modelos. Goblins: el goblin flaco (rig orco.gltf) a su tamaño, y el rey goblin más grande (rig
+## orco_jefe.gltf). Sin el archivo, el modelo de siempre (el goblin procedural de mob_models.gd).
+const ORC_AI_SCENES := {"orco_rey": "res://assets/orc_ai/orc_pale_ai.gltf"}
+const GOBLIN_AI_SCENES := {"gob": "res://assets/goblin_ai/goblin_ai.gltf", "gob_rey": "res://assets/goblin_ai/goblin_rey_ai.gltf"}
+const GOBLIN_AI_SCALE := {"gob": 0.8, "gob_rey": 0.9} # 1.8 m → 1.44 m; 1.95 m → 1.76 m
+static var goblin_ai := true # false: the procedural goblin (tests of its pivots, test_models.gd)
 const ELF_SCENES := {"elf": "res://assets/elf/elf.gltf", "elf_archer": "res://assets/elf/elf_archer.gltf"}
+## Elfos con cuerpo de IA (TRELLIS) sobre el mismo esqueleto y clips (assets/elf_ai): traen orejas, ropa y
+## colores en su textura, así que no llevan tinte, orejas ni armadura procedural. Sin el archivo, el elfo viejo.
+const ELF_AI_SCENES := {
+	"elfo": "res://assets/elf_ai/elf_ai.gltf", "elfo_arq": "res://assets/elf_ai/elf_archer_ai.gltf",
+	"delfo": "res://assets/elf_ai/delfo_ai.gltf", "delfo_arq": "res://assets/elf_ai/delfo_archer_ai.gltf",
+}
 ## Extra props per civ role on the glTF models ("hide" = hide the model's own hand weapon).
 const CIV_PROPS := {
 	"gue": [], "exp": ["dagger"], "arq": ["bow", "hide"], "cha": ["staff", "hide"], "esc": ["shield"],
@@ -221,6 +235,8 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 			return
 	if ORC_SCENES.has(k) and _setup_orc(k):
 		return
+	if def.has("gob") and _setup_goblin(String(def.gob)):
+		return
 	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso" or k == "ciervo":
 		prefix = k if k == "jabali" or k == "oso" or k == "ciervo" else "lobo"
 		var src := wildlife_source(prefix)
@@ -259,9 +275,17 @@ static func orc_anim_for(moving: bool, attacking: bool) -> String:
 	return "Attack" if attacking else ("March" if moving else "Idle")
 
 
+## The AI orc body for this key ("orco_rey") when its file exists, else "".
+static func orc_ai_path(k: String) -> String:
+	var p: String = ORC_AI_SCENES.get(k, "")
+	return p if p != "" and ResourceLoader.exists(p) else ""
+
+
 static func orc_scene(k: String) -> PackedScene:
 	if not _orc_scenes.has(k):
-		var path: String = ORC_SCENES.get(k, "")
+		var path: String = orc_ai_path(k)
+		if path == "":
+			path = ORC_SCENES.get(k, "")
 		_orc_scenes[k] = load(path) if path != "" and ResourceLoader.exists(path) else null
 	return _orc_scenes[k]
 
@@ -275,10 +299,16 @@ static func civ_parse(k: String) -> Array:
 static func civ_model_path(race: String, role: String) -> String:
 	match race:
 		"orco":
+			var oai := orc_ai_path("orco_rey") if role == "rey" else ""
+			if oai != "":
+				return oai
 			if role == "rey":
 				return ORC_SCENES["orco_jefe"] # the warlord, highest rank: the high orc (assets/orc/high_orc.glb)
 			return "res://assets/orc/orco_jefe.gltf" if role == "gue" else ORC_SCENES["orco"] # warriors on the big orc
 		"elfo", "delfo":
+			var ai: String = ELF_AI_SCENES[race + ("_arq" if role == "arq" else "")]
+			if ResourceLoader.exists(ai):
+				return ai
 			return ELF_SCENES["elf_archer" if role == "arq" else "elf"]
 	return ""
 
@@ -289,28 +319,57 @@ static func rig_scene(path: String) -> PackedScene:
 	return _rig_scenes[path]
 
 
+## Goblin on its AI body (GOBLIN_AI_SCENES): the orc rig's clips, scaled down, with the role's props.
+static func goblin_ai_path(role: String) -> String:
+	var p: String = GOBLIN_AI_SCENES["gob_rey" if role == "rey" else "gob"]
+	return p if ResourceLoader.exists(p) else ""
+
+
+func _setup_goblin(role: String) -> bool:
+	var path := goblin_ai_path(role) if goblin_ai else ""
+	if path == "" or not _setup_rig(rig_scene(path), role == "rey", {}):
+		return false
+	var model := get_child(get_child_count() - 1) as Node3D
+	model.scale = Vector3.ONE * float(GOBLIN_AI_SCALE["gob_rey" if role == "rey" else "gob"])
+	model_path = path
+	civ_role = role
+	civ_race = "orco" # the orc kit (wood, iron) for the hand props
+	_attach_civ_props()
+	return true
+
+
 func _setup_orc(k: String) -> bool:
 	return _setup_rig(orc_scene(k), k == "orco_jefe", {})
 
 
 func _setup_civ() -> bool:
+	if civ_race == "elfo" or civ_race == "delfo": # elfos hechos en VRoid, si los hay (elf_vrm.gd)
+		var EV = load("res://scripts/game/elf_vrm.gd")
+		var vp: String = EV.path(civ_race, civ_role)
+		if vp != "" and EV.setup(self, vp, civ_race, civ_role):
+			return true
 	var path := civ_model_path(civ_race, civ_role)
 	if path == "":
 		return false
+	var ai := path.begins_with("res://assets/elf_ai/")
 	var tint := {}
-	if civ_race == "delfo":
+	if civ_race == "delfo" and not ai:
 		tint = DARK_ELF_TINT.duplicate()
-	tint.merge(ROLE_TINT.get(civ_race + "_" + civ_role, {}), true)
+	if not ai:
+		tint.merge(ROLE_TINT.get(civ_race + "_" + civ_role, {}), true)
 	if not _setup_rig(rig_scene(path), civ_race == "orco" and civ_role == "rey", tint):
 		return false
 	model_path = path
+	if ai: # clips de la Universal Animation Library en su esqueleto (elf_motion.gd); paleta, sombra y ojos (elf_look.gd)
+		load("res://scripts/game/elf_motion.gd").attach(self, anim_player, path)
+		load("res://scripts/game/elf_look.gd").dress(self, path, civ_race, civ_role)
 	if civ_race == "orco":
 		orc = true
 	_attach_civ_props()
-	if civ_race == "elfo" or civ_race == "delfo":
+	if (civ_race == "elfo" or civ_race == "delfo") and not ai:
 		_elf_ears()
 	if civ_race == "elfo": # espada y armadura élficas de los guardias (elf_gear_models.gd)
-		load("res://scripts/game/elf_gear_models.gd").dress_civ(self, civ_race + "_" + civ_role)
+		load("res://scripts/game/elf_gear_models.gd").dress_civ(self, civ_race + "_" + civ_role, not ai)
 	return true
 
 
@@ -405,7 +464,7 @@ func _elf_ears() -> void:
 ## Role props from civBody's builders, on bone attachments of the glTF skeleton (see CIV_PROPS).
 func _attach_civ_props() -> void:
 	var want: Array = CIV_PROPS.get(civ_role, [])
-	if model_path == ELF_SCENES.elf_archer:
+	if model_path == ELF_SCENES.elf_archer or model_path.ends_with("archer_ai.gltf"):
 		want = [] # the archer model holds its own longbow
 	var skel := find_child("Skeleton3D", true, false) as Skeleton3D
 	if skel == null:
@@ -486,7 +545,8 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 		if root:
 			root.free()
 		return false
-	root.name = "OrcModel" if tint.is_empty() and ORC_SCENES.values().has(scene.resource_path) else "RigModel"
+	var orc_path := ORC_SCENES.values().has(scene.resource_path) or scene.resource_path.begins_with("res://assets/orc_ai/")
+	root.name = "OrcModel" if tint.is_empty() and orc_path else "RigModel"
 	for nm in ["Idle", "March"]:
 		if ap.has_animation(nm):
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
@@ -502,6 +562,9 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 			if sm is StandardMaterial3D:
 				var nm := String(sm.resource_name)
 				var c := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				if nm == "Orc_AI" and (inst.mesh.surface_get_format(si) & Mesh.ARRAY_FORMAT_COLOR) != 0: # AI orcs built with --maps (tools/orc_ai): palette colours per vertex times the shade map, like the horse
+					c.vertex_color_use_as_albedo = true
+					c.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.22})
 				if tint.has(nm) or RIG_LOOK.has(nm):
 					var tv: Array = tint[nm] if tint.has(nm) else RIG_LOOK[nm]
 					c.albedo_color = Color(tv[0])
@@ -518,7 +581,7 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 	add_child(root)
 	anim_player = ap
 	rig = true
-	orc = ORC_SCENES.values().has(scene.resource_path)
+	orc = orc_path
 	_play_orc("Idle", 0.0)
 	return true
 
@@ -584,7 +647,11 @@ static func attach_sword(skel: Skeleton3D, big := false) -> Node3D:
 func _anim_orc(o: Dictionary, sp: float, dt: float) -> void:
 	_attack_edge(o)
 	var attacking := _orc_atk_t > 0 or (civ_role == "arq" and bool(o.get("aim", false)))
+	var edge := _orc_atk_t >= ORC_ATTACK_T - 0.0001
 	_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
+	if has_meta("elf_ual"): # elfos de IA: paso según velocidad, tajos alternos, guardia, golpe recibido
+		load("res://scripts/game/elf_motion.gd").drive(self, anim_player, o, sp, dt, edge, attacking, hold_k, civ_role == "arq")
+		return
 	_play_orc(orc_anim_for(sp > 0.4, attacking), sp)
 
 
