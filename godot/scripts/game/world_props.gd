@@ -481,6 +481,130 @@ func _trees(w) -> void:
 		mm.set_instance_color(next[v], charred(anime_leaf(c), Landmarks.dark_k(w, t.x, t.z)))
 		tree_slot.append([v, next[v]])
 		next[v] += 1
+	_chunk_trees(w, vars)
+
+
+## Performance: the tree MultiMeshes span the whole world, so the renderer drew every tree every frame and again
+## for every shadow split (~1.5 M triangles per pass). The drawn trees are split into TREE_CHUNK m tiles instead,
+## each its own MultiMeshInstance3D: tiles outside the view or a shadow split are skipped, and far tiles fade out
+## past the fog. trees_mm stays the full per-kind list (tests, removal); its own instances are hidden.
+const TREE_CHUNK := 64.0
+const TREE_FAR := 460.0 # m: beyond this (in the fog) a tile is not drawn; main.gd follows the fog (set_tree_far)
+var tree_chunk: Array = [] # tree index -> [chunk MultiMesh, index] per drawn kind ([] if none)
+var tree_tiles: Array[MultiMeshInstance3D] = [] # the far (lower-detail) tiles, whose end follows the fog
+var _tree_far := TREE_FAR
+## Near tiles draw the full mesh, far ones the import's first LOD (~30 % of the triangles); shadows always come from
+## a shadow-only LOD copy (soft at this distance anyway). Ranges are to the tile's centre (tiles are TREE_CHUNK wide).
+const TREE_NEAR := 100.0
+const TREE_SHADOW := 150.0 # sun shadow_max_distance 100 + half a tile's diagonal
+static var _lods := {}
+
+
+## A copy of mesh `m` (one surface) using its imported LOD `level` (Godot's generate_lods), or `m` if it has none.
+static func lod_mesh(m: Mesh, level: int = 0) -> Mesh:
+	var key := [m, level]
+	if _lods.has(key):
+		return _lods[key]
+	var out: Mesh = m
+	if m != null and m.get_surface_count() == 1 and DisplayServer.get_name() != "headless":
+		var d: Dictionary = RenderingServer.mesh_get_surface(m.get_rid(), 0)
+		var lods: Array = d.get("lods", [])
+		if not lods.is_empty():
+			var raw: PackedByteArray = lods[mini(level, lods.size() - 1)].index_data
+			var arrays := m.surface_get_arrays(0)
+			var nv: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			var idx := PackedInt32Array()
+			if nv > 65535:
+				idx = raw.to_int32_array()
+			else:
+				idx.resize(raw.size() / 2)
+				for i in idx.size():
+					idx[i] = raw.decode_u16(i * 2)
+			arrays[Mesh.ARRAY_INDEX] = idx
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			out = am
+	_lods[key] = out
+	return out
+
+
+func _tile_mm(src: MultiMesh, mesh: Mesh, ids: Array, v: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = src.use_colors
+	mm.mesh = mesh
+	mm.instance_count = ids.size()
+	for k in ids.size():
+		var i: int = ids[k]
+		var slot: int = i if v == 0 else int(tree_slot[i][1])
+		mm.set_instance_transform(k, src.get_instance_transform(slot) if DisplayServer.get_name() != "headless" else tree_xf[i])
+		if src.use_colors:
+			mm.set_instance_color(k, src.get_instance_color(slot))
+	return mm
+
+
+func _tile_mi(nm: String, mm: MultiMesh, mat: Material, from: float, to: float) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = nm
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.visibility_range_begin = from
+	mi.visibility_range_end = to
+	mi.visibility_range_begin_margin = 8.0 # hysteresis at the near / far switch (no fade)
+	mi.visibility_range_end_margin = 8.0
+	add_child(mi)
+	return mi
+
+
+## Tiles stop being drawn past `m` metres (the fog's end plus a margin: fully fogged trees cost the same).
+func set_tree_far(m: float) -> void:
+	if absf(m - _tree_far) < 15.0:
+		return
+	_tree_far = m
+	for mi in tree_tiles:
+		mi.visibility_range_end = m
+
+
+func _chunk_trees(w, vars: Array[int]) -> void:
+	var groups := {} # [kind, cx, cz] -> tree indices
+	for i in w.trees.size():
+		for v in ([0, vars[i]] if vars[i] != 0 else [0]):
+			var src: MultiMesh = trees_mm[v]
+			var mi := mt_instance(src)
+			if mi == null or not mi.visible:
+				continue
+			var key := [v, floori(float(w.trees[i].x) / TREE_CHUNK), floori(float(w.trees[i].z) / TREE_CHUNK)]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(i)
+	tree_chunk.resize(w.trees.size())
+	for i in w.trees.size():
+		tree_chunk[i] = []
+	var hide := {}
+	for key in groups:
+		var v: int = key[0]
+		var src: MultiMesh = trees_mm[v]
+		var ids: Array = groups[key]
+		var lo := lod_mesh(src.mesh)
+		var full := _tile_mm(src, src.mesh, ids, v)
+		var low := _tile_mm(src, lo, ids, v) if lo != src.mesh else full
+		for k in ids.size():
+			tree_chunk[ids[k]].append([full, k])
+			if low != full:
+				tree_chunk[ids[k]].append([low, k])
+		var orig := mt_instance(src)
+		var shadows := orig.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var near := _tile_mi("Trees_%d_%d_%d" % key, full, orig.material_override, 0.0, TREE_NEAR)
+		var far := _tile_mi("Trees_%d_%d_%d_lod" % key, low, orig.material_override, TREE_NEAR, _tree_far)
+		tree_tiles.append(far)
+		if shadows:
+			var sh := _tile_mi("Trees_%d_%d_%d_shadow" % key, low, orig.material_override, 0.0, TREE_SHADOW)
+			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hide[orig] = true
+	for orig in hide:
+		orig.visible = false
 
 
 ## The MultiMeshInstance3D drawing a given MultiMesh (a child of this node).
@@ -502,6 +626,9 @@ func sync_removed(w) -> void:
 		tree_shown[i] = xf
 		trees_mm[0].set_instance_transform(i, xf)
 		trees_mm[tree_slot[i][0]].set_instance_transform(tree_slot[i][1], xf)
+		if i < tree_chunk.size():
+			for c in tree_chunk[i]:
+				(c[0] as MultiMesh).set_instance_transform(int(c[1]), xf)
 
 
 func _cacti(w) -> void:

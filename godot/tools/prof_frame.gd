@@ -39,6 +39,8 @@ func _initialize() -> void:
 			only = a.substr(5)
 		elif a.begins_with("frames="):
 			frames = int(a.substr(7))
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # uncapped: frame times under 16.7 ms count
+	Engine.max_fps = 0
 	main = load("res://scenes/main.tscn").instantiate()
 	main.saves_enabled = false
 	root.add_child(main)
@@ -210,10 +212,11 @@ func _report() -> void:
 	for o in w.ents:
 		if not o.dead:
 			live += 1
-	print("\n=== %s · ents %d (live %d) · nodes %d · draw calls %d · objects %d · fps %d ===" % [spots[si][0], w.ents.size(), live,
+	print("\n=== %s · ents %d (live %d) · nodes %d · draw calls %d · objects %d · primitives %d · fps %d ===" % [spots[si][0], w.ents.size(), live,
 		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 		int(Performance.get_monitor(Performance.TIME_FPS))])
 	var rows: Array = []
 	for k in acc:

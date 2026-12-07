@@ -891,6 +891,7 @@ func _build_placeholder(def: Dictionary) -> void:
 	head = ex.get("head")
 	torso = ex.get("torso")
 	body = ex.get("body")
+	set_meta("retrim", true) # new parts: main.gd _trim_shadows runs on them again (shadow / detail distance)
 
 
 ## Per frame: the body animation, then the smarter-NPC overlay (guard, wind-up, dodge, horn, sleep, cut parts).
@@ -1188,13 +1189,27 @@ func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
 
 
 ## Hit flash: emissive = col * flash * 4 (animEnt)
+## Performance: main.gd calls this every frame for every creature, and every shader-parameter / emission write
+## re-uploads the material. Once a call with f = 0 finds nothing left to change, later f = 0 calls return at once
+## until a flash (f > 0) or a new material (mats.size() changes).
+var _flash_clear_n := -1 # mats.size() when an f = 0 pass last changed nothing; -1 = not settled
+
+
 func set_flash(f: float, col: String) -> void:
 	if wyvern:
 		wyvern.hit_flash(f, col)
 		return
+	if f <= 0 and _flash_clear_n == mats.size():
+		return
+	var changed := false
 	for m in mats:
 		if m is ShaderMaterial:
-			(m as ShaderMaterial).set_shader_parameter("flash", Color(col) * f * 4.0 if f > 0 else Color.BLACK)
+			var shm := m as ShaderMaterial
+			if f > 0:
+				shm.set_shader_parameter("flash", Color(col) * f * 4.0)
+			elif shm.get_shader_parameter("flash") != Color.BLACK:
+				shm.set_shader_parameter("flash", Color.BLACK)
+				changed = true
 			continue
 		var sm := m as StandardMaterial3D
 		if f > 0:
@@ -1209,8 +1224,11 @@ func set_flash(f: float, col: String) -> void:
 			sm.emission = e0[1]
 			sm.emission_energy_multiplier = e0[2]
 			sm.remove_meta("em0")
+			changed = true
 		elif sm.emission_enabled:
 			sm.emission_enabled = false
+			changed = true
+	_flash_clear_n = mats.size() if f <= 0 and not changed else -1
 
 
 ## Airborne pose used while ridden and jumping: legs i<2 at .6, others -.6

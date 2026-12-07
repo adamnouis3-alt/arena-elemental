@@ -164,10 +164,21 @@ static func swim_sink(o: Dictionary) -> float:
 ## AI level of detail (performance; only when w.ai_lod, which main.gd turns on, so unit tests step every mob every
 ## call): a creature farther than LOD_R[i] metres from every player thinks every LOD_K[i]-th frame, with the dt it
 ## skipped added up (capped at LOD_DT_MAX). Bosses, pets, recruits, held captives and siege ranks always run.
-const LOD_R := [55.0, 110.0]
-const LOD_K := [2, 4]
+## A busy creature (_lod_busy: engaged, angry, alert, noticing you, just hit, hunting, stunned, winding up a blow) keeps the
+## closer-grained LOD_BUSY_R / LOD_BUSY_K, so anything fighting within 55 m runs every frame. main.gd draws a skipped
+## creature where its velocity would have taken it (o.ldt), so the coarser steps do not show as stutter.
+const LOD_R := [30.0, 80.0, 160.0]
+const LOD_K := [2, 4, 6]
+const LOD_BUSY_R := [55.0, 110.0]
+const LOD_BUSY_K := [2, 4]
 const LOD_DT_MAX := 0.2
 static var _lod_n := 0
+
+
+static func _lod_busy(o: Dictionary) -> bool:
+	return bool(o.get("eng", false)) or float(o.get("angry", 0.0)) > 0 or int(o.get("aws", 0)) > 0 \
+		or float(o.get("flash", 0.0)) > 0 or o.get("prey") != null or float(o.get("stun", 0.0)) > 0 \
+		or float(o.get("wind", 0.0)) > 0 or float(o.get("ntc", 0.0)) > 0
 
 
 static func _lod_k(o: Dictionary, pls: Array) -> int:
@@ -176,10 +187,13 @@ static func _lod_k(o: Dictionary, pls: Array) -> int:
 	var d2 := 1e18
 	for pp in pls:
 		d2 = minf(d2, (pp as Vector3).distance_squared_to(o.pos))
+	var busy := _lod_busy(o)
+	var R: Array = LOD_BUSY_R if busy else LOD_R
+	var K: Array = LOD_BUSY_K if busy else LOD_K
 	var k := 1
-	for i in LOD_R.size():
-		if d2 > LOD_R[i] * LOD_R[i]:
-			k = LOD_K[i]
+	for i in R.size():
+		if d2 > R[i] * R[i]:
+			k = K[i]
 	return k
 
 

@@ -84,12 +84,64 @@ static func build(seg: int = SEG) -> ArrayMesh:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.set_meta("grid_verts", verts) # shadow_tiles (copy-on-write: no extra memory while unchanged)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # winding not verified visually yet
 	m.surface_set_material(0, mat)
 	return m
+
+
+## Performance: the terrain is one mesh over the whole world, so every directional shadow split drew all of it
+## (~130 k triangles per split). These shadow-only tiles (cells x cells grid squares each, same vertices as `m`)
+## let each split cull what it does not cover; main.gd turns the full mesh's own shadow off. Vertices only: a
+## shadow pass needs no colours. Cull disabled like both terrain materials.
+const SHADOW_TILE := 32
+
+
+static func shadow_tiles(m: ArrayMesh, cells: int = SHADOW_TILE) -> Array[ArrayMesh]:
+	var out: Array[ArrayMesh] = []
+	if m == null or m.get_surface_count() == 0:
+		return out
+	# build() keeps its grid vertices in meta: surface_get_arrays from the terrain worker thread would wait on
+	# the main thread, which is itself waiting for the worker (main.gd finish_terrain(true))
+	var vs: PackedVector3Array = m.get_meta("grid_verts") if m.has_meta("grid_verts") else m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var n := int(round(sqrt(float(vs.size()))))
+	var seg := n - 1
+	if n * n != vs.size() or seg <= 0:
+		return out
+	var mat := StandardMaterial3D.new()
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for tj in range(0, seg, cells):
+		for ti in range(0, seg, cells):
+			var cj := mini(cells, seg - tj)
+			var ci := mini(cells, seg - ti)
+			var tn := ci + 1
+			var tv := PackedVector3Array()
+			tv.resize((cj + 1) * tn)
+			for j in cj + 1:
+				for i in tn:
+					tv[j * tn + i] = vs[(tj + j) * n + ti + i]
+			var idx := PackedInt32Array()
+			idx.resize(ci * cj * 6)
+			var k := 0
+			for j in cj:
+				for i in ci:
+					var a := j * tn + i
+					idx[k] = a; idx[k + 1] = a + 1; idx[k + 2] = a + tn
+					idx[k + 3] = a + 1; idx[k + 4] = a + tn + 1; idx[k + 5] = a + tn
+					k += 6
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = tv
+			arr[Mesh.ARRAY_INDEX] = idx
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			am.surface_set_material(0, mat)
+			out.append(am)
+	return out
 
 
 # ---------------- estilo anime: textura pintada y material del terreno ----------------

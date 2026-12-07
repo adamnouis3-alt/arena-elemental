@@ -75,6 +75,8 @@ const FILES := [
 	"res://tests/test_npc_life.gd",
 	"res://tests/test_online.gd",
 	"res://tests/test_pet_orders.gd",
+	"res://tests/test_hit_target.gd",
+	"res://tests/test_perf_lod.gd",
 ]
 
 
