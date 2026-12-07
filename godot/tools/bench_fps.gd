@@ -17,6 +17,7 @@ var _draws := 0.0
 var _prims := 0.0
 var _n := 0
 var _tramo := ""
+var _p0 := Vector3.ZERO
 
 
 func _initialize() -> void:
@@ -87,6 +88,7 @@ func _process(dt: float) -> bool:
 
 func _begin(n: String) -> void:
 	_tramo = n
+	_p0 = main.world.P.pos
 	_t = 0.0
 	_dts = []
 	_draws = 0.0
@@ -118,6 +120,7 @@ func _end() -> void:
 	for i in k:
 		low += s[s.size() - 1 - i]
 	low /= k
+	print("BENCH: %s recorrido=%.0fm" % [_tramo, Vector2(main.world.P.pos.x - _p0.x, main.world.P.pos.z - _p0.z).length()])
 	print("BENCH: %s calidad=%s fps_medio=%.1f fps_1%%bajo=%.1f peor_ms=%.1f draws=%.0f prims=%.0fk vram=%.0fMB ram=%.0fMB objetos=%d fotogramas=%d" % [
 		_tramo, calidad, 1.0 / avg, 1.0 / low, s[s.size() - 1] * 1000.0, _draws / _n, _prims / _n / 1000.0,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
