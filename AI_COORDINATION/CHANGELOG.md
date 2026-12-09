@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- HUD de fantasía oscura: minimapa circular (mundo pintado una vez en un hilo y guardado en
+  `user://minimapa_v1.png`, norte arriba, santuario, guaridas, aldea, campamentos y mazmorras, flecha del
+  jugador), placa con el nombre, panel de Salud / Maná / EXP con iconos y números (aguante, comida y agua en una
+  fila fina), panel «Armas Equipadas» (principal, secundaria · X, reserva), barra de 8 casillas con iconos propios
+  y su número, panel «Misiones» (actual con progreso y las dos siguientes) y placa de hora y lugar. Letra con
+  serifa del sistema (Palatino / Book Antiqua / Georgia). Archivos nuevos `hud_style.gd`, `hud_minimap.gd`;
+  `hud.gd` conserva todos sus campos y textos (pruebas de test_ui intactas, 10 comprobaciones nuevas).
+
 ## Rama `mi-version` (subida a `main` el 2026-12-09) · sobre v0.1.10 (`f6f00cd`)
 - Anime Dash en lugar de la voltereta (C): cuerpo lanzado hacia delante, salida suave a la carrera, no atraviesa
   muros ni criaturas, invulnerable mientras dura. Impulso aéreo con su propia pose.

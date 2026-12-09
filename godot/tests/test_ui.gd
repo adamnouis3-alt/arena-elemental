@@ -10,6 +10,7 @@ const Interact := preload("res://scripts/sim/interact.gd")
 const Building := preload("res://scripts/sim/building.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
 
 const DT := 0.016
 
@@ -154,6 +155,23 @@ func run(h) -> void:
 	h.eq(hud._sel_slot(), 1, "slot 2 (rayo) marked on")
 	h.eq(hud.slots.size(), 8, "8 casillas de elemento")
 	P.hand = "arma"
+	# HUD de fantasía oscura: minimapa, armas equipadas, misiones, hora y lugar
+	ui.refresh(w, "", DT)
+	h.ok(hud.minimap != null and hud.minimap.visible, "minimapa circular arriba a la izquierda")
+	var wr: Array = hud.weap_rows.get_children()
+	h.ok(wr.size() >= 2, "armas equipadas: principal y secundaria")
+	h.ok(String(wr[0].get_child(1).text) == Ref.item_name(String(P.eq.arma)), "el arma en la mano va la primera")
+	P.hand = "baculo"
+	ui.refresh(w, "", DT)
+	h.ok(String(hud.weap_rows.get_child(0).get_child(1).text) == Ref.item_name(String(P.eq.baculo)), "con el báculo en la mano, el báculo es la principal")
+	P.hand = "arma"
+	ui.refresh(w, "", DT)
+	h.eq(hud.quest_title.text, String(Combat.cur_quest(w).t), "panel de misiones: título de la misión actual")
+	h.ok(hud.quest_label.get_parsed_text().contains("%d / %d" % [int(P.q.n), int(Combat.cur_quest(w).n)]), "panel de misiones: progreso de la tarea")
+	h.eq(hud.info_time.text, hud.clock.text.substr(0, 5), "placa de hora: HH:MM")
+	h.eq(hud.info_place.text, hud.clock_place.text, "placa de hora: el lugar")
+	h.near(hud.bars.hp.value, P.hp / P.mhp(), 1e-9, "salud: barra")
+	h.eq(hud.bar_txt.hp.text, "%d / %d" % [int(ceil(P.hp)), int(P.mhp())], "salud: actual / máximo")
 
 	# ---- build bar
 	Building.toggle_build(w)

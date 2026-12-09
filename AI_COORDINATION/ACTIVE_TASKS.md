@@ -4,6 +4,7 @@
 |---|---|---|---|---|
 | Movimiento anime del héroe: dash, acrobacias, caída, cámara, efectos | IA de la sesión `mi-version` | `mi-version` (local) | player_sim.gd, player_state.gd, hero_model.gd, hero_visual.gd, hero_clips.gd (solo `PROC_KEYS`), main.gd (`_update_cam`), fx_root.gd (`dash`, `doublejump`), anime_move_fx.gd (nuevo), tests/test_mobility.gd | Hecho en local; pendiente de revisión del equipo |
 | Vuelo anime, acrobacias de vuelo, guardia con arma, aterrizaje | IA de la sesión `mi-version` | `mi-version` (local) | tools/blender/hero_moves.py, assets/anim/anime/, tools/bake_hero_clips.gd (paquete `anime`, `_armed_idle`), assets/anim/hero_clips.res, hero_clips.gd, hero_visual.gd, player_sim.gd, player_state.gd, tests | Hecho en local; pendiente de revisión del equipo |
+| HUD de fantasía oscura (minimapa, paneles, misiones, armas) | IA de la sesión `mi-version` | `mi-version` (local) | hud.gd, hud_style.gd (nuevo), hud_minimap.gd (nuevo), tests/test_ui.gd | Hecho en local; pendiente de revisión |
 | Tirones de 130–150 ms al correr por el mundo | — (libre) | — | por investigar | Medido, sin empezar |
 
 Antes de tocar un archivo de esta tabla, escribe en AGENT_MESSAGES.md.
