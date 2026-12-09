@@ -146,6 +146,11 @@ func _save(nm: String) -> void:
 	if OS.get_cmdline_user_args().has("debug"):
 		var Pd = main.world.P
 		print("DBG clip=", main.hero._clips.cur, " bank=", snappedf(main.hero._clips._bank, 0.01), " turn=", snappedf(main.hero._turn, 0.01), " w=", main.hero._clips.w, " ftrick=", Pd.ftrick, " t=", Pd.ftrick_t, "/", Pd.ftrick_dur, " st=", HV.state_of(Pd).get("ftrick"))
+		var hmd = main.hero.model
+		for wn in ["w_back", "w_hand", "w_hand_l", "s_back", "s_hand"]:
+			var nd = hmd.get(wn)
+			if nd != null:
+				print("DBG arma ", wn, " visible=", nd.is_visible_in_tree(), " padre=", nd.get_parent().name, " pos=", nd.global_position - Pd.pos)
 		print("DBG ", nm, " fly=", Pd.fly, " y=", snappedf(Pd.pos.y, 0.01), " g=", snappedf(main.world.ground_at(Pd.pos.x, Pd.pos.z, Pd.pos.y), 0.01), " vel=", Pd.vel, " hs=", Pd.hs)
 	var img := root.get_texture().get_image()
 	img.save_png(out.path_join("%s.png" % nm))
