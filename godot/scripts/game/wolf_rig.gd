@@ -1,14 +1,17 @@
 ## Lobo nuevo (assets/lobo/lobo.glb): malla con esqueleto de 37 huesos, pelaje con textura y mapa de normales y diez
 ## clips horneados a 30 fps (idle, walk, trot, run, turn_left/right, bite, hit, howl, death), todos en el sitio: el
 ## juego mueve al animal. Sustituye al lobo de piezas de open-world-wildlife.glb y a su aspecto «Arctic Blood Wolf»
-## (wolf_look.gd); el Lobo Alfa es el mismo lobo dentro del grupo 2.6× de siempre. Sin capas de pelo ni ruido
-## encima: el pelaje del individuo (creature_profiles.gd) solo tiñe el color de la textura.
+## (wolf_look.gd); el Lobo Alfa es el mismo lobo dentro del grupo 2.6× de siempre. El pelo son mechones con volumen
+## (malla wolf_fur) que ondean en el shader; el pelaje del individuo (creature_profiles.gd) solo tiñe la textura.
 ##   build(cv, k)  lo monta en el CreatureVisual (meta "wolf_glb")
 ##   animate(cv, o, sp, t, dt)  por fotograma, en lugar de la marcha por piezas
 ##   die(cv)  el clip de muerte (main.gd _to_corpse, wild_fx.gd carroña): se queda tumbado en el último fotograma
 extends RefCounted
 
 const PATH := "res://assets/lobo/lobo.glb"
+const ToonKit := preload("res://scripts/game/toon_kit.gd")
+const FoxRig := preload("res://scripts/game/fox_rig.gd") # comparte el vaivén del pelo
+const SWING := 1.05 # cuánto se mueven los mechones (zorro = 1)
 const MODEL_SCALE := 1.2 # el GLB mide 2.02 de hocico a cola; el lobo de piezas medía 2.43
 ## velocidad del clip en unidades del modelo por segundo (clips.json): a esa velocidad los pies no patinan
 const GAIT := [["walk", 0.8214], ["trot", 2.4936], ["run", 6.6495]]
@@ -24,6 +27,7 @@ const TINT := {"gris": Color(1, 1, 1), "negro": Color(0.3, 0.29, 0.29), "blanco"
 const ALFA_TINT := Color(0.86, 0.93, 1.0) # el jefe: pelaje frío, con las runas de hielo de siempre
 
 static var _scene: PackedScene
+static var _sway: Shader
 static var off := false # pruebas y medidas: el lobo de piezas de antes
 
 
@@ -50,6 +54,13 @@ static func build(cv: Node3D, k: String) -> Node3D:
 				continue
 			if not own.has(sm):
 				var c := sm.duplicate() as StandardMaterial3D
+				c.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.06}) # sin brillos duros: salían manchas blancas en la cabeza
+				c.normal_scale = 0.8
+				if String(mi.name) == "wolf_fur": # mechones: punta recortada, por las dos caras
+					c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					c.alpha_scissor_threshold = 0.36
+					c.cull_mode = BaseMaterial3D.CULL_DISABLED
+					c.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.0, "backlight_k": 0.2})
 				if k == "alfa":
 					c.albedo_color = c.albedo_color * ALFA_TINT
 				own[sm] = c
@@ -72,7 +83,8 @@ static func build(cv: Node3D, k: String) -> Node3D:
 		ap.play("idle")
 		ap.seek(randf() * 3.0, true)
 	cv.set_meta("wolf_glb", {"ap": ap, "cur": "idle", "bite": 0.0, "hit": 0.0, "fl": 0.0, "atk": 0.0, "pose": 0,
-		"yaw": INF, "turn": 0.0, "dead": false, "k": k})
+		"yaw": INF, "turn": 0.0, "dead": false, "k": k,
+		"furmesh": m.find_child("wolf_fur", true, false), "fur": null, "stream": 0.0})
 	return m
 
 
@@ -93,6 +105,7 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) 
 		return
 	if not cv.has_meta("skin"):
 		_tint(cv, o)
+	_ripple(s, sp, dt)
 	if bool(s.dead):
 		ap.advance(dt)
 		return
@@ -139,6 +152,28 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) 
 	if bool(o.get("eat", false)) and sp < 0.3 and float(s.bite) <= 0.0:
 		_play(ap, s, "bite", 0.3, 0.0)
 		ap.seek(0.24 + 0.06 * sin(Time.get_ticks_msec() * 0.009), true)
+
+
+## Vaivén del pelo. El material toon lo pone el conversor de main.gd un poco después de montar el lobo: en cuanto
+## está, se le cambia el shader por el mismo con vaivén. Al correr los mechones se van hacia atrás.
+static func _ripple(s: Dictionary, sp: float, dt: float) -> void:
+	var mi := s.get("furmesh") as MeshInstance3D # el lobo corrupto no trae esta clave
+	if mi == null:
+		return
+	if s.fur == null:
+		var t := mi.get_active_material(0) as ShaderMaterial
+		if t == null:
+			return
+		if _sway == null:
+			_sway = Shader.new()
+			_sway.code = ToonKit.shader_code("sd").replace("void vertex() {\n", "uniform float stream = 0.0;\nuniform float swing = 1.0;\nvoid vertex() {\n" + FoxRig.SWAY)
+		t.shader = _sway
+		t.set_shader_parameter("swing", SWING)
+		s.fur = t
+	var stream := move_toward(float(s.stream), clampf((sp - 1.5) / 5.0, 0.0, 1.0), dt * 2.5)
+	if stream != float(s.stream):
+		s.stream = stream
+		(s.fur as ShaderMaterial).set_shader_parameter("stream", stream)
 
 
 ## Muerte: el clip, y se queda en el último fotograma (sin volcar el nodo).

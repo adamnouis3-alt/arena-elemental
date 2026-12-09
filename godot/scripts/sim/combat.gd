@@ -53,6 +53,8 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		o.bar_t = 5.0
 		w.fx({"k": "floater", "p": g_center(o), "n": dmg, "e": e})
 		return
+	if o.boss:
+		_note_boss_threat(w, o, String(w.get_meta("damage_source", "me")), dmg)
 	w.fx({"k": "floater", "p": g_center(o), "n": dmg, "e": e})
 	o.hp = maxf(0, o.hp - dmg)
 	o.flash = 0.18
@@ -70,6 +72,18 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		load("res://scripts/sim/camps.gd").raise_alarm(w, w.camps[o.camp], 8)
 	if o.hp <= 0:
 		kill(w, o)
+
+
+static func _note_boss_threat(w, o: Dictionary, id: String, dmg: float) -> void:
+	if id == "" or dmg <= 0:
+		return
+	var threat: Dictionary = o.get("threat", {})
+	var hit: Dictionary = threat.get(id, {"d": 0.0, "t": 0.0})
+	var age := maxf(0.0, float(w.T) - float(hit.t))
+	hit.d = float(hit.d) * exp(-age / 8.0) + dmg
+	hit.t = float(w.T)
+	threat[id] = hit
+	o.threat = threat
 
 
 ## function kill(o)
@@ -456,6 +470,15 @@ static func update_orbs(w, dt: float) -> void:
 				w.fx({"k": "burst", "p": ob.pos, "c": ob.c})
 				hit = true
 				break
+		if not hit and ob.get("fl", false) and Coop.auth(w): # volea de un jefe alado: también hiere a PNJ armados (flyer_roam.gd)
+			var Roam = load("res://scripts/sim/flyer_roam.gd")
+			for e in w.ents:
+				if absf(e.pos.x - ob.pos.x) < 3.0 and absf(e.pos.z - ob.pos.z) < 3.0 and Roam.is_prey(w, e) \
+						and Vector3(e.pos.x, e.pos.y + float(e.cy), e.pos.z).distance_to(ob.pos) < float(e.r) + 0.9:
+					hurt(w, e, ob.dmg, "magia", ob.vel.x / 14, ob.vel.z / 14)
+					w.fx({"k": "burst", "p": ob.pos, "c": ob.c})
+					hit = true
+					break
 		if hit or not (ob.pos.y > Terrain.ground(ob.pos.x, ob.pos.z) and ob.t < 3.5):
 			w.orbs.erase(ob)
 

@@ -15,7 +15,7 @@
 ##   - Mercados: stock_markets(w) añade el equipo a los mercaderes élficos tras civs_gen.gd (main.gd), sin
 ##     tocar el stock del navegador que comparan las pruebas de paridad. Precios propios (PRICE).
 ##   - Botín: guard_drop() al morir un elfo con equipo (combat.gd kill), con su propio generador (no mueve w.rnd).
-##   - Los elfos de la civilización llevan su equipo (NPC_GEAR, visual: scripts/game/elf_gear_models.gd).
+##   - Los elfos de la civilización llevan su equipo (NPC_GEAR; se ve el modelo de elf_rig.gd, con su propia espada y armadura).
 extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")

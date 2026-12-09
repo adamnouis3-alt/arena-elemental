@@ -30,6 +30,12 @@ var f_in := 0
 var frames := 600
 var acc := {} # step -> Array[usec]
 var t_prev := 0
+var split := false # split: tras cada sitio, oculta cada hijo de main (y las sombras del sol) y mide cuánto baja
+var sp_list: Array = []
+var sp_i := -1
+var sp_f := 0
+var sp_gpu: Array = []
+var sp_base := [0.0, 0]
 
 
 func _initialize() -> void:
@@ -37,6 +43,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("spot="):
 			only = a.substr(5)
+		elif a == "split":
+			split = true
 		elif a.begins_with("frames="):
 			frames = int(a.substr(7))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # uncapped: frame times under 16.7 ms count
@@ -44,9 +52,11 @@ func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.saves_enabled = false
 	root.add_child(main)
-	spots = [["orcos", only], ["goblin_city", only], ["plains", only], ["santuario", only]]
+	spots = [["orcos", only], ["goblin_city", only], ["plains", only], ["santuario", only],
+		["fox_guardian", only], ["orco_fortress", only], ["elf_area", only], ["wyvern", only], ["dragon_negro", only],
+		["aldea", only], ["muestra", only], ["muestra_atras", only], ["muestra_lejos", only]]
 	if only != "":
-		spots = spots.filter(func(s): return s[0] == only)
+		spots = spots.filter(func(s): return only.split(",").has(s[0]))
 
 
 func _process(_d: float) -> bool:
@@ -66,7 +76,10 @@ func _process(_d: float) -> bool:
 		f_in += 1
 		if f_in == WARM + frames:
 			_report()
-			_next_spot()
+			if not split:
+				_next_spot()
+		elif split and f_in > WARM + frames:
+			_split_step()
 	return si >= spots.size()
 
 
@@ -79,8 +92,38 @@ func _next_spot() -> void:
 	var s: String = spots[si][0]
 	if s == "plains":
 		_put(60.0, 120.0)
-	elif s == "santuario":
+	elif s == "santuario" or s == "fox_guardian":
 		_put(0.0, 8.0)
+	elif s == "orco_fortress":
+		var camp = w.camps.filter(func(c): return String(c.get("civ", "")) == "orco")[0]
+		_put(float(camp.x + sin(camp.ga) * (camp.R + 12)), float(camp.z + cos(camp.ga) * (camp.R + 12)))
+	elif s == "muestra": # F8: las criaturas nuevas delante, en la aldea (showcase.gd)
+		load("res://scripts/sim/admin.gd").run_cmd(w, "/tp aldea")
+		w.P.yaw = 0.0
+		load("res://scripts/sim/showcase.gd").run(w)
+		# showcase.gd se para en "golem" (no está en MOB): pon a mano los que faltan detrás
+		var Fo: Array = load("res://scripts/sim/showcase.gd").FOOT
+		var have := {}
+		for o in w.ents:
+			have[o.kind] = true
+		for e in Fo:
+			if not have.has(e[0]) and Ref.t("MOB").has(e[0]):
+				var o = Mobs.mk_mob(w, String(e[0]), w.P.pos.x + float(e[2]), w.P.pos.z + float(e[1]), null, {"rar": 0})
+				if o is Dictionary and not o.is_empty():
+					o.rot_y = PI
+					o.angry = 0.0
+					if o.boss:
+						o.tmp = true
+						o.home = {"x": o.pos.x, "z": o.pos.z}
+	elif s == "muestra_atras": # las mismas, a tu espalda (fuera de cámara)
+		w.P.yaw = PI
+		return
+	elif s == "muestra_lejos": # las mismas, a 130 m
+		w.P.yaw = 0.0
+		_put(w.P.pos.x - 0.0, w.P.pos.z - 130.0)
+		return
+	elif s == "elf_area":
+		load("res://scripts/sim/admin.gd").run_cmd(w, "/tp elfos")
 	else:
 		load("res://scripts/sim/admin.gd").run_cmd(w, "/tp " + s)
 	w.P.yaw = 0.0
@@ -104,6 +147,8 @@ func _frame(dt: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	t_prev = t0
 	main._read_keys()
+	if not main._warm_wait.is_empty() and main.frames % 15 == 0:
+		main._warm_poll()
 	w.set_meta("hs_k", 1.0)
 	_sim(dt)
 	if main.frames % 20 == 0:
@@ -117,7 +162,15 @@ func _frame(dt: float) -> void:
 	if main.hero:
 		main.hero.feel(w.events, w.P)
 	w.events.clear()
+	var fresh: Array = [] # criaturas sin visual todavía: si este paso tarda, ¿cuáles lo causan?
+	for o in w.ents:
+		if not main.visuals.has(o.id):
+			fresh.append(o.kind)
+	var t_sc := Time.get_ticks_usec()
 	main._sync_creatures(dt)
+	t_sc = Time.get_ticks_usec() - t_sc
+	if t_sc > 30000:
+		print("   tirón _sync_creatures %.0f ms · nuevas: %s" % [t_sc / 1000.0, fresh])
 	_t("_sync_creatures")
 	main._sync_corpses(dt)
 	main._sync_loot()
@@ -150,61 +203,73 @@ func _physics_process(_d: float) -> bool:
 
 ## World.sim, step by step (keep in step with scripts/sim/world.gd).
 func _sim(dt: float) -> void:
-	w.T += dt
-	var T: float = w.T
-	PlayerSim.update_player(w, dt, T)
+	var W = w
+	if not W.playing:
+		w.sim(dt)
+		_t("sim.total")
+		return
+	W.T += dt
+	PlayerSim.update_player(W, dt, W.T)
 	_t("sim.player")
-	Mobs.update_golems(w, dt, T)
-	Mobs.update_mobs(w, dt, T)
+	var host: bool = load("res://scripts/net/coop.gd").auth(W)
+	if host:
+		Mobs.update_golems(W, dt, W.T)
+		Mobs.update_mobs(W, dt, W.T)
 	_t("sim.mobs")
-	if w._camps != null:
-		w._camps.update_camps(w, dt)
+	var Tk = load("res://scripts/sim/takedowns.gd")
+	Tk.hurt_check(W)
+	Tk.tick(W, dt)
+	var cps = W.get("_camps")
+	if host and cps != null and not W.P.adm.noai:
+		cps.update_camps(W, dt)
 	_t("sim.camps")
-	w.spawn_t -= dt
-	if w.spawn_t <= 0:
-		w.spawn_t = 1.5
-		Mobs.spawn_tick(w)
-	_t("sim.spawn")
-	Capture.tick(w, dt)
-	load("res://scripts/sim/captive_econ.gd").tick(w, dt)
-	_t("sim.capture+captives")
-	Dismember.update(w, dt)
-	Orcs.spawn_tick(w, dt)
-	TowerGuard.tick(w, dt)
-	TownFolk.tick(w, dt)
-	_t("sim.orcs/tower/townfolk")
-	load("res://scripts/sim/dungeon_sim.gd").tick(w, dt)
-	_t("sim.dungeons")
-	Wildlife.tick(w, dt)
-	_t("sim.wildlife")
-	load("res://scripts/sim/horses.gd").tick(w, dt)
-	load("res://scripts/sim/boar_riders.gd").tick(w, dt)
-	load("res://scripts/sim/shadow_riders.gd").tick(w, dt)
-	_t("sim.horses/boars/shadows")
-	load("res://scripts/sim/builders.gd").tick(w, dt)
-	_t("sim.builders")
-	load("res://scripts/sim/race_wars.gd").safe_tick(w, dt)
+	if host and W.spawning and not W.P.adm.noai:
+		W.spawn_t -= dt
+		if W.spawn_t <= 0:
+			W.spawn_t = 1.5
+			Mobs.spawn_tick(W)
+	_t("sim.spawn_tick")
+	Capture.tick(W, dt)
+	load("res://scripts/sim/captive_econ.gd").tick(W, dt)
+	Dismember.update(W, dt)
+	_t("sim.capture/dismember")
+	Orcs.spawn_tick(W, dt)
+	TowerGuard.tick(W, dt)
+	TownFolk.tick(W, dt)
+	_t("sim.orcs/tower/town")
+	load("res://scripts/sim/dungeon_sim.gd").tick(W, dt)
+	Wildlife.tick(W, dt)
+	_t("sim.dungeon/wildlife")
+	load("res://scripts/sim/horses.gd").tick(W, dt)
+	load("res://scripts/sim/boar_riders.gd").tick(W, dt)
+	load("res://scripts/sim/wolf_riders.gd").tick(W, dt)
+	load("res://scripts/sim/shadow_riders.gd").tick(W, dt)
+	_t("sim.horses/riders")
+	load("res://scripts/sim/builders.gd").tick(W, dt)
+	load("res://scripts/sim/race_wars.gd").safe_tick(W, dt)
 	_t("sim.race_wars")
-	load("res://scripts/sim/siege.gd").safe_tick(w, dt)
-	_t("sim.siege")
-	load("res://scripts/sim/recruits.gd").safe_tick(w, dt)
-	_t("sim.recruits")
-	load("res://scripts/sim/npc_life.gd").safe_tick(w, dt)
+	load("res://scripts/sim/siege.gd").safe_tick(W, dt)
+	load("res://scripts/sim/recruits.gd").safe_tick(W, dt)
+	_t("sim.siege/recruits")
+	load("res://scripts/sim/npc_life.gd").safe_tick(W, dt)
 	_t("sim.npc_life")
-	Combat.update_orbs(w, dt)
-	Projectiles.tick(w, dt)
-	if w._camps != null:
-		w._camps.camp_vis(w, dt)
-		w._camps.update_arrows(w, dt)
-	_t("sim.orbs/proj/campvis/arrows")
-	if w._spells != null:
-		w._spells.update(w, dt)
-	Combat.update_loot(w, dt, T)
-	Interact.update(w, dt)
-	_t("sim.spells/loot/interact")
-	Weather.update(w, dt)
-	w.day_t = fmod(w.day_t + dt / float(Ref.t("DAY")), 1.0)
-	_t("sim.weather")
+	Combat.update_orbs(W, dt)
+	Projectiles.tick(W, dt)
+	if cps != null:
+		cps.camp_vis(W, dt)
+		cps.update_arrows(W, dt)
+	var sp = W.get("_spells")
+	if sp != null:
+		sp.update(W, dt)
+	Combat.update_loot(W, dt, W.T)
+	Interact.update(W, dt)
+	_t("sim.orbs/proj/spells/loot")
+	var cn = load("res://scripts/net/coop.gd").of(W)
+	if cn:
+		cn.tick(dt)
+	Weather.update(W, dt)
+	W.day_t = fmod(W.day_t + dt / float(Ref.t("DAY")), 1.0)
+	_t("sim.weather/net")
 
 
 func _report() -> void:
@@ -241,3 +306,51 @@ func _pt_dump(sc) -> void:
 		for k in ks:
 			print("   %-30s %7.3f ms/frame" % [k, ptd[k] / 1000.0 / float(frames + WARM)])
 		ptd.clear()
+
+
+## Desglose: cada hijo visible de main oculto 50 fotogramas (y luego las sombras del sol); GPU y primitivas que ahorra.
+func _split_step() -> void:
+	if sp_i == -1:
+		sp_list = []
+		for c in main.get_children():
+			if c is Node3D and (c as Node3D).visible:
+				sp_list.append(c)
+		sp_list.append("sombras")
+		sp_i = 0
+		sp_f = 0
+		sp_gpu = []
+		sp_base = [_avg(acc.get("render gpu (prev frame)", [0])) / 1000.0, int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))]
+	if sp_i >= sp_list.size():
+		sp_i = -1
+		_next_spot()
+		return
+	var it = sp_list[sp_i]
+	if sp_f == 0:
+		if it is String:
+			main.sun.shadow_enabled = false
+		else:
+			it.visible = false
+	sp_f += 1
+	if sp_f > 20:
+		var vp: RID = root.get_viewport().get_viewport_rid()
+		sp_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	if sp_f == 50:
+		var prim := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+		var g := _avg(sp_gpu)
+		print("   sin %-34s gpu %6.2f ms (ahorra %5.2f) · primitivas %8d (ahorra %8d) · llamadas %d" % [
+			("sombras del sol" if it is String else "%s (%s)" % [it.name, it.get_class()]), g, sp_base[0] - g, prim, sp_base[1] - prim,
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+		if it is String:
+			main.sun.shadow_enabled = true
+		else:
+			it.visible = true
+		sp_i += 1
+		sp_f = 0
+		sp_gpu = []
+
+
+func _avg(a: Array) -> float:
+	var t := 0.0
+	for v in a:
+		t += float(v)
+	return t / maxf(1.0, a.size())

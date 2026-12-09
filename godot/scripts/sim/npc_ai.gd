@@ -90,6 +90,7 @@ const AF_HORN := 8
 const AF_DODGE := 16
 const AF_SLEEP := 32
 const AF_CARRY := 64
+const AF_SHOULDER := 262144 # carries a player across its shoulders (capture.gd SHOULDER_KINDS; orc_rig.gd clip carry)
 const AF_SUSP := 128
 const AF_ALERT := 256
 
@@ -850,6 +851,8 @@ static func _flags(o: Dictionary) -> void:
 		f |= AF_DODGE
 	if o.get("carry") != null:
 		f |= AF_CARRY
+		if bool(o.get("cshl", false)):
+			f |= AF_SHOULDER
 	var aws: int = int(o.get("aws", 0))
 	if aws == 1:
 		f |= AF_SUSP

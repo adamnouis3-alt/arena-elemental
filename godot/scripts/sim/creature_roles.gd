@@ -42,6 +42,14 @@ const REARM_T := 45.0 # s hasta volver a esconderse tras atacar
 const DROP_H := 4.0 # m: la araña cuelga de un árbol a esta altura
 const GROUP_R := 15.0 # los del grupo que atacan a la vez
 const POSE_HIDE := 8 # agazapado / enterrado / colgado (wild_looks.gd)
+const SPIDER_FLEE_HP := 0.4 # la araña se retira herida para volver a emboscar
+const SPIDER_WEB_CD := 6.0 # s entre telarañas (con aviso)
+const SPIDER_WEB_MIN := 8.0 # alcance mínimo de la telaraña
+const SPIDER_WEB_MAX := 16.0 # alcance máximo de la telaraña
+const SPIDER_WEB_SLOW := 2.5 # s de ralentización por telaraña
+const SCORPION_ORBIT := 5.0 # m al rodear para buscar la espalda
+const SCORPION_STING_CD := 4.0 # s entre aguijonazos
+const SCORPION_BACKSTEP := 2.5 # m que retrocede tras picar
 # lobo solitario
 const SOLO_SENSE := 22.0
 const SOLO_KEEP := 14.0
@@ -293,12 +301,15 @@ static func _target_by_id(w, o: Dictionary, id: String):
 
 
 static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
+	if o.kind == "escorpion":
+		return _scorpion(w, o, dt)
 	var A := _amb(o)
 	var P := Prof.of(o.kind)
 	var hide := String(P.get("hide", "bush"))
 	var stalker := String(o.role) == "stalker"
 	var pr: float = float(P.get("pounce", 8.0))
 	var s := spd(o)
+	o.web_cd = maxf(0.0, float(o.get("web_cd", 0.0)) - dt)
 	var armed := float(o.get("amb_cd", 0.0)) <= 0.0 # recién ha atacado: solo se esconde
 	A.t = float(A.t) + dt
 	A.dec = float(A.dec) - dt
@@ -306,6 +317,8 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 		return _pounce(w, o, A, dt)
 	if String(A.st) == "drop":
 		return _drop(w, o, A, dt)
+	if String(A.st) == "retreat":
+		return _spider_retreat(w, o, A, dt)
 	var q = _target_by_id(w, o, String(A.tid))
 	if A.dec <= 0:
 		A.dec = DECIDE
@@ -313,7 +326,26 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 		if nq != null:
 			q = nq
 			A.tid = String(nq.id)
+	if o.kind == "arana" and q != null and float(o.get("web_cd", 0.0)) <= 0.0:
+		var wd := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
+		if wd >= SPIDER_WEB_MIN and wd <= SPIDER_WEB_MAX:
+			o.web_cd = SPIDER_WEB_CD
+			w.fx({"k": "tele", "x": q.pos.x, "z": q.pos.z, "r": 2.0, "d": 0.8, "c": "#d8e6e8"})
+			A.web_t = 0.8
+			A.web_id = String(q.id)
+	if o.kind == "arana" and float(A.get("web_t", 0.0)) > 0.0:
+		A.web_t = maxf(0.0, float(A.web_t) - dt)
+		if A.web_t <= 0.0:
+			var wq = _target_by_id(w, o, String(A.get("web_id", "")))
+			if wq != null and JS.hypot(wq.pos.x - o.pos.x, wq.pos.z - o.pos.z) <= SPIDER_WEB_MAX:
+				_web_slow(w, wq)
 	var d: float = 1e9 if q == null else JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
+	if o.kind == "arana" and float(o.hp) < float(o.max) * SPIDER_FLEE_HP and q != null:
+		A.st = "retreat"
+		A.tid = String(q.id)
+		A.t = 0.0
+		A.c = false
+		return _spider_retreat(w, o, A, dt)
 	# colgada de un árbol / enterrado: inmóvil hasta que pase alguien
 	if hide == "drop" or hide == "burrow":
 		o.pose = POSE_HIDE
@@ -331,6 +363,15 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 			if hide == "drop":
 				A.st = "drop"
 				o.vy = -1.0
+				if o.kind == "arana":
+					for e in w.ents:
+						if e == o or e.kind != "arana" or e.gone or e.dead or String(e.get("role", "")) != "ambusher":
+							continue
+						if JS.hypot(e.pos.x - q.pos.x, e.pos.z - q.pos.z) >= GROUP_R:
+							continue
+						var ea := _amb(e)
+						if String(ea.st) != "pounce" and String(ea.st) != "drop":
+							_start_pounce(w, e, ea, q)
 			else: # sale de la arena
 				o.pose = 0
 				o.vy = 3.0
@@ -410,6 +451,14 @@ static func _start_pounce(w, o: Dictionary, A: Dictionary, q) -> void:
 	A.hit = false
 	o.pose = 0
 	w.fx({"k": "pounce", "p": o.pos, "id": o.id})
+	if o.kind == "arana":
+		var peers: Array = []
+		for e in w.ents:
+			if e.kind == "arana" and not e.gone and not e.dead and String(e.get("role", "")) == "ambusher" and JS.hypot(e.pos.x - q.pos.x, e.pos.z - q.pos.z) < GROUP_R:
+				peers.append(e)
+		peers.sort_custom(func(a, b): return String(a.id) < String(b.id))
+		var slot := peers.find(o)
+		A.slot = TAU * float(maxi(0, slot)) / float(maxi(1, peers.size()))
 
 
 static func _reveal(w, o: Dictionary, q) -> void:
@@ -425,14 +474,26 @@ static func _pounce(w, o: Dictionary, A: Dictionary, dt: float) -> Array:
 	var q = _target_by_id(w, o, String(A.tid))
 	A.t = float(A.t) + dt
 	if q == null or float(A.t) > POUNCE_T:
+		if o.kind == "arana":
+			A.st = "retreat"
+			A.c = false
+			return _spider_retreat(w, o, A, dt)
 		_reveal(w, o, null)
 		return [0.0, 0.0, 0.0, false]
 	var dx: float = q.pos.x - o.pos.x
 	var dz: float = q.pos.z - o.pos.z
 	var d := JS.hypot(dx, dz)
+	if o.kind == "arana" and float(o.hp) < float(o.max) * SPIDER_FLEE_HP:
+		A.st = "retreat"
+		A.c = false
+		return _spider_retreat(w, o, A, dt)
 	_face_to(o, q.pos.x, q.pos.z)
 	if d < float(o.r) + 1.1:
 		var res := Aff.pounce_hit(w, o, q)
+		if o.kind == "arana" and res == "miss":
+			A.st = "retreat"
+			A.c = false
+			return _spider_retreat(w, o, A, dt)
 		o.amb_cd = REARM_T
 		A.st = "done"
 		if res != "pin" and res != "grab":
@@ -443,7 +504,96 @@ static func _pounce(w, o: Dictionary, A: Dictionary, dt: float) -> Array:
 		o.vy = LEAP_VY
 		A.hit = true
 	var l := maxf(0.01, d)
+	if o.kind == "arana" and A.has("slot") and d > float(o.r) + 1.35:
+		var tx: float = q.pos.x + sin(float(A.slot)) * 3.5
+		var tz: float = q.pos.z + cos(float(A.slot)) * 3.5
+		var sx: float = tx - o.pos.x
+		var sz: float = tz - o.pos.z
+		var sl := JS.hypot(sx, sz)
+		if sl > 1.0 and d > 2.0:
+			return [sx / sl, sz / sl, spd(o) * POUNCE_MUL, true]
 	return [dx / l, dz / l, spd(o) * POUNCE_MUL, true]
+
+
+static func _spider_retreat(w, o: Dictionary, A: Dictionary, dt: float) -> Array:
+	var q = _target_by_id(w, o, String(A.get("tid", "")))
+	if q == null:
+		q = nearest(w, o, SENSE)
+	if float(o.get("solo_flee", 0.0)) <= 0.0:
+		o.solo_flee = 3.0
+	var c = pick_cover(w, o, q, 10.0)
+	if c != null:
+		A.cx = c[0]
+		A.cz = c[1]
+		A.c = true
+	elif not A.get("c", false) and q != null:
+		var ax: float = o.pos.x - q.pos.x
+		var az: float = o.pos.z - q.pos.z
+		var al := maxf(0.01, JS.hypot(ax, az))
+		A.cx = o.pos.x + ax / al * 12.0
+		A.cz = o.pos.z + az / al * 12.0
+		A.c = true
+	var mv := _seek(o, float(A.get("cx", o.pos.x)), float(A.get("cz", o.pos.z)), spd(o) * 1.15, COVER_AT)
+	o.pose = POSE_HIDE if mv[2] == 0.0 else 0
+	if mv[2] == 0.0 or float(o.solo_flee) <= 0.0:
+		A.st = "hide"
+		o.amb_cd = 0.0
+		A.c = false
+	return [mv[0], mv[1], mv[2], false]
+
+
+static func _web_slow(w, q) -> void:
+	w.fx({"k": "web_slow", "x": q.pos.x, "z": q.pos.z, "r": 2.5, "t": SPIDER_WEB_SLOW})
+	if q.get("local", false):
+		load("res://scripts/sim/shadow_riders.gd").apply_slow(w.P, SPIDER_WEB_SLOW, 0.55)
+	elif q.has("kind"):
+		q.slow = maxf(float(q.get("slow", 0.0)), SPIDER_WEB_SLOW)
+
+
+static func _scorpion(w, o: Dictionary, dt: float) -> Array:
+	var q = nearest(w, o, SENSE)
+	o.web_cd = maxf(0.0, float(o.get("web_cd", 0.0)) - dt)
+	o.sting_cd = maxf(0.0, float(o.get("sting_cd", 0.0)) - dt)
+	if float(o.get("back_t", 0.0)) > 0.0:
+		o.back_t = maxf(0.0, float(o.back_t) - dt)
+		return [-sin(float(o.face)), -cos(float(o.face)), spd(o) * 0.75, true]
+	if q == null:
+		return [0.0, 0.0, 0.0, false]
+	var dx: float = q.pos.x - o.pos.x
+	var dz: float = q.pos.z - o.pos.z
+	var d := JS.hypot(dx, dz)
+	if d > AMBUSH_SENSE:
+		o.pose = POSE_HIDE
+		return [0.0, 0.0, 0.0, false]
+	o.pose = 0
+	var face := facing(w, q)
+	var tx: float = q.pos.x - sin(face) * SCORPION_ORBIT
+	var tz: float = q.pos.z - cos(face) * SCORPION_ORBIT
+	if cos(JS.wrap_a(atan2(-dx, -dz) - face)) > 0.25:
+		tx = q.pos.x + (6.0 if dx >= 0 else -6.0)
+		tz = q.pos.z
+	var ex: float = tx - o.pos.x
+	var ez: float = tz - o.pos.z
+	var el := maxf(0.01, JS.hypot(ex, ez))
+	o.face = atan2(dx, dz)
+	var open := _target_attacking(w, q)
+	if d <= float(o.r) + 2.2 and open and float(o.sting_cd) <= 0.0:
+		o.sting_cd = SCORPION_STING_CD
+		o.back_t = SCORPION_BACKSTEP / (spd(o) * 0.75)
+		o.atk = SCORPION_STING_CD
+		o.pose = 1
+		o.pose_t = 0.45
+		Aff.pounce_hit(w, o, q)
+		return [0.0, 0.0, 0.0, true]
+	return [ex / el, ez / el, minf(spd(o) * 1.1, el), true]
+
+
+static func _target_attacking(w, q) -> bool:
+	if q.get("local", false):
+		return w.P.atk != null or float(w.P.atk_cd) > 0.0
+	if q.has("kind"):
+		return float(q.get("sw", 0.0)) > 0.05 or (int(q.get("pose", 0)) == 1 and float(q.get("pose_t", 0.0)) > 0.0)
+	return q.get("atk") != null
 
 
 ## La araña se descuelga: cae sobre quien pasa por debajo.
@@ -457,8 +607,7 @@ static func _drop(w, o: Dictionary, A: Dictionary, dt: float) -> Array:
 			var l := maxf(0.01, JS.hypot(dx, dz))
 			return [dx / l, dz / l, minf(l * 3.0, spd(o)), true]
 		return [0.0, 0.0, 0.0, false]
-	A.st = "pounce"
-	A.t = 0.0
+	_start_pounce(w, o, A, q)
 	return _pounce(w, o, A, dt)
 
 

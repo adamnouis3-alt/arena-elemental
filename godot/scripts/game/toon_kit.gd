@@ -34,15 +34,16 @@ static func shader_code(variant: String) -> String:
 	var c := "shader_type spatial;\n" + rm + ";\n"
 	c += """
 uniform vec4 albedo : source_color = vec4(1.0);
-uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_tex = false;
 uniform bool use_vcol = false;
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
-uniform sampler2D emission_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D emission_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_emission_tex = false;
+uniform vec4 flash : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
 uniform float shade_k = 0.30;
 uniform float rim_k = 0.35;
@@ -50,10 +51,16 @@ uniform float spec_k = 0.25;
 uniform float alpha_cut = 0.5;
 uniform bool triplanar = false;
 uniform float tri_sharp = 1.0;
-uniform sampler2D nrm_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_nrm = false;
 uniform float nrm_k = 1.0;
 uniform float ao_k = 0.38;
+uniform sampler2D ao_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_ao_tex = false;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_orm = false; // glTF ORM map: G = roughness scales the hard highlight per area (glossy horns, satin scales)
+uniform float backlight_k = 0.0; // thin membranes (dragon wings) let the light through from behind
+varying float spec_m;
 varying vec3 tri_pos;
 varying vec3 tri_nrm;
 void vertex() {
@@ -72,13 +79,17 @@ void fragment() {
 	ALBEDO = c.rgb;
 	EMISSION = emission.rgb * emission_energy;
 	if (use_emission_tex) { EMISSION *= texture(emission_tex, UV).rgb; }
+	EMISSION += flash.rgb;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	// sky occlusion (the Compatibility renderer has no SSAO): what faces the ground sees less sky, so chins, bellies,
 	// the undersides of arms and brims take less ambient light and the forms read in the shade too
 	float wy = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
 	AO = mix(1.0 - ao_k, 1.0, smoothstep(-0.75, 0.45, wy));
+	if (use_ao_tex) { AO *= texture(ao_tex, UV).r; }
 	AO_LIGHT_AFFECT = 0.0;
+	spec_m = 1.0;
+	if (use_orm) { spec_m = clamp(1.6 - 1.8 * texture(orm_tex, UV).g, 0.15, 1.6); }
 	// normal map of the source material (low-poly heads keep brow, nose and jaw detail under the bands)
 	if (use_nrm && !triplanar) { NORMAL_MAP = texture(nrm_tex, UV).rgb; NORMAL_MAP_DEPTH = nrm_k; }
 """
@@ -98,10 +109,11 @@ void light() {
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
 	vec3 dark = shade_tint * shade_k;
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(dark, vec3(level), lit) * fall;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * ALBEDO * backlight_k * clamp(-ndl, 0.0, 1.0) * fall;
 	float rim = smoothstep(0.62, 0.68, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
 	vec3 h = normalize(LIGHT + VIEW);
 	float sp = smoothstep(0.965, 0.975, max(dot(NORMAL, h), 0.0)) * lit;
-	SPECULAR_LIGHT += LIGHT_COLOR / PI * (rim * rim_k + sp * spec_k) * fall;
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * (rim * rim_k + sp * spec_k * spec_m) * fall;
 }
 """
 	return c

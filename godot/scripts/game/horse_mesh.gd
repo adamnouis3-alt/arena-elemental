@@ -11,12 +11,14 @@
 ## This horse's neck, head and tail sit lower than the procedural one's, so the Gait turns them about
 ## the pivots below (pivots()), and its stride is shortened (REACH) so the fused hocks and tail don't tear.
 ## The mane's hanging locks are told from the neck by shape (_mane_overhang()) and tagged as hair.
+## The natural coats also get muscle (_shape) and flowing hair, nostrils and mouth (horse_hair.gd).
 ## Rebuild: tools/blender/fit_horse.py, tools/bake_horse_mesh.gd, then the paint: tools/blender/horse_maps.py,
 ## tools/dump_horse_paint.gd and tools/blender/horse_paint.py.
 extends RefCounted
 
 const OH := preload("res://scripts/game/oath_horse.gd")
 const OK := preload("res://scripts/game/oath_kit.gd")
+const HAIR := preload("res://scripts/game/horse_hair.gd")
 
 const BODY := "res://assets/caballo/caballo_body.res"
 ## Passes of _smooth() over the weights.
@@ -33,22 +35,22 @@ const PAINT_COLS := 3
 const SHADE_GAIN := 1.1
 
 # This horse's landmarks (horse frame, rest pose).
-const NECK_BASE := Vector3(0.0, 1.3, -0.62)
-const NECK_MID := Vector3(0.0, 1.58, -0.9)
-const POLL := Vector3(0.0, 1.84, -1.07)
+const NECK_BASE := Vector3(0.0, 1.32, -0.55)
+const NECK_MID := Vector3(0.0, 1.5, -0.85)
+const POLL := Vector3(0.0, 1.7, -1.2)
 ## Under the jaw: the head is what lies ahead of the line from here to the poll.
-const THROAT := Vector3(0.0, 1.5, -0.97)
+const THROAT := Vector3(0.0, 1.2, -1.02)
 ## The right ear's root (the left mirrors it).
-const EAR := Vector3(0.06, 1.84, -1.1)
+const EAR := Vector3(0.07, 1.72, -1.32)
 ## Where the tuft of mane at the poll (between and behind the ears) swings from: its own bone, OH.FORELOCK.
-const FORELOCK := Vector3(0.0, 1.8, -1.0)
-const MUZZLE := Vector3(0.0, 1.36, -1.3)
+const FORELOCK := Vector3(0.0, 1.74, -1.25)
+const MUZZLE := Vector3(0.0, 1.3, -1.58)
 ## The right eye's centre (the left mirrors it), set a little into the head so the ball bulges out of the socket.
-const EYE := Vector3(0.112, 1.705, -1.155)
+const EYE := Vector3(0.115, 1.6, -1.38)
 const EYE_R := 0.032
-const FOREHEAD := Vector3(0.0, 1.74, -1.18)
+const FOREHEAD := Vector3(0.0, 1.7, -1.38)
 ## The lower edge of the mane's locks down the neck (poll end, withers end).
-const MANE_EDGE := [Vector3(0.0, 1.69, -0.95), Vector3(0.0, 1.16, -0.42)]
+const MANE_EDGE := [Vector3(0.0, 1.68, -1.1), Vector3(0.0, 1.3, -0.3)]
 ## _mane_overhang(): the mane's locks are looked for ahead of this z and above this height, and count
 ## from this much further out than the neck's bare side.
 const MANE_ZONE_Z := -0.2
@@ -56,10 +58,10 @@ const MANE_ZONE_Y := 0.95
 const MANE_OVERHANG := 0.012
 ## How far below MANE_EDGE the longest locks hang.
 const MANE_LOCK := 0.3
-const DOCK := Vector3(0.0, 1.33, 0.74)
-const TAIL_MID := Vector3(0.0, 1.0, 0.84)
-const TAIL_LOW := Vector3(0.0, 0.6, 0.88)
-const TAIL_END := Vector3(0.0, 0.03, 0.86)
+const DOCK := Vector3(0.0, 1.28, 0.78)
+const TAIL_MID := Vector3(0.0, 0.95, 0.9)
+const TAIL_LOW := Vector3(0.0, 0.55, 0.93)
+const TAIL_END := Vector3(0.0, 0.03, 0.92)
 
 
 static func available() -> bool:
@@ -93,6 +95,9 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 		for i in verts.size():
 			paint[i] = Color.WHITE
 			uvs[i] = (uvs[i] + at) / grid
+		var natural := coat_name != "sombra" # el corcel sombrío se queda como estaba
+		if natural:
+			_shape(arrays, tags)
 		arrays[Mesh.ARRAY_COLOR] = paint
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
 		var mesh := ArrayMesh.new()
@@ -100,7 +105,95 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 		mesh.surface_set_material(0, material())
 		if eyes:
 			_add_eyes(mesh, coat_colour(FOREHEAD, Color(0, 0, 0, 1), colours).darkened(0.35))
+		if natural:
+			var shaped := base.surface_get_arrays(0)
+			_shape(shaped, tags)
+			HAIR.dress(mesh, shaped, coat_name)
 		return mesh)
+
+
+## Músculo sobre la malla (bultos y surcos suaves a lo largo de la normal) y, bajo los mechones, la crin y la cola
+## recogidas para que no asome el bulto del modelo original. Elipsoides: centro (x se refleja), radios, empuje.
+const MUSCLES := [
+	[Vector3(0.20, 1.20, -0.52), Vector3(0.16, 0.22, 0.17), 0.036], # hombro
+	[Vector3(0.20, 1.02, -0.66), Vector3(0.12, 0.13, 0.12), 0.022], # punta del hombro
+	[Vector3(0.20, 1.12, -0.33), Vector3(0.06, 0.24, 0.055), -0.022], # surco tras el hombro
+	[Vector3(0.09, 0.98, -0.74), Vector3(0.07, 0.15, 0.10), 0.028], # pecho
+	[Vector3(0.17, 0.80, -0.58), Vector3(0.09, 0.15, 0.10), 0.022], # antebrazo
+	[Vector3(0.20, 1.25, 0.50), Vector3(0.17, 0.19, 0.19), 0.039], # grupa
+	[Vector3(0.18, 0.95, 0.62), Vector3(0.13, 0.17, 0.13), 0.028], # muslo
+	[Vector3(0.22, 1.05, 0.40), Vector3(0.07, 0.20, 0.055), -0.018], # surco del muslo
+	[Vector3(0.10, 1.42, -0.72), Vector3(0.09, 0.07, 0.07), -0.014], # gotera de la yugular
+	[Vector3(0.12, 1.54, -0.74), Vector3(0.08, 0.10, 0.10), 0.020], # cuello
+	[Vector3(0.09, 1.60, -1.10), Vector3(0.05, 0.075, 0.07), 0.017], # carrillo (masetero)
+	[Vector3(0.09, 1.50, -1.20), Vector3(0.045, 0.055, 0.055), -0.011], # hueco bajo el carrillo
+	[Vector3(0.10, 1.755, -1.15), Vector3(0.045, 0.025, 0.045), 0.015], # arco del ojo
+	[Vector3(0.06, 1.37, -1.28), Vector3(0.045, 0.05, 0.045), 0.013], # ala del ollar
+]
+
+
+static func _shape(arrays: Array, tags: PackedColorArray) -> void:
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in v.size():
+		var p := v[i]
+		if tags[i].r > 0.5:
+			if p.z > 0.5: # cola: hacia su eje (solo detrás de la grupa: más cerca rasgaba la piel)
+				var k := 0.38 * smoothstep(1.25, 1.0, p.y) * smoothstep(0.74, 0.9, p.z)
+				p.x *= 1.0 - k
+				p.z = lerpf(p.z, 0.87, k * 0.8)
+			elif absf(p.x) > 0.09 and p.z > -1.0: # los colgajos de la crin, pegados al cuello
+				p.x = signf(p.x) * (0.05 + (absf(p.x) - 0.05) * 0.15)
+		else:
+			# desplazamiento en función solo de la posición (radial desde el centro de cada músculo): las láminas
+			# que se solapan se mueven juntas y no se abren grietas (con la normal de cada vértice sí)
+			var sx := 1.0 if p.x >= 0.0 else -1.0
+			var move := Vector3.ZERO
+			for m: Array in MUSCLES:
+				var c: Vector3 = m[0]
+				var rel := Vector3(absf(p.x), p.y, p.z) - c
+				var q := (rel / (m[1] as Vector3)).length_squared()
+				if q < 4.0 and rel.length() > 1e-4:
+					var out := rel.normalized()
+					move += Vector3(out.x * sx, out.y, out.z) * float(m[2]) * exp(-q * 1.2)
+			p += move * smoothstep(0.03, 0.08, absf(p.x)) # la costura del lomo y del pecho no se abre
+		v[i] = p
+	arrays[Mesh.ARRAY_VERTEX] = v
+	_smooth_surface(arrays, tags)
+
+
+## Normales nuevas, promediadas entre los vértices que comparten sitio (las costuras de UV los duplican), para que los
+## lomos y los costados no se vean a facetas. Mover los vértices rompía la piel (son láminas que se solapan).
+static func _smooth_surface(arrays: Array, tags: PackedColorArray) -> void:
+	var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var weld := {}
+	var rep := PackedInt32Array()
+	rep.resize(v.size())
+	for i in v.size():
+		var key := Vector3i((v[i] * 2000.0).round())
+		if not weld.has(key):
+			weld[key] = weld.size()
+		rep[i] = weld[key]
+	var n := weld.size()
+	var fixed := PackedByteArray()
+	fixed.resize(n)
+	for i in v.size():
+		if tags[i].r > 0.5 or (v[i].z < -0.97 and v[i].y > 1.25): # pelo y cabeza
+			fixed[rep[i]] = 1
+	# suma de las normales de cada sitio; un vértice la toma solo si la suya ya apunta casi igual (no se mezclan los pliegues)
+	var acc := PackedVector3Array()
+	acc.resize(n)
+	var nr: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in v.size():
+		acc[rep[i]] += nr[i]
+	var out := nr.duplicate()
+	for i in v.size():
+		var m := acc[rep[i]]
+		if fixed[rep[i]] == 0 and m.length() > 1e-9 and m.normalized().dot(nr[i]) > 0.9:
+			out[i] = m.normalized()
+	nr = out
+	arrays[Mesh.ARRAY_NORMAL] = nr
 
 
 ## Two eyes skinned to the head, drawn flush on the face as in the toon art: an almond with a dark rim
@@ -130,7 +223,8 @@ static func _add_eyes(mesh: ArrayMesh, _skin_colour: Color) -> void:
 		if up.y < 0.0:
 			up = -up
 		_almond(eyes, at, look, fwd, up)
-		_ball(lights, at + look * 0.007 + up * 0.012 + fwd * 0.008, Vector3.ONE * 0.0065)
+		_lashes(eyes, at, look, fwd, up)
+		_ball(lights, at + look * 0.009 + up * 0.014 + fwd * 0.010, Vector3.ONE * 0.0080)
 		_ball(lights, at + look * 0.006 - up * 0.006 - fwd * 0.01, Vector3.ONE * 0.003)
 	eyes.commit(mesh)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/eye", func() -> Material:
@@ -148,9 +242,24 @@ static func _add_eyes(mesh: ArrayMesh, _skin_colour: Color) -> void:
 		return m))
 
 
+## Pestañas: púas finas y curvas sobre el párpado de arriba.
+static func _lashes(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, up: Vector3) -> void:
+	var dark := Color(0.02, 0.015, 0.012)
+	for i in 9:
+		var u := -0.8 + 1.5 * i / 8.0
+		var root := at + fwd * u * 0.050 + up * (0.62 * pow(1.0 - u * u, 0.65) + 0.08 * u) * 0.050 + look * 0.004
+		var tip := root + look * 0.0045 - up * 0.005 - fwd * (0.009 - u * 0.004) # caídas: de frente no despegan de la cara
+		for p: Vector3 in [root - fwd * 0.0035, root + fwd * 0.0035, tip]:
+			st.set_normal(look)
+			st.set_color(dark)
+			st.set_bones(PackedInt32Array([OH.HEAD, 0, 0, 0]))
+			st.set_weights(PackedFloat32Array([1.0, 0.0, 0.0, 0.0]))
+			st.add_vertex(p)
+
+
 ## The almond of one eye at `at` on the face (`look` out of it, `fwd` toward the muzzle, `up`).
 static func _almond(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, up: Vector3) -> void:
-	var half_w := 0.036
+	var half_w := 0.050
 	var cols := 16
 	var rows := 10
 	var grid := []
@@ -167,8 +276,8 @@ static func _almond(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, u
 			var dome := maxf(0.0, 1.0 - u * u) * (1.0 - vn * vn)
 			var p := at + fwd * u * half_w + up * v * half_w + look * (0.0025 + 0.006 * dome)
 			var n := (look + fwd * u * 0.4 + up * vn * 0.3).normalized()
-			var c := Color(0.2, 0.11, 0.05).lerp(Color(0.07, 0.035, 0.02), smoothstep(0.2, 0.75, absf(vn) + absf(u) * 0.5))
-			if absf(u) < 0.42 and vn > -0.45 and vn < 0.25:
+			var c := Color(0.58, 0.30, 0.07).lerp(Color(0.17, 0.07, 0.02), smoothstep(0.2, 0.9, absf(vn) * 0.8 + absf(u) * 0.55))
+			if absf(u) < 0.52 and vn > -0.50 and vn < 0.28:
 				c = Color(0.015, 0.012, 0.012) # the pupil: a wide horizontal bar
 			if absf(u) > 0.82 or t > 0.82 or t < 0.12:
 				c = Color(0.02, 0.015, 0.015) # the rim: the lids' dark line, heavier on top
@@ -462,7 +571,7 @@ static func material() -> Material:
 		m.roughness = 0.8
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED # the scan has thin shells (mane) that face both ways
 		# toon_kit.gd: no specular glints (the scanned hide's small folds would scatter them into blotches)
-		m.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.22})
+		m.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.05}) # con más rim salían filos claros en el lomo
 		return m)
 
 
@@ -657,6 +766,11 @@ static func classify(at: Vector3, legs: Array) -> Dictionary:
 		var r := lerpf(0.11, 0.17 if l.front else 0.21, smoothstep(0.15, 0.9, at.y))
 		var top: float = l.line[0].y # the shoulder blade's top, the hip: the chain blends into the body there
 		var w := (1.0 - smoothstep(r, r + 0.08, d)) * (1.0 - smoothstep(top - 0.1, top + 0.05, at.y))
+		if l.front: # detrás del codo la barriga no sigue a la pata delantera (si no, al levantarla cuelga una falda)
+			w *= 1.0 - smoothstep(-0.52, -0.3, at.z) * smoothstep(0.3, 0.6, at.y)
+		else: # la barriga delante del muslo no sigue a la pata trasera
+			w *= lerpf(1.0, smoothstep(0.05, 0.3, at.z), smoothstep(0.55, 0.8, at.y))
+		w *= lerpf(1.0, smoothstep(0.05, 0.14, absf(at.x)), smoothstep(0.55, 0.8, at.y)) # the belly's midline stays with the trunk: no flap when a thigh swings
 		if w > leg_w or (w == leg_w and d / r < leg_d):
 			leg_w = w
 			best_leg = i
@@ -679,7 +793,7 @@ static func classify(at: Vector3, legs: Array) -> Dictionary:
 	var sum := leg_w + tail_w
 	# below the belly there is only leg and tail
 	var low := 1.0 - smoothstep(0.62, 0.8, at.y)
-	if sum < 0.5 and low > 0.0: # a stray fringe: to the nearest limb
+	if sum < 0.5 and low > 0.0 and minf(leg_d, tail_d) < 1.7: # a stray fringe: to the nearest limb (si queda lejos de todas, es barriga: tronco)
 		if tail_d < leg_d:
 			tail_w = maxf(tail_w, low)
 		else:

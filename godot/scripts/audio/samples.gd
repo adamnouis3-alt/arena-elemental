@@ -32,21 +32,40 @@ const FILES := {
 	"step_grass": ["res://assets/audio/sfx/rec/step_grass_0.ogg", "res://assets/audio/sfx/rec/step_grass_1.ogg", "res://assets/audio/sfx/rec/step_grass_2.ogg", "res://assets/audio/sfx/rec/step_grass_3.ogg", "res://assets/audio/sfx/rec/step_grass_4.ogg", "res://assets/audio/sfx/rec/step_grass_5.ogg", "res://assets/audio/sfx/rec/step_grass_6.ogg"],
 	"swing_light": ["res://assets/audio/sfx/rec/swing_light_0.ogg", "res://assets/audio/sfx/rec/swing_light_1.ogg", "res://assets/audio/sfx/rec/swing_light_2.ogg"],
 	"swing_slash": ["res://assets/audio/sfx/rec/swing_slash_0.ogg", "res://assets/audio/sfx/rec/swing_slash_1.ogg", "res://assets/audio/sfx/rec/swing_slash_2.ogg"],
+	# voz propia del enano guerrero (sfx.gd creature): gritos al verte, golpes, dolor y muerte
+	"enano_cry": ["res://assets/audio/sfx/enano/cry_0.ogg", "res://assets/audio/sfx/enano/cry_1.ogg", "res://assets/audio/sfx/enano/cry_2.ogg",
+		"res://assets/audio/sfx/enano/cry_3.ogg", "res://assets/audio/sfx/enano/cry_4.ogg", "res://assets/audio/sfx/enano/cry_5.ogg"],
+	"enano_attack": ["res://assets/audio/sfx/enano/attack_0.ogg", "res://assets/audio/sfx/enano/attack_1.ogg", "res://assets/audio/sfx/enano/attack_2.ogg"],
+	"enano_hurt": ["res://assets/audio/sfx/enano/hurt_0.ogg", "res://assets/audio/sfx/enano/hurt_1.ogg", "res://assets/audio/sfx/enano/hurt_2.ogg"],
+	"enano_death": ["res://assets/audio/sfx/enano/death_0.ogg", "res://assets/audio/sfx/enano/death_1.ogg"],
+	# voz propia de los orcos: gritos al verte, golpes, dolor y muerte (las frases van en voice_lines.gd)
+	"orco_cry": ["res://assets/audio/sfx/orco/cry_0.ogg", "res://assets/audio/sfx/orco/cry_1.ogg", "res://assets/audio/sfx/orco/cry_2.ogg", "res://assets/audio/sfx/orco/cry_3.ogg"],
+	"orco_attack": ["res://assets/audio/sfx/orco/attack_0.ogg", "res://assets/audio/sfx/orco/attack_1.ogg", "res://assets/audio/sfx/orco/attack_2.ogg"],
+	"orco_hurt": ["res://assets/audio/sfx/orco/hurt_0.ogg", "res://assets/audio/sfx/orco/hurt_1.ogg", "res://assets/audio/sfx/orco/hurt_2.ogg"],
+	"orco_death": ["res://assets/audio/sfx/orco/death_0.ogg", "res://assets/audio/sfx/orco/death_1.ogg"],
 }
 
 
 static func base(sound: String) -> String:
 	if sound.begins_with("horn_"):
 		return "horn"
+	if sound.begins_with("enano_"): # mismo volumen, alcance y prioridad que la voz del orco
+		return "orc_grunt" if sound == "enano_attack" else "orc_" + sound.trim_prefix("enano_")
+	if sound.begins_with("orco_"):
+		return "orc_grunt" if sound == "orco_attack" else "orc_" + sound.trim_prefix("orco_")
+	if sound.begins_with("voz_"): # frases habladas
+		return "orc_hurt"
 	return sound
 
 
 ## sound -> Array of loaded streams (missing files are skipped).
 static func load_all() -> Dictionary:
 	var out := {}
-	for name in FILES:
+	var all: Dictionary = FILES.duplicate()
+	all.merge(load("res://scripts/data/voice_lines.gd").files())
+	for name in all:
 		var a := []
-		for path in FILES[name]:
+		for path in all[name]:
 			if ResourceLoader.exists(path):
 				var st = load(path)
 				if st != null:

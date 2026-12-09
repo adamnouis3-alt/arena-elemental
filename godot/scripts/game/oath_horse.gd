@@ -358,6 +358,37 @@ static func animate(v: Node3D, o: Dictionary, sp: float, t: float, dt: float) ->
 	g.pose(0.0 if g.rear > 0.0 else sp, dt, grazing, bool(o.get("air", false)))
 
 
+## Gait parameters by name: duty (share of the cycle a hoof is down), `lift` (hoof clearance, front/hind, in the horse's
+## own metres), `fold` (how far the cannon folds in the swing, front/hind) and `toe` (how far the hoof curls).
+const GAITS := {
+	"walk": {"duty": 0.64, "span": 0.85, "mid": [-0.2, -0.12], "hz": 1.8, "lift": [0.10, 0.08], "fold": [0.48, 0.25], "toe": [0.45, 0.35], "offs": [0.25, 0.75, 0.0, 0.5]},
+	"trot": {"duty": 0.45, "span": 0.85, "mid": [-0.2, -0.12], "hz": 2.7, "lift": [0.17, 0.14], "fold": [0.62, 0.36], "toe": [0.55, 0.40], "offs": [0.0, 0.5, 0.5, 0.0]},
+	"gallop": {"duty": 0.34, "span": 0.92, "mid": [-0.22, -0.1], "hz": 3.2, "lift": [0.22, 0.19], "fold": [0.85, 0.45], "toe": [0.65, 0.45], "offs": [0.42, 0.52, 0.0, 0.1]},
+}
+
+
+## Where a hoof is `p` (0..1, already shifted by the leg's offset) through its cycle, relative to its home square:
+## [offset (horse frame), theta, fold]. `span` is how far the hoof travels back while it is down (the ground's pace,
+## so it stays put in the world); the swing lifts early, flexes the knee or hock most in the first half, then reaches forward and lands
+## with the leg nearly straight, as a horse's does.
+static func step_target(gait: String, front: bool, p: float, span: float) -> Array:
+	var g: Dictionary = GAITS[gait]
+	var duty: float = g.duty
+	var i := 0 if front else 1
+	var mid: float = g.mid[i]
+	if front:
+		span *= 0.92 # the shoulder reaches less behind than the hip
+	if p < duty:
+		var s := p / duty
+		return [Vector3(0, 0, mid + lerpf(-span * 0.5, span * 0.5, s)), (0.1 if front else 0.22) * smoothstep(0.7, 1.0, s), 0.0]
+	var s := (p - duty) / (1.0 - duty)
+	var flex := sin(PI * pow(s, 0.75)) # peaks about a third in, then the leg extends again to land
+	var rise := sin(PI * pow(s, 0.85))
+	var fwd := lerpf(s, smoothstep(0.0, 1.0, s), 0.55)
+	var folded: float = g.fold[i] * flex
+	return [Vector3(0, g.lift[i] * rise, mid + lerpf(span * 0.5, -span * 0.5, fwd)), -g.toe[i] * flex, (-folded if front else folded)]
+
+
 ## The horse's skeleton and its gait. pose(speed, dt, grazing) every frame.
 class Gait:
 	extends RefCounted
@@ -406,6 +437,9 @@ class Gait:
 	var _rear_t := 0.0
 	var _neigh_t := 0.0
 	var _kick := 0.0
+	var _paw := 0.0 # 0..1 un casco delantero rasca el suelo (de pie un rato)
+	var _paw_t := 0.0
+	var _shake := 0.0 # 0..1 sacude la cabeza al frenar de un trote o galope
 	var _rising := false
 	var _mane := Vector2.ZERO # sideways sway
 	var _mane_up := Vector2.ZERO # bounce
@@ -489,10 +523,8 @@ class Gait:
 	func pose(speed: float, dt: float, grazing := false, air := false) -> void:
 		_t += dt
 		var sp := speed / maxf(0.01, root.scale.x if root else 1.0)
-		var duty := 0.65
 		var freq := 0.0
-		var lift := 0.12
-		var offs := [0.25, 0.75, 0.0, 0.5] # walk: LH, LF, RH, RF (legs FL, FR, HL, HR)
+		var offs: Array = GAITS["walk"].offs
 		if sp < 0.25:
 			gait = "stand"
 		elif sp < 3.2:
@@ -501,22 +533,20 @@ class Gait:
 		elif sp < 7.5:
 			gait = "trot"
 			freq = 1.25 + sp * 0.06
-			duty = 0.45
-			lift = 0.2
-			offs = [0.0, 0.5, 0.5, 0.0]
 		else:
 			gait = "gallop"
 			freq = minf(2.6, 1.6 + sp * 0.04)
-			duty = 0.34
-			lift = 0.26
-			offs = [0.42, 0.52, 0.0, 0.1]
-		# past the longest stride the legs step quicker, up to a horse's own cadence; beyond it (a ridden
-		# horse runs far faster than a real one) the hooves slide rather than the legs blurring
+		if gait != "stand":
+			offs = GAITS[gait].offs
+		# the hoof is down for `duty` of the cycle, so the body covers sp * duty / freq of ground meanwhile: that is how
+		# far it travels back. Past the leg's reach (`span`) the legs step quicker, up to a horse's own cadence; beyond
+		# it (a ridden horse runs far faster than a real one) the hooves slide rather than the legs blurring
+		var stride := 0.0
 		if freq > 0.0:
-			var cap := 1.5 if gait == "walk" else (2.2 if gait == "trot" else 2.7)
-			freq = clampf(sp / (2.2 * reach), freq, maxf(freq, cap))
+			var gp: Dictionary = GAITS[gait]
+			freq = clampf(sp * float(gp.duty) / float(gp.span), freq, maxf(freq, float(gp.hz)))
+			stride = minf(sp * float(gp.duty) / freq, float(gp.span))
 		phase = fmod(phase + dt * freq, 1.0)
-		var stride := minf(sp / freq, 2.2 * reach) if freq > 0.0 else 0.0
 		# rearing, neighing, lying down and getting up
 		_rear_t = maxf(0.0, _rear_t - dt)
 		_neigh_t = maxf(0.0, _neigh_t - dt)
@@ -532,9 +562,15 @@ class Gait:
 		var lf := smoothstep(0.45, 1.0, lie) if _rising else smoothstep(0.0, 0.6, lie)
 		var lh := smoothstep(0.0, 0.65, lie) if _rising else smoothstep(0.35, 1.0, lie)
 		if gait != _last_gait:
+			if gait == "stand" and _last_gait in ["trot", "gallop"]:
+				_shake = 1.0
 			_blend = 1.0
 			_last_gait = gait
 		_blend = move_toward(_blend, 0.0, dt * 3.5)
+		_shake = move_toward(_shake, 0.0, dt * 0.7)
+		# de pie y aburrido, de vez en cuando rasca el suelo con un casco delantero
+		_paw_t = _paw_t + dt if gait == "stand" and _still > 5.0 and graze < 0.5 and lie == 0.0 and rs == 0.0 else 0.0
+		_paw = move_toward(_paw, 1.0 if _paw_t > 0.0 and fmod(_paw_t, 17.0) > 11.0 else 0.0, dt * 3.0)
 		_still = _still + dt if gait == "stand" else 0.0
 		_rest_leg = move_toward(_rest_leg, 1.0 if _still > 3.0 and graze < 0.5 else 0.0, dt * (0.8 if _still > 3.0 else 4.0))
 		# heading change (world), for the hair to swing out on turns
@@ -555,7 +591,7 @@ class Gait:
 			pitch = 0.07 * sin(phase * TAU + 0.6)
 		elif gait == "walk":
 			bob = 0.012 * sin(phase * TAU * 2.0)
-		var breathe := 0.004 * sin(_t * 1.7)
+		var breathe := 0.007 * sin(_t * 1.7)
 		# the back rolls a little from side to side with each hind step, and drops on a resting hind leg
 		var roll := 0.0
 		if gait == "walk":
@@ -589,11 +625,11 @@ class Gait:
 		elif gait == "gallop":
 			nod = 0.12 * sin(phase * TAU + 1.6)
 		var low := graze * 1.15 # the higher-set neck reaches a little farther down to the grass
-		var look := sin(_t * 0.37) * 0.15 * (1.0 - graze) if gait == "stand" else 0.0
+		var look := (sin(_t * 0.37) * 0.15 + sin(_t * 0.91 + 1.0) * 0.09) * (1.0 - graze) if gait == "stand" else 0.0
 		# flung up to neigh; reared, the neck reaches forward so the head stays over the forelegs; lower lying
 		var raise := 0.4 * neigh * (1.0 - rs) - 0.6 * rs - 0.1 * lie
-		var toss := sin(_t * 15.0) * 0.07 * neigh
-		var n1: Transform3D = trunk * _turn(neck_base, Basis(Vector3.RIGHT, -(low * 0.75 + nod) + raise * 0.7) * Basis(Vector3.UP, look))
+		var toss := sin(_t * 15.0) * 0.07 * neigh + sin(_t * 19.0) * 0.14 * _shake * _shake
+		var n1: Transform3D = trunk * _turn(neck_base, Basis(Vector3.RIGHT, -(low * 0.75 + nod) + raise * 0.7 + 0.012 * sin(_t * 1.7) + 0.05 * _shake * sin(_t * 9.0)) * Basis(Vector3.UP, look))
 		var n2: Transform3D = n1 * _turn(neck_mid, Basis(Vector3.RIGHT, -(low * 0.35 + nod * 0.6) + raise * 0.3))
 		var hd: Transform3D = n2 * _turn(poll, Basis(Vector3.RIGHT, low * 0.3 - nod * 0.4 + raise * 0.5) * Basis(Vector3.UP, toss))
 		d[H.NECK1] = n1
@@ -613,7 +649,11 @@ class Gait:
 		var flick := maxf(0.0, sin(_t * 0.9)) ** 8
 		for e in [H.EAR_L, H.EAR_R]:
 			var back := 0.7 * maxf(neigh, rs) # pinned back to neigh and rear
-			d[e] = hd * _turn(Vector3(ear.x * (-1.0 if e == H.EAR_L else 1.0), ear.y, ear.z), Basis(Vector3.RIGHT, back - 0.3 * flick * (1.0 if e == H.EAR_L else 0.4)))
+			var left: bool = e == H.EAR_L
+			# cada oreja a lo suyo: se mueven solas, giran hacia donde mira y dan respingos distintos
+			var twitch := maxf(0.0, sin(_t * (1.7 if left else 1.3) + (0.5 if left else 2.0))) ** 14
+			var swivel := 0.22 * sin(_t * (0.53 if left else 0.41) + (0.0 if left else 2.0)) + 0.5 * look * (1.0 if left else 1.0)
+			d[e] = hd * _turn(Vector3(ear.x * (-1.0 if left else 1.0), ear.y, ear.z), Basis(Vector3.RIGHT, back - 0.3 * flick * (1.0 if left else 0.4) - 0.25 * twitch) * Basis(Vector3.UP, swivel) * Basis(Vector3.FORWARD, (0.35 * twitch + 0.06 * sin(_t * 1.1)) * (1.0 if left else -1.0)))
 		# tail: hangs, swishes, streams out at speed
 		# heavier than the mane: slower springs, so it trails and settles after a stop
 		var swat := maxf(0.0, sin(_t * 0.43 + 1.0)) ** 12 * 0.5 # now and then a sharp swish at the flies
@@ -642,17 +682,10 @@ class Gait:
 				fold = -1.2 if front else 0.7
 				theta = -0.6
 			elif gait != "stand":
-				var p := fmod(phase + float(offs[leg]), 1.0)
-				if p < duty: # stance: from ahead (-Z) to behind
-					var s := p / duty
-					sole = home + Vector3(0, 0, lerpf(-stride * 0.5, stride * 0.5, s))
-					theta = 0.25 * smoothstep(0.6, 1.0, s)
-				else: # swing: lifted and brought forward
-					var s := (p - duty) / (1.0 - duty)
-					var up := sin(s * PI)
-					sole = home + Vector3(0, lift * up * (1.4 if front else 1.0), lerpf(stride * 0.5, -stride * 0.5, s))
-					theta = -0.9 * up
-					fold = (-1.1 if front else 0.6) * up
+				var st: Array = H.step_target(gait, front, fmod(phase + float(offs[leg]), 1.0), stride)
+				sole = home + st[0]
+				theta = st[1]
+				fold = st[2]
 			elif front and rs > 0.0: # reared: forelegs tucked up, pawing the air
 				_kick += dt * 4.5 if leg == 0 else 0.0
 				var paw := sin(_kick + leg * PI)
@@ -666,6 +699,12 @@ class Gait:
 				sole = home + under * k
 				theta = (-1.4 if front else -1.1) * k
 				fold = (-2.3 if front else 1.7) * k
+			elif leg == 1 and _paw > 0.0: # rasca: levanta el casco, lo lleva adelante y lo arrastra hacia atrás
+				var ps := fmod(_t * 1.7, 1.0)
+				var up := sin(ps * PI) * _paw
+				sole = home + Vector3(0, 0.15 * up, lerpf(-0.24, 0.06, ps) * _paw)
+				theta = -0.8 * up
+				fold = -1.0 * up
 			elif leg == 3 and _rest_leg > 0.0: # standing a while: the right hind rests on the toe of its hoof
 				sole = home + Vector3(-0.03, 0.05, -0.08) * _rest_leg
 				theta = -0.75 * _rest_leg

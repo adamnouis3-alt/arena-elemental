@@ -46,6 +46,14 @@ static func tables() -> Dictionary:
 		load("res://scripts/data/boar_kinds.gd").install(_t)
 		# jinetes de la sombra (petición del usuario): corcel, jinete y heraldo al FINAL de KINDS (shadow_kinds.gd)
 		load("res://scripts/data/shadow_kinds.gd").install(_t)
+		# jinetes de lobo (petición del usuario): Lobo corrupto al FINAL de KINDS (wolf_kinds.gd)
+		load("res://scripts/data/wolf_kinds.gd").install(_t)
+		# Wyvern gris (petición del usuario), también al FINAL de KINDS (wyvern_kinds.gd)
+		load("res://scripts/data/wyvern_kinds.gd").install(_t)
+		# Zorro de nueve colas (petición del usuario), también al FINAL de KINDS (fox_kinds.gd)
+		load("res://scripts/data/fox_kinds.gd").install(_t)
+		# Caballero de la colina (petición del usuario), también al FINAL de KINDS (knight_kinds.gd)
+		load("res://scripts/data/knight_kinds.gd").install(_t)
 		load("res://scripts/data/weapon_tiers.gd").install(_t) # armas por rareza (Normal … Mítico)
 	return _t
 

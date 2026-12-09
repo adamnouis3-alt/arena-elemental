@@ -28,6 +28,7 @@ extends Control
 signal section_changed(old: String, new: String)
 
 const Kit := preload("res://scripts/game/ui_kit.gd")
+const ElfSkin := preload("res://scripts/game/elf_skin.gd")
 const MenuEmblem := preload("res://scripts/game/menu_emblem.gd")
 const MenuCamera := preload("res://scripts/game/menu_camera.gd")
 const Settings := preload("res://scripts/game/settings.gd")
@@ -118,6 +119,8 @@ var room_name_input: LineEdit
 var opt_tab := "graficos"
 var opt_pages := {}
 var opt_tab_btns := {}
+var char_pick: OptionButton # selector de personaje de la pantalla de inicio
+var _char_opt: OptionButton # el mismo, en Opciones → Controles
 var opt_ctrls := {} # settings key -> OptionButton | HSlider | CheckButton
 var opt_vals := {} # settings key -> Label (slider value)
 var _syncing := false
@@ -195,6 +198,7 @@ func build(ui_root, how_to: Array) -> void:
 	_build_create()
 	_build_join()
 	_build_options()
+	sync_char()
 	for s in SECTIONS:
 		var on: bool = s == section
 		panels[s].visible = on
@@ -378,6 +382,16 @@ func _build_left() -> VBoxContainer:
 	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_input.add_theme_font_size_override("font_size", 16)
 	who.add_child(name_input)
+	who.add_child(_caption("PERSONAJE"))
+	char_pick = OptionButton.new() # héroe o elfo (elf_skin.gd); se guarda en user://aspecto.cfg y sigue a F6
+	char_pick.name = "char_pick"
+	char_pick.focus_mode = Control.FOCUS_NONE
+	char_pick.custom_minimum_size = Vector2(0, 40)
+	char_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for k in ElfSkin.SKINS:
+		char_pick.add_item(String(ElfSkin.NAMES[k]))
+	char_pick.item_selected.connect(_pick_char)
+	who.add_child(char_pick)
 	# navigation card
 	var navp := PanelContainer.new()
 	navp.name = "nav"
@@ -698,9 +712,26 @@ func _ghost(text: String, nm: String, h: int = 40) -> Button:
 
 ## Switches the right panel (fade + slide in). Emits section_changed(old, new) when it changes.
 ## Visibility changes at once; only the cosmetic fade/slide is tweened.
+## Aspecto elegido → los dos selectores (F6 lo pudo cambiar jugando).
+func sync_char() -> void:
+	var i := ElfSkin.SKINS.find(ElfSkin.choice())
+	if not ElfSkin.available():
+		i = 0
+	for o in [char_pick, _char_opt]:
+		if o != null:
+			(o as OptionButton).select(maxi(i, 0))
+			(o as OptionButton).disabled = not ElfSkin.available()
+
+
+func _pick_char(i: int) -> void:
+	ElfSkin.set_choice(ElfSkin.SKINS[clampi(i, 0, ElfSkin.SKINS.size() - 1)], DisplayServer.get_name() != "headless")
+	sync_char()
+
+
 func show_section(s: String) -> void:
 	if not panels.has(s):
 		return
+	sync_char()
 	var old := section
 	section = s
 	if _sec_tween != null and _sec_tween.is_valid():
@@ -735,6 +766,7 @@ func back() -> bool:
 
 ## Pause menu: «Continuar»; co-op buttons only while hosting («Tu sala» shows the code).
 func set_paused(on: bool, is_host: bool) -> void:
+	sync_char()
 	paused = on
 	play_btn.text = "Continuar" if on else "Jugar"
 	nav.guardar.visible = on
@@ -1210,6 +1242,15 @@ func _build_options() -> void:
 	_slider(c, "mouse_sens", "Sensibilidad del ratón", 20, 300, 5, 100.0, "%d %%")
 	_check(c, "invert_y", "Invertir eje Y")
 	_check(c, "crouch_toggle", "Mayús alterna agacharse (en vez de mantener)")
+	_check(c, "unseen", "Los enemigos no me ven")
+	_char_opt = OptionButton.new()
+	_char_opt.name = "opt_personaje"
+	_char_opt.focus_mode = Control.FOCUS_NONE
+	_char_opt.custom_minimum_size = Vector2(220, 34)
+	for k in ElfSkin.SKINS:
+		_char_opt.add_item(String(ElfSkin.NAMES[k]))
+	_char_opt.item_selected.connect(_pick_char)
+	_opt_row(c, "Personaje").add_child(_char_opt)
 	var kc := _opt_group("controles")
 	kc.add_child(_sub("Teclas", 17))
 	kc.add_child(_keys_table())

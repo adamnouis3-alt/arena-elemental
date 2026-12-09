@@ -24,7 +24,7 @@ const Pvp := preload("res://scripts/sim/pvp.gd")
 
 ## const PAL=['#2a5aa8',...] — remote hero colour = PAL[hashS(id)%PAL.length]
 const PAL := ["#2a5aa8", "#7a2a9a", "#2a8a5a", "#b8862a", "#2a8a9a", "#9a2a6a"]
-const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg", "horn", "sever"] # horn: npc_ai.gd; sever: dismember.gd
+const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg", "horn", "sever", "web_slow"] # horn: npc_ai.gd; sever: dismember.gd
 
 var _wr: WeakRef
 var net # net.gd Node
@@ -705,6 +705,7 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var L: Array = S.active(w)
 			for k in range(n0, L.size()):
 				L[k]._remote = true # not ours: friendly damage is detected by the caster's game (pvp.gd)
+				L[k]._attacker = from
 			var rr = remotes.get(from if H else String(m.get("id", "")))
 			if rr != null:
 				rr.flags |= Protocol.F_CAST
@@ -728,6 +729,7 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var mm := Protocol.decode_mh(m)
 			if mm.is_empty():
 				return
+			mm.attacker = from
 			apply_remote_melee_hit(mm)
 			if H:
 				_relay(m, from)
@@ -871,9 +873,15 @@ func apply_remote_melee_hit(mm: Dictionary) -> void:
 		return
 	var P = w.P
 	var dm = P.adm.dm
+	var source = w.get_meta("damage_source", "")
+	w.set_meta("damage_source", String(mm.get("attacker", "")))
 	P.adm.dm = 1.0
 	load("res://scripts/sim/combat.gd").melee_hit(w, mm)
 	P.adm.dm = dm
+	if source == "":
+		w.remove_meta("damage_source")
+	else:
+		w.set_meta("damage_source", source)
 
 
 ## Loot `id` left this game (picked up / expired). Host: remember it, so a client's late 'pick' of the same item
@@ -981,6 +989,10 @@ func boss_fx(m: Dictionary) -> void:
 			w.fx(e)
 			if k == "boom" and near:
 				w.fx({"k": "shake", "a": 0.8, "_net": true})
+		"web_slow": # telaraña de araña: cada cliente ralentiza a quien esté en el punto marcado
+			var radius := clampf(Protocol.num(m.get("r")), 0.5, 4.0)
+			if near and w.P.dead <= 0 and JS.hypot(w.P.pos.x - x, w.P.pos.z - z) <= radius:
+				load("res://scripts/sim/shadow_riders.gd").apply_slow(w.P, clampf(Protocol.num(m.get("t")), 0.5, 3.0), 0.55)
 		"horn": # npc_ai.gd war horn (the message comes as its own "msg" bfx)
 			w.fx({"k": "horn", "x": x, "z": z, "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z), "r": Protocol.num(m.get("r"), 75.0), "fac": String(m.get("fac", "")), "_net": true})
 		"sever": # dismember.gd: blood + the same falling piece

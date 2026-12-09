@@ -6,6 +6,7 @@ extends Node3D
 const HeroModel := preload("res://scripts/game/hero_model.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Freerun := preload("res://scripts/sim/freerun.gd")
+const ElfSkin := preload("res://scripts/game/elf_skin.gd") # F6: jugar como elfo
 
 var model # HeroModel
 var _clips = preload("res://scripts/game/hero_clips.gd").new() # idle / run / crouch / jump / roll clips (CC0 pack)
@@ -157,6 +158,8 @@ func anim(P, t: float, _dt: float) -> void:
 	_clips.back_gear(model, global_transform.basis if is_inside_tree() else transform.basis) # back weapons against the back (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
+	if P is Object: # tu aspecto de elfo (elf_skin.gd); los compañeros del cooperativo se ven como siempre
+		ElfSkin.sync(self, P, st, _dt)
 
 
 ## First-person idle guard (main.gd 1p viewmodel): the weapon arm comes forward and up so the blade

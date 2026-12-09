@@ -1,5 +1,5 @@
-## Movimiento de los elfos de IA (assets/elf_ai): clips de la Universal Animation Library (CC0) pasados a su
-## esqueleto por tools/bake_elf_clips.gd (assets/elf_ai/<modelo>_clips.res, biblioteca "ual"). Sustituye a los
+## Movimiento de orcos y goblins (nació para los elfos de IA, ya borrados): clips de la Universal Animation Library (CC0) pasados a su
+## esqueleto por tools/bake_elf_clips.gd (<modelo>_clips.res, biblioteca "ual"). Sustituye a los
 ## tres clips del modelo (Idle/March/Attack): paso, trote o carrera según la velocidad (sin patinar), tres tajos
 ## que se alternan, guardia, retroceso al recibir un golpe e idles que cambian de vez en cuando. Los arqueros
 ## conservan el Attack del modelo (tensar el arco). Estado por criatura en metas del CreatureVisual.
@@ -14,7 +14,7 @@ const ALERT_T := 5.0 # s en guardia (sword_idle) después de pelear
 
 
 ## Añade la biblioteca del modelo al AnimationPlayer. Falso si no hay clips (se queda con Idle/March/Attack).
-## `lib_path`: otra biblioteca (los elfos VRM usan la del héroe, elf_vrm.gd).
+## `lib_path`: otra biblioteca (opcional).
 static func attach(cv: Node3D, ap: AnimationPlayer, model_path: String, lib_path := "") -> bool:
 	var lp := lib_path if lib_path != "" else model_path.get_basename() + "_clips.res"
 	if ap == null or not ResourceLoader.exists(lp):

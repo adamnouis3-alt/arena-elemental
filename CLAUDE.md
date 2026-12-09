@@ -65,6 +65,13 @@ El mundo se genera con `rnd = mulberry(20261204)`. Árboles, rocas, cofres, guar
 - **Nivel y rareza** multiplican la vida (`hp`), el daño (`o.dm`) y la experiencia (`o.xpv`). Los jefes (`o.boss`) conservan sus estadísticas base.
 - La posición de una entidad está en `o.g.position`. `o.g` es el `THREE.Group` del modelo.
 
+### Criaturas más listas
+
+- En Godot, la IA de araña y escorpión está en `godot/scripts/sim/creature_roles.gd`; la del Dragón Negro, en `flyers.gd` y `mobs.gd`.
+- Las arañas heridas se retiran a cobertura; las de grupo flanquean y lanzan telaraña con aviso, enfriamiento y ralentización temporal.
+- El escorpión busca la espalda y aguarda una apertura para picar; luego retrocede. El Dragón Negro prioriza daño reciente, pasa en vuelo y aterriza solo en suelo llano.
+- La autoridad sigue siendo del anfitrión; los avisos y la telaraña se replican por los mensajes de efectos existentes.
+
 ### ⚠️ `KINDS` es el índice de red
 
 `KINDS` es una lista ordenada de tipos de criatura. El cooperativo envía el **índice** de esa lista, no el nombre. **Añade los tipos nuevos siempre al final** y nunca cambies el orden ni borres ninguno. Si lo haces, el anfitrión y los invitados verán criaturas distintas.
@@ -179,6 +186,39 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - Alforjas: `BAG_CAP` (kg, con el peso de `attributes.gd`) para caballo, jabalí acorazado, corcel, oso, jabalí y ciervo. El contenido vive en `P.pets[i].bag` y cae al suelo si la mascota muere.
 - Tecla P: pestaña «Mascotas» del inventario con la mascota a la que apuntas elegida; 1-6 dan la orden a esa mascota o a todas. Mensaje de red: `{t:'pord', ids, ord, tid, x, z}` (cliente → anfitrión).
 
+### Enano guerrero: modelo y voz (solo en Godot)
+
+- `enano_gue` usa `godot/scripts/game/dwarf_rig.gd` (`assets/dwarf_rig/dwarf.glb`: 14 clips, barba con física en `dwarf_beard.gd`, hacha en la mano). El resto de enanos, incluido el jinete, siguen con el cuerpo procedural. El casco va en el GLB (`dwarf_helm`): lo lleva más o menos la mitad, según el id (`helm_for`).
+- Su voz son los clips de `assets/audio/sfx/enano/` (`samples.gd`; `sfx.gd` `creature` los usa en lugar de la voz sintetizada).
+
+### Voces de orco y frases habladas (solo en Godot)
+
+- Orcos: `assets/audio/sfx/orco/` (gritos, golpes, dolor y muerte en `samples.gd`). Las viñetas de orcos y enanos (`race_wars.gd` `say`) se oyen: `scripts/data/voice_lines.gd` liga el texto exacto con su clip y `sfx.gd` `_watch_says` lo toca. Si añades o cambias una frase de esas razas, genera su clip (`tests/test_voices.gd` falla si falta).
+- Los jinetes de lobo gritan al entrar en combate y charlan en la patrulla (`wolf_riders.gd` `_voice`).
+
+### Jinete espectral y aspecto de elfo (solo en Godot)
+
+- `jinete_espectral` a pie y montado, y los guardianes de la Torre Oscura (`caballero_espectral`), usan `godot/scripts/game/shadow_rig.gd` (`assets/shadow_rider/`: 18 clips, capa con muelles, aura negra, sin brillos). El Heraldo sigue con el cuerpo anterior. `LIFT` y `TINT` ajustan su color a la luz del juego.
+- El `wyvern_gris` se doma con 3 carnes sin herirlo y se monta con H (`MOUNT`/`TAME` en `wyvern_kinds.gd`): en el suelo corre; con Espacio despega, Z baja y sin tocar nada se queda en el aire (`scripts/sim/wyvern_ride.gd`, llamado desde `horses.gd` tick). Montado se dibuja a `mount_sc` 0,55 y `main.gd` le pasa la altura (`o.y`) a su rig.
+- `wyvern_gris` (al final de `KINDS`, `wyvern_kinds.gd`) usa `storm_wyvern_rig.gd` (`assets/wyvern_gris/`, con silla de guerra); no aparece sola. F8 (`scripts/sim/showcase.gd`) pone delante las criaturas nuevas, quietas.
+- Opciones → Controles → «Los enemigos no me ven» (`World.unseen`): `plist()` te marca como no objetivo; no vale para un invitado del cooperativo.
+- El jugador puede verse como el elfo guerrero: `godot/scripts/game/elf_skin.gd` (`assets/elf_hero/`). F6 cambia de aspecto (héroe y tres armaduras), F7 el yelmo; se guarda en `user://aspecto.cfg`. Solo es visual y local: en primera persona y para los compañeros del cooperativo se ve el héroe. Vida y gestos: parpadea (dos párpados de piel que bajan), la cabeza mira a un lado y vuelve, respira y cabecea al golpear o recibir (la malla no tiene mandíbula ni formas, así que no abre la boca). Sacar y envainar la espada (M) reproduce el clip `draw` entero (más deprisa), quieto, y un golpe lo corta; los tajos compensan el avance de la cadera del clip para que el cuerpo no se aleje de su sitio. El modelo solo trae tela entre las placas de la cadera y la rodillera: `_make_cuisses` añade dos láminas de placa por muslo (con el material de la espinillera y el ribete de la rodillera, `CUISSE`) sujetas al hueso del muslo. Su espada es la elfica de hoja curva y empuñadura de cisne (`assets/elf_hero/espada_cisne.glb`, `_make_swan`, en el hueso `Sword`; la `elf_sword` y su vaina originales quedan ocultas; la vaina curva `vaina_cisne.glb` y la espada envainada van en el hueso `Hips`, y la espada del puño en `Sword`). Agacharse (`_pose("sneak")`) deja solo la mitad del vaivén del clip de andar en piernas y brazos y pone encima una sentadilla baja con el tronco inclinado y la mirada al frente. Las venas grabadas de la armadura van pintadas en las texturas `oro_elf_armor.jpg` (oro) y `negro_elf_armor.jpg` (negro), sacadas de las líneas claras de la plata original; la rodillera pesa en parte al muslo (`_fix_knees`) para quedarse sobre la rodilla al agacharse. En primera persona (`set_first_person`, `_fp_arms`) se ve el brazo de la espada del elfo, estirado y llevado delante del ojo con un IK de dos huesos; el cuerpo no sigue el clip del golpe y el tajo lo traza la mano (`_fp_slash`). Sin yelmo, pelo, párpados ni vaina.
+
+- Elegir personaje: selector «Personaje» (Héroe / elfo y sus armaduras) en el inicio y en Opciones → Controles (`main_menu.gd` `sync_char`); usa `ElfSkin.set_choice`, así que F6 y el menú van a la par. Por red aún no se envía: los compañeros ven el héroe.
+
+### Jinetes de lobo (solo en Godot)
+
+- `lobo_corrupto` (`wolf_kinds.gd`, en `KINDS`) es la montura de los orcos (`orco`); los goblins no montan. IA, parejas y patrullas junto a las fortalezas orcas: `godot/scripts/sim/wolf_riders.gd` (campos `wrider` en el lobo y `wrides` en el jinete).
+- En combate alterna una pasada (deja al enemigo a su derecha y el jinete da el tajo) y un salto con mordisco. Ataca a jugadores, mascotas y razas enemigas; a estas el tajo les corta la cabeza al rematar (`cleave`, respeta Opciones → Desmembramiento). Los jugadores nunca pierden miembros.
+- Modelo: `corrupted_wolf_rig.gd` (`assets/lobo_corrupto/`, reutiliza la marcha y la muerte de `wolf_rig.gd`); asiento: `wolf_rider_visual.gd`; pose de montar y tajo: `rider_legs.gd` (montado, el rig del orco no ve `atk` ni `af`).
+- La cabeza cortada (de cualquier decapitación) se dibuja con `godot/scripts/game/gib_head.gd`.
+- Consola: `/spawn jinete_orco 3`.
+
+### Zorro de nueve colas (solo en Godot)
+
+- `zorro_nueve_colas` (`fox_kinds.gd`, añadido a `KINDS`) es el guardián del centro del mapa: `scripts/sim/fox_guardian.gd` lo coloca (anfitrión o en solitario), está en calma hasta que lo hieren, muerde, da zarpazos y lanza fuego espiritual, vuelve a su sitio y reaparece a los 10 minutos.
+- Modelo: `scripts/game/fox_rig.gd` (`assets/zorro/zorro.glb`). Consola: `/spawn boss zorro`.
+
 ### Árbol de habilidades
 
 - `SK` tiene 3 ramas (Guerrero, Arcano y Explorador) de 5 habilidades, con 5 rangos cada una. Se gana 1 punto por nivel y para subir una habilidad hace falta tener 1 rango en la anterior de su rama. Reiniciar es gratis.
@@ -201,6 +241,26 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 `/spawn orco|elfo|elfo_oscuro|enano 5`, `/spawn boss caudillo|reina|matriarca|rey_enano`, `/tp orcos|elfos|elfos_oscuros|enanos|mercado|mercado2`, `/skills max|reset` y `/coins 500`.
 
+### Elfos con modelo propio y jefes alados libres (solo en Godot)
+
+- `godot/scripts/game/elf_rig.gd`: **todos** los elfos de la luz llevan el elfo guerrero (`assets/elf_hero/elfo.glb`, el mismo de F6) y todos los elfos oscuros la hechicera (`assets/elf_sorc/sorceress.glb`, con báculo y pelo con física), en cualquier rol. Los modelos viejos (`assets/elf_ai`, `assets/elf`, `elf_vrm.gd`, `elf_look.gd`) se borraron. No hay arco en `assets/`: los arqueros llevan espada o báculo y apuntan en guardia. Los mercaderes (`role` `mer`) solo hacen idle, con la espada envainada. El jugador por defecto sigue siendo el héroe.
+- Cada elfo y cada enano pelea distinto: `ElfRig.traits(id)` da ritmo del tajo, retardo al reaccionar, orden de tajos, cómo encaja un golpe y su paso. Es puro (mismo id, mismos rasgos). Los elfos también varían de pelo: `hcol` elige el color (`HAIR_WARRIOR`: plata, rubio, negro, castaño, cobre; `HAIR_SORC`: blanco, azul oscuro, violeta, ceniza) y `hlen` el largo (uniform `cut` de los shaders de pelo, recorta por `UV.y`); cerca del 40 % lleva yelmo y no se les ve el pelo.
+- `godot/scripts/sim/flyer_roam.gd`: el wyvern y el Dragón Negro no tienen correa. Patrullan todo el mapa con rumbo de giro limitado y altura que sube antes de las crestas, cazan a PNJ armados además de jugadores y mascotas (`is_prey`, `pick`; el blanco PNJ es `{id,pos,alive,npc}` y se hiere con `Roam.hit`), y vuelven a posarse y descansar en su guarida. La dinámica de vuelo está en `flyer_roam.gd` (`fly_vel`, `fly_y`): el rumbo gira a un máximo de rad/s que baja con la velocidad, la velocidad sube y baja con aceleraciones finitas (`ACC`, `DEC`; más en picados) y la altura cambia a velocidad vertical limitada. La altura se integra en el mundo (`o.wy`, suelo suavizado y vista adelantada), no sobre el suelo de debajo, y su objetivo cambia como mucho `FH_RATE` m/s. En el aire el cuerpo mira hacia donde vuela (avisos, picados y pasadas incluidos). `scripts/game/flight_pose.gd` es común a los dos rigs (salvajes y montado): aleteo pesado (0,8×–1,2×) que bate para subir o acelerar y planea entre tandas, cambiando de clip solo en la fase en que las alas coinciden y con fundido; subida medida en el mundo; cabeceo y alabeo con muelles y giro alrededor de la cadera (el jinete no se despega de la silla). La compensación de la altura horneada se funde con el mismo peso que el clip y en despegue y aterrizaje se lee de la cadera del clip (`baked_lift`); las acciones aéreas llevan la cadera a la altura del vuelo. Prueba: `tests/test_flight_feel.gd` (`tests/run_vuelo_only.gd` corre solo las del vuelo). `flight_layer.gd` (SkeletonModifier3D en ambos rigs) añade movimiento secundario encima de los clips: ola y muelle de la cola contra el giro, cuello y cabeza que compensan cabeceo y alabeo, y flexión de las alas con la subida. Mientras dura una acción aérea (aliento, mordisco, golpe de cola) alas, patas y cola siguen el ciclo `fly` (el clip de acción las congelaba). Además hace inercialización: un salto de pose de un hueso entre dos fotogramas (más de `POP` rad o `POP_POS` de posición) se convierte en una transición que decae en ~0,15 s. El radio de giro mínimo es `R_MIN` (30 m wyvern, 70 m dragón) y los giros tienen aceleración angular (`TURN_ACC`). Picados, pasadas, aliento y orbes (`fl`) hieren a PNJ. `w.set_meta("flyers_off", true)` apaga la caza en las pruebas.
+- Guaridas: `dragon_lair.gd` `place_wyvern` lleva el wyvern a la repisa llana más alta de la montaña (tras `generate`, sin tiradas; worldgen sigue igual por la prueba de paridad) y el dragón duerme detrás de la Torre Oscura (lado opuesto a la plaza).
+
+### Lobo y caballo (solo en Godot)
+
+- El pelo son mechones de geometría que ondean en el shader: el lobo en la malla `wolf_fur` de `assets/lobo/lobo.glb` (`wolf_rig.gd` `_ripple`, con el vaivén de `fox_rig.gd` `SWAY`) y el caballo en `scripts/game/horse_hair.gd` (crin, tupé, cola, cernejas, ollares y boca; se montan en `horse_mesh.gd` `coat_mesh`, que también marca los músculos). El corcel sombrío (`sombra`) no los lleva.
+- Las capas del caballo se repintan con `tools/blender/horse_paint.py` (pasos en su cabecera).
+
+### Modelos nuevos integrados (solo en Godot)
+
+- **Gólem v2** (`assets/golem/golem.glb`, `scripts/game/golem_rig.gd`): lo llevan el gólem de práctica (`golem`) y el jefe Titán (`titan`). Mira a -Z: el rig lo gira. El color del elemento va en la emisión (`o.col`). El Titán sincroniza `slam` con el aviso (`o.st_t`), lanza la volea con `punch` y ruge a media vida. `GolemRig.off` vuelve a las cajas.
+- **Oso nuevo** (`assets/oso_nuevo/oso.glb`, `bear_rig.gd`): pose 1 zarpazo o mordisco, pose 3 se yergue y ruge. Montado usa `BearRig.RIDE`. `BearRig.off` vuelve al oso de pivotes (`test_bear.gd`).
+- **Caballero de la colina** (`caballero_colina`, `knight_kinds.gd`, al final de `KINDS`; `knight_rig.gd`, `assets/caballero/` con `knight_hair.gd` para pelo, barba y capa): capitán de la guardia en el puesto `KNIGHT_POST` de `town_folk.gd`. Va a cara descubierta (sin yelmo). Consola: `/spawn caballero`.
+- **Dragón Negro** = dragón v5 (`dragon_rig.gd`, `assets/dragon_anim/`). Su chorro es `flame_thrower.gd` (solo aspecto; el daño sigue en `dragon_fire.gd`) y `wild_fx.gd` ya no pinta el cono (`glb_flame`). El **Wyvern de Tormenta** (`wyvern`) usa el wyvern gris sin silla y ×1,3 (`creature_visual.gd` `_wild_wyvern`).
+- Todos usan el meta `dragon_glb` con `rig` (como el zorro), así `main.gd` trata igual destello, muerte y cadáver. F8 los muestra todos.
+
 ## Reparto actual del trabajo
 
 - **Compañero A:** modelos del lobo y del jabalí (ramas `lobo`/`jabali` de `mobMesh`).
@@ -211,4 +271,3 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 - Misiones propias de cada raza y reputación con cada una (ahora todas son hostiles).
 - Más piezas de construcción: escaleras, rejas y techos inclinados.
-- Que los mercaderes cambien sus existencias con el tiempo.

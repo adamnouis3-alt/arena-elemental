@@ -739,6 +739,7 @@ func apply_settings() -> void:
 	Settings.apply_audio(settings)
 	fps_label.visible = bool(settings.show_fps)
 	load("res://scripts/sim/dismember.gd").enabled = bool(settings.get("gore", true)) # Opciones → Desmembramiento
+	load("res://scripts/sim/world.gd").unseen = bool(settings.get("unseen", false)) # Opciones → Los enemigos no me ven
 
 
 ## const myName=()=>($('#nm').value.trim()||'Explorador').slice(0,14)

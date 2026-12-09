@@ -69,6 +69,7 @@ var fxr = null # fx_root.gd (parts, shockwave, add_shake)
 var main = null
 var rng := RandomNumberGenerator.new()
 var flames := {} # dragon id -> {node: MeshInstance3D, mat, light: OmniLight3D}
+static var glb_flame := false # el Dragón Negro v5 dibuja su propio chorro (dragon_rig.gd): aquí no se pinta el cono
 var patch_nodes: Array = [] # [scorch, fire] pairs
 var patch_lights: Array[OmniLight3D] = []
 var carc := {} # carcass id -> Node3D
@@ -224,7 +225,7 @@ func _flame(o: Dictionary, m: Vector3, aim: Vector3, dt: float) -> void:
 	var dir := axis / axis.length()
 	var end := m + dir * L
 	var mi2: MeshInstance3D = f.node
-	mi2.visible = true
+	mi2.visible = not glb_flame
 	var y_axis := -dir # parte de arriba del cilindro (estrecha) en la boca
 	var x_axis := y_axis.cross(Vector3.UP if absf(y_axis.y) < 0.95 else Vector3.RIGHT).normalized()
 	var z_axis := x_axis.cross(y_axis).normalized()
@@ -347,7 +348,9 @@ func _carcasses(w) -> void:
 			var cv = load("res://scripts/game/creature_visual.gd").new()
 			cv.setup(String(c.kind))
 			cv.scale = Vector3.ONE * float(c.sc)
-			if cv.has_meta("wolf_glb"): # el lobo nuevo se tumba con el último fotograma de su clip de muerte
+			if cv.has_meta("spider_glb"):
+				load("res://scripts/game/spider_rig.gd").die(cv, true)
+			elif cv.has_meta("wolf_glb"): # el lobo nuevo se tumba con el último fotograma de su clip de muerte
 				load("res://scripts/game/wolf_rig.gd").die(cv, true)
 			else:
 				cv.rotation.z = 1.45 # tumbado de lado

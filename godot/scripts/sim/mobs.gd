@@ -14,6 +14,7 @@ const TownFolk := preload("res://scripts/sim/town_folk.gd") # peaceful townsfolk
 const NpcAI := preload("res://scripts/sim/npc_ai.gd") # armed humanoids: duel tactics, morale, horns, perception
 const Capture := preload("res://scripts/sim/capture.gd") # knockout, drag, prison
 const Wildlife := preload("res://scripts/sim/wildlife.gd") # wolf packs, deer herds, bears (not in the reference)
+const Roam := preload("res://scripts/sim/flyer_roam.gd") # vuelo libre y PNJ como presa de wyvern y dragón
 const Flyers := preload("res://scripts/sim/flyers.gd") # wyvern / black dragon flight + fire breath (not in the reference)
 const Roles := preload("res://scripts/sim/creature_roles.gd") # size by level, stalkers / ambushers / territorial (not in the reference)
 const DuelAI := preload("res://scripts/sim/duel_ai.gd") # swordsmen duel like Oathless (melee.gd rules)
@@ -135,6 +136,8 @@ static func _is_pet_prey(e: Dictionary) -> bool:
 	var k: String = e.kind
 	if e.get("folk", false): # peaceful townsfolk (town_folk.gd)
 		return false
+	if k == "zorro_nueve_colas": # tus mascotas no provocan al guardián si está tranquilo
+		return bool(e.get("fight", false))
 	if k == "lobo" or k == "espectro" or k == "arana" or k == "escorpion" or e.boss or e.angry > 0:
 		return true
 	return Ref.mob(k).has("gob")
@@ -250,6 +253,9 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		var npc: bool = NpcAI.drives(o)
 		if npc and not Duel.is_stunned(o):
 			NpcAI.perceive(w, o, dt) # vision cone, line of sight, hearing → o.aws (npc_ai.gd)
+		if String(o.get("wrides", "")) != "": # orco o goblin montado en un lobo corrupto (wolf_riders.gd)
+			load("res://scripts/sim/wolf_riders.gd").rider_tick(w, o, dt, t)
+			continue
 		if String(o.get("rides", "")) != "": # dwarf rider in the saddle of an armoured boar (boar_riders.gd)
 			load("res://scripts/sim/boar_riders.gd").rider_tick(w, o, dt, t)
 			continue
@@ -409,6 +415,12 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				mz = wr[1]
 				sp = wr[2]
 				pet_face = wr[3]
+			elif o.kind == "lobo_corrupto" and load("res://scripts/sim/wolf_riders.gd").drives(o): # montura corrupta (wolf_riders.gd)
+				var lr: Array = load("res://scripts/sim/wolf_riders.gd").ai(w, o, dt, t)
+				mx = lr[0]
+				mz = lr[1]
+				sp = lr[2]
+				pet_face = lr[3]
 			elif o.kind == "jabali_acorazado" and load("res://scripts/sim/boar_riders.gd").drives(o): # dwarf cavalry (boar_riders.gd)
 				var br: Array = load("res://scripts/sim/boar_riders.gd").ai(w, o, dt, t)
 				mx = br[0]
@@ -661,6 +673,9 @@ static func update_golems(w, dt: float, _t: float) -> void:
 
 ## function updateBoss(o,dt,t) — Lobo Alfa, Titán de Magma, Wyvern de Tormenta
 static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
+	if o.kind == "zorro_nueve_colas": # guardián tranquilo del santuario (fox_guardian.gd)
+		load("res://scripts/sim/fox_guardian.gd").tick(w, o, dt, t)
+		return
 	var def: Dictionary = Ref.mob(o.kind)
 	var gp: Vector3 = o.pos
 	var H0: Dictionary = o.home
@@ -681,16 +696,16 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 		return
 	o.atk -= dt
 	o.ccd = o.get("ccd", 0.0) - dt
-	var tgt = null
-	var bd := 1e9
-	for q in w.targets():
-		if not q.alive or JS.hypot(q.pos.x - H0.x, q.pos.z - H0.z) > 40:
-			continue
-		var dq := JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z)
-		if dq < bd:
-			bd = dq
-			tgt = q
-	if tgt and not o.fight:
+	var pick: Array = Roam.pick(w, o, H0) if fly else boss_target(w, o, H0) # los alados cazan por todo el mapa (flyer_roam.gd)
+	var tgt = pick[0]
+	var bd := 1e9 if tgt == null else JS.hypot(tgt.pos.x - gp.x, tgt.pos.z - gp.z)
+	if fly and tgt and tgt.has("npc") and not o.fight: # presa PNJ: sin rugido ni vida nueva
+		o.fight = true
+		o.npcf = true
+		o.atk = 1.5
+		o.st = "walk"
+	if tgt and (not o.fight or (o.get("npcf", false) and not tgt.has("npc"))):
+		o.npcf = false
 		o.fight = true
 		o.max = JS.js_round(float(def.hp) * (1 + 0.6 * (w.plist().size() - 1)))
 		o.hp = o.max
@@ -707,16 +722,22 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 			o.fight = false
 			o.st = "walk"
 			o.pose = 0
-		var dx0: float = H0.x - gp.x
-		var dz0: float = H0.z - gp.z
-		var l0 := JS.hypot(dx0, dz0)
-		if l0 > 2:
-			mx = dx0 / l0
-			mz = dz0 / l0
-			sp = float(def.spd)
-			o.face = atan2(dx0, dz0)
-		if w.T - float(o.get("lhit", -1e9)) > 8.0: # PNJ cazándolo (npc_life.gd): no se cura en plena cacería
-			o.hp = minf(o.max, o.hp + o.max * 0.08 * dt)
+		if fly: # sin presa: patrulla, vuelve a la guarida y descansa (flyer_roam.gd)
+			var rr: Array = Roam.roam(w, o, dt, t)
+			mx = rr[0]
+			mz = rr[1]
+			sp = rr[2]
+		else:
+			var dx0: float = H0.x - gp.x
+			var dz0: float = H0.z - gp.z
+			var l0 := JS.hypot(dx0, dz0)
+			if l0 > 2:
+				mx = dx0 / l0
+				mz = dz0 / l0
+				sp = float(def.spd)
+				o.face = atan2(dx0, dz0)
+			if w.T - float(o.get("lhit", -1e9)) > 8.0: # PNJ cazándolo (npc_life.gd): no se cura en plena cacería
+				o.hp = minf(o.max, o.hp + o.max * 0.08 * dt)
 	else:
 		var dx: float = tgt.pos.x - gp.x
 		var dz: float = tgt.pos.z - gp.z
@@ -818,8 +839,17 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 	if o.slow > 0 and o.st != "charge":
 		sp *= 0.6
 	var k := minf(1, dt * (12.0 if o.st == "charge" else (Flyers.steer(o) if fly else 5.0)))
-	o.vx = JS.lerp_js(o.vx, mx * sp, k)
-	o.vz = JS.lerp_js(o.vz, mz * sp, k)
+	if fly: # dinámica de vuelo: giro y aceleración limitados (flyer_roam.gd fly_vel)
+		var nv: Vector2 = Roam.fly_vel(o, mx, mz, sp, dt)
+		o.vx = nv.x
+		o.vz = nv.y
+		# en el aire el cuerpo mira siempre hacia donde vuela (aviso, picado, pasada, aterrizaje): antes miraba al objetivo
+		# y giraba sobre sí mismo. El aliento apunta con la o.face que fija flyers.gd antes de esto (la franja avisada).
+		if nv.length() > 2.0 and (o.st == "walk" or o.st == "land" or float(o.y) > 1.5):
+			o.face = atan2(nv.x, nv.y)
+	else:
+		o.vx = JS.lerp_js(o.vx, mx * sp, k)
+		o.vz = JS.lerp_js(o.vz, mz * sp, k)
 	var ox := gp.x
 	var oz := gp.z
 	gp.x += (o.vx + o.kx) * dt
@@ -835,11 +865,8 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 		gp.x = H0.x + lx / ll * LR
 		gp.z = H0.z + lz / ll * LR
 	if fly:
-		if not tgt:
-			o.fh = Flyers.home_fh(o, JS.hypot(H0.x - gp.x, H0.z - gp.z) > 4)
-			o.st = "walk"
-			o.pose = 0
-		o.y = JS.lerp_js(o.y, o.get("fh", 0.0), minf(1, dt * Flyers.climb(o)))
+		Roam.clamp_map(gp) # sin correa a la guarida: el borde del mapa es el límite
+		o.y = Roam.fly_y(o, dt, Flyers.climb(o), gp)
 		gp.y = maxf(Terrain.ground(gp.x, gp.z), 0) + o.y
 	else:
 		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, 1.2)
@@ -856,6 +883,25 @@ static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 	o.pos = gp
 	o.mv = JS.hypot(o.vx, o.vz)
 	o.rot_y += JS.wrap_a(o.face - o.rot_y) * minf(1, dt * (10.0 if o.st == "charge" else (Flyers.turn(o) if fly else 4.0)))
+
+
+## El daño reciente manda; si nadie ha herido al jefe, persigue a quien esté más cerca de su guarida.
+static func boss_target(w, o: Dictionary, H0: Dictionary):
+	var tgt = null
+	var bs := -1e20
+	var threat: Dictionary = o.get("threat", {})
+	for q in w.targets():
+		if not q.alive or JS.hypot(q.pos.x - H0.x, q.pos.z - H0.z) > 40:
+			continue
+		var home_d := JS.hypot(q.pos.x - H0.x, q.pos.z - H0.z)
+		var hit: Dictionary = threat.get(String(q.id), {})
+		var age := float(w.T) - float(hit.get("t", -1e9))
+		var recent := maxf(0.0, float(hit.get("d", 0.0)) * (1.0 - age / 20.0)) if age < 20.0 else 0.0
+		var score := (10000.0 + recent * 10.0 - home_d) if recent > 0 else -home_d
+		if score > bs:
+			bs = score
+			tgt = q
+	return [tgt, 1e9 if tgt == null else JS.hypot(tgt.pos.x - o.pos.x, tgt.pos.z - o.pos.z)]
 
 
 ## Fan of n orbs aimed at tgt (shared by wyvern and titan volleys).

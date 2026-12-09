@@ -108,7 +108,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Skill tree (not in the original reference; mundo.html SK) | `skills.gd`; hooks in `player_state.gd`, `player_sim.gd`, `combat.gd`, `spells.gd`, `goblin_ai.gd`, `interact.gd`, `save_game.gd`, `admin.gd`, `ui_inv.gd`, `ui_root.gd` (K) | `test_skills.gd` (49): points, branch requirement, rank cap, every formula, regen, save clamps, `/skills`, K + tab buttons | Not seen | — |
 | Atributos y clases (diseño del dueño, no está en la referencia) | `attributes.gd`; ganchos en `player_state.gd` (mhp, mmp, mst, spd_mul, max_pets), `player_sim.gd` (estamina), `combat.gd`, `spells.gd`, `pets.gd`, `save_game.gd`, `hud.gd`, `admin.gd`, `ui_inv.gd` (pestaña «Atributos»), `ui_root.gd` (L) | `test_attributes.gd` (78): puntos, clase definitiva, cada fórmula, carga, doma, guardado, L + botones | No visto | La clase del domador no viaja por red: las mascotas que doma un invitado no reciben el +25 % de vida |
 | Armas por rareza (diseño del dueño, no está en la referencia): 6 rarezas (Normal, Poco común, Raro, Épico, Legendario, Mítico) × 6 armas básicas | `weapon_tiers.gd` (ref_data.gd instala ITEMS/WPN/EQUIP/RECIPES `<base>_r1..r5`), `weapon_look.gd` (modelos `assets/armas/*.glb` hechos con `tools/blender/armas.py`, partículas); ganchos en `inventory_ops.gd` (rar 0..5), `combat.gd` (botín con generador propio), `civs.gd` (precio), `ui_inv.gd` (pestaña «Mejorar armas»), `ui_kit.gd` (colores e iconos), `hero_model.gd` (`w_mesh` carga el .glb) | `test_weapon_tiers.gd` (600): tablas, daño creciente, 24 recetas de mejora, botín (jefes ≥ épica, comunes ≤ rara, no mueve `w.r()`), precios, modelos | Visto en capturas (`tools/shot.gd` vistas `armas_<base>`, `arma_mano_<id>`); no probado en cooperativo con dos jugadores | Las armas en mano con el VRM se ven pequeñas |
-| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civs.gd` (130): own RNG (w.rnd untouched), 2 markets × 4 merchants, 4 territory sites, distances to camps/landmarks, safe zone, buy/sell/prices, panel buttons, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
+| Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civ_markets.gd`: markets, safe zone, buy/sell/prices, deterministic daily stock rotation, panel labels, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
 
@@ -129,7 +129,28 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   migrating without objecting, so it was implemented — easy to swap (only `net.gd` knows ENet).
 - **Wolf look**: by user request the wolf uses the "Arctic Blood Wolf" look instead of the GLB vertex colours.
 
+## Criaturas más listas
+
+- Araña: se retira herida o tras fallar el salto, vuelve a cobertura, flanquea en grupo y ralentiza con una telaraña avisada y limitada por enfriamiento.
+- Escorpión: conserva la emboscada, rodea al objetivo, aguijonea durante su ataque/recuperación y retrocede; el Dragón Negro prioriza daño reciente y busca suelo llano.
+- Verificado: `compile_all.gd` (300 scripts), `test_mob_brains.gd` (9), `test_creatures.gd` (120), `test_ai.gd` (372), `test_spells.gd` (224) y `test_projectiles.gd` (145) pasan.
+- La prueba ENet (`test_net.gd`) no pudo abrir el socket local en este entorno; el canal de telaraña usa el efecto cooperativo existente con radio y duración acotados.
+
 ## Change log
+
+- 2026-12-09 Claude (integración de modelos nuevos): entran al juego los modelos terminados que faltaban.
+  Gólem v2 (`assets/golem/golem.glb`, `scripts/game/golem_rig.gd`) para el gólem de práctica (`golem`: golpe,
+  muerte, reaparición con `spawn`, color del elemento) y el Titán (`titan`: anda, `slam` sincronizado con el aviso,
+  `punch` al lanzar la volea, `roar` a media vida). Oso nuevo (`assets/oso_nuevo/oso.glb`, `bear_rig.gd`; el viejo
+  vuelve con `BearRig.off`). Caballero humano (`assets/caballero/`, `knight_rig.gd`, kind nuevo `caballero_colina`
+  al final de `KINDS` en `knight_kinds.gd`): capitán de la guardia en el puesto 2 del Salón de la Colina
+  (`town_folk.gd`), solo pelea si le atacan. Dragón v5 pasa al Dragón Negro (`dragon_rig.gd`, chorro nuevo
+  `assets/dragon_anim/flame_thrower.gd`, aliento sostenido mientras escupe, rugido a media vida; `wild_fx.gd`
+  deja de pintar su cono con `glb_flame`); el Wyvern de Tormenta lleva el wyvern gris sin silla ×1.3
+  (`storm_wyvern_rig.gd`). Consola: `/spawn caballero`; F8 los muestra (el gólem de práctica no es criatura de `MOB`: se ve en sus sitios de siempre). Rigs con meta
+  "dragon_glb" + "rig" (como el zorro). Pruebas: `tests/run_integracion.gd`.
+
+- 2026-12-08: market merchants keep their generated base stock and rotate 2–4 race-themed items by in-game day and merchant. A stable hash selects extras without world RNG or save/network fields; day 0 remains unchanged. Trade cards mark rotating items as «Hoy».
 
 - 2026-12-05 Claude: took over from the stopped Qwen4 and Opus runs. Fixed `terrain.gd` (did not
   compile: `hash()` clashes with the GDScript built-in → `hash_ij`). Extended `tools/extract_reference.mjs`
@@ -244,3 +265,22 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   +25 % cuerpo a cuerpo, espadachín +12,5 % a las dos, domador doma al 50 % de vida, mascotas +25 % de vida y una
   más, asesino +25 % de velocidad. La estamina máxima ya no es fija (`P.mst()`). Se guardan `at` y `cls`
   (validados). Arreglado de paso el aviso de hambre que aún decía «[R] comer». `test_attributes.gd` (78).
+
+- 2026-12-09 Claude: todos los elfos en los modelos nuevos (`elf_rig.gd`): elfos de la luz = elfo guerrero, elfos oscuros = hechicera, en todos los roles (arquero con su arma en guardia al apuntar, no hay arco en `assets/`; mercader tranquilo con idle). Borrados `assets/elf_ai`, `assets/elf`, `assets/elf_vrm`, `elf_look.gd`, `elf_vrm.gd`, `elf_vrm_look.gd`, `tools/elf_ai`, el tinte de elfo oscuro, las orejas y `dress_civ` (copia en `~/models/backup/elfos_viejos_2026-12-09`). `elf_motion.gd` se queda: lo usan orcos y goblins. `test_elf_ai.gd` → `test_ual_foes.gd` (solo orcos y goblins); `test_elf_rig`, `test_civ_visuals` y `test_elf_gear` comprueban los roles nuevos.
+
+- Elección de personaje (héroe o elfo): selector «Personaje» en la pantalla de inicio y en Opciones → Controles (`main_menu.gd` `sync_char`), guardado en `user://aspecto.cfg` y sincronizado con F6. Solo lo ve quien juega; los compañeros del cooperativo aún ven el héroe. `test_character_pick.gd`.
+
+- 2026-12-09 Claude (rendimiento): medido con `tools/prof_frame.gd` fuera de pantalla (sway sin pantalla, 1280×720,
+  sin vsync; `spot=…` acepta varios sitios separados por comas, `split` desglosa la GPU por hijo de `main`; sitios nuevos
+  `aldea`, `muestra`, `muestra_atras`, `muestra_lejos` con F8). En la RTX 5060 Ti manda el script, no la GPU (~3 ms).
+  Cambios: (1) `main.gd` `_anim_lod`: una criatura fuera del encuadre (esfera de `_vis_rad` contra los planos de la
+  cámara) se posa cada `OFF_LOD` = 4 fotogramas, un jefe cada 2 (cada uno si echa fuego); mascotas, monturas y jinetes
+  siempre. (2) `main.gd` `WARM_MODELS`: los modelos de criaturas se cargan en segundo plano al tener el mundo y
+  `WARM_BUILD` construye una vez el Dragón Negro y el caballo; antes la primera aparición congelaba 0,3-1,1 s
+  (elfo 0,95 s, hechicera 1,1 s, dragón 0,6 s). (3) `world_props.gd`: más allá de `TREE_MID` = 200 m los pinos y
+  cipreses usan el segundo LOD del import. Fotograma medio (NVIDIA) antes → después: ciudad goblin 21,5 → 17,1 ms,
+  orcos 15,7 → 13,8, fortaleza orca 19,6 → 16,7, elfos 23,5 → 21,6, aldea 12,2 → 9,8, muestra F8 18,9 → 14,9,
+  F8 a la espalda 12,2 → 9,9; peor tirón del script 831 → 399 ms (orcos), 271 → 32 (goblins), 412 → 15 (wyvern).
+  En la GPU integrada AMD no cambia (≈20-30 ms): allí pesan los árboles (~7 ms, 3,2 M triángulos) y las sombras del
+  sol (~5,7 ms); bajarlas cambiaría la imagen (menos cortes de sombra o LOD de árbol más bajos exportados en Blender).
+  Prueba nueva `test_perf_lod.gd` `_offscreen`; `tests/run_perf_only.gd`.
