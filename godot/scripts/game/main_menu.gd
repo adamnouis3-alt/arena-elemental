@@ -1,28 +1,21 @@
-## Menú principal a pantalla completa (no está en mundo.html, que solo tenía la tarjeta #start).
-## Lo crea ui_root.gd dentro de `start` (el ColorRect con el sombreado de viñeta), así que todo lo que
-## muestra u oculta `start` sigue funcionando. Detrás se ve el mundo en 3D girando (main.gd _update_cam).
+## Menú principal a pantalla completa. Lo crea ui_root.gd dentro de `start`, así que todo lo que muestra u oculta
+## `start` sigue funcionando (pausa incluida).
 ##
-##  ┌ emblema animado ┐  ┌──────────── panel de contenido (cambia con fundido + deslizamiento) ────────────┐
-##  │ Tu nombre       │  │ inicio:   «Imágenes del juego» (capturas reales del mundo) + cómo se juega   │
-##  │┌ navegación ───┐│  │ crear:    explicación, «Daño entre amigos», Crear sala → código + Copiar     │
-##  ││ Jugar         ││  │ unirse:   «Partidas públicas»: tarjetas en tu red / guardadas, IP:PUERTO    │
-##  ││ Crear sala    ││  │ opciones: pestañas Gráficos / Controles (tabla de teclas) / Sonido          │
-##  ││ Unirse a una… ││  │                                                                              │
-##  ││ Opciones      ││  │                                                                              │
-##  ││ Salir         ││  │                                                                              │
-##  │└───────────────┘│  │                                                                              │
-##  │ versión / aviso │  └──────────────────────────────────────────────────────────────────────────────┘
+##  ┌ perfil (avatar, nombre, nivel, EXP) ┐                  [?] [amigos] [campana] [ajustes]
+##  ┌ Noticias ───────┐          logotipo animado            ┌ Correo ─────────────────┐
+##  │ carrusel        │          ◆ Jugar ◆                   │ Recibidos · Recompensas │
+##  │ filas           │            Continuar partida         │ Avisos · Eventos        │
+##  └─────────────────┘            Crear sala · Unirse …     └─────────────────────────┘
+##                                 Opciones · Salir
+##                               (círculo mágico)
+##  servidor · versión            consejo                    estado de la carga
 ##
-## Aspecto: rejilla de 8 px (SP), un Theme propio para los controles del menú (campos, listas, deslizadores,
-## casillas, barras de desplazamiento), paneles oscuros translúcidos con borde dorado fino y sombra, y un
-## degradado a la izquierda sobre el mundo 3D para que el texto se lea. Los botones de navegación tienen
-## estado normal / encima (animado) / foco (mando) / seleccionado (barra de acento dorada). Las animaciones
-## son Tweens cortos; nada del estado que comprueban los tests depende de que terminen.
-##
-## Galería: cada SHOT_EVERY s, con el menú visible y el mundo generado, una SubViewport con su propia
-## Camera3D (mismo World3D que la vista principal, otro ángulo de la órbita) renderiza una vez y se guarda
-## como PNG en user://capturas (máximo 8); al abrir el juego se cargan las últimas. Nada de esto en headless.
-## La lógica de red (host_room, show_join, _render_join…) sigue en ui_root.gd; aquí solo hay vista.
+## Detrás, menu_backdrop.gd: escena de fantasía oscura animada con el dragón entre las nubes. Crear sala, Unirse,
+## Opciones, la guía, una noticia o el correo se abren en un panel central (las secciones de siempre, con fundido) y
+## Esc vuelve. Noticias y correo salen de JSON (menu_news.gd, menu_mail.gd). Jugar lanza la cinemática
+## (menu_cinematic.gd), que entra al mundo cuando la carga real ha terminado.
+## Aspecto: paleta de menu_style.gd, botones de menu_button.gd, Theme propio para campos, listas y deslizadores de
+## las secciones. La lógica de red (host_room, show_join, _render_join…) sigue en ui_root.gd; aquí solo hay vista.
 extends Control
 
 signal section_changed(old: String, new: String)
@@ -34,30 +27,20 @@ const MenuCamera := preload("res://scripts/game/menu_camera.gd")
 const Settings := preload("res://scripts/game/settings.gd")
 const UpdateCheck := preload("res://scripts/game/update_check.gd")
 
-const SECTIONS := ["inicio", "crear", "unirse", "opciones"]
+const SECTIONS := ["inicio", "inicio_guia", "crear", "unirse", "opciones", "noticia", "correo"]
 const OPT_TABS := ["graficos", "controles", "sonido"]
 const OPT_TAB_NAMES := ["Gráficos", "Controles", "Sonido"]
-const SHOT_DIR := "user://capturas"
-const SHOT_MAX_FILES := 8
-const SHOT_SHOWN := 5
-const SHOT_FIRST := 1.5
-const SHOT_EVERY := 4.0
-const SHOT_SIZE := Vector2i(960, 540)
-const CYCLE_EVERY := 4.5
-const FADE := 0.8
 
-const GOLD := Color("#e9c46a")
+const GOLD := Color("#D4B77D")
 const GOLD_LIGHT := Color("#fff2c8")
 const INK := Color("#1b1407") # text on gold
-const TXT := Color("#f1ece4")
-const MUTED := Color("#aaa59c")
-const PANEL_BG := Color(0.07, 0.06, 0.16, 0.86) # estilo anime: azul-violeta noche translúcido
+const TXT := Color("#F2EEE6")
+const MUTED := Color("#A4ACC4")
+const PANEL_BG := Color(0.082, 0.106, 0.196, 0.9) # estilo anime: azul-violeta noche translúcido
 const CARD_BG := Color(0.12, 0.09, 0.26, 0.42)
 const NAV_BG := Color(0.05, 0.055, 0.08, 0.0)
-const GLOW := Color(0.5, 0.35, 1.0, 0.3) # halo violeta de los paneles
+const GLOW := Color(0.475, 0.322, 0.8, 0.3) # halo violeta de los paneles
 const SP := 8 # spacing grid unit
-const LEFT_W := Vector2(400, 480) # left column width range (follows the window width)
-const CONTENT_MAX_W := 1080.0 # wider windows show more of the 3D world on the right
 const SEC_TIME := 0.22 # section fade/slide
 const HOVER_TIME := 0.16
 
@@ -124,26 +107,50 @@ var _char_opt: OptionButton # el mismo, en Opciones → Controles
 var opt_ctrls := {} # settings key -> OptionButton | HSlider | CheckButton
 var opt_vals := {} # settings key -> Label (slider value)
 var _syncing := false
-# galería
-var shots: Array = [] # Texture2D, oldest first (at most SHOT_SHOWN)
-var shot_idx := 0
-var shot_dir := SHOT_DIR
-var capture_enabled := DisplayServer.get_name() != "headless"
-var gal_a: TextureRect
-var gal_b: TextureRect
-var gal_empty: Label
-var thumbs: HBoxContainer
-var cap_vp: SubViewport
-var cap_cam: Camera3D
-var _cap_t := 0.0
-var _cap_n := 0
-var _capturing := false
-var _cycle_t := 0.0
+# ---- menú nuevo
+const St := preload("res://scripts/game/menu_style.gd")
+const MenuBtn := preload("res://scripts/game/menu_button.gd")
+const MenuBackdrop := preload("res://scripts/game/menu_backdrop.gd")
+const MenuNews := preload("res://scripts/game/menu_news.gd")
+const MenuMail := preload("res://scripts/game/menu_mail.gd")
+const MenuCinematic := preload("res://scripts/game/menu_cinematic.gd")
+const SaveGame := preload("res://scripts/sim/save_game.gd")
+const TIPS := ["Explora el mundo para descubrir recursos, secretos y guaridas.",
+	"Mantén Espacio para esprintar; tócalo tres veces para volar.",
+	"Con la katana desenvainada el héroe corre como un espadachín.",
+	"Pulsa C para el dash: eres invulnerable mientras dura.",
+	"Guarda la partida con F5 o desde la pausa.",
+	"Juega con hasta 3 amigos: Crear sala y comparte el código."]
+const TIP_EVERY := 9.0
+var backdrop # menu_backdrop.gd
+var news # menu_news.gd
+var mail # menu_mail.gd
+var cine # menu_cinematic.gd mientras dura la cinemática
+var cinematic_enabled := DisplayServer.get_name() != "headless"
+var center_col: VBoxContainer
+var profile: Control
+var name_lbl: Label
+var lvl_lbl: Label
+var xp_bar: Control
+var _xp := 0.0
+var quick: HBoxContainer
+var quick_btns := {}
+var bottom: Control
+var server_lbl: Label
+var tip_lbl: Label
+var spinner: Control
+var _tip_i := 0
+var _tip_t := 0.0
+var _spin := 0.0
+var back_btn: Button
+var news_page: VBoxContainer
+var mail_page: VBoxContainer
+var mail_list: VBoxContainer
+var mail_detail: VBoxContainer
+var mail_cur := {}
+var mail_result: Label
 var _sec_tween: Tween
-var _gal_tween: Tween
-# layout / look
 var _margin: MarginContainer
-var _left: VBoxContainer
 var _content: PanelContainer
 var _serif: Font # section headers (a system serif when there is one; else the default font)
 var _row_sb: StyleBoxFlat # card behind each room row (drawn by the lists)
@@ -162,83 +169,390 @@ func _init() -> void:
 ## Builds every node. `how_to` = BBCode lines for «Cómo se juega» (ui_root START_LI).
 func build(ui_root, how_to: Array) -> void:
 	ui = ui_root
-	add_child(_backdrop_shade())
+	backdrop = MenuBackdrop.new()
+	add_child(backdrop)
+	# columna central: logotipo y botones
+	center_col = VBoxContainer.new()
+	center_col.name = "centro"
+	center_col.add_theme_constant_override("separation", 10)
+	add_child(center_col)
+	emblem = MenuEmblem.new() # logotipo animado: título y los seis orbes de los elementos (menu_emblem.gd)
+	center_col.add_child(emblem)
+	_build_nav(center_col)
+	news = MenuNews.new()
+	news.opened.connect(open_news)
+	add_child(news)
+	mail = MenuMail.new()
+	mail.opened.connect(open_mail)
+	mail.changed.connect(func(): quick_btns.campana.queue_redraw())
+	add_child(mail)
+	_build_profile()
+	_build_quick()
+	_build_bottom()
+	# panel central de las secciones (Crear sala, Unirse, Opciones, guía, noticia, correo)
 	_margin = MarginContainer.new()
 	_margin.name = "layout"
-	_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_margin)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", SP * 4)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_margin.add_child(row)
-	_left = _build_left()
-	row.add_child(_left)
 	var right := PanelContainer.new()
 	right.name = "content"
-	right.size_flags_horizontal = Control.SIZE_FILL # width set by _relayout
-	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var pst := Kit.box(PANEL_BG, Color(GOLD, 0.55), 18, 1, 0)
+	var pst := St.box(Color(St.PANEL, 0.94), Color(St.GOLD, 0.5), 14, 1, 0)
 	pst.content_margin_left = SP * 4
 	pst.content_margin_right = SP * 2 # the scrollbar sits in the right gutter
 	pst.content_margin_top = SP * 3
 	pst.content_margin_bottom = SP * 3
-	pst.shadow_color = GLOW
+	pst.shadow_color = Color(St.VIO, 0.3)
 	pst.shadow_size = 22
 	pst.shadow_offset = Vector2(0, 4)
 	right.add_theme_stylebox_override("panel", pst)
-	Kit.ornate(right, 18) # esquinas doradas, degradado y filigrana
-	row.add_child(right)
+	_margin.add_child(right)
 	_content = right
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", SP)
+	right.add_child(cv)
+	back_btn = Button.new()
+	back_btn.name = "volver"
+	back_btn.text = "‹  Volver"
+	back_btn.flat = true
+	back_btn.focus_mode = Control.FOCUS_NONE
+	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	back_btn.add_theme_font_override("font", St.serif())
+	back_btn.add_theme_font_size_override("font_size", 16)
+	back_btn.add_theme_color_override("font_color", St.GOLD)
+	back_btn.pressed.connect(back)
+	cv.add_child(back_btn)
 	stack = Control.new()
 	stack.clip_contents = true
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right.add_child(stack)
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cv.add_child(stack)
 	_build_home(how_to)
 	_build_create()
 	_build_join()
 	_build_options()
+	_build_news_page()
+	_build_mail_page()
 	sync_char()
 	for s in SECTIONS:
 		var on: bool = s == section
 		panels[s].visible = on
 		pages[s].visible = on
+	_show_home(section == "inicio", false)
 	_mark_active()
 	resized.connect(_relayout)
 	_relayout()
 
 
-## Margins and left-column width follow the window (1280×720 … 1920×1080 and up).
+## Botones del centro: Jugar destaca (más alto, violeta, alas doradas); el resto en placas con icono.
+func _build_nav(parent: VBoxContainer) -> void:
+	var nv := VBoxContainer.new()
+	nv.name = "nav"
+	nv.add_theme_constant_override("separation", 10)
+	parent.add_child(nv)
+	play_btn = _nav_button("Jugar", "play", "play", true)
+	nv.add_child(play_btn)
+	nav.jugar = play_btn
+	nav.continuar = _nav_button("Continuar partida", "nav_continuar", "marcador")
+	nav.continuar.pressed.connect(play_pressed)
+	nv.add_child(nav.continuar)
+	nav.guardar = _nav_button("Guardar partida", "nav_guardar", "marcador") # solo en pausa (también F5 jugando)
+	nav.guardar.pressed.connect(_save_pressed)
+	nav.guardar.visible = false
+	nv.add_child(nav.guardar)
+	coop_row = VBoxContainer.new()
+	coop_row.add_theme_constant_override("separation", 10)
+	nav.crear = _nav_button("Crear sala", "nav_crear", "persona_mas")
+	nav.crear.pressed.connect(show_section.bind("crear"))
+	coop_row.add_child(nav.crear)
+	nav.unirse = _nav_button("Unirse a una partida", "nav_unirse", "grupo")
+	nav.unirse.pressed.connect(func(): ui.show_join(true))
+	coop_row.add_child(nav.unirse)
+	nv.add_child(coop_row)
+	nav.opciones = _nav_button("Opciones", "nav_opciones", "engranaje")
+	nav.opciones.pressed.connect(show_section.bind("opciones"))
+	nv.add_child(nav.opciones)
+	nav.salir = _nav_button("Salir", "nav_salir", "encendido")
+	nav.salir.pressed.connect(func(): ui.quit_game())
+	nv.add_child(nav.salir)
+	for b in [play_btn, nav.continuar, nav.guardar, nav.crear, nav.unirse, nav.opciones, nav.salir]:
+		b.add_theme_font_override("font", _serif if _serif != null else St.serif())
+
+
+## Perfil arriba a la izquierda: avatar redondo con aro dorado, nombre (se edita ahí mismo), nivel y barra de EXP;
+## debajo, el selector de personaje.
+func _build_profile() -> void:
+	profile = Control.new()
+	profile.name = "perfil"
+	profile.custom_minimum_size = Vector2(390, 104)
+	profile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	profile.draw.connect(_draw_profile)
+	add_child(profile)
+	var av := Control.new() # avatar
+	av.name = "avatar"
+	av.position = Vector2(4, 4)
+	av.size = Vector2(96, 96)
+	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	av.draw.connect(_draw_avatar.bind(av))
+	profile.add_child(av)
+	name_input = LineEdit.new()
+	name_input.name = "name"
+	name_input.placeholder_text = "Tu nombre"
+	name_input.max_length = 14
+	name_input.position = Vector2(112, 10)
+	name_input.size = Vector2(220, 40)
+	name_input.add_theme_font_override("font", St.serif())
+	name_input.add_theme_font_size_override("font_size", 24)
+	name_input.add_theme_color_override("font_color", St.TXT)
+	name_input.add_theme_color_override("font_placeholder_color", Color(St.TXT, 0.75))
+	var flat := St.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 0, 4)
+	name_input.add_theme_stylebox_override("normal", flat)
+	name_input.add_theme_stylebox_override("focus", St.box(Color(St.NIGHT, 0.6), Color(St.GOLD, 0.6), 6, 1, 4))
+	name_input.tooltip_text = "Pulsa para cambiar tu nombre"
+	profile.add_child(name_input)
+	name_lbl = St.label("", 24, St.TXT, true) # cuando ui_root oculta el campo (jugando / pausa)
+	name_lbl.position = Vector2(116, 12)
+	profile.add_child(name_lbl)
+	lvl_lbl = St.label("Nv. —", 15, St.TXT)
+	lvl_lbl.position = Vector2(116, 52)
+	profile.add_child(lvl_lbl)
+	xp_bar = Control.new()
+	xp_bar.position = Vector2(176, 61)
+	xp_bar.size = Vector2(150, 6)
+	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xp_bar.draw.connect(func():
+		xp_bar.draw_rect(Rect2(Vector2.ZERO, xp_bar.size), Color(St.BG, 0.8))
+		xp_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(xp_bar.size.x * _xp, xp_bar.size.y)), St.GOLD)
+		xp_bar.draw_rect(Rect2(Vector2.ZERO, xp_bar.size), Color(St.GOLD, 0.4), false, 1.0))
+	profile.add_child(xp_bar)
+	char_pick = OptionButton.new() # héroe o elfo (elf_skin.gd); se guarda en user://aspecto.cfg y sigue a F6
+	char_pick.name = "char_pick"
+	char_pick.focus_mode = Control.FOCUS_NONE
+	char_pick.position = Vector2(112, 74)
+	char_pick.size = Vector2(150, 28)
+	char_pick.add_theme_font_size_override("font_size", 13)
+	char_pick.tooltip_text = "Personaje"
+	for k in ElfSkin.SKINS:
+		char_pick.add_item(String(ElfSkin.NAMES[k]))
+	char_pick.item_selected.connect(_pick_char)
+	profile.add_child(char_pick)
+
+
+func _draw_profile() -> void:
+	var s := profile.size
+	var y0 := 14.0
+	var y1 := 92.0
+	var x1 := s.x - 24.0
+	var plate := PackedVector2Array([Vector2(52, y0), Vector2(x1, y0), Vector2(s.x, (y0 + y1) * 0.5), Vector2(x1, y1), Vector2(52, y1)])
+	profile.draw_colored_polygon(plate, Color(St.PANEL, 0.82))
+	var ln := plate.duplicate()
+	ln.append(plate[0])
+	profile.draw_polyline(ln, Color(St.GOLD, 0.55), 1.2, true)
+	var c := Vector2(x1 - 4, (y0 + y1) * 0.5)
+	for r in [7.0, 3.0]:
+		profile.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)]), St.GOLD if r > 5 else St.PANEL)
+
+
+## Avatar: retrato de res://assets/ui/menu/avatar_<personaje>.png si existe; si no, silueta dibujada.
+func _draw_avatar(av: Control) -> void:
+	var c := av.size * 0.5
+	var r := av.size.x * 0.5 - 3.0
+	av.draw_circle(c, r + 3.0, Color(St.GOLD, 0.9))
+	av.draw_circle(c, r, St.NIGHT)
+	var k := String(ElfSkin.SKINS[clampi(char_pick.selected if char_pick != null else 0, 0, ElfSkin.SKINS.size() - 1)])
+	var p := "res://assets/ui/menu/avatar_%s.png" % k
+	if ResourceLoader.exists(p):
+		var tex: Texture2D = load(p)
+		var pts := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		for i in 40:
+			var a := TAU * i / 40.0
+			var d := Vector2(cos(a), sin(a))
+			pts.append(c + d * r)
+			uvs.append(Vector2(0.5, 0.5) + d * 0.5)
+		av.draw_colored_polygon(pts, Color.WHITE, uvs, tex)
+	else:
+		av.draw_circle(c + Vector2(0, -r * 0.22), r * 0.34, Color(St.VIO_L, 0.8))
+		av.draw_colored_polygon(MenuBtn._arc_poly(c + Vector2(0, r * 0.75), r * 0.62, r * 0.62), Color(St.VIO_L, 0.8))
+	av.draw_arc(c, r + 1.5, 0, TAU, 48, St.GOLD, 2.0, true)
+
+
+## Accesos rápidos arriba a la derecha (rombos): guía, amigos (partidas guardadas y en tu red), notificaciones
+## (correo, con el número sin leer) y ajustes.
+func _build_quick() -> void:
+	quick = HBoxContainer.new()
+	quick.name = "accesos"
+	quick.add_theme_constant_override("separation", 14)
+	add_child(quick)
+	for spec in [["guia", "ayuda", "Cómo se juega"], ["amigos", "grupo", "Amigos y partidas"], ["campana", "campana", "Notificaciones"], ["ajustes", "engranaje", "Ajustes"]]:
+		var b := Button.new()
+		b.name = "rapido_" + spec[0]
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(58, 58)
+		b.tooltip_text = spec[2]
+		var kind: String = spec[1]
+		var key: String = spec[0]
+		b.draw.connect(func():
+			var c := b.size * 0.5
+			var r := b.size.x * 0.48 * (1.06 if b.is_hovered() else 1.0)
+			var d := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+			b.draw_colored_polygon(d, Color(St.NIGHT if b.is_hovered() else St.PANEL, 0.9))
+			d.append(d[0])
+			b.draw_polyline(d, Color(St.GOLD, 0.95 if b.is_hovered() else 0.65), 1.4, true)
+			MenuBtn.draw_icon(b, kind, c, r * 0.36, St.TXT)
+			if key == "campana" and mail != null and mail.unread() > 0:
+				b.draw_circle(c + Vector2(r * 0.42, -r * 0.5), 7.0, St.RED)
+				var f := ThemeDB.fallback_font
+				var n := str(mail.unread())
+				b.draw_string(f, c + Vector2(r * 0.42 - 3.5 * n.length(), -r * 0.5 + 4.5), n, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE))
+		b.mouse_entered.connect(b.queue_redraw)
+		b.mouse_exited.connect(b.queue_redraw)
+		quick_btns[key] = b
+		quick.add_child(b)
+	quick_btns.guia.pressed.connect(show_section.bind("inicio_guia"))
+	quick_btns.amigos.pressed.connect(func(): ui.show_join(true))
+	quick_btns.campana.pressed.connect(func():
+		mail.show_cat("avisos" if mail.unread("avisos") > 0 else "recibidos")
+		var l: Array = mail.in_cat(mail.cat)
+		open_mail(l[0] if not l.is_empty() else {}))
+	quick_btns.ajustes.pressed.connect(show_section.bind("opciones"))
+
+
+## Barra inferior: modo de juego y versión, un consejo que cambia y el estado real de la carga (con su ruedita).
+func _build_bottom() -> void:
+	bottom = Control.new()
+	bottom.name = "barra_inferior"
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.draw.connect(func():
+		var n := 30
+		for i in n:
+			var a := 0.55 * (1.0 - absf(float(i) / n - 0.5) * 2.0)
+			bottom.draw_line(Vector2(bottom.size.x * i / n, 0), Vector2(bottom.size.x * (i + 1) / n, 0), Color(St.GOLD, a * 0.6), 1.0))
+	add_child(bottom)
+	var h := HBoxContainer.new()
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.add_theme_constant_override("separation", 18)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(h)
+	server_lbl = St.label("Un jugador", 14, St.TXT2)
+	h.add_child(server_lbl)
+	version_label = St.label("v" + UpdateCheck.current_version(), 14, St.TXT2)
+	h.add_child(version_label)
+	var mid := HBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(mid)
+	mid.add_child(St.icon("estrella", 16))
+	tip_lbl = St.label("", 14, St.TXT2)
+	mid.add_child(tip_lbl)
+	_show_tip(0)
+	net_label = _wrap(St.label("", 13, Color("#ffb070")))
+	net_label.custom_minimum_size.x = 220
+	h.add_child(net_label)
+	update_row = PanelContainer.new() # "Nueva versión disponible" + Descargar (update_check.gd)
+	update_row.name = "update_banner"
+	update_row.add_theme_stylebox_override("panel", Kit.box(Color("#0f2a1a", 0.9), Color("#9ae8a8", 0.7), 10, 1, 4))
+	var uh := HBoxContainer.new()
+	uh.add_theme_constant_override("separation", SP)
+	update_row.add_child(uh)
+	update_label = St.label("", 13, Color("#9ae8a8"))
+	uh.add_child(update_label)
+	var dl_btn := Kit.button("Descargar", Color("#9ae8a8"), Color(0, 0, 0, 0), Color("#0f2a1a"), 13, 28)
+	dl_btn.name = "update"
+	dl_btn.pressed.connect(func(): OS.shell_open(ui.update_url))
+	uh.add_child(dl_btn)
+	update_row.visible = false
+	h.add_child(update_row)
+	spinner = Control.new()
+	spinner.custom_minimum_size = Vector2(22, 22)
+	spinner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spinner.draw.connect(func():
+		var c := spinner.size * 0.5
+		spinner.draw_arc(c, 9.0, 0, TAU, 32, Color(St.TXT2, 0.25), 2.0, true)
+		spinner.draw_arc(c, 9.0, _spin, _spin + 2.0, 16, St.VIO_L, 2.0, true))
+	h.add_child(spinner)
+	load_label = St.label("Cargando el mundo…", 14, St.TXT2)
+	h.add_child(load_label)
+
+
+func _show_tip(i: int) -> void:
+	_tip_i = posmod(i, TIPS.size())
+	_tip_t = 0.0
+	tip_lbl.text = "Consejo: " + String(TIPS[_tip_i])
+	if is_inside_tree():
+		tip_lbl.modulate.a = 0.0
+		create_tween().tween_property(tip_lbl, "modulate:a", 1.0, 0.6)
+
+
+## Inicio: centro, noticias y correo a la vista; cualquier otra sección: el panel central (los laterales se esconden
+## con un fundido para que no compitan).
+func _show_home(on: bool, anim: bool = true) -> void:
+	var narrow := size.x > 0.0 and size.x < 1180.0
+	_margin.visible = not on
+	for n in [center_col, news, mail]:
+		var want: bool = on and not (narrow and n != center_col)
+		if anim and want and not n.visible and is_inside_tree():
+			n.modulate.a = 0.0
+			create_tween().tween_property(n, "modulate:a", 1.0, 0.25)
+		n.visible = want
+	if not on and anim and is_inside_tree():
+		_content.modulate.a = 0.0
+		create_tween().tween_property(_content, "modulate:a", 1.0, 0.2)
+
+
+## Colocación según la ventana (1280×720 … 1920×1080 y más): todo escala con k desde una base de 1600×900.
 func _relayout() -> void:
 	var w := size.x if size.x > 0.0 else 1280.0
 	var h := size.y if size.y > 0.0 else 720.0
-	var mx := int(clampf(w * 0.03, SP * 3, SP * 7))
-	var my := int(clampf(h * 0.035, 20, SP * 6))
-	_margin.add_theme_constant_override("margin_left", mx)
-	_margin.add_theme_constant_override("margin_right", mx)
-	_margin.add_theme_constant_override("margin_top", my)
-	_margin.add_theme_constant_override("margin_bottom", my)
-	var short := h < 800.0 # 720p: a slightly smaller emblem leaves room for the update banner
-	emblem.set_compact(Vector2(LEFT_W.x, 112 if short else 128), 40 if short else 44)
-	var lw := clampf(w * 0.27, LEFT_W.x, LEFT_W.y)
-	_left.custom_minimum_size.x = lw
-	_content.custom_minimum_size.x = clampf(w - 2.0 * mx - lw - SP * 4, 0.0, CONTENT_MAX_W)
-
-
-## Darkens the left side and the bottom over the 3D world so the navigation reads well (on top of
-## ui_root's vignette shader on `start`).
-func _backdrop_shade() -> Control:
-	var c := Control.new()
-	c.name = "backdrop_shade"
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var side := _gradient_rect([0.0, 0.32, 0.62], [Color(0.01, 0.012, 0.025, 0.72), Color(0.01, 0.012, 0.025, 0.4), Color(0.01, 0.012, 0.025, 0.0)], Vector2(1, 0))
-	side.name = "shade_left"
-	c.add_child(side)
-	var bottom := _gradient_rect([0.0, 0.7, 1.0], [Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0), Color(0.01, 0.01, 0.02, 0.45)], Vector2(0, 1))
-	bottom.name = "shade_bottom"
-	c.add_child(bottom)
-	return c
+	var k := clampf(minf(w / 1600.0, h / 900.0), 0.72, 1.35)
+	var m := 24.0 * k
+	var short := h < 800.0
+	# perfil y accesos
+	profile.scale = Vector2.ONE * k
+	profile.position = Vector2(m, m * 0.7)
+	var qn := quick.get_child_count()
+	var qw := qn * 58.0 + (qn - 1) * 14.0
+	quick.scale = Vector2.ONE * k
+	quick.size = Vector2(qw, 58)
+	quick.position = Vector2(w - m - qw * k - 6.0 * k, m * 0.7 + 8.0 * k)
+	# barra inferior
+	bottom.position = Vector2(m, h - 40.0 * k)
+	bottom.size = Vector2(w - 2.0 * m, 36.0 * k)
+	# columna central
+	var cw := clampf(w * 0.26, 360.0, 470.0)
+	emblem.set_compact(Vector2(minf(cw * 1.45, w * 0.42), (150.0 if short else 190.0) * k), int((44 if short else 54) * k))
+	for b in [play_btn, nav.continuar, nav.guardar, nav.crear, nav.unirse, nav.opciones, nav.salir]:
+		b.custom_minimum_size.y = (60.0 if b == play_btn else 46.0) * (0.86 if short else 1.0) * clampf(k, 0.9, 1.2)
+		b.add_theme_font_size_override("font_size", int((28 if b == play_btn else 20) * clampf(k, 0.85, 1.2)))
+	(center_col.get_node("nav") as VBoxContainer).add_theme_constant_override("separation", int((8 if short else 11) * k))
+	center_col.size = Vector2(maxf(cw, emblem.custom_minimum_size.x), 0)
+	center_col.size = center_col.get_combined_minimum_size()
+	center_col.position = Vector2((w - center_col.size.x) * 0.5, (54.0 if short else 86.0) * k) # los ojos del dragón quedan por encima
+	(center_col.get_node("nav") as Control).custom_minimum_size.x = cw
+	(center_col.get_node("nav") as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var nav_bottom := center_col.position.y + center_col.get_combined_minimum_size().y
+	backdrop.circle_at = Vector2(0.5, clampf((nav_bottom + 70.0 * k) / h, 0.8, 0.94))
+	# paneles laterales
+	var sw := clampf(w * 0.255, 300.0, 520.0)
+	var top := m * 0.7 + 118.0 * k
+	var side_h := minf(h - top - 56.0 * k, 560.0 * k)
+	for pnl in [news, mail]:
+		pnl.size = Vector2(sw, 0)
+		pnl.custom_minimum_size = Vector2(sw, 0)
+	news.position = Vector2(m, top)
+	news.size.y = minf(news.get_combined_minimum_size().y, side_h)
+	mail.position = Vector2(w - m - sw, top)
+	mail.size.y = minf(mail.get_combined_minimum_size().y, side_h)
+	var narrow := w < 1180.0 # ventanas estrechas: los paneles laterales taparían los botones
+	if section == "inicio":
+		news.visible = not narrow
+		mail.visible = not narrow
+	# panel de secciones
+	var pw := minf(1040.0, w - 2.0 * m)
+	_margin.position = Vector2((w - pw) * 0.5, top - 10.0 * k)
+	_margin.size = Vector2(pw, h - (top - 10.0 * k) - 52.0 * k)
+	_content.custom_minimum_size = _margin.size
 
 
 func _gradient_rect(offs: Array, cols: Array, dir: Vector2) -> TextureRect:
@@ -362,104 +676,6 @@ func _focus_box(radius: int) -> StyleBoxFlat:
 
 
 # ---------------- left column ----------------
-func _build_left() -> VBoxContainer:
-	var v := VBoxContainer.new()
-	v.name = "left"
-	v.custom_minimum_size.x = LEFT_W.x
-	v.add_theme_constant_override("separation", 12)
-	emblem = MenuEmblem.new() # animated logo: title + the six element orbs (menu_emblem.gd)
-	emblem.set_compact(Vector2(LEFT_W.x, 128), 44)
-	v.add_child(emblem)
-	var who := VBoxContainer.new()
-	who.add_theme_constant_override("separation", 6)
-	v.add_child(who)
-	who.add_child(_caption("NOMBRE DEL JUGADOR"))
-	name_input = LineEdit.new()
-	name_input.name = "name"
-	name_input.placeholder_text = "Tu nombre"
-	name_input.max_length = 14
-	name_input.custom_minimum_size = Vector2(0, 44)
-	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_input.add_theme_font_size_override("font_size", 16)
-	who.add_child(name_input)
-	who.add_child(_caption("PERSONAJE"))
-	char_pick = OptionButton.new() # héroe o elfo (elf_skin.gd); se guarda en user://aspecto.cfg y sigue a F6
-	char_pick.name = "char_pick"
-	char_pick.focus_mode = Control.FOCUS_NONE
-	char_pick.custom_minimum_size = Vector2(0, 40)
-	char_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for k in ElfSkin.SKINS:
-		char_pick.add_item(String(ElfSkin.NAMES[k]))
-	char_pick.item_selected.connect(_pick_char)
-	who.add_child(char_pick)
-	# navigation card
-	var navp := PanelContainer.new()
-	navp.name = "nav"
-	var nst := Kit.box(Color(0.07, 0.055, 0.16, 0.72), Color(GOLD, 0.5), 16, 1, 10)
-	nst.shadow_color = GLOW
-	nst.shadow_size = 16
-	nst.shadow_offset = Vector2(0, 4)
-	navp.add_theme_stylebox_override("panel", nst)
-	Kit.ornate(navp, 16)
-	v.add_child(navp)
-	var nv := VBoxContainer.new()
-	nv.add_theme_constant_override("separation", 6)
-	navp.add_child(nv)
-	play_btn = _nav_button("Jugar", "play", true)
-	nv.add_child(play_btn)
-	nav.jugar = play_btn
-	nav.guardar = _nav_button("Guardar partida", "nav_guardar") # solo en pausa (también F5 jugando)
-	nav.guardar.pressed.connect(_save_pressed)
-	nav.guardar.visible = false
-	nv.add_child(nav.guardar)
-	nv.add_child(_spacer(4))
-	coop_row = VBoxContainer.new()
-	coop_row.add_theme_constant_override("separation", 6)
-	nav.crear = _nav_button("Crear sala", "nav_crear")
-	nav.crear.pressed.connect(show_section.bind("crear"))
-	coop_row.add_child(nav.crear)
-	nav.unirse = _nav_button("Unirse a una partida", "nav_unirse")
-	nav.unirse.pressed.connect(func(): ui.show_join(true))
-	coop_row.add_child(nav.unirse)
-	nv.add_child(coop_row)
-	nav.opciones = _nav_button("Opciones", "nav_opciones")
-	nav.opciones.pressed.connect(show_section.bind("opciones"))
-	nv.add_child(nav.opciones)
-	var sep := HSeparator.new()
-	sep.add_theme_constant_override("separation", SP)
-	nv.add_child(sep)
-	nav.salir = _nav_button("Salir", "nav_salir")
-	nav.salir.pressed.connect(func(): ui.quit_game())
-	nv.add_child(nav.salir)
-	var fill := Control.new()
-	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(fill)
-	load_label = Kit.label("Cargando el mundo…", 14, MUTED)
-	v.add_child(load_label)
-	net_label = _wrap(Kit.label("", 13, Color("#ffb070")))
-	net_label.custom_minimum_size.x = LEFT_W.x - SP * 2
-	v.add_child(net_label)
-	update_row = PanelContainer.new() # "Nueva versión disponible" + Descargar (update_check.gd)
-	update_row.name = "update_banner"
-	update_row.add_theme_stylebox_override("panel", Kit.box(Color("#0f2a1a", 0.9), Color("#9ae8a8", 0.7), 10, 1, SP))
-	var uh := HBoxContainer.new()
-	uh.add_theme_constant_override("separation", SP)
-	update_row.add_child(uh)
-	update_label = _wrap(Kit.label("", 13, Color("#9ae8a8")))
-	update_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	uh.add_child(update_label)
-	var dl_btn := Kit.button("Descargar", Color("#9ae8a8"), Color(0, 0, 0, 0), Color("#0f2a1a"), 13, 32)
-	dl_btn.name = "update"
-	dl_btn.pressed.connect(func(): OS.shell_open(ui.update_url))
-	uh.add_child(dl_btn)
-	update_row.visible = false
-	v.add_child(update_row)
-	version_label = Kit.label("v" + UpdateCheck.current_version(), 12, Color(MUTED, 0.7))
-	v.add_child(version_label)
-	return v
-
-
 func _spacer(h: float) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size.y = h
@@ -474,123 +690,16 @@ func _caption(text: String) -> Label:
 	return l
 
 
-## Left-column navigation button. One StyleBoxFlat per button is tweened between the states
-## normal / hot (mouse over or controller focus) / selected (current section: gold accent bar).
-func _nav_button(text: String, nm: String, primary: bool = false) -> Button:
-	var b := Button.new()
-	b.name = nm
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE # FOCUS_ALL once a controller is used (_input)
-	b.alignment = HORIZONTAL_ALIGNMENT_CENTER if primary else HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(0, 52 if primary else 44)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 24 if primary else 19)
-	if _serif != null:
-		b.add_theme_font_override("font", _serif)
-	var fg := INK if primary else TXT
-	b.add_theme_color_override("font_color", fg)
-	b.add_theme_color_override("font_hover_color", INK if primary else Color.WHITE)
-	b.add_theme_color_override("font_focus_color", INK if primary else Color.WHITE)
-	b.add_theme_color_override("font_pressed_color", INK if primary else GOLD)
-	b.add_theme_color_override("font_hover_pressed_color", INK if primary else GOLD)
-	b.add_theme_color_override("font_disabled_color", Color(GOLD, 0.45) if primary else Color(fg, 0.35))
-	if not primary:
-		b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
-		b.add_theme_constant_override("outline_size", 2)
-	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 20
-	sb.content_margin_right = SP * 2
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	sb.shadow_size = 0
-	if primary:
-		sb.bg_color = Color(GOLD, 0.92)
-		sb.border_color = GOLD_LIGHT
-		sb.set_border_width_all(1)
-	else:
-		sb.bg_color = NAV_BG
-		sb.border_color = Color(GOLD, 0.0)
-		sb.border_width_left = 3
-	sb.shadow_color = Color(GOLD, 0.0)
-	for st in ["normal", "hover", "pressed", "hover_pressed"]:
-		b.add_theme_stylebox_override(st, sb)
-	b.add_theme_stylebox_override("focus", _focus_box(10))
-	var ds := sb.duplicate() as StyleBoxFlat
-	ds.bg_color = Color(0.2, 0.17, 0.1, 0.5) if primary else NAV_BG
-	ds.border_color = Color(GOLD, 0.25) if primary else Color(0, 0, 0, 0)
-	b.add_theme_stylebox_override("disabled", ds)
-	b.set_meta("sb", sb)
-	b.set_meta("primary", primary)
-	b.set_meta("hot", false)
-	b.set_meta("sel", false)
-	b.mouse_entered.connect(_hover.bind(b, true))
-	b.mouse_exited.connect(_hover.bind(b, false))
-	b.focus_entered.connect(_hover.bind(b, true))
-	b.focus_exited.connect(_hover.bind(b, false))
+func _nav_button(text: String, nm: String, ico: String = "", primary: bool = false) -> Button:
+	var b := MenuBtn.new(text, nm, ico, primary)
 	return b
 
 
-func _hover(b: Button, on: bool) -> void:
-	if on and b.disabled:
-		return
-	if not on and (b.has_focus() or b.is_hovered()):
-		on = true # still hot by the other input
-	b.set_meta("hot", on)
-	_nav_style(b, false)
-
-
-## Target look of a nav button from its flags; animated unless `instant` (or outside the tree).
-func _nav_style(b: Button, instant: bool) -> void:
-	var sb: StyleBoxFlat = b.get_meta("sb")
-	var hot: bool = b.get_meta("hot")
-	var sel: bool = b.get_meta("sel")
-	var to_bg: Color
-	var to_border: Color
-	var to_glow := Color(GOLD, 0.45 if hot else 0.2) # «Jugar» brilla siempre un poco
-	var to_margin := 20.0
-	var glow_size := 14 if hot else 8
-	if bool(b.get_meta("primary")):
-		to_bg = Color(GOLD.lightened(0.12), 1.0) if hot else Color(GOLD, 0.92)
-		to_border = GOLD_LIGHT
-	else:
-		to_margin = 28 if hot else 20
-		if sel:
-			to_bg = Color(GOLD, 0.2 if hot else 0.14)
-		else:
-			to_bg = Color(1, 1, 1, 0.07) if hot else NAV_BG
-		to_border = Color(GOLD, 1.0 if sel else (0.7 if hot else 0.0))
-		sb.border_width_left = 4 if sel else 3
-		to_glow = Color(GOLD, 0.12 if hot else 0.0)
-		glow_size = 12 if hot else 0
-	if b.has_meta("tw"):
-		var old: Tween = b.get_meta("tw")
-		if old != null and old.is_valid():
-			old.kill()
-	var tw: Tween = null if instant else _tween()
-	if tw == null:
-		sb.content_margin_left = to_margin
-		sb.bg_color = to_bg
-		sb.border_color = to_border
-		sb.shadow_color = to_glow
-		sb.shadow_size = glow_size
-		return
-	b.set_meta("tw", tw)
-	tw.set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(sb, "content_margin_left", to_margin, HOVER_TIME)
-	tw.tween_property(sb, "bg_color", to_bg, HOVER_TIME)
-	tw.tween_property(sb, "border_color", to_border, HOVER_TIME)
-	tw.tween_property(sb, "shadow_color", to_glow, HOVER_TIME * 1.5)
-	tw.tween_property(sb, "shadow_size", glow_size, HOVER_TIME * 1.5)
-
-
-## Highlights the nav button of the current section (gold accent bar + tinted background).
+## Marca el botón de la sección abierta (línea violeta bajo el texto).
 func _mark_active() -> void:
 	var cur := {"crear": "crear", "unirse": "unirse", "opciones": "opciones"}.get(section, "") as String
 	for k in nav:
-		var b: Button = nav[k]
-		b.set_meta("sel", k == cur)
-		_nav_style(b, true)
+		(nav[k] as MenuBtn).set_selected(k == cur)
 
 
 ## A controller was used: let the nav buttons take focus (visible ring) and focus the first one.
@@ -743,6 +852,7 @@ func show_section(s: String) -> void:
 		panels[k].modulate.a = 1.0
 		panels[k].position.x = 0.0
 	_mark_active()
+	_show_home(s == "inicio", old != s)
 	if old != s:
 		var p: Control = panels[s]
 		var tw := _tween()
@@ -771,11 +881,13 @@ func set_paused(on: bool, is_host: bool) -> void:
 	play_btn.text = "Continuar" if on else "Jugar"
 	nav.guardar.visible = on
 	nav.guardar.text = "Guardar partida"
+	nav.continuar.visible = not on
 	coop_row.visible = (not on) or is_host
 	nav.unirse.visible = not on
 	nav.crear.text = "Tu sala" if (on and is_host) else "Crear sala"
 	if section != "inicio":
 		show_section("inicio")
+	_relayout()
 
 
 ## «Guardar partida»: saves now (ui_root.gd save_now) and says so on the button for a moment.
@@ -790,196 +902,172 @@ func _save_pressed() -> void:
 
 ## Jugar / Crear sala need the generated world.
 func set_ready(ready: bool) -> void:
-	play_btn.disabled = not ready
 	host_btn.disabled = not ready or hosting
 	load_label.text = "" if ready else "Cargando el mundo…"
 	load_label.visible = not ready
+	spinner.visible = not ready
 
 
 # ---------------- inicio: gallery + how to play ----------------
+## «Cómo se juega» y créditos: sección «inicio_guia» (botón de la estrella arriba a la derecha). La sección «inicio»
+## no tiene panel: es la portada (logotipo, botones, noticias y correo).
 func _build_home(how_to: Array) -> void:
-	var v := _section("inicio")
-	_title(v, "Imágenes del juego")
-	var frame := PanelContainer.new()
-	frame.name = "gallery"
-	var fst := Kit.box(Color(0.02, 0.025, 0.04, 0.9), Color(GOLD, 0.3), 12, 1, 0)
-	fst.shadow_color = Color(0, 0, 0, 0.4)
-	fst.shadow_size = 12
-	fst.shadow_offset = Vector2(0, 4)
-	frame.add_theme_stylebox_override("panel", fst)
-	frame.custom_minimum_size = Vector2(480, 270)
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.resized.connect(func(): # keep 16:9 at any panel width (capped so it never fills the screen)
-		var want := clampf(frame.size.x * 9.0 / 16.0, 270.0, 520.0)
-		if absf(frame.custom_minimum_size.y - want) > 1.0:
-			frame.custom_minimum_size.y = want)
-	v.add_child(frame)
-	var clip := Control.new()
-	clip.clip_contents = true
-	clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(clip)
-	gal_a = _gal_rect()
-	clip.add_child(gal_a)
-	gal_b = _gal_rect()
-	gal_b.modulate.a = 0.0
-	clip.add_child(gal_b)
-	gal_empty = _wrap(Kit.label("Las imágenes del mundo aparecerán aquí en cuanto termine de cargar.", 15, MUTED))
-	gal_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gal_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	gal_empty.set_anchors_preset(Control.PRESET_FULL_RECT)
-	clip.add_child(gal_empty)
-	thumbs = HBoxContainer.new()
-	thumbs.name = "thumbs"
-	thumbs.add_theme_constant_override("separation", SP)
-	v.add_child(thumbs)
+	_section("inicio")
+	var v := _section("inicio_guia")
+	_title(v, "Cómo se juega")
 	v.add_child(_para("Explora, sobrevive y lucha en un mundo abierto. Recoge recursos, construye tu campamento y vuela con el poder del viento. Juega solo o con hasta 3 amigos.", 16))
 	var how := _card(v, "how_card")
-	how.add_child(_sub("Cómo se juega"))
 	var ul := RichTextLabel.new()
 	ul.name = "how_to"
 	ul.bbcode_enabled = true
 	ul.fit_content = true
 	ul.scroll_active = false
 	ul.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ul.add_theme_font_size_override("normal_font_size", 14)
-	ul.add_theme_font_size_override("bold_font_size", 14)
+	ul.add_theme_font_size_override("normal_font_size", 15)
+	ul.add_theme_font_size_override("bold_font_size", 15)
 	ul.add_theme_color_override("default_color", TXT)
-	ul.add_theme_constant_override("line_separation", 4)
-	ul.text = "\n".join(PackedStringArray(how_to.map(func(s): return "[color=#e9c46a]•[/color]  " + String(s))))
+	ul.add_theme_constant_override("line_separation", 5)
+	ul.text = "\n".join(PackedStringArray(how_to.map(func(s): return "[color=#D4B77D]◆[/color]  " + String(s))))
 	how.add_child(ul)
 	var crc := _card(v, "credits_card")
 	crc.add_child(_sub("Créditos", 16))
 	var cr := _para(CREDITS, 12, MUTED)
 	cr.name = "credits"
 	crc.add_child(cr)
-	load_gallery()
 
 
-func _gal_rect() -> TextureRect:
-	var t := TextureRect.new()
-	t.set_anchors_preset(Control.PRESET_FULL_RECT)
-	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	t.resized.connect(func(): t.pivot_offset = t.size * 0.5)
-	return t
+## Sección «noticia»: el texto completo de una noticia (menu_news.gd emite `opened`).
+func _build_news_page() -> void:
+	news_page = _section("noticia")
 
 
-## Loads the newest SHOT_SHOWN PNGs of `dir` (file names sort by time). Returns how many.
-func load_gallery(dir: String = "") -> int:
-	if dir != "":
-		shot_dir = dir
-	shots.clear()
-	for f in list_shots(shot_dir).slice(-SHOT_SHOWN):
-		var img := Image.new()
-		if img.load(shot_dir.path_join(f)) == OK and not img.is_empty():
-			shots.append(ImageTexture.create_from_image(img))
-	shot_idx = 0
-	_render_gallery()
-	return shots.size()
+func open_news(e: Dictionary) -> void:
+	for c in news_page.get_children():
+		c.free()
+	var tags := HBoxContainer.new()
+	tags.add_theme_constant_override("separation", 8)
+	var ty: Array = MenuNews.TYPES.get(String(e.get("tipo", "")), ["estrella", St.VIO_L])
+	tags.add_child(St.tag(String(e.get("etiqueta", "")), ty[1]))
+	if bool(e.get("prueba", false)):
+		tags.add_child(St.tag("Dato de prueba", St.RED))
+	tags.add_child(St.label(St.rel_date(String(e.get("fecha", ""))), 13, St.TXT2))
+	news_page.add_child(tags)
+	_title(news_page, String(e.get("titulo", "")))
+	var ip := String(e.get("imagen", ""))
+	if ip != "" and ResourceLoader.exists(ip):
+		var tr := TextureRect.new()
+		tr.texture = load(ip)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.custom_minimum_size = Vector2(0, 300)
+		tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		news_page.add_child(tr)
+	news_page.add_child(_para(String(e.get("cuerpo", e.get("resumen", ""))), 16))
+	show_section("noticia")
 
 
-## PNG file names in `dir`, oldest first.
-static func list_shots(dir: String) -> Array:
-	if not DirAccess.dir_exists_absolute(dir):
-		return []
-	var out: Array = []
-	for f in DirAccess.get_files_at(dir):
-		if f.to_lower().ends_with(".png"):
-			out.append(f)
-	out.sort()
-	return out
+## Sección «correo»: a la izquierda todos los mensajes, a la derecha el abierto con Reclamar si trae recompensa.
+func _build_mail_page() -> void:
+	mail_page = _section("correo")
+	_title(mail_page, "Correo")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", SP * 3)
+	mail_page.add_child(row)
+	mail_list = VBoxContainer.new()
+	mail_list.name = "correo_lista"
+	mail_list.custom_minimum_size.x = 320
+	mail_list.add_theme_constant_override("separation", 8)
+	row.add_child(mail_list)
+	mail_detail = VBoxContainer.new()
+	mail_detail.name = "correo_mensaje"
+	mail_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mail_detail.add_theme_constant_override("separation", 10)
+	row.add_child(mail_detail)
 
 
-## Deletes the oldest PNGs so at most `keep` remain. Returns how many were removed.
-static func prune_shots(dir: String, keep: int) -> int:
-	var files := list_shots(dir)
-	var n := 0
-	while files.size() - n > keep:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir.path_join(files[n])))
-		n += 1
-	return n
-
-
-## Saves a capture (PNG in shot_dir, pruned to SHOT_MAX_FILES) and shows it.
-func add_shot(img: Image) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(shot_dir))
-	_cap_n += 1
-	var fname := "captura_%014d_%03d.png" % [int(Time.get_unix_time_from_system() * 1000.0), _cap_n % 1000]
-	img.save_png(shot_dir.path_join(fname))
-	prune_shots(shot_dir, SHOT_MAX_FILES)
-	shots.append(ImageTexture.create_from_image(img))
-	while shots.size() > SHOT_SHOWN:
-		shots.pop_front()
-	_render_gallery()
-	show_shot(shots.size() - 1)
-
-
-func _render_gallery() -> void:
-	if thumbs == null:
+func open_mail(e: Dictionary) -> void:
+	mail_cur = e
+	for c in mail_list.get_children():
+		c.free()
+	for m in mail.entries:
+		var b := St.row_button("m_" + String(m.id), 48)
+		var h := St.row_box(b)
+		var t := St.label(String(m.get("asunto", "")), 14, St.GOLD if m == e else St.TXT, true)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		t.custom_minimum_size.x = 60
+		h.add_child(t)
+		h.add_child(St.label(St.rel_date(String(m.get("fecha", ""))), 12, St.TXT2))
+		var mid := String(m.id)
+		b.draw.connect(func():
+			if not mail.is_read(mid):
+				b.draw_circle(Vector2(b.size.x - 6, 6), 4.0, St.RED))
+		b.pressed.connect(open_mail.bind(m))
+		mail_list.add_child(b)
+	for c in mail_detail.get_children():
+		c.free()
+	if e.is_empty():
+		mail_detail.add_child(_para("No hay mensajes.", 15, MUTED))
+		show_section("correo")
 		return
-	gal_empty.visible = shots.is_empty()
-	for c in thumbs.get_children():
-		thumbs.remove_child(c)
-		c.queue_free()
-	for i in shots.size():
-		var b := Button.new()
-		b.name = "thumb_%d" % i
-		b.focus_mode = Control.FOCUS_NONE
-		b.icon = shots[i]
-		b.expand_icon = true
-		b.custom_minimum_size = Vector2(104, 58)
-		b.add_theme_stylebox_override("normal", Kit.box(Color(0, 0, 0, 0.4), Color(1, 1, 1, 0.12), 8, 1, 2))
-		b.add_theme_stylebox_override("hover", Kit.box(Color(0, 0, 0, 0.4), GOLD, 8, 2, 2))
-		b.add_theme_stylebox_override("pressed", Kit.box(Color(0, 0, 0, 0.4), GOLD, 8, 2, 2))
-		b.pressed.connect(show_shot.bind(i))
-		thumbs.add_child(b)
-	if shots.is_empty():
-		gal_a.texture = null
-		gal_b.texture = null
-	elif gal_a.texture == null or not shots.has(gal_a.texture):
-		shot_idx = clampi(shot_idx, 0, shots.size() - 1)
-		gal_a.texture = shots[shot_idx]
-	_mark_thumb()
+	mail.mark_read(String(e.id))
+	var tags := HBoxContainer.new()
+	tags.add_theme_constant_override("separation", 8)
+	var cn: Array = MenuMail.CATS.filter(func(c): return c[0] == String(e.get("cat", "")))
+	tags.add_child(St.tag(cn[0][1] if not cn.is_empty() else "Correo", St.VIO_L))
+	if bool(e.get("prueba", false)):
+		tags.add_child(St.tag("Dato de prueba", St.RED))
+	mail_detail.add_child(tags)
+	mail_detail.add_child(St.label(String(e.get("asunto", "")), 26, St.TXT, true))
+	mail_detail.add_child(St.label("De: %s · %s" % [String(e.get("de", "")), St.rel_date(String(e.get("fecha", "")))], 13, St.TXT2))
+	mail_detail.add_child(_para(String(e.get("cuerpo", "")), 16))
+	if mail.has_reward(e):
+		var rc := _card(mail_detail, "recompensa")
+		var r: Dictionary = e.recompensa
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		rh.add_child(St.icon("regalo", 30))
+		var rl := St.label("Recompensa: %s ×%d" % [load("res://scripts/data/ref_data.gd").item_name(String(r.get("item", ""))), int(r.get("n", 0))], 16, St.GOLD)
+		rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(rl)
+		var cb := _cta("Reclamar" if mail.can_claim(e) else "Reclamada", "reclamar", 160, 40, 15)
+		cb.disabled = not mail.can_claim(e)
+		cb.pressed.connect(func():
+			mail_result.text = mail.claim(e, ui.w if ui != null else null)
+			cb.disabled = not mail.can_claim(e)
+			cb.text = "Reclamar" if mail.can_claim(e) else "Reclamada")
+		rh.add_child(cb)
+		rc.add_child(rh)
+	mail_result = St.label("", 14, Color("#9ae8a8"))
+	mail_detail.add_child(mail_result)
+	mail.show_cat(mail.cat)
+	quick_btns.campana.queue_redraw()
+	show_section("correo")
 
 
-func _mark_thumb() -> void:
-	for i in thumbs.get_child_count():
-		var b := thumbs.get_child(i) as Button
-		b.modulate = Color(1, 1, 1, 1.0 if i == shot_idx else 0.55)
-
-
-func current_shot() -> Texture2D:
-	return shots[shot_idx] if shot_idx < shots.size() else null
-
-
-## Crossfade to shot i (with a slow push-in on the incoming image).
-func show_shot(i: int) -> void:
-	if shots.is_empty():
+## Jugar / Continuar partida: con la cinemática (fuera de pruebas) o directo. En pausa vuelve al juego sin más.
+func play_pressed() -> void:
+	if cine != null:
 		return
-	shot_idx = posmod(i, shots.size())
-	_cycle_t = 0.0
-	_mark_thumb()
-	var tex: Texture2D = shots[shot_idx]
-	if _gal_tween != null and _gal_tween.is_valid():
-		_gal_tween.kill()
-	var tw := _tween()
-	if tw == null or gal_a.texture == null:
-		gal_a.texture = tex
-		gal_b.modulate.a = 0.0
+	if paused or not cinematic_enabled:
+		if paused or (ui != null and ui.w != null and bool(ui.w.generated)):
+			ui.start_game()
 		return
-	_gal_tween = tw
-	gal_b.texture = tex
-	gal_b.modulate.a = 0.0
-	gal_b.scale = Vector2.ONE
-	tw.set_parallel(true)
-	tw.tween_property(gal_b, "modulate:a", 1.0, FADE)
-	tw.tween_property(gal_b, "scale", Vector2(1.05, 1.05), CYCLE_EVERY + FADE)
-	tw.chain().tween_callback(func():
-		gal_a.texture = tex
-		gal_a.scale = gal_b.scale
-		gal_b.modulate.a = 0.0)
+	if section != "inicio":
+		show_section("inicio")
+	cine = MenuCinematic.new()
+	cine.finished.connect(func(): cine = null)
+	cine.run(self)
 
+
+## Deja el menú como al principio tras la cinemática (para la pausa).
+func reset_after_cinematic() -> void:
+	for n in [center_col, news, mail, profile, quick, bottom, emblem]:
+		n.modulate.a = 1.0
+	for k in ["zoom", "energy"]:
+		backdrop.set_param(k, 1.0 if k == "zoom" else 0.0)
+	backdrop.set_param("eye_k", 1.0)
+	backdrop.set_param("circle_k", 1.0)
 
 
 # ---------------- cómo jugar online ----------------
@@ -1214,12 +1302,7 @@ func _build_options() -> void:
 		opt_tab_btns[k] = b
 	# Gráficos
 	var g := _opt_page("graficos", v)
-	# estilo gráfico (anime / clásico): el Converter de toon_kit.gd se crea al arrancar la partida (main.gd)
 	_option(g, "hud_style", "Estilo de HUD", Settings.HUD_STYLE_NAMES, func(i: int): ui.set_setting("hud_style", Settings.HUD_STYLES[i]))
-	_option(g, "estilo", "Estilo gráfico", Settings.STYLE_NAMES, func(i: int): ui.set_setting("estilo", Settings.STYLES[i]))
-	var eh := Kit.label("Se aplica al volver a empezar la partida", 13, MUTED)
-	eh.name = "estilo_ayuda"
-	g.add_child(eh)
 	g = _opt_group("graficos")
 	var qn: Array = Settings.QUALITY_NAMES.duplicate()
 	qn.append("Personalizada")
@@ -1411,8 +1494,6 @@ func sync_options(s: Dictionary) -> void:
 						idx = 4
 				"max_fps":
 					idx = maxi(0, Settings.FPS_LIMITS.find(int(v)))
-				"estilo":
-					idx = maxi(0, Settings.STYLES.find(String(v)))
 				"hud_style":
 					idx = maxi(0, Settings.HUD_STYLES.find(String(v)))
 				_:
@@ -1428,73 +1509,64 @@ func sync_options(s: Dictionary) -> void:
 	_syncing = false
 
 
-# ---------------- per frame: gallery cycle + captures ----------------
+# ---------------- cada fotograma: perfil, consejos, estado de la carga ----------------
 func _tween() -> Tween:
 	return create_tween() if is_inside_tree() else null
 
 
+## Mientras el fondo del menú tapa la pantalla el mundo 3D se dibuja a MENU_3D_SCALE de resolución (no se apaga:
+## así sus shaders se compilan ya y no dan tirones al entrar). Al ocultarse o en el fundido final vuelve la escala
+## de Opciones (render_scale).
+const MENU_3D_SCALE := 0.25
+var _low3d := false
+
+
+func _set_low3d(on: bool) -> void:
+	if on == _low3d or not is_inside_tree():
+		return
+	_low3d = on
+	var vp := get_viewport()
+	if on:
+		vp.scaling_3d_scale = MENU_3D_SCALE
+	else:
+		var rs = ui.settings.get("render_scale", 1.0) if ui != null and ui.get("settings") is Dictionary else 1.0
+		vp.scaling_3d_scale = float(rs)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_set_low3d(false)
+
+
 func _process(dt: float) -> void:
 	if not is_visible_in_tree():
+		_set_low3d(false)
 		return
-	if section == "inicio" and shots.size() > 1:
-		_cycle_t += dt
-		if _cycle_t >= CYCLE_EVERY:
-			show_shot(shot_idx + 1)
-	if capture_enabled and _world_ready():
-		_cap_t += dt
-		if _cap_t >= (SHOT_FIRST if _cap_n == 0 else SHOT_EVERY):
-			_cap_t = 0.0
-			capture_now()
+	_set_low3d(cine == null and DisplayServer.get_name() != "headless")
+	_tip_t += dt
+	if _tip_t >= TIP_EVERY:
+		_show_tip(_tip_i + 1)
+	if spinner.visible:
+		_spin = fmod(_spin + dt * 5.0, TAU)
+		spinner.queue_redraw()
+	name_lbl.visible = not name_input.visible
+	name_lbl.text = name_input.text if name_input.text.strip_edges() != "" else "Explorador"
+	var w = ui.w if ui != null else null
+	if w != null and bool(w.generated):
+		var P = w.P
+		lvl_lbl.text = "Nv. %d" % int(P.lvl)
+		var xp := clampf(float(P.xp) / maxf(1.0, float(P.xp_need(P.lvl))), 0.0, 1.0)
+		if absf(xp - _xp) > 0.001:
+			_xp = xp
+			xp_bar.queue_redraw()
+	var c = ui._coop() if ui != null and ui.main != null else null
+	var srv := "Un jugador"
+	if c != null and c.role() == "host":
+		srv = "Sala propia"
+	elif c != null and c.role() == "client":
+		srv = "En la sala de un amigo"
+	server_lbl.text = srv
+	nav.continuar.disabled = not FileAccess.file_exists(SaveGame.PATH)
+	nav.continuar.tooltip_text = "" if not nav.continuar.disabled else "No hay ninguna partida guardada"
 
 
-func _world_ready() -> bool:
-	var m = ui.main if ui != null else null
-	return m != null and m.get("world") != null and bool(m.world.generated) and m.get("terrain_node") != null
-
-
-func _ensure_rig() -> bool:
-	if cap_vp != null:
-		return true
-	var world3d := get_viewport().find_world_3d() if is_inside_tree() else null
-	if world3d == null:
-		return false
-	cap_vp = SubViewport.new()
-	cap_vp.name = "capture"
-	cap_vp.size = SHOT_SIZE
-	cap_vp.world_3d = world3d # same scene, sky and fog as the main view
-	cap_vp.msaa_3d = Viewport.MSAA_2X
-	cap_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	cap_cam = Camera3D.new()
-	cap_cam.far = 900
-	cap_vp.add_child(cap_cam)
-	add_child(cap_vp)
-	cap_cam.current = true
-	return true
-
-
-## One screenshot from another point of the menu orbit (wider every third shot).
-func capture_now() -> void:
-	if _capturing or not _ensure_rig():
-		return
-	_capturing = true
-	var m = ui.main
-	var center: Vector3 = m.world.P.pos
-	var t := float(m.get("menu_t") if m.get("menu_t") != null else 0.0) + 30.0 + float(_cap_n) * 21.0
-	var pose := MenuCamera.orbit_pose(center, t)
-	var pos: Vector3 = pose.pos
-	var wide := 1.0 + 0.7 * float(_cap_n % 3)
-	pos = center + (pos - center) * Vector3(wide, 1.0 + 0.5 * float(_cap_n % 3), wide)
-	pos = MenuCamera.safe_pos(pos, load("res://scripts/world/terrain.gd").ground)
-	cap_cam.fov = float(pose.fov)
-	cap_cam.position = pos
-	var look: Vector3 = pose.look
-	if pos.distance_to(look) > 0.01:
-		cap_cam.look_at(look, Vector3.UP)
-	cap_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	if is_instance_valid(cap_vp):
-		var img := cap_vp.get_texture().get_image()
-		if img != null and not img.is_empty():
-			add_shot(img)
-	_capturing = false

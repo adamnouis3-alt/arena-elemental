@@ -15,11 +15,11 @@ const SHADOW_ATLAS := [0, 2048, 4096, 8192] # directional shadow atlas size per 
 const MSAA_NAMES := ["No", "2x", "4x", "8x"]
 const MSAA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 const FPS_LIMITS := [0, 30, 60, 120, 144]
-const STYLES := ["anime", "clasico"]
+const STYLES := ["anime"] # estilo gráfico único («normal»: cel shading de toon_kit.gd); el clásico ya no se elige
 const HUD_STYLES := ["nuevo", "clasico"] # Opciones → Estilo de HUD
 const HUD_STYLE_NAMES := ["Nuevo", "Clásico"]
 static var hud_style := "nuevo" # fijado en ui_root.gd apply_settings
-const STYLE_NAMES := ["Anime", "Clásico"]
+const STYLE_NAMES := ["Normal"]
 const BASE_FAR := 900.0 # main.gd cam.far
 ## Sound bus -> its volume key (Opciones → Sonido).
 const AUDIO_BUSES := {"Música": "vol_music", "Efectos": "vol_sfx", "Ambiente": "vol_ambient", "Interfaz": "vol_ui"}
@@ -52,7 +52,7 @@ const SCHEMA := {
 	"show_texts": ["graficos", false], # Mostrar nombres, diálogos y textos de combate flotantes (off: solo marcadores)
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
 	"hud_style": ["graficos", "nuevo"], # HUD: "nuevo" (anillo radial, minimapa) o "clasico"
-	"estilo": ["graficos", "anime"], # estilo gráfico: "anime" (cel shading, toon_kit.gd) o "clasico"
+	"estilo": ["graficos", "anime"], # estilo gráfico: siempre "anime" (cel shading, toon_kit.gd); un "clasico" antiguo se corrige
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
 	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
@@ -133,8 +133,7 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 		s[AUDIO_BUSES[k]] = clampf(float(s[AUDIO_BUSES[k]]), 0.0, 1.0)
 	if not HUD_STYLES.has(s.hud_style):
 		s.hud_style = "nuevo"
-	if not STYLES.has(s.estilo):
-		s.estilo = "anime"
+	s.estilo = "anime" # el estilo clásico se quitó de Opciones: los ajustes antiguos vuelven al normal
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):
 		s.quality = detect_quality(s)
 	return s

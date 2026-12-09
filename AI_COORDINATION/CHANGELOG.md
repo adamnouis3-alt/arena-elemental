@@ -1,6 +1,17 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Menú principal nuevo (sin galería de capturas): fondo animado por shader (`menu_backdrop.gd`: dragón entre nubes
+  con dos ojos violeta que laten, montañas, castillo, cristales, niebla, partículas y círculo mágico), logo y botones
+  Jugar / Continuar partida / Crear sala / Unirse / Opciones / Salir (`menu_button.gd`, con hover y pulsación),
+  perfil (avatar, nombre, nivel, EXP), accesos rápidos (guía, amigos, notificaciones, ajustes), panel de Noticias
+  (`menu_news.gd`, datos en `data/menu/noticias.json`) y Correo (`menu_mail.gd`, `data/menu/correo.json`, leídos y
+  reclamados en `user://correo.cfg`; los mensajes actuales son DATOS DE PRUEBA y no entregan nada). Jugar lanza una
+  cinemática (`menu_cinematic.gd`) que espera la carga real del mundo (`main.load_progress()`, sin barra falsa) y se
+  puede saltar una vez cargado. Mientras el menú tapa la pantalla el 3D se dibuja al 25 % de resolución.
+- Estilo gráfico «Clásico» quitado de Opciones: siempre el estilo normal (cel shading); ajustes antiguos se corrigen.
+- HUD: con el estilo «Nuevo» del equipo ya no se dibujan encima las piezas del HUD clásico (misiones y barras
+  duplicadas tras la fusión con 0.1.10).
 - Carreras anime del héroe (tools/blender/hero_moves.py → hero_moves.glb → hero_clips.res): `run_unarmed_ninja`
   (torso muy adelantado, brazos atrás; sin arma, katana envainada o báculo) y `run_sword_anime` (hoja desenvainada
   atrás siguiendo el brazo, el otro brazo braceando). Sustituyen a jog/sprint del paquete al correr y esprintar;

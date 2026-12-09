@@ -55,6 +55,8 @@ func _process(_dt: float) -> bool:
 		w.P.mp = 100.0
 		w.P.st = 100.0
 		w.P.yaw += _spin
+	if OS.get_cmdline_user_args().has("nohud") and main != null and main.get("ui") != null and main.ui != null:
+		main.ui.hud.visible = false # imágenes limpias (noticias del menú)
 	match _step:
 		0:
 			if main.world != null and main.world.generated and main.terrain_node != null and main.props != null:

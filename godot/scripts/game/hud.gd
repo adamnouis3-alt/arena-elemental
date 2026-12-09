@@ -695,12 +695,10 @@ func set_style(st: String) -> void:
 func _apply_new(w, hi: Dictionary, cdp: float) -> void:
 	var Sp = load("res://scripts/sim/spells.gd")
 	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, pname.get_parent(), minimap, weap_panel,
-			hot_frame, info_panel, compass_deco, place_panel]:
-		n.visible = false
-	for pb in bars:
-		bars[pb].visible = false
-	bars_box.position = Vector2(24, skin.bars_bottom() + 14 + 3 * 70 + 6) * skin.k
-	bars_box.visible = true
+			hot_frame, info_panel, compass_deco, place_panel, quest_panel, bars_box]:
+		n.visible = false # el skin dibuja barras, misiones, minimapa y armas: nada del HUD de fantasía oscura encima
+	# recursos (comida, agua…) justo debajo de las barras del skin
+	res_box.position = Vector2(24, skin.bars_bottom() + 14) * skin.k
 	var P = w.P
 	skin.update(w, cdp, Sp.charge_frac(P) if P.chan != null else -1.0, float(hi.opacity), String(w.get_meta("ui", "")) == "map")
 

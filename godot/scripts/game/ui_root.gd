@@ -347,7 +347,7 @@ func _build_start() -> void:
 	emblem = menu.emblem
 	name_input = menu.name_input
 	play_btn = menu.play_btn
-	play_btn.pressed.connect(start_game)
+	play_btn.pressed.connect(menu.play_pressed) # cinemática de entrada (menu_cinematic.gd) o directo en pausa
 	coop_row = menu.coop_row
 	join_box = menu.join_box
 	lan_list = menu.lan_list

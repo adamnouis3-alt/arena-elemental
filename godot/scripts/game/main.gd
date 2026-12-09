@@ -606,6 +606,26 @@ func _process(delta: float) -> void:
 	ui.refresh(world, _prompt(), dt)
 
 
+## Progreso REAL de la carga para la cinemática del menú (menu_cinematic.gd), 0..1: terreno (0.3), mundo generado
+## con la partida cargada (0.45), decorado (0.1) y modelos de WARM_MODELS en segundo plano (0.15).
+func load_progress() -> float:
+	var k := 0.0
+	if _terrain_task < 0 and terrain_node != null:
+		k += 0.3
+	if world != null and world.generated:
+		k += 0.45
+		if props != null:
+			k += 0.1
+		var n := WARM_MODELS.size()
+		var left := 0.0
+		for p in _warm_wait:
+			var pr := []
+			var st := ResourceLoader.load_threaded_get_status(p, pr)
+			left += 1.0 - (float(pr[0]) if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS and not pr.is_empty() else 0.0)
+		k += 0.15 * (1.0 - left / maxf(1.0, float(n)))
+	return clampf(k, 0.0, 1.0)
+
+
 ## Recoge los modelos de WARM_MODELS que ya terminaron de cargarse (load_threaded_get no espera si están listos).
 func _warm_poll() -> void:
 	for p in _warm_wait.duplicate():
