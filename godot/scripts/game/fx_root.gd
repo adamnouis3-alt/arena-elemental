@@ -491,13 +491,24 @@ func _event(w, ev: Dictionary) -> void:
 			var p: Vector3 = ev.p
 			parts.burst(p + Vector3(0, 0.2, 0), K.hdr("#d6efe9", 0.7), 18, 3, 0.3, 0.4)
 			shockwave(p, "#d6efe9", 1.5, 0.3)
+			if String(ev.get("trick", "")) == "estela": # impulso aéreo con estela de energía
+				parts.burst(p + Vector3(0, 0.8, 0), K.hdr("#9fe6ff", 1.6), 26, 4, 0.35, 0.5, 0, 1)
 		"vault", "climb", "leap", "droll": # free-run (freerun.gd): a puff of dust where the move starts / lands
 			var p: Vector3 = ev.p
 			parts.burst(p + Vector3(0, 0.15, 0), K.hdr("#b9ae9a", 0.5), 12 if ev.k == "climb" else 16, 2.2, 0.28, 0.4)
-		"dash":
+		"dash": # Anime Dash (player_sim.gd): anillo de viento detrás y chispas que salen hacia atrás
 			var p: Vector3 = ev.p
-			parts.burst(p + Vector3(0, 0.9, 0), K.hdr("#e6fff8", 0.6), 24, 5, 0.3, 0.35)
-			add_shake(0.12)
+			var dd: Vector3 = ev.get("d", Vector3.ZERO)
+			parts.burst(p + Vector3(0, 0.9, 0), K.hdr("#e6fff8", 0.6), 14, 3, 0.25, 0.3)
+			if dd != Vector3.ZERO:
+				for i in 18:
+					var v := -dd * rng.randf_range(6.0, 12.0) + Vector3(rng.randf_range(-1.5, 1.5), rng.randf_range(-0.5, 1.5), rng.randf_range(-1.5, 1.5))
+					parts.emit(p + Vector3(0, rng.randf_range(0.3, 1.5), 0), v, rng.randf_range(0.2, 0.35), K.hdr("#bfefff", 0.9), 0.3, 0.0, 4)
+				shockwave(p + Vector3(0, 0.15 if not bool(ev.get("air", false)) else 0.9, 0), "#d9f4ff", 1.8, 0.22)
+			add_shake(0.08)
+		"dashstop": # el dash choca con una criatura: chispazo corto
+			parts.burst(ev.p, K.hdr("#ffffff", 1.2), 12, 4, 0.25, 0.25)
+			add_shake(0.15)
 		"tele":
 			_tele(ev.x, ev.z, ev.r, ev.d, ev.c)
 		"boom":

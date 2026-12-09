@@ -75,6 +75,23 @@ static func state_of(P) -> Dictionary:
 				st.fr = String(P.mantle.k)
 		if float(P.leap_t) > 0 and not P.on_ground:
 			st.leap = true
+		if float(P.adash_t) > 0: # Anime Dash (player_sim.gd): progreso 0..1
+			st.adash = 1.0 - float(P.adash_t) / 0.2 # player_sim.gd DASH_T
+			st.adash_air = bool(P.adash_air)
+		if String(P.trick) != "" and not P.on_ground and float(P.trick_dur) > 0:
+			st.trick = String(P.trick)
+			st.trick_k = clampf(float(P.trick_t) / float(P.trick_dur), 0.0, 1.0)
+		st.air_t = float(P.air_t)
+		if P.fly: # vuelo anime (hero_clips.gd fly_clip): despegue, frenada, altura, acrobacia de vuelo
+			st.fto = float(P.fly_t) / 0.6 # player_sim.gd FLY_TAKEOFF
+			st.fbrk = float(P.fbrk)
+			st.fh = float(P.fly_h)
+			st.fvy = float(P.vel.y)
+			if String(P.ftrick) != "" and float(P.ftrick_dur) > 0:
+				st.ftrick = String(P.ftrick)
+				st.ftk = clampf(float(P.ftrick_t) / float(P.ftrick_dur), 0.0, 1.0)
+		if not P.on_ground and not P.fly and not P.swim and not P.climb and float(P.vel.y) < -9.0 and float(P.air_t) > 0.6 				and not st.has("trick") and not st.has("adash") and P.atk == null:
+			st.ffall = true # caída libre larga: brazos abiertos (hero_model.gd)
 		st.slide = bool(P.slide)
 		if float(P.land_t) > 0:
 			st.land = float(P.land_k) * clampf(float(P.land_t) / 0.3, 0.0, 1.0)

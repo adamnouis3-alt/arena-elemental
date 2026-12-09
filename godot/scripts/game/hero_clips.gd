@@ -20,6 +20,39 @@ const WALK_MAX := 2.8
 const JOG_MAX := 8.6
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
+## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
+## acrobacias aéreas y caída libre larga. La capa se apaga deprisa (OFF_FAST) para que la pose se vea entera.
+const PROC_KEYS := ["adash", "trick", "ffall"]
+const OFF_FAST := 30.0
+## Vuelo anime (clips fly_* y ft_* hechos en Blender, tools/blender/hero_moves.py): estacionario por debajo de
+## FLY_SLOW m/s, lento hasta FLY_FAST y rápido por encima; despegue, frenada, llegada al suelo y acrobacias de vuelo
+## por progreso. Encima, el cuerpo se inclina hacia el lado del giro (BANK) y cabecea al subir o bajar (PITCH).
+const FLY_SLOW := 3.0
+const FLY_FAST := 15.0
+const FLY_FADE := 0.35 # s de fundido entre clips de vuelo (más largo que FADE: el cambio de postura es grande)
+const BANK_K := 0.3 # rad de alabeo por rad/s de giro
+const BANK_MAX := 0.8
+const PITCH_K := 0.03 # rad de cabeceo por m/s de subida / bajada
+const PITCH_MAX := 0.4
+## Aterrizaje de un salto o una caída (hero_visual.gd land, solo los que hunden el cuerpo): parado, jump_land desde
+## que tocan los pies (LAND_FROM s) hasta LAND_END, más deprisa que el original; andando o corriendo no se para
+## (sigue el clip de pasos con su fundido) y cualquier otra acción lo corta.
+const LAND_FROM := 0.12
+const LAND_END := 0.95
+const LAND_RATE := 1.35
+const LAND_KEEP := ["idle", "idle_relaxed", "armed_idle", "walk", "crouch_idle"]
+## Combate en vuelo con hoja (clips de tools/blender/hero_moves.py): [clip, fin del amago, fin del golpe, fin de la
+## recuperación, inicio] en segundos del clip; el golpe del clip está a 0,55 del tramo amago → golpe, donde
+## ease_release pone el impacto de melee.gd (HIT_AT). Tajo a un lado: horizontal; al otro: diagonal ascendente;
+## por arriba: diagonal descendente; estocada: impulso adelante; fuerte: voltereta o giro de 360° alternos. Los
+## golpes encadenados (A.cb) siguen el combo de tres (revés y ascendente con giro) y vuelven a empezar.
+const AIR_SWING := {"sl+": ["air_slash_h", 0.30, 0.52, 1.1], "sl-": ["air_slash_up", 0.28, 0.5, 1.05],
+	"ov": ["air_slash_down", 0.32, 0.52, 1.1], "pk": ["air_lunge", 0.3, 0.48, 1.0],
+	"big0": ["air_heavy_flip", 0.4, 0.8, 1.4], "big1": ["air_spin360", 0.35, 0.75, 1.3]}
+const AIR_COMBO := [["air_combo3", 0.22, 0.36, 0.5, 0.0], ["air_combo3", 0.62, 0.76, 0.9, 0.5],
+	["air_combo3", 1.05, 1.25, 1.72, 0.9]]
+static var _air_n := -1 # golpe (A.n) cuyo eslabón del combo ya está decidido
+static var _air_i := 0
 ## Chivalry-style longsword, both hands on the hilt (clips keyed in tools/bake_hero_clips.gd _chiv). A swing
 ## clip runs guard → windup → strike → follow-through → guard; melee.gd's windup / release / recovery are mapped
 ## onto [0, W_END] / [W_END, R_END] / [R_END, 1] of it. Slashes alternate sides (P.atk.side); a heavy is the
@@ -78,6 +111,12 @@ var _bi := {} # bone name -> index (this skeleton)
 var _w0 := {} # weapon node -> original local position
 var _sw := ["", 0.0] # the swing clip playing and its progress (a feint winds it back)
 var riding := false
+var flying := false
+var _bank := 0.0
+var _fpitch := 0.0
+var _fade_len := FADE
+var _land := -1.0 # s dentro de jump_land, -1 = sin aterrizaje
+var _was_ground := true
 ## In the saddle the swing clips (made standing) bend the spine only this much: the arms cut, the rider stays seated.
 const RIDE_SPINE := 0.45
 
@@ -101,8 +140,17 @@ static func _tr(nm: String) -> Array:
 
 ## [clip, playback rate, fixed progress or -1] for a hero state (hero_visual.gd state_of), clip "" = none.
 static func pick(s: Dictionary) -> Array:
+	if _on(s.get("fly")) and not _on(s.get("cast")) and not _on(s.get("dead")) and not (s.get("atk") is Dictionary) 			and not _on(s.get("guard")) and lib() != null and _has("fly_hover"):
+		return fly_clip(s)
+	if _on(s.get("fly")) and s.get("atk") is Dictionary and not _on(s.get("dead")):
+		var ac := air_swing(s.atk)
+		if String(ac[0]) != "":
+			return ac
 	for k in OFF_KEYS:
 		if _on(s.get(k)):
+			return ["", 1.0, -1.0]
+	for k in PROC_KEYS:
+		if s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)):
 			return ["", 1.0, -1.0]
 	if s.has("tkd"): # stealth kill / execution (takedowns.gd), getting on / off a mount (pets.gd), by progress
 		var tp := clampf(float(s.get("tkp", 0.0)), 0.0, 1.0)
@@ -154,13 +202,59 @@ static func pick(s: Dictionary) -> Array:
 		return ["jump_start", 1.0, clampf(0.55 + 0.1 * vy / 8.0, 0.35, 0.65)] if vy > 1.5 else ["jump_loop", 1.0, -1.0]
 	if bool(s.get("sneak", false)):
 		return ["crouch_walk", clampf(hs / 1.2, 0.6, 2.2), -1.0] if hs > 0.3 else ["crouch_idle", 1.0, -1.0]
-	if hs < 0.3:
-		return ["idle", 1.0, -1.0]
+	if hs < 0.3: # quieto sin arma desenvainada: el reposo relajado (hero_moves.py), si está horneado
+		return ["idle_relaxed" if _has("idle_relaxed") else "idle", 1.0, -1.0]
 	if hs < WALK_MAX:
 		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## Clip de vuelo para el estado (hero_visual.gd: fto despegue 0..1+, fbrk frenada, fh altura sobre el suelo, fvy
+## velocidad vertical, ftrick / ftk acrobacia de vuelo y su progreso).
+static func fly_clip(s: Dictionary) -> Array:
+	var ft := String(s.get("ftrick", "")) if s.get("ftrick") != null else ""
+	if ft != "" and _has("ft_" + ft):
+		return ["ft_" + ft, 1.0, clampf(float(s.get("ftk", 0.0)), 0.0, 1.0)]
+	var to := float(s.get("fto", 9.0)) if s.get("fto") != null else 9.0
+	if to < 1.0 and _has("fly_takeoff"):
+		return ["fly_takeoff", 1.0, clampf(to, 0.0, 1.0)]
+	var hs := float(s.get("hs", 0.0))
+	var fh := float(s.get("fh", 99.0)) if s.get("fh") != null else 99.0
+	var vy := float(s.get("fvy", 0.0)) if s.get("fvy") != null else 0.0
+	if fh < 1.8 and vy < -1.0 and hs < 8.0 and _has("fly_land"): # bajando hacia el suelo: piernas listas
+		return ["fly_land", 1.0, clampf(1.0 - (fh - 0.2) / 1.6, 0.0, 1.0)]
+	var br := float(s.get("fbrk", 0.0)) if s.get("fbrk") != null else 0.0
+	if br > 0.2 and _has("fly_brake"):
+		return ["fly_brake", 1.0, clampf(0.2 + br * 0.6, 0.0, 1.0)]
+	if hs < FLY_SLOW:
+		return ["fly_hover", 1.0, -1.0]
+	if hs < FLY_FAST:
+		return ["fly_cruise", clampf(0.7 + hs / 20.0, 0.8, 1.3), -1.0]
+	return ["fly_fast", clampf(hs / 18.0, 1.0, 1.5), -1.0]
+
+
+## Ataque en vuelo con hoja: clip aéreo y su progreso (mismo reparto de tiempos que swing), o ningún clip (puños y
+## armas sin hoja siguen el swing de siempre).
+static func air_swing(A: Dictionary) -> Array:
+	if not A.has("wu") or not _blades().has(String(A.get("w", ""))) or not _has("air_slash_h"):
+		return ["", 1.0, -1.0]
+	var n := int(A.get("n", 0))
+	if n != _air_n:
+		_air_i = (_air_i + 1) if bool(A.get("cb", false)) else 0
+		_air_n = n
+	var ty := String(A.get("ty", "sl"))
+	var S: Array
+	if bool(A.get("big", false)):
+		S = AIR_SWING["big%d" % (n % 2)]
+	elif _air_i > 0 and _has("air_combo3"):
+		S = AIR_COMBO[_air_i % AIR_COMBO.size()]
+	else:
+		S = AIR_SWING.get(ty if ty != "sl" else ("sl+" if float(A.get("side", 1)) >= 0 else "sl-"), AIR_SWING["sl+"])
+	if not _has(String(S[0])):
+		return ["", 1.0, -1.0]
+	return _swing_clip(S, A, ty)
 
 
 ## Duel footwork clip for a guard / swing on the move: forward, back or a sidestep by the way the hero moves
@@ -232,7 +326,8 @@ static func combat(s: Dictionary) -> Array:
 			var gt := float(s.get("grd_t", 1.0)) if s.get("grd_t") != null else 1.0
 			return ["sword_block", 1.0, minf(GUARD_AT, 0.1 + gt * 1.1) / bl]
 		if _on(s.get("drawn")) and not _on(s.get("pry")) and not _on(s.get("blk")):
-			return ["sword_idle", 1.0, -1.0] # ready stance: the blade held up in front (over the walk when moving)
+			# guardia relajada propia (tools/bake_hero_clips.gd _armed_idle); sword_idle si no está horneada
+			return ["armed_idle" if _has("armed_idle") else "sword_idle", 1.0, -1.0]
 		return ["", 1.0, -1.0]
 	for k in ["pry", "blk"]: # 1 → 0 (hero_visual.gd PRY_T / BLK_T)
 		if _on(s.get(k)):
@@ -252,7 +347,7 @@ static func fp_rest(s: Dictionary) -> Array:
 	var g := s.duplicate()
 	g.drawn = true
 	var c := combat(g)
-	if String(c[0]) == "sword_idle": # the pack's ready stance holds the blade low, out of view: its guard instead
+	if String(c[0]) == "sword_idle" or String(c[0]) == "armed_idle": # the pack's ready stance holds the blade low, out of view: its guard instead
 		return ["sword_block", 1.0, GUARD_AT / _len("sword_block")]
 	return c
 
@@ -291,6 +386,11 @@ static func swing(A: Dictionary) -> Array:
 		S = (MIX.get(String(A.get("w", "")), {}) as Dictionary).get(k2, SWING_PACK.get(k2, SWING_PACK["sl+"]))
 	else:
 		S = [_set_of(String(A.get("w", ""))) + String(SWING.get(key, SWING["sl+"])).trim_prefix("c_"), W_END, R_END, 1.0]
+	return _swing_clip(S, A, ty)
+
+
+## S = [clip, fin del amago, fin del golpe, fin de la recuperación, inicio?] → [clip, 1, progreso] para el tiempo de A.
+static func _swing_clip(S: Array, A: Dictionary, ty: String) -> Array:
 	var t := float(A.t)
 	var wu := maxf(0.001, float(A.wu))
 	var rl := maxf(0.001, float(A.rl))
@@ -342,12 +442,18 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		for i in sk.get_bone_count():
 			_bi[sk.get_bone_name(i)] = i
 	riding = _on(s.get("ride"))
+	flying = _on(s.get("fly"))
+	_dt = dt
+	hm_first_person = bool(hm.get("first_person"))
 	var p := pick(s)
+	p = _landing(s, p, dt)
 	var up := combat(s) if String(p[0]) != String(combat(s)[0]) and _overlay_ok(s) else ["", 1.0, -1.0]
+	if String(up[0]) == "armed_idle" and (not bool(s.get("ground", true)) or String(p[0]) == "jump_land"):
+		up = ["", 1.0, -1.0] # saltando y al caer los brazos siguen el salto (la guardia vuelve al estar de pie)
 	if bool(hm.get("first_person")):
 		p = ["", 1.0, -1.0] # legs: hidden under the view
 		up = combat(s)
-		if String(up[0]) == "" or String(up[0]) == "sword_idle":
+		if String(up[0]) == "" or String(up[0]) == "sword_idle" or String(up[0]) == "armed_idle":
 			up = fp_rest(s) # at rest the weapon is held up in view, like a duelling guard
 	else:
 		var fe := _feint_clip(s)
@@ -363,7 +469,10 @@ func update(hm, s: Dictionary, dt: float) -> void:
 				up = fe
 	_upper_state(up, dt)
 	var want: String = p[0]
-	w = move_toward(w, 1.0 if want != "" else 0.0, dt * LAYER_IN)
+	var fast := false
+	for k in PROC_KEYS:
+		fast = fast or (s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)))
+	w = move_toward(w, 1.0 if want != "" else 0.0, dt * (OFF_FAST if fast else LAYER_IN))
 	if want != "" and want != cur:
 		var loco := ["walk", "jog", "sprint", "crouch_walk"]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint
@@ -373,6 +482,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur = want
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
+		_fade_len = FLY_FADE if (cur.begins_with("fly_") and (prev.begins_with("f") or prev.begins_with("air_"))) 			or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
 	_gw = String(s.get("gw", "")) if s.get("gw") != null else ""
 	var rh := 0.0 if _gw == "arco" or _gw == "" else 1.0 # melee weapons always sit in the right hand (the bow: left)
 	if cur == "" and uw <= 0.001:
@@ -392,7 +502,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur_t = float(p[2]) * _len(cur)
 	else:
 		cur_t += dt * float(p[1])
-	fade = minf(1.0, fade + dt / FADE)
+	fade = minf(1.0, fade + dt / _fade_len)
 	if w <= 0.001 and uw <= 0.001:
 		if want == "":
 			cur = ""
@@ -427,9 +537,56 @@ func update(hm, s: Dictionary, dt: float) -> void:
 					qa = b.rotation_track_interpolate(tb_i, tb).slerp(qa, fade)
 			sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(qa, w))
 	_apply_upper(sk)
+	_fly_lean(sk, s, dt)
 	var kf := 1.0 if _gw != "arco" and _gw != "" else maxf(w, uw)
 	_follow_hands(sk, hands, kf) # the weapon in the right hand (the bow: as much as any clip drives it)
 	_two_hand(hm, sk, kf)
+
+
+## Aterrizaje: jump_land en lugar del clip de estar quieto mientras dura (LAND_*), si el héroe no se mueve.
+func _landing(s: Dictionary, p: Array, dt: float) -> Array:
+	var ground := bool(s.get("ground", true))
+	var lk := float(s.get("land", 0.0)) if s.get("land") != null else 0.0
+	if ground and not _was_ground and lk > 0.0 and _has("jump_land"):
+		_land = LAND_FROM
+	_was_ground = ground
+	if _land < 0.0:
+		return p
+	_land += dt * LAND_RATE * (1.0 - 0.2 * clampf(lk, 0.0, 1.0)) # los golpes fuertes pesan más
+	if not ground or _land >= LAND_END or float(s.get("hs", 0.0)) > 2.5 or not LAND_KEEP.has(String(p[0])) 			or bool(hm_first_person):
+		_land = -1.0
+		return p
+	return ["jump_land", 1.0, _land / _len("jump_land")]
+
+
+var hm_first_person := false
+
+
+## Vuelo: inclina el cuerpo entero (la cadera) hacia el lado del giro y cabecea con la velocidad vertical, sobre el
+## clip. Gira alrededor de la cadera en el marco del personaje (x su izquierda, y arriba, z adelante).
+func _fly_lean(sk: Skeleton3D, s: Dictionary, dt: float) -> void:
+	var on := flying and cur.begins_with("fly_") and w > 0.001
+	var tb := clampf(-float(s.get("turn", 0.0)) * BANK_K, -BANK_MAX, BANK_MAX) if on else 0.0
+	var vy := float(s.get("fvy", 0.0)) if s.get("fvy") != null else 0.0
+	var tp := clampf(-vy * PITCH_K, -PITCH_MAX, PITCH_MAX) if on and cur != "fly_takeoff" and cur != "fly_land" else 0.0
+	var k := 1.0 - exp(-dt * 5.0)
+	_bank = lerpf(_bank, tb, k)
+	_fpitch = lerpf(_fpitch, tp, k)
+	if absf(_bank) < 0.002 and absf(_fpitch) < 0.002:
+		return
+	var hi: int = _bi.get("Hips", -1)
+	if hi < 0:
+		return
+	var l := sk.get_bone_global_rest(_bi.LeftUpperLeg).origin - sk.get_bone_global_rest(_bi.RightUpperLeg).origin
+	var up := sk.get_bone_global_rest(_bi.Head).origin - sk.get_bone_global_rest(hi).origin
+	up = up.normalized()
+	l = (l - up * l.dot(up)).normalized()
+	var F := Basis(l, up, l.cross(up).normalized())
+	var R := F * Basis.from_euler(Vector3(_fpitch, 0.0, _bank)) * F.inverse()
+	var p := sk.get_bone_parent(hi)
+	var pg: Basis = sk.get_bone_global_pose(p).basis if p >= 0 else Basis.IDENTITY
+	var g := sk.get_bone_global_pose(hi).basis
+	sk.set_bone_pose_rotation(hi, (pg.inverse() * R * g).orthonormalized().get_rotation_quaternion())
 
 
 ## A feint (melee.gd, only in the windup) winds the swing back to where it started over FEINT_POSE_T, instead of
@@ -624,15 +781,23 @@ func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 
 
 var _gw := ""
+## Clips en los que la mano izquierda va libre aunque el arma sea a dos manos.
+const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed"]
+const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
+var _th := 0.0 # peso de la mano izquierda en el mango
+var _dt := 0.016
 
 
 ## Two-handed weapons (TWO_HANDED): the left arm reaches the handle a gap below the right hand, by a two-bone IK
 ## on top of whatever the clip or the procedural pose did (the elbow keeps its side).
 func _two_hand(hm, sk: Skeleton3D, k: float) -> void:
-	if k <= 0.001 or not TWO_HANDED.has(_gw) or riding:
-		return
 	var wn = hm.get("w_hand")
-	if wn == null or not (wn is Node3D) or not (wn as Node3D).is_inside_tree():
+	var ok: bool = TWO_HANDED.has(_gw) and not riding and wn != null and wn is Node3D and (wn as Node3D).is_inside_tree() 		and (wn as Node3D).is_visible_in_tree() and not ONE_HAND_CLIPS.has(cur) and not cur.begins_with("air_") 		and not (flying and cur.begins_with("f")) and not (ucur == "armed_idle" and uw > 0.5)
+	# envainada (el arma de la mano oculta), en la guardia a una mano, en vuelo y en los ataques aéreos la mano
+	# izquierda queda libre; el cambio se funde para que el brazo no salte
+	_th = move_toward(_th, 1.0 if ok else 0.0, _dt * TH_RATE)
+	k *= _th
+	if k <= 0.001 or wn == null or not (wn is Node3D) or not (wn as Node3D).is_inside_tree():
 		return
 	for b in ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand"]:
 		if not _bi.has(b):

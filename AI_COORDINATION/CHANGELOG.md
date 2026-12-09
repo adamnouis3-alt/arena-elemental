@@ -1,0 +1,29 @@
+# Historial de cambios
+
+## Rama `mi-version` (subida a `main` el 2026-12-09) · sobre v0.1.10 (`f6f00cd`)
+- Anime Dash en lugar de la voltereta (C): cuerpo lanzado hacia delante, salida suave a la carrera, no atraviesa
+  muros ni criaturas, invulnerable mientras dura. Impulso aéreo con su propia pose.
+- Acrobacias aéreas ocasionales al saltar corriendo, en el doble salto o al encadenar con un dash o un aterrizaje:
+  giro lateral, voltereta, giro de 360°, postura de combate e impulso con estela.
+- Caída libre larga con brazos abiertos; aterrizajes con polvo y onda de impacto los fuertes.
+- Cámara: seguimiento suave, FOV al esprintar y en el dash, hundimiento al aterrizar, choque con rocas y edificios.
+- Efectos: imágenes residuales, líneas de velocidad, estela de viento.
+- `tools/bench_fps.gd`: banco de FPS.
+- Pose del dash corregida (zancada baja, no patada); imágenes residuales más tenues y tomadas ya en la pose.
+  `tools/shot_moves.gd`: capturas del dash, las acrobacias y la caída libre.
+- Vuelo nuevo con animaciones de esqueleto hechas en Blender: estacionario, lento y rápido distintos, despegue,
+  frenada y llegada al suelo; el cuerpo se inclina en los giros y cabecea al subir o bajar.
+- Acrobacias de vuelo ocasionales (tonel, taladro, voltereta, giro acrobático, impulso anime). El salto normal ya
+  no hace acrobacias; el doble salto conserva tres.
+- Guardia con el arma en la mano corregida (`armed_idle`): brazos delante, la hoja hacia delante, respiración y
+  cambio de peso. Al saltar los brazos siguen el salto; al aterrizar parado se ve `jump_land`.
+- Herramientas: `tools/blender/hero_moves.py`, `tools/shot_poses.gd` (capturas de poses en el juego).
+- Quieto sin arma: reposo relajado de Blender (`idle_relaxed`): peso en una pierna, hombros sueltos, codos algo
+  doblados, manos un poco delante, respiración. La mano izquierda ya no busca el mango de un arma envainada
+  (brazo detrás del cuerpo); el cambio a dos manos se funde en ~0,2 s.
+- Guardia con katana propia de Blender (`armed_idle`): a una mano, hoja al costado apuntando al frente, mano
+  izquierda abierta delante, rodillas dobladas.
+- Combate en vuelo con hoja: siete clips de Blender (tajo horizontal, diagonal ascendente y descendente, giro de
+  360°, estocada con impulso, voltereta fuerte y combo de tres). `hero_clips.gd` AIR_SWING / AIR_COMBO; el golpe
+  del clip coincide con el impacto de melee.gd; al acabar vuelve al vuelo. Estela de la hoja y ráfagas de viento
+  (`anime_move_fx.gd`).

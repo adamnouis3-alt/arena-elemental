@@ -26,6 +26,32 @@ const LAND_T := 0.3
 const MANTLE_MAX := 1.6 # ledge height (above the ground you jumped from) you can pull yourself onto
 const MANTLE_T := 0.45
 const MANTLE_ST := 6.0
+## Anime Dash (C): impulso corto y muy rápido con el cuerpo lanzado hacia delante; sustituye a la voltereta.
+## Invulnerable mientras dura (dash_t), choca con paredes y criaturas y vuelve a la carrera sin frenazo.
+const DASH_T := 0.2 # duración y velocidades de la referencia (tests/test_movement.gd): 4,4 m en el suelo
+const DASH_SPD := 22.0
+const DASH_AIR_SPD := 22.0
+const DASH_FLY_SPD := 30.0
+const DASH_EXIT := 0.35 # último tramo del dash (fracción) en que la velocidad baja a la de movimiento
+const SUBSTEP := 0.3 # m: a más velocidad el movimiento se divide en pasos así de cortos (no atraviesa paredes finas)
+const BODY_R := 0.38
+## Acrobacias aéreas: probabilidad al saltar corriendo, en el doble salto y extra al encadenar (tras un dash o
+## un aterrizaje). Usan su propio generador, nunca el del mundo (el cooperativo genera el mismo mundo con él).
+## Acrobacias de salto: solo en el doble salto (las más vistosas son del vuelo, FTRICKS).
+const TRICK_DBL_P := 0.4
+const TRICK_CHAIN_P := 0.25
+const TRICKS := ["giro_lateral", "voltereta", "estela"]
+## Acrobacias de vuelo (clips ft_* de tools/blender/hero_moves.py) y su duración en s. Solo giran el modelo: la
+## posición, la cámara y las colisiones siguen igual. Salen al dar turbo, al cambiar mucho de rumbo y de vez en
+## cuando al volar rápido, nunca dos iguales seguidas y con una pausa entre ellas.
+const FTRICKS := {"barrel": 1.0, "drill": 1.1, "flip": 0.9, "turn": 0.9, "impulse": 0.8}
+const FTRICK_CD := 3.5 # s mínimos entre dos acrobacias de vuelo
+const FTRICK_EVERY := [7.0, 13.0] # s volando rápido hasta la siguiente acrobacia espontánea
+const FTURN_ANG := 1.9 # rad de cambio de rumbo (en ~0,3 s) que dispara el giro acrobático
+const FLY_TAKEOFF := 0.6 # s del despegue (fly_takeoff)
+static var _last_ftrick := ""
+static var _trng := RandomNumberGenerator.new()
+static var _last_trick := ""
 
 
 ## Toggles sneaking (npc_ai.gd: much harder to see and hear). Key N; Shift holds it (freerun.gd).
@@ -53,6 +79,12 @@ static func update_player(w, dt: float, _t: float) -> void:
 	P.cast_t -= dt
 	P.roll_t = maxf(0, P.roll_t - dt)
 	P.land_t = maxf(0, P.land_t - dt)
+	P.adash_t = maxf(0, P.adash_t - dt)
+	P.chain_t = maxf(0, P.chain_t - dt)
+	if P.trick != "":
+		P.trick_t += dt
+		if P.trick_t >= P.trick_dur:
+			P.trick = ""
 	Freerun.timers(P, dt)
 	if P.dead > 0:
 		P.mantle = null
@@ -141,6 +173,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.x = JS.lerp_js(vel.x, vx * spd, k)
 			vel.z = JS.lerp_js(vel.z, vz * spd, k)
 		vel.y = JS.lerp_js(vel.y, vy * spd * 0.8, k)
+		_fly_feel(w, P, dt, boost, Vector2(vel.x, vel.z))
 		P.mp -= (9.0 if boost else 4.0) * dt * (0.6 if P.bonus.fly else 1.0) * (1.0 - P.skv("ala") * 0.08) # Alas ligeras
 		if P.mp <= 0:
 			P.mp = 0
@@ -148,6 +181,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 			w.msg("Sin maná: dejas de volar")
 		P.climb = false
 	else:
+		P.fly_t = 0.0
+		P.fbrk = 0.0
+		P.ftrick = ""
 		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not (g0 < -0.9 and P.pos.y < 0.0) # no sprint bobbing at the water line
 		want_run = Freerun.winded(P, want_run, shift and wl > 0.1) # out of breath: walk until FR_REST stamina (no 2-stamina flicker)
 		var speed: float
@@ -206,6 +242,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 			var k2 := minf(1, dt * (10.0 if (P.on_ground or P.swim) else 2.5))
 			vel.x = JS.lerp_js(vel.x, dx * speed, k2)
 			vel.z = JS.lerp_js(vel.z, dz * speed, k2)
+		elif P.adash_t > 0:
+			vel = _dash_vel(P, vel, speed if wl > 0.1 else 0.0)
 		if P.swim:
 			# Space held rises to the surface and stays there (it is also the sprint key now: no bobbing out of the
 			# water and back at running speed)
@@ -220,6 +258,14 @@ static func update_player(w, dt: float, _t: float) -> void:
 		P.st = minf(P.mst(), P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
 	var pos: Vector3 = P.pos + vel * dt
 	var want_xz := Vector2(pos.x, pos.z)
+	var hstep := Vector2(vel.x, vel.z).length() * dt
+	if hstep > SUBSTEP: # rápido (dash, caída lateral, montura): colisión en pasos cortos
+		pos = _sweep(w, P, vel * dt, ceili(hstep / SUBSTEP))
+	var hit = _dash_hit(w, P, pos) if P.adash_t > 0 else null
+	if hit != null:
+		pos = hit
+		vel.x *= 0.15
+		vel.z *= 0.15
 	# pos.y: dungeon walls underground (dungeons.gd) and collider heights (collision.gd: flying over a camp or
 	# the hill town is free; the body is taller on a mount)
 	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38, pos.y, 1.8 if P.mount == null else 2.6)
@@ -249,6 +295,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
 	var g: float = w.ground_at(pos.x, pos.z, pos.y)
 	if P.fly:
+		P.fly_h = pos.y - g
 		if pos.y <= g:
 			pos.y = g
 			if not up and vel.y <= 0.5:
@@ -264,12 +311,18 @@ static func update_player(w, dt: float, _t: float) -> void:
 				# landing: body dip (visual), harder falls dip more
 				P.land_k = clampf((-vel.y - LAND_VY) / 14.0 + 0.25, 0.25, 1.0)
 				P.land_t = LAND_T * (0.7 + 0.6 * P.land_k)
+				w.fx({"k": "land", "p": pos, "f": P.land_k})
+			if not was:
+				P.trick = "" # la acrobacia nunca sigue en el suelo
+				P.chain_t = maxf(P.chain_t, 0.35) if P.air_t > 0.3 else P.chain_t
+				P.air_t = 0.0
 			P.leap_t = 0.0
 			vel.y = 0
 			P.on_ground = true
 			P.jumps = 0
 		else:
 			P.on_ground = false
+			P.air_t += dt
 			if was and vel.y <= 0:
 				P.coyote = 0.12
 	P.pos = pos
@@ -335,12 +388,14 @@ static func jump_press(w, now_ms: float = -1.0) -> void:
 		P.on_ground = false
 		P.coyote = 0
 		P.jumps = 0
+		pick_trick(w, P, false)
 		return
 	if P.jumps == 0 and P.st >= 10:
 		P.vel.y = 7.4
 		P.jumps = 1
 		P.st -= 10
-		w.fx({"k": "doublejump", "p": P.pos})
+		pick_trick(w, P, true)
+		w.fx({"k": "doublejump", "p": P.pos, "trick": P.trick})
 		return
 	set_fly(w, true)
 
@@ -358,6 +413,10 @@ static func set_fly(w, on: bool) -> void:
 		if P.mount != null:
 			Pets.dismount(w)
 		P.fly = true
+		P.fly_t = 0.0
+		P.ftrick = ""
+		P.f_dir = Vector2.ZERO
+		P.f_next = _trng.randf_range(4.0, 8.0)
 		P.jumps = 2
 		P.on_ground = false
 		P.vel.y = maxf(P.vel.y, 5)
@@ -385,18 +444,166 @@ static func dash(w) -> void:
 		l = 1
 	dx /= l
 	dz /= l
-	var sp := 30.0 if P.fly else 22.0
+	var air: bool = not (P.on_ground or P.coyote > 0) and not P.fly
+	var sp := DASH_FLY_SPD if P.fly else (DASH_AIR_SPD if air else DASH_SPD)
 	P.vel.x = dx * sp
 	P.vel.z = dz * sp
-	if not P.on_ground and not P.fly:
-		P.vel.y = maxf(P.vel.y, 1.5)
-	P.dash_t = 0.2
+	if air:
+		P.vel.y = maxf(P.vel.y, 1.5) # impulso aéreo: casi horizontal, la gravedad baja a 8 mientras dura
+	P.dash_t = DASH_T
 	P.dash_cd = 0.7
 	P.st -= 18
 	P.face = atan2(dx, dz)
-	P.roll_t = ROLL_T if (P.on_ground or P.coyote > 0) and not P.fly and P.mount == null else 0.0 # C: dodge roll
+	P.vis_rot += JS.wrap_a(P.face - P.vis_rot) * 0.65 # el cuerpo encara el impulso casi al instante
+	P.adash_t = DASH_T if P.mount == null else 0.0
+	P.adash_dir = Vector2(dx, dz)
+	P.adash_air = air
+	P.roll_t = 0.0 # sin voltereta: el Anime Dash la sustituye
+	P.trick = ""
+	P.chain_t = 0.6
 	Freerun.stand(P)
-	w.fx({"k": "dash", "p": P.pos})
+	w.fx({"k": "dash", "p": P.pos, "d": Vector3(dx, 0, dz), "air": air})
+
+
+## Perfil de velocidad del Anime Dash: a tope casi todo el impulso y, en el último tramo (DASH_EXIT), baja con
+## suavidad hasta la velocidad de movimiento que pide el jugador (0 si suelta): sin frenazo ni deslizamiento.
+static func _dash_vel(P, vel: Vector3, exit_spd: float) -> Vector3:
+	var k: float = P.adash_t / DASH_T # 1 → 0
+	var top: float = DASH_FLY_SPD if P.fly else (DASH_AIR_SPD if P.adash_air else DASH_SPD)
+	var s := top if k > DASH_EXIT else lerpf(exit_spd, top, JS.smooth(0.0, DASH_EXIT, k))
+	vel.x = P.adash_dir.x * s
+	vel.z = P.adash_dir.y * s
+	return vel
+
+
+## Segundos hasta tocar el suelo con la velocidad actual y gravedad 22: el suelo se mira donde caería en llano y
+## se recalcula una vez con esa altura (cuesta arriba se cae antes, cuesta abajo después).
+static func air_time(w, P) -> float:
+	var vy: float = P.vel.y
+	var t := maxf(0.05, 2.0 * vy / 22.0)
+	for i in 2:
+		var x: float = P.pos.x + P.vel.x * t
+		var z: float = P.pos.z + P.vel.z * t
+		var dh: float = w.ground_at(x, z, P.pos.y + 3.0) - float(P.pos.y) # altura del suelo de llegada sobre los pies
+		var disc := vy * vy - 44.0 * dh
+		if disc < 0.0:
+			return 0.0 # no llega (un muro delante): sin acrobacia
+		t = (vy + sqrt(disc)) / 22.0
+	return t
+
+
+## Movimiento horizontal en n pasos cortos, empujando fuera de los colisionadores en cada uno.
+static func _sweep(w, P, d: Vector3, n: int) -> Vector3:
+	n = clampi(n, 1, 12)
+	var p: Vector3 = P.pos
+	var bh := 1.8 if P.mount == null else 2.6
+	for i in n:
+		p += d / n
+		var q: Vector2 = w.cols.push_out_xz(p.x, p.z, BODY_R, p.y, bh)
+		q = w.cols.push_boxes_xz(q.x, q.y, BODY_R, p.y, 1.8)
+		p.x = q.x
+		p.z = q.y
+	return p
+
+
+## El dash se detiene contra una criatura viva (no la atraviesa): deja al héroe pegado a ella y corta el impulso.
+## Devuelve la posición corregida, o null si no hay choque.
+static func _dash_hit(w, P, pos: Vector3):
+	for o in w.ents:
+		if o.gone or o.dead or o.tame or o.get("ridden", false):
+			continue
+		var r: float = float(o.get("r", 0.6)) + BODY_R
+		var dx: float = pos.x - o.pos.x
+		var dz: float = pos.z - o.pos.z
+		var d2 := dx * dx + dz * dz
+		if d2 >= r * r or absf(pos.y - float(o.pos.y)) > 2.2:
+			continue
+		var d := sqrt(d2)
+		var n: Vector2 = Vector2(dx, dz) / d if d > 0.001 else -P.adash_dir
+		pos.x = o.pos.x + n.x * r
+		pos.z = o.pos.z + n.y * r
+		P.adash_t = minf(P.adash_t, DASH_T * DASH_EXIT * 0.3)
+		w.fx({"k": "dashstop", "p": pos + Vector3(0, 1.0, 0)})
+		return pos
+	return null
+
+
+## Acrobacia aérea ocasional al saltar (dbl: doble salto). Nunca la misma dos veces seguidas, y su duración se
+## ajusta al tiempo en el aire previsto (air_time: con la altura del suelo donde va a caer) para acabar antes.
+## Vuelo anime (aspecto): tiempo volando, frenada (desaceleración sin turbo), y cuándo empieza una acrobacia de vuelo.
+## La aleatoriedad es cosmética (_trng), no la del mundo: no cambia nada del cooperativo.
+static func _fly_feel(w, P, dt: float, boost: bool, hv: Vector2) -> void:
+	P.fly_t += dt
+	var hs := hv.length()
+	var dec := (float(P.f_hs) - hs) / maxf(dt, 0.001)
+	P.f_hs = hs
+	var want_b := clampf((dec - 6.0) / 14.0, 0.0, 1.0) if hs > 2.0 else 0.0
+	P.fbrk = move_toward(float(P.fbrk), want_b, dt * (6.0 if want_b > float(P.fbrk) else 2.5))
+	P.f_cd = maxf(0.0, float(P.f_cd) - dt)
+	if String(P.ftrick) != "":
+		P.ftrick_t += dt
+		if P.ftrick_t >= P.ftrick_dur:
+			P.ftrick = ""
+		P.f_boost = boost
+		return
+	var dir := hv / hs if hs > 0.5 else Vector2.ZERO
+	var turned := 0.0
+	if P.f_dir != Vector2.ZERO and dir != Vector2.ZERO:
+		turned = absf(P.f_dir.angle_to(dir))
+	P.f_dir = P.f_dir.lerp(dir, minf(1.0, dt * 3.0)).normalized() if P.f_dir != Vector2.ZERO else dir
+	var ok: bool = P.f_cd <= 0.0 and P.fly_t > FLY_TAKEOFF + 0.3 and P.atk == null and P.cast_t <= 0 and P.cam != "1p" 		and float(P.fly_h) > 2.5
+	if ok and boost and not P.f_boost and hs > 8.0 and _trng.randf() < 0.6: # arranque del turbo
+		var bo := ["impulse", "flip"]
+		bo.erase(_last_ftrick)
+		start_ftrick(w, String(bo[_trng.randi() % bo.size()]))
+	elif ok and turned > FTURN_ANG and hs > 7.0 and _last_ftrick != "turn" and _trng.randf() < 0.7: # cambio brusco de rumbo
+		start_ftrick(w, "turn")
+	else:
+		if hs > 9.0:
+			P.f_next -= dt
+		if P.f_next <= 0.0:
+			if ok and hs > 9.0:
+				var opts := ["barrel", "drill"] if hs > 16.0 else ["barrel"]
+				opts.erase(_last_ftrick)
+				if not opts.is_empty():
+					start_ftrick(w, String(opts[_trng.randi() % opts.size()]))
+			P.f_next = _trng.randf_range(FTRICK_EVERY[0], FTRICK_EVERY[1])
+	P.f_boost = boost
+
+
+## Empieza la acrobacia de vuelo k (FTRICKS). También la usan las herramientas de capturas.
+static func start_ftrick(_w, k: String) -> void:
+	var P = _w.P
+	if not FTRICKS.has(k) or not P.fly:
+		return
+	P.ftrick = k
+	P.ftrick_t = 0.0
+	P.ftrick_dur = float(FTRICKS[k])
+	P.f_cd = FTRICK_CD + P.ftrick_dur
+	_last_ftrick = k
+
+
+static func pick_trick(w, P, dbl: bool) -> void:
+	P.trick = ""
+	if P.mount != null or P.swim or P.fly or P.cam == "1p":
+		return
+	if not dbl: # el salto normal no hace acrobacias (se reservan para el doble salto y el vuelo)
+		return
+	var p := TRICK_DBL_P
+	if P.chain_t > 0:
+		p += TRICK_CHAIN_P
+	if _trng.randf() >= p:
+		return
+	var air := air_time(w, P)
+	if air < 0.45:
+		return
+	var opts: Array = TRICKS.duplicate()
+	opts.erase(_last_trick)
+	var k: String = opts[_trng.randi() % opts.size()]
+	P.trick = k
+	P.trick_t = 0.0
+	P.trick_dur = clampf(air * 0.8, 0.35, 0.95)
+	_last_trick = k
 
 
 ## function damagePlayer(d,kx=0,kz=0)

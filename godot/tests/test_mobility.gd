@@ -1,5 +1,5 @@
-## Mobility (player_sim.gd, not in the reference): mantling onto landmark ledges up to 1.6 m, the C dodge
-## roll (momentum, stamina, i-frames), sliding down steep slopes, the landing dip and smoothed turning.
+## Mobility (player_sim.gd, not in the reference): mantling onto landmark ledges up to 1.6 m, the C Anime Dash
+## (no roll: speed profile, stamina, i-frames, walls and creatures stop it, aerial tricks), sliding down steep slopes, the landing dip and smoothed turning.
 ## Driven through world.sim(dt) at 60 Hz with World.new() (no worldgen), spawning off.
 ## Feel (hero_visual.gd / hero_model.gd v2 keys): distance-driven stride (planted feet), jump arc pose,
 ## guard raise / parry / block recoil, riposte stance, hit-stop lengths.
@@ -21,7 +21,8 @@ var sdir := Vector2(0, 1)
 func run(h) -> void:
 	_find_flat(h)
 	_mantle(h)
-	_roll(h)
+	_anime_dash(h)
+	_tricks(h)
 	_slide(h)
 	_landing(h)
 	_turning(h)
@@ -171,31 +172,182 @@ func _mantle(h) -> void:
 	h.ok(not any3, "jump without facing the ledge: no mantle")
 
 
-# ---------------------------------------------------------------- dodge roll
-func _roll(h) -> void:
+# ---------------------------------------------------------------- Anime Dash (sustituye a la voltereta)
+func _anime_dash(h) -> void:
 	var w = fresh()
 	var P = w.P
 	w.input.fw = 1.0
 	var p0: Vector3 = P.pos
 	w.dash()
-	h.eq(P.st, 82.0, "roll (C) still costs 18 stamina")
-	h.eq(P.roll_t, PlayerSim.ROLL_T, "ground dash starts a roll")
-	step(w, 15) # .25 s: past the dash's .2 s, inside the roll's i-frames
+	h.eq(P.st, 82.0, "dash (C) still costs 18 stamina")
+	h.eq(P.adash_t, PlayerSim.DASH_T, "ground dash starts the anime dash")
+	h.eq(P.roll_t, 0.0, "no dodge roll any more")
+	step(w, 8) # .13 s: inside the dash
 	var hp0: float = P.hp
 	PlayerSim.damage_player(w, 30, 1, 0)
-	h.eq(P.hp, hp0, "roll i-frames past the dash (%.2f s)" % PlayerSim.ROLL_IFRAME)
-	step(w, 16)
-	h.ok(Vector2(P.pos.x - p0.x, P.pos.z - p0.z).length() > 4.0, "roll carries the hero > 4 m in .5 s")
-	h.ok(P.roll_t <= 0.0, "roll over after %.1f s" % PlayerSim.ROLL_T)
+	h.eq(P.hp, hp0, "dash i-frames")
+	h.ok(Vector2(P.vel.x, P.vel.z).length() > 20.0, "full speed mid-dash (%.1f m/s)" % Vector2(P.vel.x, P.vel.z).length())
+	step(w, 8)
+	var moved := Vector2(P.pos.x - p0.x, P.pos.z - p0.z).length()
+	h.ok(moved > 3.8 and moved < 6.0, "dash carries the hero 3.8–6 m (%.2f)" % moved)
+	h.ok(P.adash_t <= 0.0, "dash over after %.2f s" % PlayerSim.DASH_T)
+	var hs := Vector2(P.vel.x, P.vel.z).length()
+	h.ok(hs > 3.0 and hs < 13.0, "leaves the dash at movement speed, no stop (%.1f m/s)" % hs)
 	PlayerSim.damage_player(w, 30, 1, 0)
-	h.ok(P.hp < hp0, "after the roll: hits land again")
-	# airborne dash: no roll
+	h.ok(P.hp < hp0, "after the dash: hits land again")
+	# a thin post in the way: the dash never goes through it (sub-stepped collision)
+	w = fresh()
+	P = w.P
+	w.input.fw = 1.0
+	var post := Vector2(P.pos.x + sdir.x * 2.5, P.pos.z + sdir.y * 2.5)
+	P.yaw = atan2(sdir.x, sdir.y)
+	w.cols.add_col(post.x, post.y, 0.15)
+	var s0 := Vector2(P.pos.x, P.pos.z)
+	w.dash()
+	w.input.fw = 0.0
+	for i in 6:
+		w.sim(1.0 / 20.0) # 20 FPS: 1.1 m per frame without sub-steps
+	var along := (Vector2(P.pos.x, P.pos.z) - s0).dot(sdir)
+	h.ok(along < 2.5, "dash at 20 FPS stops at a 15 cm post (%.2f m along, post at 2.5)" % along)
+	# a creature in the way: the dash stops against it
+	w = fresh()
+	P = w.P
+	P.adm.noai = true
+	P.yaw = atan2(sdir.x, sdir.y)
+	w.input.fw = 1.0
+	var Mobs = load("res://scripts/sim/mobs.gd")
+	var m = Mobs.mk_mob(w, "lobo", P.pos.x + sdir.x * 3.0, P.pos.z + sdir.y * 3.0)
+	s0 = Vector2(P.pos.x, P.pos.z)
+	w.dash()
+	w.input.fw = 0.0
+	step(w, 20)
+	along = (Vector2(P.pos.x, P.pos.z) - s0).dot(sdir)
+	h.ok(along < 3.0, "dash stops at a creature (%.2f m along, wolf at 3)" % along)
+	h.ok(Vector2(P.pos.x - m.pos.x, P.pos.z - m.pos.z).length() >= float(m.get("r", 0.6)) + 0.3, "not inside the creature")
+	# airborne dash: aerial impulse, still no roll
 	w = fresh()
 	P = w.P
 	P.pos.y += 10.0
 	P.on_ground = false
 	w.dash()
 	h.eq(P.roll_t, 0.0, "air dash: no roll")
+	h.ok(P.adash_air, "air dash flagged for its pose")
+	var st := HeroVisual.state_of(P)
+	h.ok(st.has("adash") and float(st.adash) >= 0.0, "hero pose gets the dash progress")
+
+
+# ---------------------------------------------------------------- aerial tricks
+func _tricks(h) -> void:
+	var w = fresh()
+	var P = w.P
+	var seen := {}
+	var prev := ""
+	var repeats := 0
+	var clean := true
+	for n in 60:
+		P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y) # siempre desde el mismo sitio llano
+		P.on_ground = true
+		P.vel = Vector3(sdir.x * 11.0, 0, sdir.y * 11.0)
+		P.chain_t = 1.0
+		P.st = 100.0
+		w.jump_press(n * 1000.0)
+		if P.trick != "":
+			h.ok(false, "a normal running jump does no trick (%s)" % P.trick)
+		for i in 8: # subiendo: el doble salto (las acrobacias de salto son solo suyas)
+			w.sim(DT)
+		w.jump_press(n * 1000.0 + 150.0)
+		if P.trick == "":
+			continue
+		seen[P.trick] = true
+		if P.trick == prev:
+			repeats += 1
+		prev = P.trick
+		var dur: float = P.trick_dur
+		if seen.size() == 1 and repeats == 0 and prev == P.trick:
+			h.ok(dur >= 0.35 and dur <= 0.95, "trick length fits the airtime (%.2f s)" % dur)
+		var t := 0.0
+		while not P.on_ground and t < 3.0:
+			w.sim(DT)
+			t += DT
+			if P.on_ground and P.trick != "":
+				clean = false
+		if P.trick != "":
+			clean = false
+		if t < dur * 0.95:
+			h.ok(false, "trick finishes before landing (air %.2f s, trick %.2f s)" % [t, dur])
+	h.ok(seen.size() >= 3, "several different tricks appear (%s)" % [seen.keys()])
+	h.eq(repeats, 0, "never the same trick twice in a row")
+	h.ok(clean, "no trick is still playing on the ground")
+	# a standing jump without a chain: never a trick
+	w = fresh()
+	P = w.P
+	var any := false
+	for n in 40:
+		P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
+		P.on_ground = true
+		P.vel = Vector3.ZERO
+		P.chain_t = 0.0
+		w.jump_press(n * 1000.0)
+		any = any or P.trick != ""
+		while not P.on_ground:
+			w.sim(DT)
+	h.ok(not any, "standing jump: plain jump, no trick")
+	_fly_tricks(h)
+
+
+## Acrobacias de vuelo (player_sim.gd FTRICKS): salen volando rápido, distintas, nunca dos iguales seguidas, con
+## pausa entre ellas, no mueven al jugador más que el vuelo normal y se acaban al dejar de volar.
+func _fly_tricks(h) -> void:
+	var w = fresh()
+	var P = w.P
+	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y) + 30.0, spot.y)
+	P.mp = 100.0
+	PlayerSim.set_fly(w, true)
+	h.ok(P.fly and P.fly_t == 0.0 and P.ftrick == "", "takeoff: flying, the takeoff clock reset")
+	var seen := {}
+	var order: Array = []
+	var starts: Array = []
+	var t := 0.0
+	var prev := ""
+	var boost_hits := 0
+	while t < 90.0:
+		P.mp = 100.0
+		P.pos.y = maxf(P.pos.y, Terrain.ground(P.pos.x, P.pos.z) + 30.0)
+		w.input.fw = 1.0
+		w.input.run = fmod(t, 6.0) > 3.0 # turbo a ratos: cada arranque puede dar un impulso o una voltereta
+		w.sim(DT)
+		t += DT
+		if P.ftrick != "" and P.ftrick != prev:
+			seen[P.ftrick] = true
+			order.append(String(P.ftrick))
+			starts.append(t)
+			if String(P.ftrick) == "impulse" or String(P.ftrick) == "flip":
+				boost_hits += 1
+		prev = String(P.ftrick)
+	h.ok(seen.size() >= 3, "flying: several different flight tricks (%s)" % [seen.keys()])
+	h.ok(boost_hits > 0, "a boost start can throw an impulse or a flip")
+	var rep := 0
+	for i in range(1, order.size()):
+		if order[i] == order[i - 1]:
+			rep += 1
+	h.eq(rep, 0, "never the same flight trick twice in a row")
+	var gap := 99.0
+	for i in range(1, starts.size()):
+		gap = minf(gap, float(starts[i]) - float(starts[i - 1]))
+	h.ok(gap >= PlayerSim.FTRICK_CD, "a pause between flight tricks (%.2f s)" % gap)
+	h.ok(order.size() <= int(90.0 / PlayerSim.FTRICK_CD) + 1, "tricks are occasional (%d in 90 s)" % order.size())
+	# el giro es solo del modelo: la velocidad del vuelo no cambia por empezar una acrobacia
+	P.ftrick = ""
+	P.f_cd = 0.0
+	var v0: Vector3 = P.vel
+	PlayerSim.start_ftrick(w, "barrel")
+	w.sim(DT)
+	h.ok(P.ftrick == "barrel" and P.vel.distance_to(v0) < 2.0, "a flight trick leaves the flight physics alone")
+	PlayerSim.set_fly(w, false)
+	w.sim(DT)
+	h.eq(P.ftrick, "", "no flight trick once the flight ends")
+	PlayerSim.start_ftrick(w, "barrel")
+	h.eq(P.ftrick, "", "no flight trick on foot")
 
 
 # ---------------------------------------------------------------- slide

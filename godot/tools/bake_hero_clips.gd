@@ -66,6 +66,16 @@ const CLIPS := [
 	["ual2", "Hit_Knockback", "knockback"],
 	["ual1", "Punch_Jab", "jab"], ["ual1", "Hit_Head", "hit_head"], ["ual1", "Spell_Simple_Shoot", "spell_shoot"],
 	["ual2", "OverhandThrow", "throw"],
+	# vuelo anime y acrobacias de vuelo, hechos en Blender sobre el mismo esqueleto (tools/blender/hero_moves.py)
+	["anime", "Fly_Hover_Loop", "fly_hover"], ["anime", "Fly_Cruise_Loop", "fly_cruise"], ["anime", "Fly_Fast_Loop", "fly_fast"],
+	["anime", "Fly_Takeoff", "fly_takeoff"], ["anime", "Fly_Brake", "fly_brake"], ["anime", "Fly_Land", "fly_land"],
+	["anime", "FT_Barrel", "ft_barrel"], ["anime", "FT_Drill", "ft_drill"], ["anime", "FT_Flip", "ft_flip"],
+	["anime", "FT_Turn", "ft_turn"], ["anime", "FT_Impulse", "ft_impulse"],
+	# quieto sin arma, guardia con katana y combate en vuelo (tools/blender/hero_moves.py)
+	["anime", "Idle_Relaxed_Loop", "idle_relaxed"], ["anime", "Armed_Stance_Loop", "armed_idle"],
+	["anime", "Air_Slash_H", "air_slash_h"], ["anime", "Air_Slash_Up", "air_slash_up"],
+	["anime", "Air_Slash_Down", "air_slash_down"], ["anime", "Air_Spin360", "air_spin360"],
+	["anime", "Air_Lunge", "air_lunge"], ["anime", "Air_Heavy_Flip", "air_heavy_flip"], ["anime", "Air_Combo3", "air_combo3"],
 ]
 
 var tgt: Skeleton3D
@@ -91,7 +101,8 @@ func _initialize() -> void:
 		if old != null:
 			for nm in old.get_animation_list():
 				lib.add_animation(nm, old.get_animation(nm))
-	var srcs := {"ual1": ["res://assets/anim/ual/ual1.glb", MAP1], "ual2": ["res://assets/anim/ual/ual2.glb", MAP2]}
+	var srcs := {"ual1": ["res://assets/anim/ual/ual1.glb", MAP1], "ual2": ["res://assets/anim/ual/ual2.glb", MAP2],
+		"anime": ["res://assets/anim/anime/hero_moves.glb", MAP1]}
 	for key in srcs:
 		var sc := (load(srcs[key][0]) as PackedScene).instantiate()
 		root.add_child(sc)
@@ -293,6 +304,8 @@ func _extras(lib: AnimationLibrary) -> void:
 	print("authored mount_on")
 	lib.add_animation("kick", _kick(lib))
 	print("authored kick")
+	# armed_idle ya no se teclea aquí: es Armed_Stance_Loop de Blender (paquete "anime"). _armed_idle queda como
+	# alternativa si se quisiera la guardia anterior a dos manos.
 
 
 func _order() -> Array:
@@ -829,6 +842,26 @@ func _kick(lib: AnimationLibrary) -> Animation:
 	var recoil := {"hip": Vector3(0, -0.04, -0.03), "rot": {"Spine": Vector3(-0.15, 0, 0)}, "ik": arms.call(0.5), "dirs": stand_l.merged({
 		"RightUpperLeg": Vector3(-0.06, -0.35, 0.94), "RightLowerLeg": Vector3(-0.03, -0.97, 0.2), "RightFoot": Vector3(-0.05, -0.3, 0.95)})}
 	return _keyed(lib, 0.7, false, [[0.0, stance], [0.16, chamber], [0.3, extend], [0.42, extend], [0.56, recoil], [0.7, stance]])
+
+
+## Quieto con el arma en la mano (hero_clips.gd combat, en lugar de sword_idle, que deja el brazo atrás y la hoja
+## baja): guardia relajada de protagonista de anime. Pie derecho delante, cadera algo girada, la mano del arma
+## delante del vientre con la hoja hacia delante y arriba (la punta a la altura del pecho), la otra mano suelta junto
+## al costado (con katana o mandoble hero_clips.gd la lleva al mango). Respira y pasa el peso de un pie a otro (3 s).
+func _armed_idle(lib: AnimationLibrary) -> Animation:
+	var legs := {"RightUpperLeg": Vector3(-0.13, -0.96, 0.2), "RightLowerLeg": Vector3(-0.07, -0.99, 0.04),
+		"RightFoot": Vector3(-0.2, -0.35, 0.9), "LeftUpperLeg": Vector3(0.15, -0.96, -0.16),
+		"LeftLowerLeg": Vector3(0.11, -0.98, -0.1), "LeftFoot": Vector3(0.42, -0.35, 0.83)}
+	var pose := func(br: float, sh: float) -> Dictionary:
+		return {"hip": Vector3(0.02 * sh, -0.035 - 0.008 * br, 0.0),
+			"rot": {"Hips": Vector3(0.0, 0.28, 0.02 * sh), "Spine": Vector3(0.05 - 0.02 * br, -0.06, 0.0),
+				"Chest": Vector3(0.02 - 0.03 * br, -0.1, 0.0), "Neck": Vector3(0.0, -0.06, 0.0), "Head": Vector3(0.06, -0.08, 0.0)},
+			"dirs": legs,
+			"ik": {"Right": [Vector3(0.12, -0.52 + 0.02 * br, 0.55), Vector3(-0.7, -1.0, 0.0), Vector3(0.18, 0.5, 0.85),
+					Vector3(0.0, -0.85, 0.5)],
+				"Left": [Vector3(0.2, -0.82, 0.32), Vector3(0.6, -1.0, -0.4), null, null]}}
+	return _keyed(lib, 3.0, true, [[0.0, pose.call(0.0, -1.0)], [0.75, pose.call(1.0, 0.0)], [1.5, pose.call(0.0, 1.0)],
+		[2.25, pose.call(1.0, 0.0)], [3.0, pose.call(0.0, -1.0)]])
 
 
 # ============================================================ a keyed set per weapon (hero_clips.gd SETS)
