@@ -1,6 +1,14 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- HUD rehecho con la segunda referencia: barras gruesas con «actual / máximo» dentro (EXP con el nivel dentro
+  y el % a la derecha), armas en casillas numeradas, misiones con emblema, botón de plegar, actual y siguiente,
+  placas de hora y de lugar, brújula con alas y barra de 8 habilidades con resplandor y tecla debajo. Letra sin
+  serifa del sistema (Segoe UI).
+- Menú I: pestañas principales Inventario (la antigua Mochila), Equipo, Habilidades, Misiones y Mapa, y las demás
+  (Fabricar, Mascotas, Construcción, Atributos, Comercio) a la derecha. Equipo nuevo: estadísticas, retrato del
+  héroe (SubViewport con cámara propia, solo se dibuja en esa pestaña), equipo puesto, mochila y ficha con
+  Equipar / Comparar / Cerrar. Misiones: toda la historia. Mapa: el mundo con marcas y leyenda.
 - HUD de fantasía oscura: minimapa circular (mundo pintado una vez en un hilo y guardado en
   `user://minimapa_v1.png`, norte arriba, santuario, guaridas, aldea, campamentos y mazmorras, flecha del
   jugador), placa con el nombre, panel de Salud / Maná / EXP con iconos y números (aguante, comida y agua en una

@@ -22,7 +22,8 @@ const TOMAS := [
 	["vuelo_tr_turn", 0], ["vuelo_tr_impulse", 0], ["salto_sube", 7], ["salto_cima", 22], ["salto_cae", 40],
 	["aterriza", 0], ["idle_arma_frente", 90], ["idle_envainada_frente", 90], ["idle_arma_lado", 90],
 	["aire_h", 0], ["aire_up", 0], ["aire_down", 0], ["aire_lunge", 0], ["aire_flip", 0], ["aire_spin", 0],
-	["aire_combo", 0], ["aire_h_amago", 0], ["aire_h_fin", 0], ["aire_h_frente", 0]]
+	["aire_combo", 0], ["aire_h_amago", 0], ["aire_h_fin", 0], ["aire_h_frente", 0],
+	["menu_eq", 40], ["menu_bag", 30], ["menu_quest", 30], ["menu_map", 30], ["menu_eq_cmp", 40]]
 ## Ataques en vuelo: [tipo, fuerte, encadenado, combo previo (P.combo), momento: "golpe" / "amago" / "fin", ángulo]
 const AIRE := {"aire_h": ["sl", false, false, 0, "golpe", 0.75], "aire_up": ["sl", false, false, 1, "golpe", 0.75],
 	"aire_down": ["ov", false, false, 0, "golpe", 0.75], "aire_lunge": ["pk", false, false, 0, "golpe", 0.5],
@@ -180,6 +181,8 @@ func _keys(ks: Array, on: bool) -> void:
 
 func _reset() -> void:
 	var w = main.world
+	if main.ui.inv.visible:
+		main.ui.close_panels()
 	_keys([KEY_D, KEY_A, KEY_W, KEY_SPACE], false)
 	_hold = {}
 	_spin = 0.0
@@ -209,6 +212,16 @@ func _start(k: String) -> void:
 		_aire = k
 		_wait = 70
 		_step = 8
+		return
+	if k.begins_with("menu_"): # menú de inventario abierto en una pestaña
+		P.inv["espada"] = int(P.inv.get("espada", 0)) + 1
+		P.inv["armcuero"] = int(P.inv.get("armcuero", 0)) + 1
+		main.ui.open_inv()
+		w.set_meta("iv_tab", k.substr(5).replace("_cmp", ""))
+		if k.ends_with("_cmp"):
+			main.ui.inv.sel = "espada"
+			main.ui.inv.compare = true
+		main.ui.inv.refresh_inv(w)
 		return
 	match k:
 		"idle_arma_frente":

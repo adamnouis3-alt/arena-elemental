@@ -86,9 +86,20 @@ var info_icon: TextureRect
 var info_time: Label
 var info_place: Label
 var hot_frame: Control
+var place_panel: Control
+var quest_next: VBoxContainer
+var quest_n_title: Label
+var quest_n_desc: Label
+var quest_n_prog: Label
+var quest_sep: Control
+var quest_min: Button
+var quest_folded := false
+var compass_deco: Control
 var _mm_n := 0
 const W_COL := 300.0 # ancho de la columna izquierda
-const SLOT := 56.0
+const SLOT := 60.0
+const MM := 196.0 # diámetro del minimapa
+const QW := 340.0 # ancho del panel de misiones
 
 
 func _init() -> void:
@@ -109,72 +120,80 @@ func _anchor_top_center(c: Control, top: float, width: float) -> void:
 
 
 func _build_bars() -> void:
-	# minimapa circular arriba a la izquierda, con la placa del nombre debajo
+	# minimapa circular arriba a la izquierda
 	minimap = Minimap.new()
 	minimap.name = "minimapa"
-	minimap.position = Vector2(16 + (W_COL - 176) / 2.0, 10)
-	minimap.size = Vector2(176, 176)
+	minimap.position = Vector2(18, 12)
+	minimap.size = Vector2(MM, MM)
 	minimap.set_font(St.font(true))
 	add_child(minimap)
-	name_plate = St.panel(Vector2(150, 26))
-	name_plate.position = minimap.position + Vector2(13, 166)
+	name_plate = Control.new() # el nombre lo guarda pname (pruebas, guardado); en pantalla no hace falta
+	name_plate.visible = false
 	add_child(name_plate)
 	pname = Kit.label("Explorador", 14, St.TXT, true)
-	St.restyle(pname, 14, St.GOLD)
-	pname.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pname.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	pname.set_anchors_preset(Control.PRESET_FULL_RECT)
 	name_plate.add_child(pname)
-	# panel de barras: salud, maná y experiencia grandes; aguante, comida y agua en una fila fina debajo
-	bars_bg = Panel.new() # el marco (St.frame) sigue a la caja de barras
+	bars_bg = Panel.new() # sin marco: las barras van sueltas bajo el minimapa, como en la referencia
 	bars_bg.name = "marco_barras"
 	bars_bg.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	bars_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	St.frame(bars_bg)
 	add_child(bars_bg)
 	var box := VBoxContainer.new()
-	box.position = Vector2(16 + 14, 206)
-	box.custom_minimum_size = Vector2(W_COL - 28, 0)
-	box.add_theme_constant_override("separation", 3)
+	box.position = Vector2(20, 12 + MM + 16)
+	box.add_theme_constant_override("separation", 9)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
 	bars_box = box
-	lvl_label = Kit.label("Nv 1", 14, St.GOLD, true)
-	St.restyle(lvl_label, 14, St.GOLD)
-	var big := [["hp", "salud", "Salud", "#e8344f", 11], ["mp", "mana", "Maná", "#3f7fff", 11], ["xp", "exp", "", "#9b5cff", 8]]
-	for spec in big:
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 6)
-		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(head)
-		head.add_child(St.icon_rect(spec[1], Color(spec[3]).lightened(0.15), 18))
+	lvl_label = Kit.label("Nv 1", 14, St.TXT, true)
+	St.restyle(lvl_label, 14, St.TXT)
+	# salud y maná: icono y barra gruesa con «actual / máximo» dentro; experiencia: «EXP», barra con el nivel
+	# dentro y el tanto por ciento a la derecha
+	for spec in [["hp", "salud", "#e8344f", "#ff5a6e"], ["mp", "mana", "#2f6dff", "#6fa2ff"], ["xp", "", "#7b3cff", "#b48cff"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(row)
+		var lead: Control
 		if spec[0] == "xp":
-			head.add_child(lvl_label)
+			lead = St.label("EXP", 13, St.DIM, true)
+			lead.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		else:
-			head.add_child(St.label(spec[2], 14, St.TXT, true))
-		var sp := Control.new()
-		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		head.add_child(sp)
-		var vt := St.label("", 13, St.TXT if spec[0] != "xp" else Color("#b9a8ff"))
-		head.add_child(vt)
-		bar_txt[spec[0]] = vt
-		var pb := Kit.bar(spec[4], Color(spec[3]), int(W_COL - 28))
-		pb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			lead = St.icon_rect(spec[1], Color(spec[3]), 26)
+		lead.custom_minimum_size = Vector2(30, 22)
+		lead.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(lead)
+		var bw := 214 if spec[0] == "xp" else 256
+		var pb := Kit.bar(20 if spec[0] != "xp" else 18, Color(spec[2]), bw)
+		pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pb.name = spec[0]
-		box.add_child(pb)
+		row.add_child(pb)
 		bars[spec[0]] = pb
-		if spec[0] == "mp":
-			var gap := Control.new()
-			gap.custom_minimum_size = Vector2(0, 1)
-			box.add_child(gap)
-	var small := HBoxContainer.new()
+		var inner: Label = lvl_label if spec[0] == "xp" else St.label("", 13, Color.WHITE, true)
+		inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		inner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		inner.add_theme_constant_override("outline_size", 5)
+		inner.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.08, 0.95))
+		pb.add_child(inner)
+		if spec[0] == "xp":
+			var pc := St.label("", 13, St.TXT, true)
+			pc.custom_minimum_size.x = 36
+			pc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(pc)
+			bar_txt.xp = pc
+		else:
+			bar_txt[spec[0]] = inner
+	var small := HBoxContainer.new() # aguante, comida y agua: fila fina
 	small.add_theme_constant_override("separation", 6)
 	small.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(small)
+	var lead2 := Control.new()
+	lead2.custom_minimum_size = Vector2(32, 0)
+	lead2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	small.add_child(lead2)
 	for spec in [["st", "aguante", "#e6c05a"], ["fd", "comida", "#ff9a3a"], ["wt", "agua", "#36c6e8"]]:
 		small.add_child(St.icon_rect(spec[1], Color(spec[2]), 13))
-		var pb := Kit.bar(6, Color(spec[2]), 70)
+		var pb := Kit.bar(6, Color(spec[2]), 64)
 		pb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pb.name = spec[0]
 		small.add_child(pb)
@@ -192,23 +211,15 @@ func _build_bars() -> void:
 	_build_weapons()
 
 
-## Panel «Armas Equipadas»: el arma en la mano (principal), la otra equipada (secundaria, X la cambia) y la mejor
-## de la mochila (reserva). Se rehace solo cuando cambia el equipo.
+## Armas equipadas: columna de casillas numeradas a la izquierda; la de la mano (principal) con borde dorado.
+## Orden: principal, secundaria (X la cambia) y la mejor de la mochila (reserva). Se rehace al cambiar el equipo.
 func _build_weapons() -> void:
-	weap_panel = St.panel(Vector2(W_COL, 40), 38)
+	weap_panel = Control.new()
 	weap_panel.name = "armas"
+	weap_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(weap_panel)
-	var head := HBoxContainer.new()
-	head.position = Vector2(14, 8)
-	head.add_theme_constant_override("separation", 8)
-	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weap_panel.add_child(head)
-	head.add_child(St.icon_rect("espadas", St.GOLD, 22))
-	head.add_child(St.label("Armas Equipadas", 17, St.GOLD, true))
 	weap_rows = VBoxContainer.new()
-	weap_rows.position = Vector2(10, 46)
-	weap_rows.custom_minimum_size = Vector2(W_COL - 20, 0)
-	weap_rows.add_theme_constant_override("separation", 6)
+	weap_rows.add_theme_constant_override("separation", 12)
 	weap_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	weap_panel.add_child(weap_rows)
 
@@ -221,27 +232,25 @@ func _build_center() -> void:
 	compass.clip_contents = true
 	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(compass)
-	var cbg := Panel.new() # cinta translúcida azul-violeta con borde dorado detrás de la brújula
-	cbg.name = "cinta"
-	cbg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cbg.add_theme_stylebox_override("panel", Kit.box(Color(Kit.A_BG, 0.72), Color(Kit.A_GOLD, 0.45), 13, 1, 0))
-	cbg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	compass.add_child(cbg)
-	var line := ColorRect.new()
-	line.color = Color(Kit.A_GOLD, 0.45)
-	line.anchor_right = 1.0
-	line.anchor_top = 1.0
-	line.anchor_bottom = 1.0
-	line.offset_top = -1
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	compass.add_child(line)
+	compass.offset_bottom = 12 + 30
+	# cinta: placa de puntas en ángulo con filete dorado; fuera, dos alas doradas (otro nodo: la brújula recorta)
+	compass_deco = Control.new()
+	compass_deco.name = "cinta"
+	_anchor_top_center(compass_deco, 12, 420 + 2 * 110)
+	compass_deco.offset_bottom = 12 + 30
+	compass_deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compass_deco.draw.connect(_draw_compass_deco)
+	add_child(compass_deco)
+	move_child(compass_deco, compass.get_index())
 	for c in CP:
-		var l := Kit.label(c, 11 if c.length() > 1 else 14, TXT * Color(1, 1, 1, 0.7 if c.length() > 1 else 1.0), true)
-		l.position.y = 5 if c.length() > 1 else 2
+		var l := Kit.label(c, 13 if c.length() > 1 else 15, TXT * Color(1, 1, 1, 0.78 if c.length() > 1 else 1.0), true)
+		St.restyle(l)
+		l.position.y = 5 if c.length() > 1 else 3
 		compass.add_child(l)
 		cp_labels.append(l)
-	vil_label = Kit.label("", 12, Color("#ffe08a"), true)
-	vil_label.position.y = 5
+	vil_label = Kit.label("", 13, Color("#ffe08a"), true)
+	St.restyle(vil_label)
+	vil_label.position.y = 6
 	compass.add_child(vil_label)
 	# #boss
 	boss_box = VBoxContainer.new()
@@ -366,25 +375,40 @@ func _build_center() -> void:
 
 
 func _build_right() -> void:
-	# hora y lugar: placa pequeña arriba a la derecha (clock y clock_place guardan el texto de siempre)
-	info_panel = St.panel(Vector2(300, 34))
-	info_panel.name = "hora_lugar"
+	# arriba a la derecha: placa de la hora (luna o sol) y debajo la del lugar; clock y clock_place guardan
+	# el texto de siempre (pruebas, otros sistemas)
+	info_panel = Control.new()
+	info_panel.name = "hora"
 	info_panel.anchor_left = 1.0
 	info_panel.anchor_right = 1.0
+	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	St.plate(info_panel)
 	add_child(info_panel)
 	info_box = HBoxContainer.new()
-	info_box.position = Vector2(14, 4)
+	info_box.position = Vector2(22, 3)
 	info_box.add_theme_constant_override("separation", 8)
 	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_panel.add_child(info_box)
-	info_icon = St.icon_rect("luna", Color("#d8d0ff"), 20)
+	info_icon = St.icon_rect("luna", Color("#c9b8ff"), 22)
 	info_box.add_child(info_icon)
-	info_time = St.label("", 16, St.TXT, true)
+	info_time = St.label("", 19, St.TXT, true)
 	info_box.add_child(info_time)
-	info_box.add_child(St.label("✦", 12, St.GOLD))
-	info_place = St.label("", 15, St.TXT)
-	info_box.add_child(info_place)
-	var cbox := VBoxContainer.new() # textos de siempre (pruebas, otros sistemas); no se ven
+	place_panel = Control.new()
+	place_panel.name = "lugar"
+	place_panel.anchor_left = 1.0
+	place_panel.anchor_right = 1.0
+	place_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	St.plate(place_panel)
+	add_child(place_panel)
+	var pb := HBoxContainer.new()
+	pb.position = Vector2(20, 5)
+	pb.add_theme_constant_override("separation", 10)
+	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	place_panel.add_child(pb)
+	pb.add_child(St.icon_rect("luna", Color("#9a6cff"), 24))
+	info_place = St.label("", 18, St.TXT, true)
+	pb.add_child(info_place)
+	var cbox := VBoxContainer.new()
 	cbox.visible = false
 	cbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cbox)
@@ -392,41 +416,81 @@ func _build_right() -> void:
 	cbox.add_child(clock)
 	clock_place = Kit.label("", 14, TXT)
 	cbox.add_child(clock_place)
-	# panel de misiones
-	quest_panel = St.panel(Vector2(320, 120), 46)
+	# panel de misiones: emblema, título y botón de plegar; la misión actual (dorada, con su progreso) y la
+	# siguiente de la historia, separadas por una línea
+	quest_panel = St.panel(Vector2(QW, 120), 52)
 	quest_panel.name = "misiones"
 	quest_panel.anchor_left = 1.0
 	quest_panel.anchor_right = 1.0
-	quest_panel.offset_left = -320 - 16
+	quest_panel.offset_left = -QW - 16
 	quest_panel.offset_right = -16
-	quest_panel.offset_top = 132
 	add_child(quest_panel)
-	var qh := HBoxContainer.new()
-	qh.position = Vector2(16, 9)
-	qh.add_theme_constant_override("separation", 10)
-	qh.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quest_panel.add_child(qh)
-	qh.add_child(St.icon_rect("libro", St.GOLD, 26))
-	qh.add_child(St.label("Misiones", 20, St.TXT, true))
+	var em := Control.new() # emblema: rombo dorado con el libro dentro, montado sobre el borde izquierdo
+	em.position = Vector2(-10, 4)
+	em.size = Vector2(44, 44)
+	em.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	em.draw.connect(func():
+		var c := Vector2(22, 22)
+		var pts := PackedVector2Array([c + Vector2(0, -21), c + Vector2(21, 0), c + Vector2(0, 21), c + Vector2(-21, 0)])
+		em.draw_colored_polygon(pts, Color(0.09, 0.06, 0.18, 1.0))
+		pts.append(pts[0])
+		em.draw_polyline(pts, St.GOLD, 1.6, true)
+		var inn := PackedVector2Array([c + Vector2(0, -16), c + Vector2(16, 0), c + Vector2(0, 16), c + Vector2(-16, 0), c + Vector2(0, -16)])
+		em.draw_polyline(inn, Color(St.GOLD, 0.4), 1.0, true))
+	quest_panel.add_child(em)
+	var ei := St.icon_rect("libro", St.GOLD, 22)
+	ei.position = Vector2(11, 15)
+	ei.size = Vector2(22, 22)
+	em.add_child(ei)
+	var qt := St.label("Misiones", 23, St.TXT, true)
+	qt.position = Vector2(44, 9)
+	quest_panel.add_child(qt)
+	quest_min = Button.new()
+	quest_min.name = "plegar_misiones"
+	quest_min.text = "−"
+	quest_min.focus_mode = Control.FOCUS_NONE
+	quest_min.tooltip_text = "Plegar / desplegar"
+	quest_min.anchor_left = 1.0
+	quest_min.anchor_right = 1.0
+	quest_min.offset_left = -42
+	quest_min.offset_right = -16
+	quest_min.offset_top = 14
+	quest_min.offset_bottom = 40
+	quest_min.add_theme_font_override("font", St.font(true))
+	quest_min.add_theme_font_size_override("font_size", 16)
+	quest_min.add_theme_color_override("font_color", St.TXT)
+	for st in ["normal", "hover", "pressed"]:
+		quest_min.add_theme_stylebox_override(st, Kit.box(Color(0.06, 0.04, 0.12, 0.9) if st != "hover" else Color(0.2, 0.13, 0.36, 0.95), St.GOLD, 4, 1, 0))
+	quest_min.pressed.connect(func():
+		quest_folded = not quest_folded
+		quest_min.text = "+" if quest_folded else "−")
+	quest_panel.add_child(quest_min)
 	quest_box = VBoxContainer.new()
-	quest_box.position = Vector2(16, 56)
-	quest_box.custom_minimum_size = Vector2(320 - 32, 0)
-	quest_box.add_theme_constant_override("separation", 6)
+	quest_box.position = Vector2(16, 64)
+	quest_box.custom_minimum_size = Vector2(QW - 32, 0)
+	quest_box.add_theme_constant_override("separation", 10)
 	quest_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quest_panel.add_child(quest_box)
-	var tr := HBoxContainer.new()
-	tr.add_theme_constant_override("separation", 8)
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quest_box.add_child(tr)
-	tr.add_child(St.icon_rect("mision", St.GOLD, 22))
-	quest_title = St.label("", 17, Color("#ffd98a"), true)
-	tr.add_child(quest_title)
-	# #qt: la lista de tareas (rombo, texto y progreso a la derecha)
+	var cur := HBoxContainer.new()
+	cur.add_theme_constant_override("separation", 10)
+	cur.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_box.add_child(cur)
+	var d1 := St.icon_rect("rombo_g", St.GOLD, 22)
+	d1.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cur.add_child(d1)
+	var cv := VBoxContainer.new()
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.add_theme_constant_override("separation", 2)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cur.add_child(cv)
+	quest_title = St.label("", 18, Color("#ffcf5a"), true)
+	cv.add_child(quest_title)
+	# #qt: la tarea de ahora y su progreso a la derecha
 	quest_label = RichTextLabel.new()
 	quest_label.bbcode_enabled = true
 	quest_label.fit_content = true
 	quest_label.scroll_active = false
-	quest_label.custom_minimum_size = Vector2(320 - 32, 0)
+	quest_label.custom_minimum_size = Vector2(QW - 64, 0)
 	quest_label.add_theme_font_override("normal_font", St.font(false))
 	quest_label.add_theme_font_override("bold_font", St.font(true))
 	quest_label.add_theme_font_size_override("normal_font_size", 14)
@@ -434,15 +498,44 @@ func _build_right() -> void:
 	quest_label.add_theme_color_override("default_color", St.TXT)
 	quest_label.add_theme_constant_override("outline_size", 4)
 	quest_label.add_theme_color_override("font_outline_color", St.INK)
-	quest_label.add_theme_constant_override("table_h_separation", 8)
-	quest_label.add_theme_constant_override("line_separation", 5)
+	quest_label.add_theme_constant_override("line_separation", 4)
 	quest_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	quest_box.add_child(quest_label)
+	cv.add_child(quest_label)
+	quest_sep = Control.new()
+	quest_sep.custom_minimum_size = Vector2(QW - 32, 1)
+	quest_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_sep.draw.connect(func():
+		var w2 := quest_sep.size.x
+		quest_sep.draw_polyline_colors(PackedVector2Array([Vector2(0, 0), Vector2(w2 * 0.5, 0), Vector2(w2, 0)]),
+			PackedColorArray([Color(St.GOLD, 0.05), Color(St.GOLD, 0.45), Color(St.GOLD, 0.05)]), 1.0))
+	quest_box.add_child(quest_sep)
+	var nx := HBoxContainer.new()
+	nx.add_theme_constant_override("separation", 10)
+	nx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quest_box.add_child(nx)
+	var d2 := St.icon_rect("rombo_g", Color("#a77bff"), 22)
+	d2.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	nx.add_child(d2)
+	quest_next = VBoxContainer.new()
+	quest_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quest_next.add_theme_constant_override("separation", 2)
+	quest_next.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nx.add_child(quest_next)
+	quest_n_title = St.label("", 17, St.TXT, true)
+	quest_next.add_child(quest_n_title)
+	quest_n_desc = St.label("", 14, St.DIM)
+	quest_n_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quest_n_desc.custom_minimum_size.x = QW - 64
+	quest_next.add_child(quest_n_desc)
+	quest_n_prog = St.label("", 14, St.TXT, true)
+	quest_n_prog.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	quest_next.add_child(quest_n_prog)
 
 
 func _build_bottom() -> void:
-	# #hot: barra con marco y 8 casillas (una por elemento, magic_data.gd) con su número encima
-	var fw := 8 * SLOT + 7 * 10 + 2 * 34
+	# #hot: 8 casillas (una por elemento, magic_data.gd) con su tecla debajo y dos alas doradas a los lados
+	var wing := 74.0
+	var fw := 8 * SLOT + 7 * 12 + 2 * wing
 	hot_frame = Control.new()
 	hot_frame.name = "barra_habilidades"
 	hot_frame.anchor_left = 0.5
@@ -451,15 +544,14 @@ func _build_bottom() -> void:
 	hot_frame.anchor_bottom = 1.0
 	hot_frame.offset_left = -fw / 2.0
 	hot_frame.offset_right = fw / 2.0
-	hot_frame.offset_top = -14 - SLOT - 26
-	hot_frame.offset_bottom = -14
+	hot_frame.offset_top = -12 - SLOT - 22
+	hot_frame.offset_bottom = -12
 	hot_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	St.frame(hot_frame, 0.0, 14.0)
 	hot_frame.draw.connect(_draw_hot_wings)
 	add_child(hot_frame)
 	hot_box = HBoxContainer.new()
-	hot_box.position = Vector2(34, 16)
-	hot_box.add_theme_constant_override("separation", 10)
+	hot_box.position = Vector2(wing, 0)
+	hot_box.add_theme_constant_override("separation", 12)
 	hot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hot_frame.add_child(hot_box)
 	var Magic = load("res://scripts/data/magic_data.gd")
@@ -467,15 +559,32 @@ func _build_bottom() -> void:
 	var EL: Dictionary = Magic.EL
 	for i in KEYS.size():
 		var k: String = KEYS[i]
+		var col := Color(EL[k].c)
 		var p := Panel.new()
-		p.custom_minimum_size = Vector2(SLOT, SLOT)
-		p.clip_contents = false # sin recorte: el halo de la casilla elegida se ve fuera del borde
+		p.custom_minimum_size = Vector2(SLOT, SLOT + 22)
+		p.clip_contents = false
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		hot_box.add_child(p)
-		var ic := St.icon_rect(k, Color(EL[k].c).lightened(0.1), 34)
-		ic.position = Vector2((SLOT - 34) / 2.0, (SLOT - 34) / 2.0)
-		ic.size = Vector2(34, 34)
-		p.add_child(ic)
+		var face := Panel.new() # la casilla: fondo oscuro con resplandor del elemento y borde (_style_slots)
+		face.name = "cara"
+		face.position = Vector2.ZERO
+		face.size = Vector2(SLOT, SLOT)
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_child(face)
+		var glow := TextureRect.new()
+		glow.texture = St.glow_tex()
+		glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		glow.stretch_mode = TextureRect.STRETCH_SCALE
+		glow.position = Vector2(4, 4)
+		glow.size = Vector2(SLOT - 8, SLOT - 8)
+		glow.modulate = Color(col, 0.55)
+		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.add_child(glow)
+		var ic := St.icon_rect(k, col.lightened(0.25), 36)
+		ic.position = Vector2((SLOT - 36) / 2.0, (SLOT - 36) / 2.0)
+		ic.size = Vector2(36, 36)
+		face.add_child(ic)
 		var nl := Kit.label(String(EL[k].n), 11, TXT, true) # el nombre lo dice la línea de hechizo de arriba
 		nl.visible = false
 		p.add_child(nl)
@@ -489,23 +598,20 @@ func _build_bottom() -> void:
 		cd.anchor_top = 1
 		cd.anchor_bottom = 1
 		cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p.add_child(cd)
-		var badge := Control.new() # número de la tecla: rombo oscuro con filete dorado sobre el borde de arriba
-		badge.position = Vector2(SLOT / 2.0 - 10, -15)
-		badge.size = Vector2(20, 20)
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var num := str(i + 1)
-		badge.draw.connect(func():
-			var c := Vector2(10, 10)
-			var pts := PackedVector2Array([c + Vector2(0, -10), c + Vector2(10, 0), c + Vector2(0, 10), c + Vector2(-10, 0)])
-			badge.draw_colored_polygon(pts, Color(0.08, 0.05, 0.16, 0.98))
-			pts.append(pts[0])
-			badge.draw_polyline(pts, St.GOLD, 1.2, true)
-			var f := St.font(true)
-			var ts := f.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-			badge.draw_string(f, c + Vector2(-ts.x / 2.0, 4.5), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, St.TXT))
-		p.add_child(badge)
-		slots.append({"panel": p, "cd": cd, "name": nl, "col": Color(EL[k].c)})
+		face.add_child(cd)
+		var key := Panel.new() # tecla: plaquita oscura con filete dorado bajo la casilla
+		key.position = Vector2(SLOT / 2.0 - 12, SLOT - 4)
+		key.size = Vector2(24, 24)
+		var ks := Kit.box(Color(0.05, 0.035, 0.11, 0.97), Color(St.GOLD, 0.85), 4, 1, 0)
+		key.add_theme_stylebox_override("panel", ks)
+		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.add_child(key)
+		var kl := St.label(str(i + 1), 14, St.TXT, true)
+		kl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		key.add_child(kl)
+		slots.append({"panel": face, "cd": cd, "name": nl, "col": col})
 	_style_slots(-1)
 	# #spell
 	spell_box = HBoxContainer.new()
@@ -515,8 +621,8 @@ func _build_bottom() -> void:
 	spell_box.anchor_bottom = 1.0
 	spell_box.offset_left = -400
 	spell_box.offset_right = 400
-	spell_box.offset_top = -14 - SLOT - 26 - 30
-	spell_box.offset_bottom = -14 - SLOT - 26 - 8
+	spell_box.offset_top = -12 - SLOT - 22 - 34
+	spell_box.offset_bottom = -12 - SLOT - 22 - 10
 	spell_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	spell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(spell_box)
@@ -533,8 +639,8 @@ func _build_bottom() -> void:
 	prompt_panel.anchor_right = 0.5
 	prompt_panel.anchor_top = 1.0
 	prompt_panel.anchor_bottom = 1.0
-	prompt_panel.offset_top = -150 - 32
-	prompt_panel.offset_bottom = -150
+	prompt_panel.offset_top = -160 - 32
+	prompt_panel.offset_bottom = -160
 	prompt_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	var pst := Kit.panel(Kit.A_BG, 12, 6)
 	pst.content_margin_left = 14
@@ -552,12 +658,10 @@ func _style_slots(sel: int) -> void:
 	for i in slots.size():
 		var on := i == sel
 		var c: Color = slots[i].col
-		# casilla redondeada con el borde del color de su elemento; la elegida: fondo teñido, borde dorado
-		# grueso y halo del elemento
-		# casilla oscura con borde del color de su elemento; la elegida: fondo teñido, borde dorado y halo
-		var sb := Kit.box(c.darkened(0.6) * Color(1, 1, 1, 0.85) if on else Color(0.06, 0.045, 0.13, 0.92), St.GOLD if on else Color(c.darkened(0.15), 0.8), 8, 2 if on else 1, 0)
-		sb.shadow_color = Color(c, 0.55) if on else Color(0, 0, 0, 0.35)
-		sb.shadow_size = 12 if on else 3
+		# casilla oscura con borde del color de su elemento; la elegida: borde dorado grueso y halo del elemento
+		var sb := Kit.box(Color(0.05, 0.035, 0.11, 0.94).lerp(c.darkened(0.55), 0.35 if on else 0.12), St.GOLD if on else Color(c.lerp(St.GOLD, 0.35), 0.7), 9, 2 if on else 1, 0)
+		sb.shadow_color = Color(c, 0.6) if on else Color(0, 0, 0, 0.4)
+		sb.shadow_size = 14 if on else 4
 		slots[i].panel.add_theme_stylebox_override("panel", sb)
 		slots[i].name.add_theme_color_override("font_color", Color.WHITE if on else TXT * Color(1, 1, 1, 0.85))
 		slots[i].on = on
@@ -764,33 +868,33 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	_weapons(w)
 	_mm_n += 1
 	minimap.visible = playing
-	name_plate.visible = playing
 	if playing:
 		minimap.update(w)
-	# columna izquierda: el marco sigue a la caja de barras, debajo las armas y los recursos
-	bars_bg.position = bars_box.position - Vector2(14, 12)
-	bars_bg.size = Vector2(W_COL, bars_box.size.y + 24)
-	bars_bg.visible = playing # en el menú de inicio no tapa el emblema
-	weap_panel.position = Vector2(16, bars_bg.position.y + bars_bg.size.y + 10)
-	weap_panel.size.y = weap_rows.position.y + weap_rows.size.y + 12
+	# columna izquierda: barras bajo el minimapa, debajo las armas y los recursos
+	bars_bg.visible = false
+	bars_box.visible = playing
+	weap_panel.position = Vector2(20, bars_box.position.y + bars_box.size.y + 22)
+	weap_panel.size = weap_rows.size
 	weap_panel.visible = playing and weap_rows.get_child_count() > 0
-	res_box.position = Vector2(20, weap_panel.position.y + (weap_panel.size.y + 8 if weap_panel.visible else 0.0))
+	res_box.position = Vector2(20, weap_panel.position.y + (weap_panel.size.y + 12 if weap_panel.visible else 0.0))
+	compass_deco.visible = compass.visible
 	hot_frame.visible = playing
 	info_panel.visible = playing
+	place_panel.visible = playing
 
 
-## Textos «actual / máximo» de salud, maná y experiencia (solo cuando cambian: rehacer un Label cuesta).
+## Textos de las barras: «actual / máximo» dentro de salud y maná; el tanto por ciento de experiencia a la derecha
+## (solo cuando cambian: rehacer un Label cuesta).
 func _bar_texts(P) -> void:
 	var vals := {"hp": "%d / %d" % [int(ceil(P.hp)), int(P.mhp())], "mp": "%d / %d" % [int(P.mp), int(P.mmp())],
-		"xp": "EXP %d / %d" % [int(P.xp), int(P.xp_need(P.lvl))]}
+		"xp": "%d%%" % int(floor(100.0 * minf(1.0, float(P.xp) / maxf(1.0, float(P.xp_need(P.lvl))))))}
 	for k in vals:
 		if _bar_k.get(k, "") != vals[k]:
 			_bar_k[k] = vals[k]
 			bar_txt[k].text = vals[k]
 
 
-## Misiones: título de la actual y sus tareas (la de ahora con su progreso; las dos siguientes de la historia,
-## apagadas, para ver lo que viene).
+## Misiones: la actual (título dorado, tarea y progreso) y, tras una línea, la siguiente de la historia.
 func _quests(w) -> void:
 	var Q = Combat.cur_quest(w)
 	var P = w.P
@@ -803,21 +907,22 @@ func _quests(w) -> void:
 		quest_label.text = ""
 		return
 	quest_title.text = String(Q.t)
-	var rows: Array = []
 	if P.q.done:
-		rows.append(["[color=#ffd98a]◆[/color]", "[color=#ffd98a]¡Hecho! Vuelve con la Maestra Ilia ⌂[/color]", ""])
+		quest_label.text = "[color=#ffd98a]¡Hecho! Vuelve con la Maestra Ilia ⌂[/color]"
 	else:
-		rows.append(["[color=#e9c77a]◇[/color]", String(Q.d), "[color=#ffd98a]%d / %d[/color]" % [int(P.q.n), int(Q.n)]])
+		quest_label.text = "%s\n[right][b]%d / %d[/b][/right]" % [String(Q.d), int(P.q.n), int(Q.n)]
 	var QS: Array = Ref.t("QUESTS")
-	for j in range(int(P.q.i) + 1, mini(int(P.q.i) + 3, QS.size())):
-		rows.append(["[color=#7d7398]◇[/color]", "[color=#a89cc0]%s[/color]" % String(QS[j].d), ""])
-	var t := "[table=3]"
-	for r in rows:
-		t += "[cell]%s[/cell][cell expand=1]%s[/cell][cell][right]%s[/right][/cell]" % r
-	quest_label.text = t + "[/table]"
+	var j := int(P.q.i) + 1
+	var has_next := j < QS.size()
+	quest_sep.visible = has_next
+	quest_next.get_parent().visible = has_next
+	if has_next:
+		quest_n_title.text = String(QS[j].t)
+		quest_n_desc.text = String(QS[j].d)
+		quest_n_prog.text = "0 / %d" % int(QS[j].n) if int(QS[j].get("n", 0)) > 0 else ""
 
 
-## Placa de arriba a la derecha: luna o sol, la hora y el lugar.
+## Arriba a la derecha: placa de la hora (luna o sol) y debajo la del lugar; el panel de misiones va debajo.
 func _info(w, place: String) -> void:
 	var t := clock.text.substr(0, 5)
 	if info_time.text != t:
@@ -825,19 +930,26 @@ func _info(w, place: String) -> void:
 	var night: bool = w.is_night()
 	if not info_icon.has_meta("night") or info_icon.get_meta("night") != night:
 		info_icon.set_meta("night", night)
-		info_icon.texture = St.ico("luna" if night else "luz", Color("#d8d0ff") if night else Color("#ffd98a"), 40)
+		info_icon.texture = St.ico("luna" if night else "luz", Color("#c9b8ff") if night else Color("#ffd98a"), 44)
 	if info_place.text != place:
 		info_place.text = place
-	var wdt: float = info_box.get_combined_minimum_size().x + 28.0
-	info_panel.offset_left = -wdt - 16.0
+	var tw: float = info_box.get_combined_minimum_size().x + 44.0
+	info_panel.offset_left = -tw - 16.0
 	info_panel.offset_right = -16.0
-	info_panel.offset_top = 12.0
-	info_panel.offset_bottom = 46.0
-	quest_panel.offset_top = 58.0
-	quest_panel.offset_bottom = 58.0 + quest_box.position.y + quest_box.size.y + 14.0
+	info_panel.offset_top = 10.0
+	info_panel.offset_bottom = 42.0
+	var pw: float = info_place.get_combined_minimum_size().x + 34.0 + 64.0
+	place_panel.offset_left = -pw - 16.0
+	place_panel.offset_right = -16.0
+	place_panel.offset_top = 48.0
+	place_panel.offset_bottom = 84.0
+	quest_panel.offset_top = 104.0
+	quest_box.visible = not quest_folded
+	var qh: float = (quest_box.position.y + quest_box.size.y + 16.0) if not quest_folded else 56.0
+	quest_panel.offset_bottom = 104.0 + qh
 
 
-## Panel de armas: principal (en la mano), secundaria (la otra equipada) y reserva (la mejor de la mochila).
+## Armas: principal (en la mano), secundaria (la otra equipada) y reserva (la mejor de la mochila).
 func _weapons(w) -> void:
 	var P = w.P
 	var a = P.eq.get("arma")
@@ -863,65 +975,98 @@ func _weapons(w) -> void:
 	Kit.clear(weap_rows)
 	var list: Array = []
 	if first != null:
-		list.append([String(first), "Principal", true])
+		list.append([String(first), "Principal (en la mano)", true])
 	if second != null:
-		list.append([String(second), "Secundaria · X", false])
+		list.append([String(second), "Secundaria · X para cambiar", false])
 	if res != "":
-		list.append([res, "Reserva", false])
-	for it in list:
-		weap_rows.add_child(_weap_row(it[0], it[1], it[2]))
+		list.append([res, "Reserva (en la mochila)", false])
+	for i in list.size():
+		weap_rows.add_child(_weap_row(list[i][0], list[i][1], list[i][2], i + 1))
 
 
-func _weap_row(id: String, sub: String, main_w: bool) -> Control:
-	var row := Panel.new()
-	row.custom_minimum_size = Vector2(W_COL - 20, 48)
+## Una casilla de arma: número a la izquierda y el icono dentro de un cuadro con el color de su rango;
+## la principal, con borde dorado y halo.
+func _weap_row(id: String, sub: String, main_w: bool, n: int = 1) -> Control:
+	var S := 72.0
+	var row := Control.new()
+	row.custom_minimum_size = Vector2(S + 30, S)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := Kit.box(Color(0.32, 0.16, 0.62, 0.55) if main_w else Color(0.06, 0.045, 0.13, 0.7), St.GOLD if main_w else Color(St.GOLD, 0.25), 6, 1, 0)
-	if main_w:
-		sb.shadow_color = Color(St.VIOLET, 0.35)
-		sb.shadow_size = 6
-	row.add_theme_stylebox_override("panel", sb)
+	row.set_meta("item", id)
+	row.tooltip_text = Ref.item_name(id) + " · " + sub
+	var nb := Panel.new()
+	nb.position = Vector2(0, 6)
+	nb.size = Vector2(22, 24)
+	nb.add_theme_stylebox_override("panel", Kit.box(Color(0.05, 0.035, 0.11, 0.95), Color(St.GOLD, 0.8), 3, 1, 0))
+	nb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(nb)
+	var nl := St.label(str(n), 14, St.TXT, true)
+	nl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nb.add_child(nl)
 	var tr := clampi(Tiers.tier(id), 0, Kit.RB.size() - 1)
 	var ib := Panel.new()
-	ib.position = Vector2(5, 4)
-	ib.size = Vector2(40, 40)
+	ib.position = Vector2(28, 0)
+	ib.size = Vector2(S, S)
 	ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ibs := Kit.box(Color(0.04, 0.03, 0.09, 0.9), Kit.RB[tr].lightened(0.2), 5, 1, 0)
-	ibs.shadow_color = Color(Kit.RB[tr], 0.45)
-	ibs.shadow_size = 4
+	var ibs := Kit.box(Color(0.06, 0.045, 0.13, 0.9), St.GOLD if main_w else Color(St.GOLD, 0.35), 6, 2 if main_w else 1, 0)
+	ibs.shadow_color = Color(St.GOLD, 0.35) if main_w else Color(0, 0, 0, 0.4)
+	ibs.shadow_size = 8 if main_w else 3
 	ib.add_theme_stylebox_override("panel", ibs)
 	row.add_child(ib)
-	var ic := Kit.icon_rect(Kit.ico(id, 64), 34)
-	ic.position = Vector2(3, 3)
-	ic.size = Vector2(34, 34)
+	var glow := TextureRect.new()
+	glow.texture = St.glow_tex()
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.position = Vector2(4, 4)
+	glow.size = Vector2(S - 8, S - 8)
+	glow.modulate = Color(Kit.RB[tr].lightened(0.2) if tr > 0 else St.VIOLET, 0.5 if main_w else 0.3)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ib.add_child(glow)
+	var ic := Kit.icon_rect(Kit.ico(id, 96), 54)
+	ic.position = Vector2((S - 54) / 2.0, (S - 54) / 2.0)
+	ic.size = Vector2(54, 54)
 	ib.add_child(ic)
-	var nm := St.label(Ref.item_name(id), 15, Color.WHITE if main_w else St.TXT, true)
-	nm.position = Vector2(54, 4)
-	row.add_child(nm)
-	var sl := St.label("✦ " + sub, 12, St.DIM)
-	sl.position = Vector2(56, 25)
-	row.add_child(sl)
 	return row
 
 
-## Alas de la barra de habilidades: dos volutas doradas a cada lado.
+## Adornos de la barra de habilidades: a cada lado una punta de flecha dorada con un rombo y una línea que se
+## desvanece hacia fuera.
 func _draw_hot_wings() -> void:
 	var s := hot_frame.size
-	var y := s.y * 0.5
+	var y := SLOT * 0.5
 	for sx in [-1.0, 1.0]:
-		var x0 := 6.0 if sx < 0 else s.x - 6.0
-		var pts := PackedVector2Array()
-		for i in 13:
-			var u := i / 12.0
-			pts.append(Vector2(x0 - sx * (u * 20.0), y - sin(u * PI) * 14.0 + u * 2.0))
-		hot_frame.draw_polyline(pts, Color(St.GOLD, 0.8), 1.3, true)
-		var pts2 := PackedVector2Array()
-		for i in 13:
-			var u := i / 12.0
-			pts2.append(Vector2(x0 - sx * (u * 20.0), y + sin(u * PI) * 14.0 - u * 2.0))
-		hot_frame.draw_polyline(pts2, Color(St.GOLD, 0.8), 1.3, true)
-		St._diamond(hot_frame, Vector2(x0 - sx * 22.0, y), 3.5, St.GOLD)
-		hot_frame.draw_circle(Vector2(x0 - sx * 10.0, y), 3.0, Color(St.VIOLET, 0.8))
+		var x0: float = 66.0 if sx < 0 else s.x - 66.0 # junto a la primera / última casilla
+		var tip := Vector2(x0 - sx * 2.0, y)
+		var back := tip - Vector2(sx * 22.0, 0)
+		var chev := PackedVector2Array([back + Vector2(0, -16), tip, back + Vector2(0, 16)])
+		hot_frame.draw_polyline(chev, St.GOLD, 2.0, true)
+		var chev2 := PackedVector2Array([back + Vector2(-sx * 6.0, -10), tip - Vector2(sx * 8.0, 0), back + Vector2(-sx * 6.0, 10)])
+		hot_frame.draw_polyline(chev2, Color(St.GOLD, 0.55), 1.2, true)
+		St._diamond(hot_frame, back - Vector2(sx * 10.0, 0), 5.0, St.GOLD)
+		St._diamond(hot_frame, back - Vector2(sx * 10.0, 0), 2.2, Color(0.08, 0.05, 0.16))
+		var l0 := back - Vector2(sx * 16.0, 0)
+		var l1 := Vector2(4.0 if sx < 0 else s.x - 4.0, y)
+		hot_frame.draw_polyline_colors(PackedVector2Array([l0, l1]), PackedColorArray([Color(St.GOLD, 0.9), Color(St.GOLD, 0.0)]), 1.4, true)
+
+
+## Alas de la brújula: líneas doradas que salen de los extremos de la cinta y un rombo; la cinta, una placa de
+## puntas en ángulo.
+func _draw_compass_deco() -> void:
+	var s := compass_deco.size
+	var y := s.y * 0.5
+	var x0 := 110.0
+	var x1 := s.x - 110.0
+	var pts := PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1 + 12, y), Vector2(x1, s.y), Vector2(x0, s.y), Vector2(x0 - 12, y)])
+	compass_deco.draw_colored_polygon(pts, Color(0.05, 0.04, 0.12, 0.8))
+	pts.append(pts[0])
+	compass_deco.draw_polyline(pts, Color(St.GOLD, 0.85), 1.3, true)
+	for sx in [-1.0, 1.0]:
+		var e := Vector2(x0 - 12 if sx < 0 else x1 + 12, y)
+		var far := Vector2(6.0 if sx < 0 else s.x - 6.0, y)
+		compass_deco.draw_polyline_colors(PackedVector2Array([e, far]), PackedColorArray([Color(St.GOLD, 0.9), Color(St.GOLD, 0.0)]), 1.2, true)
+		St._diamond(compass_deco, e + Vector2(sx * 26.0, 0), 4.0, St.GOLD)
+		St._diamond(compass_deco, e + Vector2(sx * 26.0, 0), 1.6, Color(0.08, 0.05, 0.16))
 
 
 func _sel_slot() -> int:

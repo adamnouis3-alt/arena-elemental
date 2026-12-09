@@ -160,10 +160,10 @@ func run(h) -> void:
 	h.ok(hud.minimap != null and hud.minimap.visible, "minimapa circular arriba a la izquierda")
 	var wr: Array = hud.weap_rows.get_children()
 	h.ok(wr.size() >= 2, "armas equipadas: principal y secundaria")
-	h.ok(String(wr[0].get_child(1).text) == Ref.item_name(String(P.eq.arma)), "el arma en la mano va la primera")
+	h.eq(String(wr[0].get_meta("item")), String(P.eq.arma), "el arma en la mano va la primera")
 	P.hand = "baculo"
 	ui.refresh(w, "", DT)
-	h.ok(String(hud.weap_rows.get_child(0).get_child(1).text) == Ref.item_name(String(P.eq.baculo)), "con el báculo en la mano, el báculo es la principal")
+	h.eq(String(hud.weap_rows.get_child(0).get_meta("item")), String(P.eq.baculo), "con el báculo en la mano, el báculo es la principal")
 	P.hand = "arma"
 	ui.refresh(w, "", DT)
 	h.eq(hud.quest_title.text, String(Combat.cur_quest(w).t), "panel de misiones: título de la misión actual")
@@ -192,7 +192,7 @@ func run(h) -> void:
 	h.ok(ui.inv.visible, "#inv visible")
 	h.eq(ui.mouse_free, true, "mouse released while a panel is open")
 	h.ok(ui.blocks_game(), "game input blocked while panel open")
-	h.ok(btn(ui, "tab_bag").text.begins_with("Mochila"), "Mochila tab")
+	h.ok(btn(ui, "tab_bag").text.begins_with("Inventario"), "pestaña Inventario (la mochila)")
 	h.eq(btn(ui, "tab_build").text, "Construcción", "Construcción tab without count")
 	P.inv.espada = 1
 	ui.refresh(w, "", DT)
@@ -232,6 +232,25 @@ func run(h) -> void:
 	h.eq(int(P.inv.bayas), 0, "materials paid")
 	btn(ui, "tab_pets").pressed.emit()
 	h.eq(btn(ui, "tab_pets").text, "Mascotas  0/1", "Mascotas tab count")
+	# pantalla de Equipo: equipo puesto, ficha del objeto con Comparar y Equipar; Misiones y Mapa
+	P.inv.espada = 1
+	btn(ui, "tab_eq").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "eq", "pestaña Equipo")
+	h.ok(btn(ui, "eqr_arma") != null and btn(ui, "eqr_botas") != null, "Equipo: una fila por ranura")
+	h.ok(ui.inv.find_child("retrato", true, false) != null, "Equipo: retrato del héroe")
+	ui.inv.select("espada")
+	h.ok(not btn(ui, "eq_compare").disabled, "Comparar disponible con un arma elegida")
+	btn(ui, "eq_compare").pressed.emit()
+	h.ok(ui.inv.compare, "Comparar activa la comparación")
+	var arma_antes = P.eq.arma
+	btn(ui, "eq_equip").pressed.emit()
+	h.eq(String(P.eq.arma), "espada", "Equipar pone la espada")
+	h.eq(int(P.inv.get(String(arma_antes), 0)) >= 1 if arma_antes else true, true, "la de antes vuelve a la mochila")
+	h.ok(btn(ui, "eq_equip").disabled, "Equipar se apaga cuando ya la llevas")
+	btn(ui, "tab_quest").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "quest", "pestaña Misiones")
+	btn(ui, "tab_map").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "map", "pestaña Mapa")
 	btn(ui, "tab_bag").pressed.emit()
 	h.eq(ui.handle_input(key(KEY_W)), true, "other keys swallowed while inventory open")
 	h.eq(ui.handle_input(key(KEY_ESCAPE)), true, "Esc consumed")

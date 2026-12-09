@@ -34,6 +34,7 @@ const ICO := {
 	"libro": '<path d="M2.5 7.5c5-2 9.5-1.2 13.5 2v18c-4-3-8.5-4-13.5-2z" fill="$c"/><path d="M29.5 7.5c-5-2-9.5-1.2-13.5 2v18c4-3 8.5-4 13.5-2z" fill="$c" fill-opacity=".82"/><path d="M6 11.5c3-.8 5-.3 7 1M6 15.5c3-.8 5-.3 7 1M19 12.5c2-1.3 4-1.7 7-1M19 16.5c2-1.3 4-1.7 7-1" stroke="#000" stroke-opacity=".35" stroke-width="1.1" fill="none"/>',
 	"espadas": '<path d="M6 3.5l15.5 15.5M26 3.5L10.5 19" stroke="$c" stroke-width="2.6" stroke-linecap="round"/><path d="M18.5 22.5l4.5-4.5M13.5 22.5L9 18" stroke="$c" stroke-width="2.4" stroke-linecap="round"/><path d="M21.5 21.5l5 5M10.5 21.5l-5 5" stroke="$c" stroke-width="3.2" stroke-linecap="round"/>',
 	"mision": '<path d="M16 2.5l13.5 13.5L16 29.5 2.5 16z" fill="#1a1030" stroke="$c" stroke-width="2"/><path d="M16 9v8.5" stroke="$c" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="22.2" r="1.9" fill="$c"/>',
+	"rombo_g": '<path d="M16 2.5l13.5 13.5L16 29.5 2.5 16z" fill="#140c26" stroke="$c" stroke-width="2.2"/><path d="M16 8.5l7.5 7.5-7.5 7.5-7.5-7.5z" fill="$c"/><path d="M16 8.5l7.5 7.5H8.5z" fill="#fff" fill-opacity=".35"/>',
 	"rombo": '<path d="M16 5l11 11-11 11L5 16z" fill="none" stroke="$c" stroke-width="2.4"/>',
 	"rombo_ok": '<path d="M16 5l11 11-11 11L5 16z" fill="$c"/><path d="M11 16.5l3.4 3.4 6.6-7" stroke="#1a1030" stroke-width="2.4" fill="none" stroke-linecap="round"/>',
 }
@@ -50,7 +51,7 @@ static func font(bold: bool = false) -> Font:
 	if not bold and _font != null:
 		return _font
 	var f := SystemFont.new()
-	f.font_names = PackedStringArray(["Palatino Linotype", "Book Antiqua", "Constantia", "Georgia", "Cambria", "serif"])
+	f.font_names = PackedStringArray(["Segoe UI", "Bahnschrift", "Calibri", "Arial", "sans-serif"])
 	f.font_weight = 600 if bold else 400
 	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	if bold:
@@ -164,3 +165,46 @@ static func panel(sz: Vector2, h_title: float = 0.0) -> Control:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame(p, h_title)
 	return p
+
+
+## Placa de puntas en ángulo (hora, lugar): fondo oscuro translúcido, filete dorado y un rombo en cada punta.
+static func plate(c: Control) -> void:
+	if c.has_meta("hud_plate"):
+		return
+	c.set_meta("hud_plate", true)
+	c.draw.connect(func():
+		var s := c.size
+		if s.x < 30.0:
+			return
+		var y := s.y * 0.5
+		var k := minf(14.0, y)
+		var pts := PackedVector2Array([Vector2(k, 0), Vector2(s.x - k, 0), Vector2(s.x, y), Vector2(s.x - k, s.y), Vector2(k, s.y), Vector2(0, y)])
+		var cols := PackedColorArray()
+		for p in pts:
+			cols.append(Color(0.1, 0.07, 0.22, 0.88).lerp(Color(0.035, 0.03, 0.09, 0.92), p.y / s.y))
+		c.draw_polygon(pts, cols)
+		pts.append(pts[0])
+		c.draw_polyline(pts, Color(GOLD, 0.85), 1.2, true)
+		_diamond(c, Vector2(0, y), 3.5, GOLD)
+		_diamond(c, Vector2(s.x, y), 3.5, GOLD))
+
+
+static var _glow: Texture2D = null
+
+
+## Resplandor redondo blanco (se tiñe con modulate): fondo de las casillas de habilidad y de arma.
+static func glow_tex() -> Texture2D:
+	if _glow != null:
+		return _glow
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.3), Color(1, 1, 1, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	_glow = gt
+	return _glow
