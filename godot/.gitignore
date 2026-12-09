@@ -5,3 +5,6 @@ tests/run_*_only.gd
 *.tmp
 # Ejecutables exportados
 build/
+# Sondeos y capturas sueltas de las sesiones (no van al repo)
+tools/probe_tmp/
+assets/elf_cand/

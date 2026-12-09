@@ -497,6 +497,9 @@ var _tree_far := TREE_FAR
 ## a shadow-only LOD copy (soft at this distance anyway). Ranges are to the tile's centre (tiles are TREE_CHUNK wide).
 const TREE_NEAR := 100.0
 const TREE_SHADOW := 150.0 # sun shadow_max_distance 100 + half a tile's diagonal
+## Rendimiento: más allá de TREE_MID (en la niebla, un árbol mide unas decenas de píxeles) las teselas usan el segundo
+## LOD del import si lo hay (pino ~190 triángulos en vez de ~420, ciprés ~80 en vez de ~310); el roble y el olivo no traen.
+const TREE_MID := 200.0
 static var _lods := {}
 
 
@@ -509,6 +512,10 @@ static func lod_mesh(m: Mesh, level: int = 0) -> Mesh:
 	if m != null and m.get_surface_count() == 1 and DisplayServer.get_name() != "headless":
 		var d: Dictionary = RenderingServer.mesh_get_surface(m.get_rid(), 0)
 		var lods: Array = d.get("lods", [])
+		if level > 0 and level >= lods.size(): # no hay tantos LOD: el último que haya (la misma copia)
+			out = lod_mesh(m, maxi(0, lods.size() - 1)) if not lods.is_empty() else m
+			_lods[key] = out
+			return out
 		if not lods.is_empty():
 			var raw: PackedByteArray = lods[mini(level, lods.size() - 1)].index_data
 			var arrays := m.surface_get_arrays(0)
@@ -588,15 +595,24 @@ func _chunk_trees(w, vars: Array[int]) -> void:
 		var lo := lod_mesh(src.mesh)
 		var full := _tile_mm(src, src.mesh, ids, v)
 		var low := _tile_mm(src, lo, ids, v) if lo != src.mesh else full
+		var lo2 := lod_mesh(src.mesh, 1)
+		var low2: MultiMesh = _tile_mm(src, lo2, ids, v) if lo2 != lo else null
 		for k in ids.size():
 			tree_chunk[ids[k]].append([full, k])
 			if low != full:
 				tree_chunk[ids[k]].append([low, k])
+			if low2 != null:
+				tree_chunk[ids[k]].append([low2, k])
 		var orig := mt_instance(src)
 		var shadows := orig.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var near := _tile_mi("Trees_%d_%d_%d" % key, full, orig.material_override, 0.0, TREE_NEAR)
-		var far := _tile_mi("Trees_%d_%d_%d_lod" % key, low, orig.material_override, TREE_NEAR, _tree_far)
-		tree_tiles.append(far)
+		var far := _tile_mi("Trees_%d_%d_%d_lod" % key, low, orig.material_override, TREE_NEAR, _tree_far if low2 == null else TREE_MID)
+		if low2 == null:
+			tree_tiles.append(far)
+		else:
+			var far2 := _tile_mi("Trees_%d_%d_%d_lod2" % key, low2, orig.material_override, TREE_MID, _tree_far)
+			far2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tree_tiles.append(far2)
 		if shadows:
 			var sh := _tile_mi("Trees_%d_%d_%d_shadow" % key, low, orig.material_override, 0.0, TREE_SHADOW)
 			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY

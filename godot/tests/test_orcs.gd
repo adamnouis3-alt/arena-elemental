@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
+	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")
@@ -342,6 +342,20 @@ func _assets(h) -> void:
 
 
 func _visual(h) -> void:
+	# orco y orco_jefe llevan ahora el orco con esqueleto (orc_rig.gd, sus pruebas en test_orc_rig.gd); aquí, el modelo de
+	# antes, que sigue siendo la alternativa si falta el GLB
+	var OrcRig = load("res://scripts/game/orc_rig.gd")
+	for k in ["orco", "orco_jefe"]:
+		var nv = CreatureVisual.new()
+		nv.setup(k)
+		h.ok(nv.has_meta("orc_glb") == OrcRig.available(), "%s: the rigged orc when its GLB is there" % k)
+		nv.free()
+	OrcRig.off = true
+	_visual_old(h)
+	OrcRig.off = false
+
+
+func _visual_old(h) -> void:
 	for k in ["orco", "orco_jefe"]:
 		var cv = CreatureVisual.new()
 		cv.setup(k)

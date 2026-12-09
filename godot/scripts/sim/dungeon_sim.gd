@@ -25,6 +25,7 @@ const ACTIVE_NEAR := 32.0 # criaturas despiertas si alguien está dentro o a est
 const SLEEP_AFTER := 25.0
 const AGGRO := 13.0
 const BOSS_AGGRO := 18.0
+const BOSS_SCALE := 1.3
 const NET_EVERY := 2.0
 const SPIKE_PERIOD := 3.0
 const SPIKE_UP := 1.1
@@ -163,6 +164,28 @@ static func boss_id(D: Dictionary) -> String:
 	return "dg%d_b" % int(D.i)
 
 
+static func spawn_spider_queen(w, x: float, z: float) -> Dictionary:
+	var theme := Dg.SPIDER_THEME
+	# El sufijo distingue las invocaciones sin perder el nombre y la escala en cooperativo.
+	var id := "dg%d_b_%s" % [Dg.THEMES.find(theme), w.uid()]
+	return _spawn_boss(w, Dg.boss_spec(theme), x, z, id)
+
+
+static func _spawn_boss(w, B: Dictionary, x: float, z: float, id: String) -> Dictionary:
+	var Mobs = load("res://scripts/sim/mobs.gd")
+	var o: Dictionary = Mobs.mk_mob(w, String(B.kind), x, z, id, {"lvl": int(B.lvl), "rar": int(B.rar)})
+	var hp := 520.0 + float(B.lvl) * 70.0
+	o.hp = hp
+	o.max = hp
+	o.dm = float(o.dm) * 1.15
+	o.xpv = 300 + int(B.lvl) * 30
+	o.dboss = true
+	o.vscale = float(o.vscale) * BOSS_SCALE
+	o.r = float(o.r) * BOSS_SCALE
+	o.cy = float(o.cy) * BOSS_SCALE
+	return o
+
+
 static func _host(w, D: Dictionary, S: Dictionary, R: Dictionary, dt: float) -> void:
 	var inside := _players_in(w, D)
 	var near := not inside.is_empty()
@@ -229,14 +252,8 @@ static func _spawn_all(w, D: Dictionary, S: Dictionary, R: Dictionary) -> void:
 		R.live[k] = o
 	if D.has("boss") and not S.boss and not R.live.has("b"):
 		var B: Dictionary = D.boss
-		var o: Dictionary = Mobs.mk_mob(w, String(B.kind), float(B.x), float(B.z), boss_id(D), {"lvl": int(B.lvl), "rar": int(B.rar)})
+		var o := _spawn_boss(w, B, float(B.x), float(B.z), boss_id(D))
 		_setup_ent(w, D, o, -1)
-		var hp := 520.0 + float(B.lvl) * 70.0
-		o.hp = hp
-		o.max = hp
-		o.dm = float(o.dm) * 1.15
-		o.xpv = 300 + int(B.lvl) * 30
-		o.dboss = true
 		o.slam = 4.0
 		R.live["b"] = o
 
@@ -248,10 +265,6 @@ static func _setup_ent(w, D: Dictionary, o: Dictionary, mi: int) -> void:
 	o.pos.y = Dg.floor_y(D, o.pos.x, o.pos.z) + (0.9 if o.kind == "espectro" else 0.0)
 	o.atk = 1.0 + float(o.atk)
 	o.pose_t = 0.0
-	if mi < 0:
-		o.vscale = float(o.vscale) * 1.3
-		o.r = float(o.r) * 1.3
-		o.cy = float(o.cy) * 1.3
 
 
 ## Distancias por celdas hasta la celda del objetivo (caché 0,4 s).
@@ -468,21 +481,24 @@ static func _boss_down(w, D: Dictionary, S: Dictionary, o: Dictionary) -> void:
 	Combat.drop_loot(w, "granpocion", 1, c + Vector3(1.2, 0, -0.6))
 
 
-## Nombre para la etiqueta (mob_overlay.gd) de una criatura de mazmorra: el jefe tiene nombre propio.
+## Nombre para la etiqueta (mob_overlay.gd) de un jefe de mazmorra, también si se invoca fuera.
 static func ent_name(o: Dictionary) -> String:
 	var id := String(o.get("id", ""))
-	if not id.begins_with("dg") or not id.ends_with("_b"):
+	if not id.begins_with("dg") or id.get_slice("_", 1) != "b":
 		return ""
-	var i := int(id.substr(2, id.length() - 4))
+	var tema := id.get_slice("_", 0).substr(2)
+	if not tema.is_valid_int():
+		return ""
+	var i := int(tema)
 	return String(Dg.THEMES[i].bn) if i >= 0 and i < Dg.THEMES.size() else ""
 
 
 ## Invitado: el jefe se ve más grande (el anfitrión lo escala; la instantánea de criaturas no lleva la escala).
 static func _client_looks(w) -> void:
 	for o in w.ents:
-		if not o.get("dgl", false) and String(o.id).begins_with("dg") and String(o.id).ends_with("_b"):
+		if not o.get("dgl", false) and not ent_name(o).is_empty():
 			o.dgl = true
-			o.vscale = float(o.vscale) * 1.3
+			o.vscale = float(o.vscale) * BOSS_SCALE
 
 
 # ---------------- trampas (jugador local) ----------------

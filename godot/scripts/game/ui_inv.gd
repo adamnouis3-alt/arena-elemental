@@ -1084,15 +1084,18 @@ func _trade_tab() -> void:
 		return
 	var coins: int = int(P.inv.get("moneda", 0))
 	body.add_child(_sec(String(m.n), "%d monedas de oro" % coins))
+	body.add_child(Kit.label("Género nuevo cada amanecer", 12, Color("#9a88b8")))
 	var gr := GridContainer.new()
 	gr.columns = 3
 	gr.add_theme_constant_override("h_separation", 9)
 	gr.add_theme_constant_override("v_separation", 9)
-	for k in m.stock:
+	var rotating: Array = Civs.rotating_stock(w, m)
+	for k in Civs.stock_for(w, m):
 		var p: int = Civs.price(k)
 		var b := _act_button("Comprar", "buy_" + k, _trade.bind(k, true))
 		b.disabled = coins < p
-		gr.add_child(_card(Kit.ico(k), Inv.rar(k), Ref.item_name(k), "Precio %d monedas" % p, [], coins >= p, b))
+		var desc := ("Hoy · " if rotating.has(k) else "") + "Precio %d monedas" % p
+		gr.add_child(_card(Kit.ico(k), Inv.rar(k), Ref.item_name(k), desc, [], coins >= p, b))
 	body.add_child(gr)
 	body.add_child(_sec("Vender"))
 	var sell: Array = Civs.sellable(w)

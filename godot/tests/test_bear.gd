@@ -7,6 +7,8 @@ const CreatureVisual := preload("res://scripts/game/creature_visual.gd")
 
 
 func run(h) -> void:
+	var BearRig = load("res://scripts/game/bear_rig.gd")
+	BearRig.off = true # estas pruebas son del oso de pivotes (assets/oso-bear.glb); el nuevo es bear_rig.gd
 	var cv = CreatureVisual.new()
 	cv.setup("oso")
 	h.ok(cv.wild and cv.bear, "oso: bear GLB bound (not the procedural placeholder)")
@@ -76,4 +78,5 @@ func run(h) -> void:
 	hm.anim({"hs": 0.0, "ground": true, "ride": "oso"}, 0.0)
 	h.near(hm.leg_r.rotation.z, 1.0, 1e-6, "oso: hero legs straddle the wide bear")
 	hg.free()
+	BearRig.off = false
 	h.finished = true

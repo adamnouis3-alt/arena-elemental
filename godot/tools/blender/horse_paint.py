@@ -55,6 +55,12 @@ def grey(name):
     return np.asarray(Image.open(os.path.join(maps, name)).convert('L').resize((N, N), Image.LANCZOS)).astype(float) / 255
 AO = grey('ao.png')
 cav = grey('cav.png')
+# the baked maps run out at the edges of the UV islands (the topline is one): there they read bright and the coat
+# showed a pale rim. Texels within a few pixels of an island's edge take their values from the interior.
+_inner = ndi.binary_erosion(cover, iterations=7)
+_fill = ndi.distance_transform_edt(~_inner, return_distances=False, return_indices=True)
+AO = AO[_fill[0], _fill[1]]
+cav = cav[_fill[0], _fill[1]]
 def norm_cav(sigma):
     c = ndi.gaussian_filter(cav, sigma); return (c - np.median(c)) / max(c.std(), 1e-4)
 CREASE = norm_cav(2.0); MUSCLE = norm_cav(14.0)
@@ -131,24 +137,75 @@ def mix(a, b, t): return a * (1 - t[..., None]) + b * t[..., None]
 def col(c): return np.array(c, float)[None, None]
 WHITE = col(D['white_hair'])
 
+# ---------------------------------------------------------------- anatomy, painted: the same muscles horse_mesh.gd raises
+AP = np.stack([np.abs(X), Y, Z], 2)
+def blob(c, r):
+    return np.exp(-(((AP - np.array(c)) / np.array(r)) ** 2).sum(2) * 1.2)
+skin_ = (1 - ss(0.3, 0.6, HAIR))
+LIGHT = sum(k * blob(c, r) for c, r, k in (
+    ((0.21, 1.24, -0.52), (0.13, 0.19, 0.15), 1.0), ((0.20, 1.02, -0.66), (0.11, 0.11, 0.11), 0.7), ((0.10, 0.99, -0.74), (0.06, 0.12, 0.09), 0.6),
+    ((0.18, 0.82, -0.60), (0.08, 0.13, 0.08), 0.7), ((0.21, 1.30, 0.50), (0.15, 0.16, 0.18), 1.0), ((0.19, 0.94, 0.60), (0.11, 0.14, 0.11), 0.7),
+    ((0.13, 1.56, -0.74), (0.08, 0.14, 0.12), 0.8), ((0.23, 1.14, 0.0), (0.10, 0.13, 0.35), 0.55), ((0.10, 1.60, -1.10), (0.05, 0.07, 0.07), 0.7),
+    ((0.0, 1.66, -1.22), (0.035, 0.12, 0.08), 0.6))) * skin_
+SHADE = sum(k * blob(c, r) for c, r, k in (
+    ((0.21, 1.12, -0.33), (0.045, 0.22, 0.045), 1.0), ((0.0, 0.97, -0.77), (0.022, 0.13, 0.09), 0.8), ((0.23, 1.05, 0.40), (0.05, 0.19, 0.045), 0.9),
+    ((0.11, 1.42, -0.72), (0.08, 0.035, 0.09), 0.8), ((0.13, 0.92, -0.47), (0.11, 0.05, 0.09), 0.7), ((0.14, 0.94, 0.42), (0.11, 0.06, 0.08), 0.7),
+    ((0.09, 1.50, -1.20), (0.045, 0.05, 0.05), 0.7), ((0.10, 1.775, -1.12), (0.035, 0.025, 0.035), 0.8), ((0.17, 1.33, -0.42), (0.1, 0.03, 0.12), 0.45))) * skin_
+# the cannon bone and the tendon behind it, with the dark groove between them
+LEGC = np.array([(-0.137, -0.562), (0.135, -0.561), (-0.129, 0.589), (0.132, 0.595)])
+dz = Z - LEGC[np.clip(LEGI, 0, 3), 1]
+cannon = ss(0.5, 0.8, LEG) * skin_ * ss(0.20, 0.27, Y) * (1 - ss(0.44, 0.52, Y))
+groove = cannon * np.exp(-((dz - 0.018) / 0.008) ** 2)
+tendon = cannon * (np.exp(-((dz - 0.042) / 0.011) ** 2) + 0.7 * np.exp(-((dz + 0.030) / 0.014) ** 2))
+knees = ss(0.5, 0.8, LEG) * skin_ * np.exp(-((Y - 0.55) / 0.04) ** 2) * ss(0.0, -0.035, dz)
+# ears, whisker dots, the soft rim of skin round the eye
+EARS = ss(1.845, 1.87, Y) * ss(-1.0, -1.06, Z) * ss(0.028, 0.05, np.abs(X)) * skin_
+ring = np.exp(-((eye - 0.062) / 0.016) ** 2)
+wh = cKDTree(rs.uniform([-0.1, 1.28, -1.34], [0.1, 1.40, -1.22], (260, 3))).query(POS.reshape(-1, 3))[0].reshape(N, N)
+whisk = (1 - ss(0.0035, 0.0065, wh)) * (1 - ss(0.07, 0.11, np.linalg.norm(POS - LM['MUZZLE'], axis=2)))
+
 def paint(name):
     S = D['coats'][name]
+    live = name != 'sombra'
     base = col(S['coat']) * np.ones((N, N, 1))
     # the living coat: tone drifts, lighter under the belly and inside the legs, darker along the topline
     tone = 1 + 0.10 * (PATCH - 0.5) + 0.10 * ss(0.1, -0.7, NY) * (1 - ss(0.9, 1.25, Y)) - 0.10 * ss(0.5, 0.95, NY) * trunk
     c = base * tone[..., None]
+    if live:
+        gain = {'bay': 1.34, 'chestnut': 1.20, 'black': 1.9, 'grey': 1.12}.get(name, 1.0)
+        c = c * gain
+        warm = c * np.array([1.30, 1.22, 1.05]) + 0.025
+        if name == 'black': warm = c * np.array([1.7, 1.7, 1.95]) + 0.07   # a cool sheen on the muscles: black has to read in the toon light
+        c = mix(c, warm, np.clip(LIGHT, 0, 1) * (0.75 if name not in ('white', 'black') else (0.3 if name == 'white' else 1.0)))
+        c = mix(c, c * np.array([0.52, 0.48, 0.55]), np.clip(SHADE, 0, 1) * (0.8 if name != 'white' else 0.4))
+        if name != 'grey':
+            c = mix(c, c * 1.30 + 0.015, dapple * 0.62)
     if name == 'grey':
         c = mix(c, c * 1.35 + 0.05, dapple * 0.8)
     if S.get('points') is not None:
-        c = mix(c, col(S['points']), points)
+        soft = LEG * (1 - ss(knee - 0.16, knee + 0.26, Y + 0.09 * (EDGE - 0.5))) if live else points
+        pt = np.array(S['points'], float)
+        if live and name == 'bay': pt = np.array([0.165, 0.105, 0.075])
+        c = mix(c, col(pt), soft)
     for k in S.get('socks', []):
         c = mix(c, WHITE, (LEGI == k) * ss(0.4, 0.7, LEG) * sock_h)
-    c = mix(c, col(S['muzzle']), muzzle)
+    mz = np.array(S['muzzle'], float)
+    if live and name != 'white': mz = mz * 0.7 + np.array([0.16, 0.12, 0.11])
+    c = mix(c, col(mz), muzzle)
     c = mix(c, c * 0.72, lips * 0.8)
-    c = mix(c, c * 0.5, eye_rim * 0.7)
+    c = mix(c, c * 0.5, eye_rim * (0.35 if live else 0.7))
     if S.get('face') == 'star': c = mix(c, WHITE, star)
     if S.get('face') == 'blaze': c = mix(c, WHITE, blaze)
-    c = c * (1 + 0.16 * (COAT_GRAIN - 0.5))[..., None]
+    if live:
+        c = mix(c, c * 1.55 + 0.03, np.clip(tendon, 0, 1) * 0.55 + knees * 0.6)
+        c = mix(c, c * 0.45, groove * 0.75)
+        c = mix(c, c * 1.5 + 0.08, ring * 0.6)
+        c = mix(c, c * 0.35, EARS * ss(0.35, 0.8, noise(POS * 22, 12)) * 0.0 + EARS * ss(1.93, 1.96, Y) * 0.8)
+        c = mix(c, col([0.52, 0.37, 0.31]), EARS * ss(0.2, 0.75, -buf[..., 5]) * (1 - ss(1.92, 1.95, Y)) * 0.6)
+        c = mix(c, c * 0.35, whisk * 0.8)
+    c = c * (1 + (0.62 if live else 0.16) * (COAT_GRAIN - 0.5))[..., None]
+    if live:
+        c = c * (1 + 0.20 * (streaks(FLOW, 22, 3, 21) - 0.5) * (1 - hair))[..., None]      # swirls and sheen that follow the lie of the coat
     # mane and tail: strands, darker in their depth, a little worn and lighter toward the tips
     h = col(S['hair']) * (0.72 + 0.62 * STRAND)[..., None] * (0.75 + 0.35 * np.clip(AO, 0, 1) ** 1.5)[..., None]
     c = mix(c, h, hair)

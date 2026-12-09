@@ -448,6 +448,10 @@ func _knockout_drag(h) -> void:
 	h.ok(d1 < d0 - 3.0, "the captor walks home (%.1f → %.1f m)" % [d0, d1])
 	h.ok(JS.hypot(o.pos.x - w.P.pos.x, o.pos.z - w.P.pos.z) < 2.2, "the sleeper is dragged behind it")
 	h.ok((int(o.af) & NpcAI.AF_CARRY) != 0, "af carry bit")
+	# an orc carries a player across its shoulders (orc_rig.gd clip carry), not along the ground
+	h.ok(bool(o.get("cshl", false)) and (int(o.af) & NpcAI.AF_SHOULDER) != 0, "an orc shoulders the player")
+	h.near(w.P.pos.y - o.pos.y, Capture.SHOULDER_Y * float(o.get("vscale", 1.0)), 0.05, "the player rides at shoulder height")
+	h.ok(Capture.shoulder_of(w, w.P.pos) == o, "shoulder_of finds the carrier")
 	Combat.attack(w, false)
 	h.ok(w.P.atk == null, "no attacking while knocked out")
 	# the captor dies: the sleeper drops there
@@ -458,6 +462,7 @@ func _knockout_drag(h) -> void:
 	_sim(w, 30)
 	h.eq(String(w.P.cap), "ko", "captor killed: dropped, still asleep")
 	h.ok(w.P.pos.distance_to(p0) < 0.05, "dropped where it was")
+	h.near(w.P.pos.y, w.ground_at(w.P.pos.x, w.P.pos.z, w.P.pos.y + 0.5), 0.05, "dropped off the shoulders onto the ground")
 	# wakes after the knockout time
 	var r = Capture.rec_of(w, "me")
 	r.ko = 0.1
@@ -672,6 +677,17 @@ func _animals_caged(h) -> void:
 			break
 	h.ok(caught, "humanoids hunt animals and knock them out")
 	h.ok(prey.hp > 0 and not prey.gone, "the prey is not killed")
+	var pr = null
+	for i in 300:
+		pr = Capture.rec_of(w2, String(prey.id))
+		if pr == null or String(pr.st) == "drag":
+			break
+		w2.sim(DT)
+	h.ok(pr != null and String(pr.st) == "drag", "the hunter drags its prey home")
+	if pr != null and String(pr.st) == "drag":
+		var hc = w2.find_ent(String(pr.captor))
+		h.ok(hc != null and not bool(hc.get("cshl", false)) and (int(hc.af) & NpcAI.AF_SHOULDER) == 0, "an animal is dragged, not shouldered")
+		h.near(prey.pos.y, w2.ground_at(prey.pos.x, prey.pos.z, prey.pos.y + 0.5), 0.1, "the dragged animal stays on the ground")
 
 
 ## Sight (angry held at 0.6 while alert) used to cancel hunt_steer. A blow (angry 15) is what brings the hunter.

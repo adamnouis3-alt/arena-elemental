@@ -491,6 +491,7 @@ func _ambushers(h) -> void:
 	step(w2, 30)
 	h.eq(int(sc.pose), Roles.POSE_HIDE, "escorpión enterrado")
 	put_player(w2, 3.5)
+	w2.P.atk_cd = 1.0 # abre la ventana del aguijón: acaba de atacar
 	var hit2 := false
 	for i in 60 * 3:
 		step(w2, 1)
@@ -561,7 +562,8 @@ func _stampede(h) -> void:
 
 # ======================================================================= aspecto
 func _visuals(h) -> void:
-	# el oso (el lobo nuevo solo tiñe su textura: test_wolf_rig.gd)
+	# el oso de pivotes (el nuevo, bear_rig.gd, trae su pelaje pintado; el lobo nuevo solo tiñe su textura: test_wolf_rig.gd)
+	load("res://scripts/game/bear_rig.gd").off = true
 	var cv = CV.new()
 	cv.setup("oso")
 	var o := {"id": "e5", "kind": "oso", "wob": 0.0, "pose": 0, "pose_t": 0.0, "pos": Vector3.ZERO, "y": 0.0}
@@ -586,3 +588,4 @@ func _visuals(h) -> void:
 		cv.anim(o, 0.0, i * DT, DT)
 	h.ok(cv.scale.y < 0.8, "agazapado (%.2f)" % cv.scale.y)
 	cv.free()
+	load("res://scripts/game/bear_rig.gd").off = false

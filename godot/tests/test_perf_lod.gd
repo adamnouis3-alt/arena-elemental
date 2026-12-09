@@ -15,6 +15,7 @@ func run(h) -> void:
 	_lod_tick(h)
 	_flash(h)
 	_detail(h)
+	_offscreen(h)
 	h.finished = true
 
 
@@ -70,8 +71,10 @@ func _lod_tick(h) -> void:
 
 
 func _flash(h) -> void:
+	load("res://scripts/game/bear_rig.gd").off = true # el oso de pivotes pasa por la puerta del destello de mats
 	var cv = CreatureVisual.new()
 	cv.setup("oso")
+	load("res://scripts/game/bear_rig.gd").off = false
 	var sm: StandardMaterial3D = null
 	for m in cv.mats:
 		if m is StandardMaterial3D:
@@ -97,7 +100,7 @@ func _detail(h) -> void:
 	var main = load("res://scripts/game/main.gd").new()
 	var v = CreatureVisual.new()
 	h.tree.root.add_child(v)
-	v.setup("enano_gue")
+	v.setup("enano_esc")
 	h.ok(v.has_meta("retrim"), "a procedural model asks main.gd to trim its parts")
 	v.remove_meta("retrim")
 	main._trim_shadows(v, 1.0)
@@ -121,3 +124,40 @@ func _detail(h) -> void:
 	h.ok(big_ok, "large parts are always drawn")
 	v.free()
 	main.free()
+
+
+## main.gd _anim_lod fuera del encuadre: una criatura fuera de cámara se posa cada OFF_LOD fotogramas; un jefe cada 2
+## (y cada uno echando fuego); mascotas, monturas y jinetes siempre. _vis_rad mide la esfera del modelo una vez.
+func _offscreen(h) -> void:
+	var main = load("res://scripts/game/main.gd").new()
+	var fr := [Plane(Vector3.RIGHT, 10.0)] # fuera: x > 10 + radio
+	var o := {"pos": Vector3(0, 0, 0), "boss": false, "tame": false, "ridden": false}
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 1, "on screen, close: every frame")
+	h.eq(main._anim_lod(o, Vector3.ZERO, [], 2.0), 1, "no camera planes: every frame")
+	o.pos = Vector3(11.5, 0, 0)
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 1, "sphere still touching the view: every frame")
+	o.pos = Vector3(30, 0, 0)
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), main.OFF_LOD, "off screen: every OFF_LOD frames")
+	o.pos = Vector3(30, 0, 100)
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), main.OFF_LOD, "off screen and far: OFF_LOD (not slower)")
+	o.boss = true
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 2, "boss off screen: every 2nd frame")
+	o.br = {"on": true}
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 1, "boss breathing fire: every frame")
+	o.pos = Vector3(0, 0, 0)
+	o.erase("br")
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 1, "boss on screen: every frame")
+	o.boss = false
+	o.tame = true
+	o.pos = Vector3(30, 0, 0)
+	h.eq(main._anim_lod(o, Vector3.ZERO, fr, 2.0), 1, "pet off screen: every frame")
+	var v = CreatureVisual.new()
+	h.tree.root.add_child(v)
+	v.setup("lobo")
+	var r: float = main._vis_rad(v)
+	h.ok(r > 1.5 and r < 8.0, "wolf bounding radius %.2f" % r)
+	v.scale = Vector3.ONE * 2.0
+	h.ok(absf(main._vis_rad(v) - r * 2.0) < 0.01, "radius follows the creature's scale")
+	v.free()
+	main.free()
+

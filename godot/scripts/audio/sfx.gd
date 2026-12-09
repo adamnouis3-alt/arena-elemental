@@ -523,11 +523,35 @@ func update(w, dt: float, events: Array) -> void:
 	_watch_player(w, dt)
 	_watch_remotes(w, dt)
 	_watch_ents(w, dt)
+	_watch_says(w)
 	_watch_world(w, dt)
 	if amb != null:
 		amb.update(w, dt, listener_pos)
 	if music != null:
 		music.update(w, dt, danger, amb != null and amb.in_dungeon)
+
+
+## Las viñetas de orcos y enanos se oyen: cada una nueva toca su frase (voice_lines.gd). También en los invitados.
+var _said := {}
+
+
+func _watch_says(w) -> void:
+	if not w.has_meta("rw"):
+		return
+	var live := {}
+	for x in (w.get_meta("rw") as Dictionary).get("says", []):
+		var key := String(x.id) + "|" + String(x.n)
+		live[key] = true
+		if _said.has(key):
+			continue
+		var e = w.find_ent(String(x.id))
+		if e == null:
+			continue
+		var snd: String = load("res://scripts/data/voice_lines.gd").sound(
+			load("res://scripts/sim/npc_ai.gd").faction(String(e.kind)), String(x.n))
+		if snd != "": # cada individuo, un pelín más agudo o grave
+			emit(snd, e.pos + Vector3(0, 1.6, 0), {"pitch": 0.95 + float(absi(hash(String(x.id))) % 11) / 100.0})
+	_said = live
 
 
 func _listener(w) -> Vector3:
@@ -605,6 +629,12 @@ func _hit(w, pos, opts: Dictionary) -> void:
 func creature(kind: String, what: String, pos) -> void:
 	var v := voice_for(kind, what)
 	if v.is_empty():
+		return
+	if kind == "enano_gue" and banks.has("enano_" + what): # voz propia grabada (samples.gd)
+		emit("enano_" + what, pos)
+		return
+	if kind.begins_with("orco") and banks.has("orco_" + what):
+		emit("orco_" + what, pos, {"pitch": float(v[1])})
 		return
 	emit(String(v[0]), pos, {"pitch": float(v[1])})
 
@@ -1067,7 +1097,8 @@ func _watch_ents(w, dt: float) -> void:
 				emit(String(bite[0]), head, {"pitch": float(bite[1])})
 			creature(kind, "attack", head)
 			s.tv = 0.4
-		if not dead and aws == 2 and int(s.aws) != 2 and _cry_t <= 0.0 and not o.get("tame", false):
+		if not dead and aws == 2 and int(s.aws) != 2 and _cry_t <= 0.0 and not o.get("tame", false) \
+				and String(o.get("wrides", "")) == "": # el jinete de lobo grita su frase (wolf_riders.gd)
 			_cry_t = 1.2
 			creature(kind, "cry", head)
 		if kind == "ciervo" and not dead and speed > 7.5 and float(s.alarm) <= 0.0:

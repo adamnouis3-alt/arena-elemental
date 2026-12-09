@@ -24,5 +24,16 @@ Short effects cut from CC0 packs (trimmed, mono, normalised). Each replaces the 
 | `block_*`, `chop_1..2`, `mine_*`, `coin_*`, `splash_*`, `door_1`, `key_*` | metal, wood, stones, item_coins, splash, door, key_open | rubberduck, "80 CC0 RPG SFX", https://opengameart.org/content/80-cc0-rpg-sfx | CC0 |
 | `parry_*` | metal | rubberduck, "100 CC0 SFX", https://opengameart.org/content/100-cc0-sfx | CC0 |
 
+## Dwarf warrior voice (`assets/audio/sfx/enano/`)
+
+Computer-generated speech made for this game with Qwen3-TTS-12Hz-1.7B-VoiceDesign (Alibaba Qwen Team, model under
+Apache-2.0, https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) from a written voice description, then
+lowered in pitch. No real person's voice was recorded or imitated.
+
+## Orc voice and spoken lines (`assets/audio/sfx/orco/`, `assets/audio/sfx/enano/line_*`, `cry_3`–`cry_5`)
+
+Generated the same way (Qwen3-TTS VoiceDesign, from a written voice description), then lowered in pitch; the orc
+takes also get a lower layer and some distortion. No real person's voice was recorded or imitated.
+
 Licences: CC0 https://creativecommons.org/publicdomain/zero/1.0/ ·
 CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/

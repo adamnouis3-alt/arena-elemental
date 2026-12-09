@@ -734,7 +734,7 @@ static func boss_info(w):
 			continue
 		var d := JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z)
 		if o.boss:
-			if d < 50 and (o.hp < o.max or d < 34):
+			if d < 50 and (o.hp < o.max or d < 34) and not (o.kind == "zorro_nueve_colas" and not o.fight and o.hp >= o.max):
 				bo = o
 		elif d < 40 and (o.hp < o.max or int(o.pose) == 1 or float(o.angry) > 0):
 			bo = o

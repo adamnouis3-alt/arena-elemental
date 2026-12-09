@@ -67,7 +67,7 @@ static func find_tame_target(w):
 		if String(o.get("srider", "")) != "" or String(o.get("slead", "")) != "": # a shadow steed with its rider (shadow_riders.gd)
 			continue
 		# a riderless armoured boar (boar_riders.gd o.bfree) is tamed at any hp, like the horse
-		if not o.get("grat", false) and o.kind != "caballo" and not o.get("bfree", false) and o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %
+		if not o.get("grat", false) and o.kind != "caballo" and o.kind != "wyvern_gris" and not o.get("bfree", false) and o.hp > o.max * load("res://scripts/sim/attributes.gd").tame_frac(P, TAME_HP_FRAC): # domador: 50 %
 			continue
 		var d := JS.hypot(o.pos.x - P.pos.x, o.pos.z - P.pos.z)
 		if d < TAME_DIST and d < bd:

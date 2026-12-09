@@ -25,6 +25,9 @@ const KINDS := ["aldeano_colina", "aldeana_colina", "herrero_colina", "aldeano_c
 ## take a target while o.angry > 0 (Combat.hurt). guard_tick() walks an idle guard back to its post through
 ## the generic wander fields (o.wt / o.wh / o.wmove) and turns it to face out; no mobs.gd changes.
 const GUARD_KIND := "guardia_colina"
+## el capitán de la guardia, en uno de los puestos de la puerta del salón (knight_kinds.gd, knight_rig.gd)
+const KNIGHT_KIND := "caballero_colina"
+const KNIGHT_POST := 2
 const GUARD_POSTS := [Vector2(-5.0, 112.0), Vector2(9.0, 112.0), Vector2(-9.0, 16.0), Vector2(11.0, 16.0)]
 const GUARD_LVL := 30
 const POST_R := 1.0
@@ -203,7 +206,7 @@ static func fill_guards(w, L: Dictionary) -> Array:
 		if taken.has(i):
 			continue
 		var at: Vector2 = posts[i][0]
-		var o: Dictionary = Mobs.mk_mob(w, GUARD_KIND, at.x, at.y, null, {"lvl": GUARD_LVL, "rar": 0})
+		var o: Dictionary = Mobs.mk_mob(w, KNIGHT_KIND if i == KNIGHT_POST else GUARD_KIND, at.x, at.y, null, {"lvl": GUARD_LVL, "rar": 0})
 		o.pos = Vector3(at.x, w.ground_at(at.x, at.y, Landmarks.walk_floor(L, at.x, at.y) + 0.5), at.y)
 		o.hill_guard = i
 		o.guard = 100 + i # landmark guardian: not counted in the wild cap (mobs.gd / orcs.gd), not a builders threat

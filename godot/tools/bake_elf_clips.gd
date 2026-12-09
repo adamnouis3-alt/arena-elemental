@@ -1,14 +1,14 @@
 ## Pasa clips de la Universal Animation Library de Quaternius (CC0, assets/anim/ual/) al esqueleto de 19 huesos
-## de los elfos de IA (assets/elf_ai/*.gltf) y los guarda en assets/elf_ai/<modelo>_clips.res (AnimationLibrary,
+## de orcos y goblins (-- models=..., nació para los elfos de IA, ya borrados) y los guarda en <modelo>_clips.res (AnimationLibrary,
 ## pistas "<ruta al Skeleton3D>:<hueso>": rotación de cada hueso mapeado + posición de la pelvis). No lo usa el juego.
-##   <godot> --headless --path . --script res://tools/bake_elf_clips.gd
+##   <godot> --headless --path . --script res://tools/bake_elf_clips.gd -- models=res://assets/orc/orco.gltf,...
 ## Igual que tools/bake_hero_clips.gd (cambio de rotación GLOBAL de cada hueso respecto a la pose de referencia
 ## A_TPose, llevado al espacio del destino con C), más un ajuste de reposo: el elfo descansa en pose A y la fuente en
 ## T, así que cada hueso de brazo/pierna gira primero su dirección de reposo hasta la de la fuente (Q) y después
 ## aplica el cambio. Un clip por modelo: cada uno tiene su propio reposo (build_elf.py ajusta las articulaciones).
 extends SceneTree
 
-const MODELS := ["elf_ai", "elf_archer_ai", "delfo_ai", "delfo_archer_ai"]
+const MODELS := [] # sin models= no hace nada (los elfos de IA ya no existen)
 const FPS := 30.0
 
 ## hueso de la fuente -> hueso del elfo (pack 1: rigify, pack 2: estilo UE)
@@ -51,7 +51,7 @@ func _initialize() -> void:
 		srcs[key] = sc
 	var paths: Array = []
 	for mdl in MODELS:
-		paths.append("res://assets/elf_ai/%s.gltf" % mdl)
+		paths.append(String(mdl))
 	for a in OS.get_cmdline_user_args(): # -- models=res://a.gltf,res://b.glb (orcos y goblins)
 		if a.begins_with("models="):
 			paths = Array(a.substr(7).split(","))

@@ -8,6 +8,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
 o = [o for o in bpy.data.objects if o.type == 'MESH'][0]
 bpy.context.view_layer.objects.active = o; o.select_set(True)
+if not o.data.materials:   # a fitted GLB without a material (the new body): give it one so the bakes have a node tree
+    mt = bpy.data.materials.new('hide'); mt.use_nodes = True; o.data.materials.append(mt)
 bpy.ops.object.shade_smooth()
 sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 96
 nt = o.data.materials[0].node_tree

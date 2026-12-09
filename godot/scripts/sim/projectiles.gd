@@ -528,7 +528,13 @@ static func _on_hit_ent(w, S: Dictionary, f: Dictionary, hit: Dictionary) -> voi
 	var hl := maxf(0.01, Vector2(v.x, v.z).length())
 	var push := 2.5 if f.arrow else 4.0
 	S.last_hit = {"o": String(o.id), "head": head, "sneak": sneak, "dmg": dmg, "item": f.item}
+	var source = w.get_meta("damage_source", "")
+	w.set_meta("damage_source", String(f.get("own", "npc")))
 	_combat().hurt(w, o, dmg, String(f.el), v.x / hl * push, v.z / hl * push)
+	if source == "":
+		w.remove_meta("damage_source")
+	else:
+		w.set_meta("damage_source", source)
 	w.fx({"k": "burst", "p": p, "c": "#d8c8a8"})
 	_end(S, f)
 	if not Coop.auth(w):
@@ -820,7 +826,7 @@ static func on_net(w, m: Dictionary, from: String, H: bool) -> void:
 					return
 			spawn(w, {"id": id, "item": item, "pos": Protocol.v3(m.get("o")), "vel": Protocol.v3(m.get("v")),
 				"dmg": clampf(Protocol.num(m.get("d"), 10.0), 0.0, 2000.0), "spin": Protocol.num(m.get("sp")),
-				"stick": Protocol.num(m.get("st"), 0.5), "own": String(m.get("ow", from)), "el": String(m.get("e", "")),
+				"stick": Protocol.num(m.get("st"), 0.5), "own": from if H else String(m.get("ow", from)), "el": String(m.get("e", "")),
 				"arrow": Protocol.truthy(m.get("ar")), "pw": Protocol.num(m.get("pw"), 1.0)}, false)
 		"d":
 			if H:

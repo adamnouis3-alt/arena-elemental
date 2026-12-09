@@ -141,6 +141,11 @@ func near_fire(x: float, z: float, r_: float) -> bool:
 	return false
 
 
+## Opciones → «Los enemigos no me ven» (ui_root.gd apply_settings). Solo vale para tu personaje jugando solo o como
+## anfitrión: nada te elige como objetivo, pero el mundo sigue apareciendo a tu alrededor.
+static var unseen := false
+
+
 ## plist(): the local player plus co-op remotes (coop.gd) when in a room.
 func plist() -> Array:
 	# Barrera de sombra (spells.gd): oculto, los enemigos no te ven ni te alcanzan sus orbes
@@ -148,7 +153,8 @@ func plist() -> Array:
 	# captive (capture.gd: asleep, dragged or in a cell): not a target
 	# in a cell: a target again only while forcing the door (capture.gd escape: the guards come for you)
 	var free: bool = String(P.cap) == "" or (String(P.cap) == "jail" and float(P.esc_t) > 0)
-	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and free, "local": true}]
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and free and not unseen, "local": true,
+		"unseen": unseen and P.dead <= 0}]
 	var cn = Coop.of(self)
 	if cn:
 		a.append_array(cn.plist_remotes())
@@ -198,6 +204,7 @@ func sim(dt: float) -> void:
 		Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
 		load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
 		load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
+		load("res://scripts/sim/wolf_riders.gd").tick(self, dt) # orcos y goblins sobre lobos corruptos (wolf_riders.gd)
 		load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
 		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
 		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)

@@ -36,6 +36,9 @@ const DI := [1, -1, 0, 0]
 const DJ := [0, 0, 1, -1]
 const OPP := [1, 0, 3, 2]
 
+const SPIDER_THEME := {"k": "arana", "n": "Guarida de la Araña", "lvl": 14, "d0": 100.0, "d1": 245.0, "ent": "telarana", "rooms": 8,
+	"mobs": [["arana", 5], ["escorpion", 1]], "boss": "arana", "bn": "Reina Araña", "brar": 6, "drop": "colmillo_reina"}
+
 ## Temas, en orden de colocación (índice = id de la mazmorra). mobs: [kind, peso]; boss: kind existente
 ## (sin flag boss del MOB: lo mueve dungeon_sim.gd); drop: objeto único (dungeon_data.gd).
 const THEMES := [
@@ -43,8 +46,7 @@ const THEMES := [
 		"mobs": [["lobo", 3], ["oso", 1], ["arana", 2]], "boss": "oso", "bn": "Gran Oso del Eco", "brar": 5, "drop": "baculo_eco"},
 	{"k": "mina", "n": "Mina Abandonada", "lvl": 10, "d0": 90.0, "d1": 215.0, "ent": "mina", "rooms": 8,
 		"mobs": [["gob_gue", 3], ["gob_exp", 2], ["gob_arq", 1], ["orco", 1]], "boss": "orco_jefe", "bn": "El Capataz de Hierro", "brar": 5, "drop": "hacha_capataz"},
-	{"k": "arana", "n": "Guarida de la Araña", "lvl": 14, "d0": 100.0, "d1": 245.0, "ent": "telarana", "rooms": 8,
-		"mobs": [["arana", 5], ["escorpion", 1]], "boss": "arana", "bn": "Reina Araña", "brar": 6, "drop": "colmillo_reina"},
+	SPIDER_THEME,
 	{"k": "cripta", "n": "Cripta de los Olvidados", "lvl": 18, "d0": 115.0, "d1": 275.0, "ent": "cripta", "rooms": 9,
 		"mobs": [["espectro", 4], ["caballero_espectral", 1]], "boss": "caballero_espectral", "bn": "El Rey Olvidado", "brar": 5, "drop": "hoja_olvido"},
 	{"k": "ceniza", "n": "Catacumbas de Ceniza", "lvl": 24, "d0": 130.0, "d1": 290.0, "ent": "catacumbas", "rooms": 9,
@@ -852,8 +854,8 @@ static func _props(D: Dictionary, rng) -> void:
 			D.torches.append({"x": float(e[0]) + float(e[2]) * 0.18, "y": y0 + lv + 2.6, "z": float(e[1]) + float(e[3]) * 0.18, "nx": e[2], "nz": e[3], "room": r})
 		var kind: String = R.kind
 		if kind == "jefe":
-			var bk: String = th.boss
-			D.boss = {"kind": bk, "x": cx, "z": cz, "y": y0 + lv, "rar": int(th.brar), "lvl": int(th.lvl) + 4, "room": r}
+			D.boss = boss_spec(th)
+			D.boss.merge({"x": cx, "z": cz, "y": y0 + lv, "room": r})
 			for sd in [-1.0, 1.0]:
 				for sd2 in [-1.0, 1.0]:
 					D.cols.append({"x": cx + sd * 5.6, "z": cz + sd2 * 5.6, "r": 0.7, "k": "pilar"})
@@ -938,6 +940,10 @@ static func _props(D: Dictionary, rng) -> void:
 	D.door.z = dc.y + DJ[int(dr.d)] * C * 0.5
 	D.door.y = y0 + float(edge_h(D, int(dr.c), int(dr.d)))
 	D.door.rot = 0.0 if int(dr.d) >= 2 else PI / 2 # la hoja corre a lo largo del borde
+
+
+static func boss_spec(th: Dictionary) -> Dictionary:
+	return {"kind": th.boss, "rar": int(th.brar), "lvl": int(th.lvl) + 4}
 
 
 static func _pick(tbl: Array, rng) -> String:

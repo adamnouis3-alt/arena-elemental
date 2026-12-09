@@ -1,0 +1,69 @@
+## Pruebas de la integración de modelos nuevos (gólem, oso, caballero, Dragón Negro v5, Wyvern de Tormenta).
+## Headless test runner:  ./godot-check --script res://tests/run_all.gd
+## Exit code 0 only if every test file reports zero failures.
+extends SceneTree
+
+const FILES := [
+	"res://tests/test_oath_models.gd",
+	"res://tests/test_admin.gd",
+	"res://tests/test_bear.gd",
+	"res://tests/test_dragon_rig.gd",
+	"res://tests/test_models.gd",
+	"res://tests/test_town_folk.gd",
+	"res://tests/test_creatures.gd",
+	"res://tests/test_flyer_roam.gd",
+	"res://tests/test_fx2.gd",
+	"res://tests/test_air.gd",
+	"res://tests/test_net.gd",
+	"res://tests/test_save.gd",
+	"res://tests/test_worldgen.gd",
+	"res://tests/test_parity.gd",
+	"res://tests/test_wildlife.gd",
+	"res://tests/test_ai.gd",
+	"res://tests/test_orcs.gd",
+	"res://tests/test_civs.gd",
+	"res://tests/test_wolf_riders.gd",
+	"res://tests/test_perf_lod.gd",
+]
+
+
+var _ran := false
+
+
+## Tests run on the first frame so the scene tree is live (nodes added to root get _ready()).
+func _process(_delta: float) -> bool:
+	if not _ran:
+		_ran = true
+		_run_all()
+	return false
+
+
+func _run_all() -> void:
+	var H := preload("res://tests/harness.gd")
+	var total_p := 0
+	var total_f := 0
+	var only := OS.get_environment("ONLY_TEST")
+	for path in FILES:
+		if only != "" and not path.contains(only):
+			continue
+		var script = load(path)
+		if script == null:
+			printerr("cannot load ", path)
+			total_f += 1
+			continue
+		var h = H.new(path.get_file())
+		h.tree = self
+		var t0 := Time.get_ticks_msec()
+		var inst = script.new() if script.can_instantiate() else null
+		if inst == null:
+			h.ok(false, "script failed to compile: " + path)
+		else:
+			inst.run(h)
+			# A GDScript runtime error aborts run() silently; require the end marker.
+			h.ok(h.finished, "test body ran to completion (no runtime error)")
+		print("%-28s passed %4d  failed %3d  (%d ms)" % [path.get_file(), h.passed, h.failed, Time.get_ticks_msec() - t0])
+		total_p += h.passed
+		total_f += h.failed
+	print("TOTAL passed %d failed %d" % [total_p, total_f])
+	print("RESULT: " + ("PASS" if total_f == 0 else "FAIL"))
+	quit(0 if total_f == 0 else 1)
