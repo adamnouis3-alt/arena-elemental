@@ -28,7 +28,7 @@ var bars_bg: Panel # marco detrás de las barras (estilo anime)
 var bars_box: VBoxContainer
 var pname: Label
 var lvl_label: Label
-var res_box: HFlowContainer
+var res_box: VBoxContainer # avisos de objetos conseguidos (se desvanecen); el inventario completo está en el menú I
 var boss_box: VBoxContainer
 var boss_name: Label
 var boss_bar: ProgressBar
@@ -68,7 +68,6 @@ var _msg_key := ""
 var _msg_t := 0.0
 var _msg_a := 0.0
 var _place := ""
-var _res_key := ""
 var _clock_s := 0.0
 # ---- HUD de fantasía oscura (hud_style.gd): minimapa, paneles con marco, armas equipadas, misiones
 var minimap: Control
@@ -208,9 +207,10 @@ func _build_bars() -> void:
 	for k in ["hp", "mp", "st", "fd", "wt", "xp"]:
 		ordered[k] = bars[k]
 	bars = ordered
-	res_box = HFlowContainer.new()
+	res_box = VBoxContainer.new()
+	res_box.name = "avisos_objetos"
 	res_box.custom_minimum_size = Vector2(W_COL, 0)
-	res_box.add_theme_constant_override("h_separation", 10)
+	res_box.add_theme_constant_override("separation", 3)
 	res_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(res_box)
 	_build_weapons()
@@ -895,7 +895,10 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	sneak_label.visible = bool(P.sneak) and playing and not ko
 	prompt_label.text = prompt
 	prompt_panel.visible = prompt != "" and playing
-	_render_res(P)
+	if playing:
+		_render_res(P)
+	else:
+		_inv_owner = 0 # en el menú o cargando: al entrar se toma lo que haya sin anunciarlo
 	_render_build(w)
 	_msg(w, dt)
 	_bar_texts(P)
@@ -1128,24 +1131,65 @@ func _msg(w, dt: float) -> void:
 	msg_label.modulate.a = _msg_a
 
 
+## Avisos de objetos: la pantalla no lista el inventario. Solo cuando sube la cantidad de un objeto aparece
+## «+N Nombre (total)» bajo las barras, se queda NOTICE_HOLD s y se desvanece en NOTICE_FADE s. Si vuelve a
+## subir mientras se ve, el mismo aviso suma y se reinicia. Al cargar o cambiar de jugador no se avisa de nada.
+const NOTICE_HOLD := 2.6
+const NOTICE_FADE := 0.8
+const NOTICE_MAX := 5
+var _inv_prev := {}
+var _inv_owner := 0
+var notices := {} # id -> {row, label, gained, tween}
+
+
 func _render_res(P) -> void:
-	var k := res_text(P)
-	if k == _res_key:
-		return
-	_res_key = k
-	Kit.clear(res_box)
-	for r in res_rows(P):
+	var IT: Dictionary = Ref.t("ITEMS")
+	var first: bool = _inv_owner != P.get_instance_id()
+	_inv_owner = int(P.get_instance_id())
+	for k in IT:
+		var n := int(P.inv.get(k, 0))
+		var before := int(_inv_prev.get(k, n if first else 0))
+		if n > before and not first:
+			_notice(String(k), n - before, n, IT[k])
+		_inv_prev[k] = n
+
+
+func _notice(id: String, gained: int, total: int, it: Dictionary) -> void:
+	var e: Dictionary = notices.get(id, {})
+	if e.is_empty() or not is_instance_valid(e.row):
+		while notices.size() >= NOTICE_MAX: # el más antiguo deja sitio
+			var old: String = notices.keys()[0]
+			if is_instance_valid(notices[old].row):
+				notices[old].row.queue_free()
+			notices.erase(old)
 		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 4)
+		hb.add_theme_constant_override("separation", 5)
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var dot := Panel.new()
 		dot.custom_minimum_size = Vector2(9, 9)
 		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.add_theme_stylebox_override("panel", Kit.box(Color(r[2]), Color(0, 0, 0, 0), 5, 0, 0))
+		dot.add_theme_stylebox_override("panel", Kit.box(Color(String(it.c)), Color(0, 0, 0, 0), 5, 0, 0))
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(dot)
-		hb.add_child(Kit.label("%s %d" % [r[0], r[1]], 13, TXT, true))
+		var lb := Kit.label("", 14, TXT, true)
+		hb.add_child(lb)
 		res_box.add_child(hb)
+		e = {"row": hb, "label": lb, "gained": 0, "tween": null}
+		notices[id] = e
+	e.gained = int(e.gained) + gained
+	(e.label as Label).text = "+%d %s (%d)" % [int(e.gained), String(it.n), total]
+	if e.tween != null and (e.tween as Tween).is_valid():
+		(e.tween as Tween).kill()
+	var row: Control = e.row
+	row.modulate.a = 1.0
+	var tw := row.create_tween()
+	tw.tween_interval(NOTICE_HOLD)
+	tw.tween_property(row, "modulate:a", 0.0, NOTICE_FADE)
+	tw.tween_callback(func():
+		row.queue_free()
+		if notices.get(id, {}).get("row") == row:
+			notices.erase(id))
+	e.tween = tw
 
 
 ## renderBuild(): "1 Hoguera (5 madera, 3 piedra)" chips + key hints, shown while bm.on

@@ -139,6 +139,24 @@ func run(h) -> void:
 	P.inv.madera = 3
 	P.inv.piedra = 2
 	h.eq(Hud.res_text(P), "Madera 3  Piedra 2", "renderRes: owned items with counts in ITEMS order")
+	# la pantalla no lista el inventario: solo avisa de lo conseguido (lo que ya había al cargar no se anuncia)
+	for c in hud.res_box.get_children():
+		c.free()
+	hud.notices.clear()
+	hud._inv_owner = 0 # como recién cargado
+	ui.refresh(w, "", DT)
+	h.eq(hud.res_box.get_child_count(), 0, "no inventory list on screen; existing items are not announced")
+	P.inv.madera = 5
+	ui.refresh(w, "", DT)
+	h.eq(hud.notices.size(), 1, "picking up wood shows one notice")
+	h.eq(String(hud.notices.madera.label.text), "+2 Madera (5)", "notice: gained, name and total")
+	P.inv.madera = 6
+	ui.refresh(w, "", DT)
+	h.eq(String(hud.notices.madera.label.text), "+3 Madera (6)", "a second pickup adds to the same notice")
+	h.eq(hud.notices.size(), 1, "still one notice")
+	P.inv.madera = 3
+	ui.refresh(w, "", DT)
+	h.eq(String(hud.notices.madera.label.text), "+3 Madera (6)", "spending items shows nothing")
 	h.eq(Hud.qt_text(w), "Primeros pasos\nRecoge 10 de madera talando árboles.\n0/10", "#qt text")
 
 	# ---- hotbar / spell line

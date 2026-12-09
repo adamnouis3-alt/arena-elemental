@@ -1,6 +1,9 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- HUD sin lista de inventario: solo aparece «+N Nombre (total)» al conseguir un objeto, durante 2,6 s, y se
+  desvanece en 0,8 s (máx. 5 a la vez; si se recoge más del mismo, el aviso suma). Lo que ya había al cargar o
+  al volver del menú no se anuncia. El inventario completo sigue en el menú I.
 - Menú principal nuevo (sin galería de capturas): fondo animado por shader (`menu_backdrop.gd`: dragón entre nubes
   con dos ojos violeta que laten, montañas, castillo, cristales, niebla, partículas y círculo mágico), logo y botones
   Jugar / Continuar partida / Crear sala / Unirse / Opciones / Salir (`menu_button.gd`, con hover y pulsación),
