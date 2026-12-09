@@ -193,7 +193,7 @@ static func gob_ai(w, o: Dictionary, dt: float, t: float, night: bool) -> Array:
 					var qd := JS.hypot(q2.pos.x - o.sx, q2.pos.z - o.sz)
 					if qd < R and q2.pos.y - Terrain.ground(q2.pos.x, q2.pos.z) < 3:
 						var qn := qd if qd else 1.0
-						Combat.hit_target(w, q2, o.dm * 1.5, (q2.pos.x - o.sx) / qn * 2.4, (q2.pos.z - o.sz) / qn * 2.4)
+						Combat.hit_target(w, q2, o.dm * 1.5, (q2.pos.x - o.sx) / qn * 2.4, (q2.pos.z - o.sz) / qn * 2.4, "", o)
 				w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": String(CV.mc)})
 			return [0.0, 0.0, 0.0, tgt]
 		if not o.get("summ", false) and o.hp < o.max * 0.5:

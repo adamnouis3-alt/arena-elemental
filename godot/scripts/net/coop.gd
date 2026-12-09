@@ -761,6 +761,13 @@ func _on_msg(m: Dictionary, from: String) -> void:
 					var dp: Vector2 = Cap.door_pos(Cap.cells(w)[ci])
 					if JS.hypot(dp.x - rr.pos.x, dp.y - rr.pos.z) < Cap.DOOR_USE_R + 2.0:
 						Cap.net_open(w, ci)
+		"slv": # a guest asks to free a nearby captive; host checks both id and distance
+			if H:
+				var id := String(m.get("i", ""))
+				var rr = remotes.get(from)
+				var e = w.find_ent(id) if id.length() <= 64 else null
+				if rr != null and e != null and String(e.get("bond", "")) == "esclavo" and JS.hypot(e.pos.x - rr.pos.x, e.pos.z - rr.pos.z) < 3.2:
+					load("res://scripts/sim/captive_econ.gd").free_slave(w, e, from)
 		"xp":
 			if not H:
 				var p = m.get("p")
@@ -848,11 +855,16 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			load("res://scripts/sim/builders.gd").on_msg(w, m, from, self)
 		"rw": # guerras entre razas: dueños de los campamentos, noticias, frases (race_wars.gd; host → clients)
 			load("res://scripts/sim/race_wars.gd").on_msg(w, m, from, self)
+		"phorn": # cuerno de un invitado (player_horn.gd); el anfitrión lo toca para todos
+			if H:
+				load("res://scripts/sim/player_horn.gd").apply(w, m)
 		"pord": # órdenes a las mascotas de un invitado (pet_orders.gd); el anfitrión las aplica
 			if H:
 				load("res://scripts/sim/pet_orders.gd").apply(w, from, m)
 		"rec": # hombres de la colina reclutados (recruits.gd): hire / orders / gear / spawn requests, replies
 			load("res://scripts/sim/recruits.gd").on_msg(w, m, from, self)
+		"nthf", "nrep": # razas neutrales: robo de un invitado (→ anfitrión) y su reputación (anfitrión → invitado)
+			load("res://scripts/sim/neutrals.gd").on_msg(w, m, from, H)
 		"sg": # asedios: murallas, rampas y arietes (siege.gd; host → clients)
 			load("res://scripts/sim/siege.gd").on_msg(w, m, from, self)
 
@@ -1057,6 +1069,9 @@ func apply_ents(m: Dictionary) -> void:
 		push_snap(o.nb, ts, o.tp, e.ry)
 		o.pose = e.pose
 		o.af = e.af # npc_ai.gd visual state (guard, wind-up, flee, horn, sleep, awareness)
+		o.bond = e.bond
+		o.bond_race = e.bond_race
+		o.return_home = e.return_home
 		o.wind = 0.3 if (int(e.af) & 2) else 0.0
 		o.cap = "ko" if (int(e.af) & 32) else ""
 		load("res://scripts/sim/dismember.gd").apply_mask(w, o, int(e.parts))

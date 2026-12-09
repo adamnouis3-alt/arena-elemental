@@ -179,6 +179,12 @@ func star_flash(p: Vector3, c: Color, s: float, dur: float = 0.22, shape: float 
 
 
 func _floater(p: Vector3, n, e: String) -> void:
+	# Opciones → «Mostrar nombres, diálogos y textos de combate»: apagada, ni cifras ni palabras de combate (daño, curación,
+	# Crítico, Bloqueo, Esquiva, Inmune, estados, botín, doma...). Quedan el destello, el sonido, las partículas y las barras.
+	# «!» y «?» son los marcadores de alerta de npc_ai: se quedan.
+	if not load("res://scripts/game/settings.gd").show_texts and not (n is String and (n == "!" or n == "?")):
+		stats.floaters += 1 # se cuenta el aviso aunque no se dibuje
+		return
 	var lb := Label3D.new()
 	lb.text = str(int(n)) if (n is float or n is int) else str(n)
 	var els: Dictionary = Ref.t("EL")

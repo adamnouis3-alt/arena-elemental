@@ -155,7 +155,8 @@ func run(h) -> void:
 	h.eq(hud._sel_slot(), 1, "slot 2 (rayo) marked on")
 	h.eq(hud.slots.size(), 8, "8 casillas de elemento")
 	P.hand = "arma"
-	# HUD de fantasía oscura: minimapa, armas equipadas, misiones, hora y lugar
+	# HUD de fantasía oscura (estilo «clásico» en Opciones): minimapa, armas equipadas, misiones, hora y lugar
+	hud.set_style("clasico")
 	ui.refresh(w, "", DT)
 	h.ok(hud.minimap != null and hud.minimap.visible, "minimapa circular arriba a la izquierda")
 	var wr: Array = hud.weap_rows.get_children()
@@ -259,6 +260,7 @@ func run(h) -> void:
 	h.eq(w.ui_open, false, "w.ui_open false after close")
 	h.ok(not ui.inv.visible, "#inv hidden")
 	h.eq(ui.mouse_free, false, "mouse recaptured after close")
+	hud.set_style("clasico") # en el HUD nuevo Tab abre el anillo radial (test_hud_new.gd)
 	ui.handle_input(key(KEY_TAB))
 	h.eq(Interact.ui(w), "inv", "Tab opens inventory")
 	ui.handle_input(key(KEY_TAB, true))

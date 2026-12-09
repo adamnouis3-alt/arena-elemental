@@ -1,5 +1,5 @@
 ## Agenda espectral (petición del usuario; no está en la referencia): los seres espectrales (caballeros
-## espectrales de la Torre Oscura, y los jinetes de sombra si existen) conspiran. Mandan EMISARIOS a los
+## espectrales, y los jinetes de sombra si existen) conspiran. Mandan EMISARIOS a los
 ## campamentos orcos; tras parlamentar, los orcos se alían con las sombras (pacto: orcos reclutados y un
 ## «orco curtido», orco_jefe de élite). Los campamentos aliados envían ESPÍAS (orco rastreador o goblin
 ## explorador, sigilosos: andan despacio y se agachan a vigilar) contra el campamento del jugador (sus
@@ -99,11 +99,8 @@ static func base_pos(w):
 	return Vector2(sx / ps.size(), sz / ps.size())
 
 
-## Origen de los espectros: la Torre Oscura (landmarks.gd), si no un rincón lejano.
-static func origin(w) -> Vector2:
-	var L: Dictionary = load("res://scripts/world/landmarks.gd").tower(w)
-	if not L.is_empty() and L.has("keep"):
-		return Vector2(float(L.keep.x), float(L.keep.z))
+## Origen de los espectros: un rincón lejano del mapa.
+static func origin(_w) -> Vector2:
 	return Vector2(-Terrain.HALF + 70.0, Terrain.HALF - 70.0)
 
 
@@ -141,7 +138,7 @@ static func abstract(w, dt: float) -> void:
 			send_spy(w, int(k))
 
 
-## Un emisario sale de la torre hacia el campamento orco sin pacto más cercano. Devuelve la operación o null.
+## Un emisario sale del rincón de los espectros hacia el campamento orco sin pacto más cercano. Devuelve la operación o null.
 static func send_emissary(w, to: int = -1):
 	var s := st(w)
 	if s.emis != null:

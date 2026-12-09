@@ -26,13 +26,14 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo", "/vaciar · vaciar la mochila (lo equipado se queda)",
 	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
-	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)", "/spawn jinete_orco 3 · orcos montados en lobos corruptos", "/spawn caballero · caballero de la colina"]
+	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)", "/spawn jinete_orco 3 · orcos montados en lobos corruptos", "/cuerno [goblin|orco|elfo|elfo_oscuro|enano|colina] · ver los cuernos de guerra", "/spawn caballero · caballero de la colina", "/batalla [orco|goblin|elfo|elfo_oscuro|enano] · la hueste humana contra una raza, delante de ti", "/spawn soldado 5 · soldados de la colina",
+	"/diplomacia · relaciones, tratados y emisarios", "/purgar elfo|colina · purificar un grupo corrompido"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
 const KALIAS := {"goblin": "*", "guerrero": "gob_gue", "arquero": "gob_arq", "chaman": "gob_cha", "escudero": "gob_esc", "explorador": "gob_exp", "asesino": "gob_exp", "rey": "gob_rey", "arana": "arana", "escorpion": "escorpion", "lobo": "lobo", "oso": "oso", "jabali": "jabali", "ciervo": "ciervo", "espectro": "espectro",
 	"orco": "*orco", "orcos": "*orco", "elfo": "*elfo", "elfos": "*elfo", "elfo_oscuro": "*delfo", "elfos_oscuros": "*delfo", "enano": "*enano", "enanos": "*enano", # civilisations (WIP)
 	"orco_salvaje": "orco", "orco_jefe": "orco_jefe", "jefe": "orco_jefe", "jefe_orco": "orco_jefe",
-	"caballero": "caballero_colina"} # caballero humano (knight_kinds.gd) # warband orcs: not in the reference (scripts/sim/orcs.gd)
+	"caballero": "caballero_colina", "soldado": "soldado_colina"} # caballero humano (knight_kinds.gd) # warband orcs: not in the reference (scripts/sim/orcs.gd)
 const RALIAS := {"comun": 0, "common": 0, "pococomun": 1, "poco_comun": 1, "uncommon": 1, "raro": 2, "rare": 2, "epico": 3, "epic": 3, "legendario": 4, "legendary": 4, "mitico": 5, "mythical": 5, "mythic": 5, "unico": 6, "unique": 6}
 const BOSS_ALIAS := {"zorro": "zorro_nueve_colas", "dragon_negro": "dragon_negro", "negro": "dragon_negro", "dragon": "wyvern", "wyvern": "wyvern", "alfa": "alfa", "lobo": "alfa", "titan": "titan", "golem": "titan", "rey": "gob_rey", "goblin": "gob_rey",
 	"caudillo": "orco_rey", "orco": "orco_rey", "reina": "elfo_rey", "elfo": "elfo_rey", "matriarca": "delfo_rey", "elfo_oscuro": "delfo_rey", "rey_enano": "enano_rey", "enano": "enano_rey",
@@ -200,10 +201,23 @@ static func run_cmd(w, text: String) -> String:
 	var ITEMS: Dictionary = Ref.t("ITEMS")
 	var RARS: Array = Ref.t("RARS")
 	# const host=()=>{if(auth())return true;admLog('En una sala solo el anfitrión puede hacer esto',...)}
-	if c in ["spawn", "clear", "testarena", "invasion"] and not load("res://scripts/net/coop.gd").auth(w):
+	if c in ["spawn", "clear", "testarena", "invasion", "cuerno", "batalla"] and not load("res://scripts/net/coop.gd").auth(w):
 		adm_log(w, "En una sala solo el anfitrión puede hacer esto", C_ERR, out)
 		return "\n".join(PackedStringArray(out))
 	match c:
+		"cuerno", "cuernos":
+			var race: String = {"goblin": "gob", "elfo_oscuro": "delfo", "orcos": "orco", "elfos": "elfo", "enanos": "enano", "humano": "colina"}.get(A0, A0)
+			var n: int = load("res://scripts/sim/showcase.gd").horns(w, race)
+			adm_log(w, "%d tocando el cuerno. /ai on para soltarlos" % n, C_OK, out)
+		"batalla": # la hueste humana (human_army.gd): 35 m delante, las dos líneas de lado
+			var race: String = {"": "orco", "goblin": "gob", "goblins": "gob", "elfo_oscuro": "delfo", "elfos_oscuros": "delfo", "orcos": "orco", "elfos": "elfo", "enanos": "enano"}.get(A0, A0)
+			var HA = load("res://scripts/sim/human_army.gd")
+			if not HA.FOES.has(race):
+				adm_log(w, "Razas: orco, goblin, elfo, elfo_oscuro, enano", C_ERR, out)
+			else:
+				w.armies = true
+				HA.start(w, race, P.pos.x + sin(P.face) * 35.0, P.pos.z + cos(P.face) * 35.0, P.face + PI * 0.5)
+				adm_log(w, "Batalla delante de ti", C_OK, out)
 		"help", "ayuda":
 			for l in ADM_HELP:
 				adm_log(w, l, null, out)
@@ -264,6 +278,20 @@ static func run_cmd(w, text: String) -> String:
 				adm_log(w, "Todos los hechizos (×5) y esencias (×10) añadidos", C_OK, out)
 			else:
 				adm_log(w, "Uso: /spell unlockall", null, out)
+		"diplomacia":
+			var lines: Array = load("res://scripts/sim/diplomacy.gd").status_lines(w)
+			adm_log(w, "Relaciones y tratados:", C_OK, out)
+			for line in lines:
+				adm_log(w, String(line), null, out)
+		"purgar":
+			var race := String(A0).to_lower()
+			var aliases := {"humanos": "colina", "hombres": "colina", "colina": "colina", "elfos": "elfo", "elfo": "elfo"}
+			race = String(aliases.get(race, race))
+			if not load("res://scripts/net/coop.gd").auth(w):
+				adm_log(w, "Solo el anfitrión puede purificar un grupo", C_ERR, out)
+			else:
+				var ok: bool = load("res://scripts/sim/corruption.gd").cleanse(w, race)
+				adm_log(w, "El grupo queda purificado" if ok else "Ese grupo no está corrompido", C_OK if ok else C_ERR, out)
 		"spawn":
 			_cmd_spawn(w, A0, A1, a1, out)
 		"coins", "monedas":

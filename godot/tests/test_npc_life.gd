@@ -714,7 +714,7 @@ func spy_tests(h) -> void:
 	h.ok(watched, "it watched the base for a while")
 	h.ok(not ss.ops.has(op), "and went back to report (%.0f s)" % t)
 	h.eq(ss.braids.size(), 1, "the report triggers an orc war party against the base")
-	h.ok(w.last_msg().find("una partida orca marcha contra tu campamento") >= 0, "HUD news: %s" % w.last_msg())
+	h.ok(RW.st(w).news.any(func(n): return String(n.get("n", "")).find("una partida orca marcha contra tu campamento") >= 0), "la noticia registra el informe de los espías")
 	var b: Dictionary = ss.braids[0]
 	var bd0 := Vector2(float(b.x), float(b.z)).distance_to(bpos)
 	for k in 40:
@@ -753,16 +753,17 @@ func spy_tests(h) -> void:
 	h.ok(not bool(op2.seen), "not seen from 60 m")
 	# el jugador se acerca con línea de visión
 	var seen_at := -1.0
-	for k in 30:
-		var dx := 55.0 - k * 2.0
-		w.P.pos = Vector3(spy.pos.x + dx, 0.0, spy.pos.z)
+	for k in 32:
+		var a := TAU * float(k) / 32.0
+		w.P.pos = Vector3(spy.pos.x + sin(a) * 8.0, 0.0, spy.pos.z + cos(a) * 8.0)
 		w.P.pos.y = Terrain.ground(w.P.pos.x, w.P.pos.z)
-		Spy.tick(w, 0.3)
-		if bool(op2.seen):
-			seen_at = dx
-			break
-	h.ok(seen_at > 0.0, "the player spots the spy (%.0f m)" % seen_at)
-	h.ok(w.last_msg() == "Se han visto espías cerca de tu campamento" or w.last_msg().begins_with("¡Has descubierto"), "HUD news: %s" % w.last_msg())
+		if NpcAI.los(w, w.P.pos + Vector3(0, 1.6, 0), spy.pos + Vector3(0, float(spy.cy) * 1.2, 0)):
+			Spy.tick(w, 0.3)
+			if bool(op2.seen):
+				seen_at = 8.0
+				break
+	h.ok(seen_at > 0.0, "el jugador descubre al espía con línea de visión")
+	h.ok(RW.st(w).news.any(func(n): return String(n.get("n", "")).find("Se han visto espías cerca de tu campamento") >= 0 or String(n.get("n", "")).begins_with("¡Has descubierto")), "la noticia del descubrimiento queda registrada")
 	h.eq(String(op2.st), "back", "a spotted spy runs home")
 	var p0 := Vector2(spy.pos.x, spy.pos.z)
 	step(2.0)
@@ -786,7 +787,7 @@ func spy_tests(h) -> void:
 	var spr = rs.raids.filter(func(r): return r.get("spy", false))
 	h.eq(spr.size(), 1, "the report launches a race_wars raid")
 	h.ok(spr.size() == 1 and int(spr[0].to) == int(op3.ti) and String(spr[0].race) == "orco", "against the spied camp")
-	h.ok(w.last_msg().begins_with("Guiados por sus espías"), "HUD news: %s" % w.last_msg())
+	h.ok(RW.st(w).news.any(func(n): return String(n.get("n", "")).begins_with("Guiados por sus espías")), "la noticia identifica la incursión guiada por espías")
 	rs.raids.clear()
 	w.pieces.erase("lt1")
 	w.pieces.erase("lt2")

@@ -29,7 +29,7 @@ static func g_center(o: Dictionary) -> Vector3:
 
 
 ## function hurt(o,dmg,e,kx=0,kz=0,lift=0) — host/solo path
-static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz: float = 0, lift: float = 0) -> void:
+static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz: float = 0, lift: float = 0, by = null) -> void:
 	if o.dead or o.gone or o.tame or o.get("folk", false): # townsfolk of the Salón de la Colina (town_folk.gd) are not hurt
 		return
 	# habilidad Ejecutor (skills.gd): +10 % por rango a enemigos con menos del 35 % de vida
@@ -67,6 +67,10 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		o.slow = 3.0
 	if o.kind != "golem":
 		o.angry = 15.0
+		var source = by if by != null else w.get_meta("damage_source", "me")
+		load("res://scripts/sim/retaliation.gd").mark(w, o, source)
+		if (o.has("rwp") or o.has("rwd")) and (source is Dictionary or String(source) not in ["", "me"]):
+			o.rwhp = float(o.hp) # un golpe entre criaturas no cuenta como herida del jugador
 		load("res://scripts/sim/npc_ai.gd").blow_seen(w, o) # allies who watch the blow drop their hunt and come
 	if o.get("camp") != null and ResourceLoader.exists("res://scripts/sim/camps.gd"):
 		load("res://scripts/sim/camps.gd").raise_alarm(w, w.camps[o.camp], 8)
@@ -89,6 +93,8 @@ static func _note_boss_threat(w, o: Dictionary, id: String, dmg: float) -> void:
 ## function kill(o)
 static func kill(w, o: Dictionary) -> void:
 	var c := g_center(o)
+	if Coop.auth(w):
+		load("res://scripts/sim/diplomacy.gd").on_kill(w, o, "jugador")
 	load("res://scripts/sim/npc_ai.gd").on_death(w, o) # bodies raise suspicion (npc_ai.gd perception)
 	w.fx({"k": "die", "p": c, "c": o.col})
 	var def: Dictionary = Ref.mob(o.kind)
@@ -441,12 +447,12 @@ static func hit_player(w, q: Dictionary, d: float, kx: float, kz: float, e: Stri
 	return ""
 
 
-static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> String:
+static func hit_target(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "", by = null) -> String:
 	if q.has("pet"):
-		_pets().pet_hurt(w, q.pet, d)
+		_pets().pet_hurt(w, q.pet, d, by if by != null else w.get_meta("damage_source", "me"))
 		return ""
 	if not q.has("local"): # a creature / NPC (creature_roles.gd targets: villagers and humanoids for territorial beasts)
-		hurt(w, q, d, e, kx, kz)
+		hurt(w, q, d, e, kx, kz, 0.0, by)
 		return ""
 	return hit_player(w, q, d, kx, kz, e)
 

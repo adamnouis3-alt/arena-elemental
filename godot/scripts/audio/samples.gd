@@ -28,10 +28,29 @@ const FILES := {
 	"parry": ["res://assets/audio/sfx/rec/parry_0.ogg", "res://assets/audio/sfx/rec/parry_1.ogg", "res://assets/audio/sfx/rec/parry_2.ogg"],
 	"pickup_weapon": ["res://assets/audio/sfx/rec/pickup_weapon_0.ogg", "res://assets/audio/sfx/rec/pickup_weapon_1.ogg", "res://assets/audio/sfx/rec/pickup_weapon_2.ogg"],
 	"spectral_wail": ["res://assets/audio/sfx/rec/spectral_wail_0.ogg", "res://assets/audio/sfx/rec/spectral_wail_1.ogg", "res://assets/audio/sfx/rec/spectral_wail_2.ogg", "res://assets/audio/sfx/rec/spectral_wail_3.ogg"],
+	"nazgul_voz": ["res://assets/audio/sfx/rec/nazgul_voz_0.ogg", "res://assets/audio/sfx/rec/nazgul_voz_1.ogg", "res://assets/audio/sfx/rec/nazgul_voz_2.ogg", "res://assets/audio/sfx/rec/nazgul_voz_3.ogg", "res://assets/audio/sfx/rec/nazgul_voz_4.ogg", "res://assets/audio/sfx/rec/nazgul_voz_5.ogg", "res://assets/audio/sfx/rec/nazgul_voz_6.ogg", "res://assets/audio/sfx/rec/nazgul_voz_7.ogg", "res://assets/audio/sfx/rec/nazgul_voz_8.ogg", "res://assets/audio/sfx/rec/nazgul_voz_9.ogg", "res://assets/audio/sfx/rec/nazgul_voz_10.ogg", "res://assets/audio/sfx/rec/nazgul_voz_11.ogg"], # voz del jinete espectral (ElevenLabs)
 	"splash": ["res://assets/audio/sfx/rec/splash_0.ogg", "res://assets/audio/sfx/rec/splash_1.ogg"],
 	"step_grass": ["res://assets/audio/sfx/rec/step_grass_0.ogg", "res://assets/audio/sfx/rec/step_grass_1.ogg", "res://assets/audio/sfx/rec/step_grass_2.ogg", "res://assets/audio/sfx/rec/step_grass_3.ogg", "res://assets/audio/sfx/rec/step_grass_4.ogg", "res://assets/audio/sfx/rec/step_grass_5.ogg", "res://assets/audio/sfx/rec/step_grass_6.ogg"],
 	"swing_light": ["res://assets/audio/sfx/rec/swing_light_0.ogg", "res://assets/audio/sfx/rec/swing_light_1.ogg", "res://assets/audio/sfx/rec/swing_light_2.ogg"],
 	"swing_slash": ["res://assets/audio/sfx/rec/swing_slash_0.ogg", "res://assets/audio/sfx/rec/swing_slash_1.ogg", "res://assets/audio/sfx/rec/swing_slash_2.ogg"],
+	# JC Sounds, Fantasy SFX Pack Vol 1 (CC-BY 4.0, ver CREDITS_AUDIO.md): hechizos de fuego, hielo y rayo, arco y espadas
+	"arrow_hit": ["res://assets/audio/sfx/rec/arrow_hit_0.ogg", "res://assets/audio/sfx/rec/arrow_hit_1.ogg"],
+	"bow_draw": ["res://assets/audio/sfx/rec/bow_draw_0.ogg", "res://assets/audio/sfx/rec/bow_draw_1.ogg"],
+	"bow_release": ["res://assets/audio/sfx/rec/bow_release_0.ogg", "res://assets/audio/sfx/rec/bow_release_1.ogg"],
+	"cast_fuego": ["res://assets/audio/sfx/rec/cast_fuego_0.ogg", "res://assets/audio/sfx/rec/cast_fuego_1.ogg", "res://assets/audio/sfx/rec/cast_fuego_2.ogg"],
+	"cast_hielo": ["res://assets/audio/sfx/rec/cast_hielo_0.ogg", "res://assets/audio/sfx/rec/cast_hielo_1.ogg", "res://assets/audio/sfx/rec/cast_hielo_2.ogg"],
+	"cast_rayo": ["res://assets/audio/sfx/rec/cast_rayo_0.ogg", "res://assets/audio/sfx/rec/cast_rayo_1.ogg", "res://assets/audio/sfx/rec/cast_rayo_2.ogg"],
+	"hit_plate": ["res://assets/audio/sfx/rec/hit_plate_0.ogg", "res://assets/audio/sfx/rec/hit_plate_1.ogg", "res://assets/audio/sfx/rec/hit_plate_2.ogg"],
+	"hit_plate_blunt": ["res://assets/audio/sfx/rec/hit_plate_blunt_0.ogg", "res://assets/audio/sfx/rec/hit_plate_blunt_1.ogg", "res://assets/audio/sfx/rec/hit_plate_blunt_2.ogg"],
+	"impact_fuego": ["res://assets/audio/sfx/rec/impact_fuego_0.ogg", "res://assets/audio/sfx/rec/impact_fuego_1.ogg", "res://assets/audio/sfx/rec/impact_fuego_2.ogg"],
+	"impact_hielo": ["res://assets/audio/sfx/rec/impact_hielo_0.ogg", "res://assets/audio/sfx/rec/impact_hielo_1.ogg", "res://assets/audio/sfx/rec/impact_hielo_2.ogg"],
+	"impact_rayo": ["res://assets/audio/sfx/rec/impact_rayo_0.ogg", "res://assets/audio/sfx/rec/impact_rayo_1.ogg", "res://assets/audio/sfx/rec/impact_rayo_2.ogg"],
+	"spell_shield": ["res://assets/audio/sfx/rec/spell_shield_0.ogg", "res://assets/audio/sfx/rec/spell_shield_1.ogg"],
+	"swing_heavy": ["res://assets/audio/sfx/rec/swing_heavy_0.ogg", "res://assets/audio/sfx/rec/swing_heavy_1.ogg", "res://assets/audio/sfx/rec/swing_heavy_2.ogg"],
+	"swing_stab": ["res://assets/audio/sfx/rec/swing_stab_0.ogg", "res://assets/audio/sfx/rec/swing_stab_1.ogg", "res://assets/audio/sfx/rec/swing_stab_2.ogg"],
+	# rugidos: grabaciones CC0 de rubberduck bajadas de tono y en capas (ver CREDITS_AUDIO.md)
+	"bear_roar": ["res://assets/audio/sfx/rec/bear_roar_0.ogg", "res://assets/audio/sfx/rec/bear_roar_1.ogg", "res://assets/audio/sfx/rec/bear_roar_2.ogg", "res://assets/audio/sfx/rec/bear_roar_3.ogg"],
+	"dragon_roar": ["res://assets/audio/sfx/rec/dragon_roar_0.ogg", "res://assets/audio/sfx/rec/dragon_roar_1.ogg", "res://assets/audio/sfx/rec/dragon_roar_2.ogg", "res://assets/audio/sfx/rec/dragon_roar_3.ogg"],
 	# voz propia del enano guerrero (sfx.gd creature): gritos al verte, golpes, dolor y muerte
 	"enano_cry": ["res://assets/audio/sfx/enano/cry_0.ogg", "res://assets/audio/sfx/enano/cry_1.ogg", "res://assets/audio/sfx/enano/cry_2.ogg",
 		"res://assets/audio/sfx/enano/cry_3.ogg", "res://assets/audio/sfx/enano/cry_4.ogg", "res://assets/audio/sfx/enano/cry_5.ogg"],
@@ -53,6 +72,8 @@ static func base(sound: String) -> String:
 		return "orc_grunt" if sound == "enano_attack" else "orc_" + sound.trim_prefix("enano_")
 	if sound.begins_with("orco_"):
 		return "orc_grunt" if sound == "orco_attack" else "orc_" + sound.trim_prefix("orco_")
+	if sound == "nazgul_voz": # mismo volumen y alcance que el lamento espectral
+		return "spectral_wail"
 	if sound.begins_with("voz_"): # frases habladas
 		return "orc_hurt"
 	return sound

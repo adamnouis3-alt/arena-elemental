@@ -54,6 +54,9 @@ static func tables() -> Dictionary:
 		load("res://scripts/data/fox_kinds.gd").install(_t)
 		# Caballero de la colina (petición del usuario), también al FINAL de KINDS (knight_kinds.gd)
 		load("res://scripts/data/knight_kinds.gd").install(_t)
+		# Ejército humano del Salón de la Colina: soldados y arqueros, tras todos los índices de red existentes.
+		load("res://scripts/data/men_kinds.gd").install(_t)
+		load("res://scripts/data/animal_taming.gd").install(_t)
 		load("res://scripts/data/weapon_tiers.gd").install(_t) # armas por rareza (Normal … Mítico)
 	return _t
 

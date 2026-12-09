@@ -30,7 +30,8 @@ const SK := [
 		{"k": "agi", "n": "Agilidad", "d": "+4 % velocidad"},
 		{"k": "rec", "n": "Recolector", "d": "15 % de recoger el doble"},
 		{"k": "ala", "n": "Alas ligeras", "d": "−8 % maná al volar"},
-		{"k": "reg", "n": "Regeneración", "d": "+0,6 de vida por segundo"}]},
+		{"k": "reg", "n": "Regeneración", "d": "+0,6 de vida por segundo"},
+		{"k": "dom", "n": "Doma", "d": "+8 % de probabilidad al domar por rango"}]},
 ]
 
 

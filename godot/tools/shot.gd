@@ -3,11 +3,11 @@
 ## Uso (desde godot/):
 ##   Godot_v4.7.2-stable_win64_console.exe --path . --script res://tools/shot.gd -- out=C:/ruta/carpeta [views=all|hero|wide|...] [estilo=anime|clasico]
 ## Vistas: hero (detrás del héroe), face (de frente, cerca), wide (paisaje), mobs (criaturas alrededor),
-## spell (lanza bola y poderoso), camp (campamento goblin), tower (Torre Oscura), menu (pantalla de inicio).
+## spell (lanza bola y poderoso), camp (campamento goblin), menu (pantalla de inicio).
 extends SceneTree
 
 var out := "user://shots"
-var views: Array = ["menu", "hero", "face", "wide", "mobs", "spell", "camp", "tower"]
+var views: Array = ["menu", "hero", "face", "wide", "mobs", "spell", "camp"]
 var estilo := ""
 var main: Node = null
 var _t := 0
@@ -116,8 +116,6 @@ func _setup(v: String) -> void:
 			Sp.cast(w, 0)
 		"camp":
 			load("res://scripts/sim/admin.gd").run_cmd(w, "/tp goblin_camp")
-		"tower":
-			load("res://scripts/sim/admin.gd").run_cmd(w, "/tp torre")
 		"noche", "atardecer": # naturaleza: cielo de noche / ocaso (vista ancha)
 			w.P.yaw = 2.4
 			w.P.pitch = 0.12
@@ -327,7 +325,7 @@ func _armas_setup(w, v: String) -> void:
 
 
 # ---------------- vistas de edificios y poblados (agente de edificios) ----------------
-## orcos, elfos, elfos_oscuros, enanos (territorios), mercado, torre_lejos, torre_dentro, colina, construir.
+## orcos, elfos, elfos_oscuros, enanos (territorios), mercado, colina, construir.
 var _edif_cam: Array = [] # [ojo, objetivo] de la cámara fija de la vista
 
 
@@ -355,28 +353,14 @@ func _edif_setup(w, v: String) -> void:
 				var ctr := Vector3(m.x, Tr.height(m.x, m.z), m.z)
 				Admin.run_cmd(w, "/tp mercado")
 				_edif_cam = [ctr + Vector3(float(m.R) * 0.55, 9, float(m.R) * 0.85), ctr + Vector3(0, 1.5, 0)]
-		"torre_lejos", "colina":
-			var L: Dictionary = Lm.tower(w) if v == "torre_lejos" else Lm.town(w)
+		"colina":
+			var L: Dictionary = Lm.town(w)
 			if not L.is_empty():
-				var fm: Vector2 = Lm.TOWER_FOOT_M if v == "torre_lejos" else Lm.TOWN_FOOT_M
-				var foot: Vector2 = Lm.to_world(L, fm.x, fm.y)
+				var foot: Vector2 = Lm.to_world(L, Lm.TOWN_FOOT_M.x, Lm.TOWN_FOOT_M.y)
 				var ctr := Vector3(L.x, float(L.y), L.z)
 				var d := Vector3(foot.x - ctr.x, 0, foot.y - ctr.z).normalized()
 				Admin.run_cmd(w, "/tp %f %f" % [foot.x + d.x * 10, foot.y + d.z * 10])
-				if v == "torre_lejos":
-					_edif_cam = [ctr + d.rotated(Vector3.UP, 0.35) * 95 + Vector3(0, 30, 0), ctr + Vector3(0, 28, 0)]
-				else:
-					_edif_cam = [ctr + d.rotated(Vector3.UP, 0.3) * 80 + Vector3(0, 38, 0), ctr + Vector3(0, 8, 0)]
-		"torre_dentro":
-			var L: Dictionary = Lm.tower(w)
-			if not L.is_empty() and L.has("interior"):
-				var I: Dictionary = L.interior
-				var b := Basis(Vector3.UP, float(I.rot))
-				var o := Vector3(I.x, float(I.y0), I.z)
-				Admin.run_cmd(w, "/tp %f %f" % [I.x, I.z])
-				w.P.pos = o + Vector3(0, 0.3, 0)
-				w.P.vel = Vector3.ZERO
-				_edif_cam = [o + b * Vector3(0, 7, 9), o + b * Vector3(0, 2.5, -6)]
+				_edif_cam = [ctr + d.rotated(Vector3.UP, 0.3) * 80 + Vector3(0, 38, 0), ctr + Vector3(0, 8, 0)]
 		"construir":
 			var BV = load("res://scripts/game/build_visual.gd")
 			var p: Vector3 = w.P.pos

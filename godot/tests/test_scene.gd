@@ -58,7 +58,7 @@ func run(h) -> void:
 	if main.terrain_node:
 		var arr: Array = main.terrain_node.mesh.surface_get_arrays(0)
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		h.eq(verts.size(), 257 * 257, "terrain has (SEG+1)^2 vertices")
+		h.ok(verts.size() >= 257 * 257 and verts.size() < 257 * 257 + 80000, "terrain has the (SEG+1)^2 grid + the refined ridges")
 		var v: Vector3 = verts[257 * 100 + 37]
 		h.near(v.y, Terrain.height(v.x, v.z), 1e-3, "terrain vertex height = H(x,z)")
 	var w = main.world
@@ -73,6 +73,8 @@ func run(h) -> void:
 	if main.visuals.has(wolf.id):
 		h.ok(main.visuals[wolf.id].position.distance_to(wolf.pos) < 1e-3, "wolf visual follows sim position")
 		h.ok(main.visuals[wolf.id].has_meta("wolf_glb"), "scene wolf uses the new GLB wolf (wolf_rig.gd)")
+	load("res://scripts/game/settings.gd").show_texts = true # estas comprobaciones miran los rótulos (Opciones → Mostrar nombres y diálogos)
+	main._process(1 / 60.0)
 	# mob overlay: mobLabel / drawBar / visibility rules (mundo.html 963-966, 2001-2002)
 	var ov = main.overlays.get(wolf.id)
 	h.ok(ov != null, "wolf has an overlay (bar + label)")
@@ -106,6 +108,7 @@ func run(h) -> void:
 			main._process(1 / 60.0)
 		h.ok(ov.visible and not ov.lbl1.visible, "mob label hidden once tame")
 		h.ok(ov.pet_lbl.visible and ov.pet_lbl.text == "Tu lobo", "pet label 'Tu lobo'")
+		load("res://scripts/game/settings.gd").show_texts = false
 		w.mount_press()
 		for i in 200:
 			main._process(1 / 60.0)

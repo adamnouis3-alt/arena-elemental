@@ -153,6 +153,9 @@ static func find_target(w, include_tame: bool = true):
 	var rc = load("res://scripts/sim/recruits.gd").find_target(w) # hombres de la colina: hire, gear, rejoin (recruits.gd)
 	if rc is Dictionary:
 		return rc
+	var slave = load("res://scripts/sim/captive_econ.gd").slave_near(w, 2.7)
+	if slave != null:
+		return {"k": "slave", "o": slave}
 	var dg = load("res://scripts/sim/dungeon_sim.gd").find_target(w) # dungeons, bounty board, altars, treasure
 	if dg != null:
 		return dg
@@ -218,6 +221,8 @@ static func t_label(w, tg: Dictionary) -> String:
 		"rec":
 			var rl = load("res://scripts/sim/recruits.gd").t_label(w, tg)
 			return String(rl) if rl is String else ""
+		"slave":
+			return "Liberar a %s" % load("res://scripts/sim/captive_econ.gd")._one(String(tg.o.get("bond_race", "")))
 	return String(Ref.t("LABEL").get(tg.k, ""))
 
 
@@ -247,6 +252,9 @@ static func interact_other(w) -> void:
 	var C = _combat()
 	var k: String = tg.k
 	match k:
+		"slave":
+			load("res://scripts/sim/captive_econ.gd").free_slave(w, tg.o)
+			return
 		"npc":
 			open_quest(w)
 			return
@@ -341,6 +349,7 @@ static func open_chest(w, c: Dictionary) -> void:
 		P.inv[it] += n
 		got.append("%d %s" % [n, Ref.item_name(it).to_lower()])
 	_combat().gain_xp(w, 40)
+	load("res://scripts/sim/neutrals.gd").chest_opened(w, c) # robar en un asentamiento neutral: aviso y, si repites, enfado
 	w.msg("Cofre: " + ", ".join(got))
 	_burst(w, Vector3(c.x, c.y + 1, c.z), "#ffd84a")
 	_combat().q_event(w, "chest")

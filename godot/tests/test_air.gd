@@ -83,9 +83,6 @@ func _sites() -> Array:
 	var L: Dictionary = Landmarks.town(w)
 	if not L.is_empty():
 		out.append({"n": String(L.n), "x": float(L.x), "z": float(L.z), "r": float(L.r) + 15.0})
-	var Tw: Dictionary = Landmarks.tower(w)
-	if not Tw.is_empty():
-		out.append({"n": String(Tw.n), "x": float(Tw.x), "z": float(Tw.z), "r": float(Tw.r) + 15.0, "tall": true})
 	return out
 
 
@@ -97,8 +94,6 @@ func _fly_over(h) -> void:
 		has_civ = has_civ or c.has("civ")
 	h.ok(has_civ, "race settlements generated")
 	for S in sites:
-		if S.get("tall", false):
-			continue # the Torre Oscura is a real 60 m+ mass; not part of the report
 		var c := Vector2(S.x, S.z)
 		for k in 4:
 			var ang := k * PI / 4.0 + 0.3

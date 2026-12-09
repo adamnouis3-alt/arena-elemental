@@ -112,7 +112,7 @@ static func inside(D: Dictionary, p: Vector3) -> bool:
 static func _pois(w) -> Array:
 	var out: Array = Landmarks.pois(w)
 	for L in Landmarks.list(w):
-		out.append([float(L.x), float(L.z), float(L.r) + 40.0, true])
+		out.append([float(L.x), float(L.z), float(L.out) + 20.0, true])
 	for L in w.lairs:
 		out.append([float(L.x), float(L.z), 34.0, false])
 	out.append([0.0, 0.0, T.PLAZA + 30.0, true])
@@ -224,7 +224,7 @@ static func _theme_score(k: String, x: float, z: float, h: float, sl: float, den
 			var best := 1e9
 			for r in w.ruins:
 				best = minf(best, JS.hypot(float(r.x) - x, float(r.z) - z))
-			return -absf(best - 45.0) * 0.02 + Landmarks.dark_k(w, x, z) * 1.5
+			return -absf(best - 45.0) * 0.02
 		"ceniza":
 			return T.des_w(x, z) * 3.0 + h * 0.01
 	return 0.0
@@ -263,7 +263,7 @@ static func _try_site(w, ti: int, q: Array, att: int, hg, placed: Array) -> Dict
 		if Rect2(float(O.ox), float(O.oz), N * C, N * C).grow(BB_APART).intersects(bb):
 			return {}
 	for L in Landmarks.list(w):
-		if _rect_dist(bb, float(L.x), float(L.z)) < float(L.r) + 12.0:
+		if _rect_dist(bb, float(L.x), float(L.z)) < float(L.out) + 4.0:
 			return {}
 	for L in w.lairs:
 		if _rect_dist(bb, float(L.x), float(L.z)) < 4.0: # bajo la arena de un jefe no

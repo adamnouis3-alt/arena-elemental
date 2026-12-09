@@ -1,7 +1,7 @@
 ## Civilisation visuals (creature_visual.gd / mob_models.gd / camp_visual.gd) and capitals (landmarks.gd +
 ## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), todos los elfos en el elfo guerrero y
 ## los elfos oscuros en la hechicera (elf_rig.gd), dwarves = civBody port; a hand prop each; clips by state; merchants.
-## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Torre Oscura
+## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Salón de la Colina
 ## and the Salón de la Colina only, Spanish names, clear of the settlements, models without foreign names.
 extends RefCounted
 
@@ -75,6 +75,16 @@ func _kinds(h) -> void:
 				h.ok(v.find_child("Elf_Curved_Sword", true, false) == null, "%s: nada del elfo viejo" % k)
 				v.free()
 				continue
+			if race == "orco": # todos los orcos en el cuerpo nuevo (orc_rig.gd)
+				h.ok(v.has_meta("orc_glb") and v.sword != null, "%s: orco nuevo con esqueleto" % k)
+				if role == "cha":
+					h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff instead of the blade" % k)
+				if role == "esc":
+					h.ok(v.props.has("shield"), "%s: shield" % k)
+				if role == "arq":
+					h.ok(v.props.has("bow") and not v.sword.visible, "%s: bow" % k)
+				v.free()
+				continue
 			if race == "enano":
 				h.ok(not v.rig and v.has_meta("mm_model"), "%s: procedural civBody" % k)
 				var ex: Dictionary = v.get_meta("mm_extra")
@@ -125,25 +135,29 @@ func _tint(h) -> void:
 
 
 func _anims(h) -> void:
-	for k in ["orco_arq"]:
-		var v = CreatureVisual.new()
-		h.tree.root.add_child(v)
-		v.setup(k)
-		var o := {"wob": 0.0, "pose": 0, "sw": 0.0, "atk": 0.0, "lvl": 40}
+	# el arquero orco sube el arco y tensa al apuntar, con la flecha puesta; al dejar de apuntar lo baja
+	var v = CreatureVisual.new()
+	h.tree.root.add_child(v)
+	v.setup("orco_arq")
+	var o := {"id": "m1", "kind": "orco_arq", "hp": 10.0}
+	v.anim(o, 0.0, 0.0, 0.016)
+	var sb: Dictionary = v.get_meta("orc_glb")
+	var sk: Skeleton3D = sb.skel
+	var hl := sk.find_bone("Hand.L")
+	var low: float = sk.get_bone_global_pose(hl).origin.y
+	h.ok(not (sb.bow.arrow as Node3D).visible, "orco_arq: sin flecha en reposo")
+	o.aim = true
+	for i in 30:
 		v.anim(o, 0.0, 0.0, 0.016)
-		h.eq(v.orc_anim, "Idle", "%s: still → Idle" % k)
-		v.anim(o, 4.0, 0.1, 0.016)
-		h.eq(v.orc_anim, "March", "%s: moving → March" % k)
-		o.sw = 1.0
-		v.anim(o, 4.0, 0.2, 0.016)
-		h.eq(v.orc_anim, "Attack", "%s: swing (sw) → Attack" % k)
-		var ca := String(v.anim_player.current_animation) # orcos: un tajo de la biblioteca "ual" (elf_motion.gd)
-		h.ok(ca == "Attack" or (v.has_meta("elf_ual") and ca.begins_with("ual/sword")), "%s: player plays an attack (%s)" % [k, ca])
-		o.sw = 0.0
-		for i in 60:
-			v.anim(o, 0.0, 0.3 + i * 0.016, 0.016)
-		h.eq(v.orc_anim, "Idle", "%s: back to Idle" % k)
-		v.free()
+	h.ok(sk.get_bone_global_pose(hl).origin.y > low + 0.4, "orco_arq: levanta el brazo del arco al apuntar")
+	h.ok((sb.bow.arrow as Node3D).visible, "orco_arq: flecha puesta")
+	var up: Vector3 = (sk.global_transform * sk.get_bone_global_pose(hl) * (sb.bow.grip as Transform3D)).basis.y.normalized()
+	h.ok(up.y > 0.95, "orco_arq: arco vertical al apuntar (%.2f)" % up.y)
+	o.aim = false
+	for i in 30:
+		v.anim(o, 0.0, 0.0, 0.016)
+	h.ok(is_equal_approx(float(sb.bow.k), 0.0) and not (sb.bow.arrow as Node3D).visible, "orco_arq: baja el arco")
+	v.free()
 	# elfos (elf_rig.gd): el arquero apunta en guardia; el mercader sigue tranquilo aunque esté enfadado
 	var ER = load("res://scripts/game/elf_rig.gd")
 	for k in ["elfo_arq", "delfo_arq"]:
@@ -187,7 +201,7 @@ func _merchants(h) -> void:
 		h.ok(v.merchant, "%s merchant flag" % race)
 		if v.has_meta("elf_glb"): # elfos: el modelo nuevo, en rol de mercader
 			h.eq(String(v.get_meta("elf_glb").role), "mer", "%s merchant: rol mer en el rig" % race)
-		elif v.rig:
+		elif v.rig or v.has_meta("orc_glb"):
 			h.ok(v.props.has("hat") and v.props.has("pack") and not v.sword.visible, "%s merchant: hat + pack, no weapon" % race)
 		else:
 			var m: Node3D = v.get_meta("mm_model")
@@ -236,9 +250,9 @@ func _world(h) -> void:
 	var s0: int = w.rnd.a
 	var lms: Array = Landmarks.place(w)
 	h.eq(w.rnd.a, s0, "Landmarks.place spends no w.rnd draws")
-	h.eq(lms.size(), 2, "two landmarks: the tower and the hill town")
+	h.eq(lms.size(), 1, "one landmark: the hill town")
 	var names: Array = lms.map(func(L): return String(L.n))
-	h.eq(names, [Landmarks.TOWER_NAME, Landmarks.TOWN_NAME], "Torre Oscura + Salón de la Colina")
+	h.eq(names, [Landmarks.TOWN_NAME], "Salón de la Colina")
 	for L in lms:
 		var nm: String = L.n
 		h.ok(JS.hypot(L.x, L.z) > float(L.r) + 26.0, "%s clear of the plaza" % nm)

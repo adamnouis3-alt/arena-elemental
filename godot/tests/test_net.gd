@@ -117,7 +117,7 @@ func protocol_tests(h) -> void:
 	o.hp = 33.6
 	o.rot_y = 1.23456
 	var row := Protocol.ent_row(o)
-	h.eq(row.size(), 16, "ents row has 14 reference fields + af (npc_ai.gd) + parts (dismember.gd)")
+	h.eq(row.size(), 19, "ents row includes animation, captivity and return-home state")
 	h.eq(row[0], o.id, "row id")
 	h.eq(row[1], 1, "row kind index (KINDS order: lobo=1)")
 	h.eq(row[2], 12.35, "row x toFixed(2)")
@@ -130,6 +130,13 @@ func protocol_tests(h) -> void:
 	var dr := Protocol.decode_ent_row(row)
 	h.eq(dr.id, o.id, "decode row id")
 	h.eq(dr.own, "", "decode row no owner")
+	o.bond = "returning"
+	o.bond_race = "orco"
+	o.return_home = {"x": 25.0, "z": -30.0, "camp": 2}
+	var captive_row := Protocol.decode_ent_row(Protocol.ent_row(o))
+	h.eq(captive_row.bond, "returning", "decode replicated captive state")
+	h.eq(captive_row.bond_race, "orco", "decode captive race")
+	h.eq(captive_row.return_home.camp, 2, "decode validated return home")
 	h.eq(Protocol.decode_ent_row([1, 2]), {}, "malformed row ignored")
 	h.eq(Protocol.ents(w).d, 0.3, "ents d = +dayT.toFixed(4)")
 

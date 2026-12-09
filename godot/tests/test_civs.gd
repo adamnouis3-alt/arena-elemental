@@ -57,7 +57,7 @@ static func _ncols(w) -> int:
 # ---------------- tables ----------------
 func table_tests(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS: 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size() + 1, "KINDS: (+1 arquero_colina, men_kinds.gd) 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
 	h.eq(kinds.slice(17, 19), ["orco", "orco_jefe"], "Godot-only orco/orco_jefe kept at 17-18")
 	var want: Array = []
 	for c in RACES:
@@ -223,7 +223,7 @@ func landmark_tests(h) -> void:
 	Landmarks.place(w)
 	h.eq(w.rnd.a, rnd_a, "w.rnd untouched by civs + landmarks")
 	var lms: Array = Landmarks.list(w)
-	h.eq(lms.size(), 2, "tower + hill town placed")
+	h.eq(lms.size(), 1, "hill town placed")
 	h.eq(w.camps.size(), 6, "4 settlements + 2 goblin camps")
 	var sites: Array = []
 	for c in w.camps:

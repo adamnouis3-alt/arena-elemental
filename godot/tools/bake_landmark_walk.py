@@ -29,20 +29,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "landmark_walk.json")
 
-# scale = game metres per model unit (must match landmarks.gd TOWER_S / TOWN_S)
+# scale = game metres per model unit (must match landmarks.gd TOWN_S)
 MODELS = {
-    "torre": {
-        "file": "assets/capitals/torre_oscura.gltf",
-        "meshes": ["Muralla exterior y escalinata", "Torre del homenaje", "Torres de vigia"],
-        "scale": 0.25,
-        "cell": 4.0,
-        "seed": (0.0, 146.0),
-        "min_width": 2,
-        # no cuts: the tower is exterior-only (the keep and the watchtowers stay whole; the walk ends in the
-        # courtyard below the keep's stair). landmark_visual.gd still applies any "cuts" listed here.
-        "cuts": [],
-        "bake_cuts": [],
-    },
     "salon": {
         "file": "assets/capitals/salon_colina.gltf",
         "meshes": ["Colina", "Dique y puerta", "Casas bajas", "Casas medias", "Casas altas", "Gran salon y escalera"],

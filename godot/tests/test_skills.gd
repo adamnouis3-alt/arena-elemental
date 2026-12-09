@@ -30,11 +30,11 @@ func new_world():
 func table(h) -> void:
 	h.eq(Skills.SK.size(), 3, "3 ramas")
 	var ks: Array = Skills.keys()
-	h.eq(ks.size(), 15, "15 habilidades")
+	h.eq(ks.size(), 16, "16 habilidades")
 	var seen := {}
 	for k in ks:
 		seen[k] = true
-	h.eq(seen.size(), 15, "claves únicas")
+	h.eq(seen.size(), 16, "claves únicas")
 	h.eq(Skills.find("eje")[1], 4, "eje es la quinta de Guerrero")
 	h.eq(Skills.find("nope")[0], null, "clave desconocida")
 

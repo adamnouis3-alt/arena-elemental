@@ -199,14 +199,14 @@ func run(h) -> void:
 	# piel: verde, pálida u oscura según el id (igual en todos los equipos), con su textura en el material
 	h.eq(s.tone, OrcRig.skin_for(""), "tono elegido en el primer fotograma")
 	var seen := {}
-	for i in 60:
+	for i in 200:
 		seen[OrcRig.skin_for("m%d" % i)] = true
-	h.eq(seen.size(), OrcRig.SKINS.size(), "salen los tres tonos")
+	h.eq(seen.size(), OrcRig.SKINS.size(), "salen todos los tonos")
 	h.eq(OrcRig.skin_for("m7"), OrcRig.skin_for("m7"), "el mismo id, el mismo tono")
 	for tone in OrcRig.SKINS:
 		OrcRig.set_skin(s, tone)
 		var sm: StandardMaterial3D = s.skin[0][2]
-		h.ok(sm.albedo_texture != null and (tone == "verde") == not sm.albedo_texture.resource_path.contains("orc_skin_"), "textura de piel " + tone)
+		h.ok(sm.albedo_texture != null and (OrcRig.TONES[tone][0] == "verde") == not sm.albedo_texture.resource_path.contains("orc_skin_"), "textura de piel " + tone)
 	# acarreo (capture.gd): a rastras un animal o una mascota, al hombro un jugador; parado, el mismo agarre
 	o.af = 0
 	for i in 40:

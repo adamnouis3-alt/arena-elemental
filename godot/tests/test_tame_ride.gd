@@ -110,6 +110,7 @@ func run(h) -> void:
 func _scenario_wolf(h, spot: Vector2) -> void:
 	var w = new_world(spot)
 	var P = w.P
+	P.sk = {"dom": 5}
 	h.eq(P.held_w(), "katana", "default weapon is the katana")
 	# --- fight: first wolf to the death, for its meat
 	var a := Vector3(spot.x, 0, spot.y) + Vector3(sin(P.yaw) * 6, 0, cos(P.yaw) * 6)
@@ -201,6 +202,7 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 func _scenario_boar(h, spot: Vector2) -> void:
 	var w = new_world(spot)
 	var P = w.P
+	P.sk = {"dom": 5}
 	var a: Vector3 = P.pos + Vector3(sin(P.yaw) * 6, 0, cos(P.yaw) * 6)
 	var j: Dictionary = Mobs.mk_mob(w, "jabali", a.x, a.z, null, {"lvl": 1, "rar": 0})
 	h.eq(j.hp, 80.0, "jabali L1 común hp")

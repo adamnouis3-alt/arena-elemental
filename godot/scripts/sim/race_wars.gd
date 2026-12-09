@@ -64,27 +64,29 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 
 const RACES := ["gob", "orco", "elfo", "delfo", "enano"]
+const WAR_RACES := RACES + ["colina"]
 const HOSTILE := {
-	"gob": ["orco", "elfo", "enano", "colina"],
-	"orco": ["gob", "elfo", "enano", "colina"],
-	"elfo": ["gob", "orco", "delfo"],
-	"delfo": ["elfo", "enano", "colina"],
-	"enano": ["gob", "orco", "delfo"],
+	"gob": ["orco", "elfo", "enano", "colina", "hueste"],
+	"orco": ["gob", "elfo", "enano", "colina", "hueste"],
+	"elfo": ["gob", "orco", "delfo", "hueste"],
+	"delfo": ["elfo", "enano", "colina", "hueste"],
+	"enano": ["gob", "orco", "delfo", "hueste"],
+	"hueste": ["gob", "orco", "elfo", "delfo", "enano"], # el ejército humano (human_army.gd)
 	"colina": ["gob", "orco", "delfo"],
 }
 ## plural names (for messages) and colours (map, banners, speech)
 const PL := {"gob": "los goblins", "orco": "los orcos", "elfo": "los elfos", "delfo": "los elfos oscuros",
-	"enano": "los enanos", "colina": "los hombres de la colina"}
-const SHORT := {"gob": "goblins", "orco": "orcos", "elfo": "elfos", "delfo": "elfos oscuros", "enano": "enanos", "colina": "la colina"}
-const COL := {"gob": "#9adf3a", "orco": "#ff5a1a", "elfo": "#7affc0", "delfo": "#b060ff", "enano": "#6ac8ff", "colina": "#ffd24a"}
+	"enano": "los enanos", "colina": "los hombres de la colina", "hueste": "los hombres"}
+const SHORT := {"gob": "goblins", "orco": "orcos", "elfo": "elfos", "delfo": "elfos oscuros", "enano": "enanos", "colina": "la colina", "hueste": "hombres"}
+const COL := {"gob": "#9adf3a", "orco": "#ff5a1a", "elfo": "#7affc0", "delfo": "#b060ff", "enano": "#6ac8ff", "colina": "#ffd24a", "hueste": "#e85a4a"}
 ## average worth of one warrior (hp × damage of the race multipliers, rounded)
-const UNIT := {"gob": 1.0, "orco": 1.45, "elfo": 1.3, "delfo": 1.6, "enano": 1.45, "colina": 1.4}
-const COLINA_KINDS := ["guardia_colina", "aldeano_colina", "aldeana_colina", "herrero_colina"]
+const UNIT := {"gob": 1.0, "orco": 1.45, "elfo": 1.3, "delfo": 1.6, "enano": 1.45, "colina": 1.4, "hueste": 1.4}
+const COLINA_KINDS := ["guardia_colina", "aldeano_colina", "aldeana_colina", "herrero_colina", "soldado_colina", "arquero_colina", "caballero_colina"]
 
 const MAT_R := 115.0 # materialise a patrol / band within this distance of a player (< 140 m far despawn)
 const KILLED_R := 132.0 # members vanished this close to a player were killed, not despawned
 const ENGAGE_R := 24.0
-const SPOT_R := 55.0
+const SPOT_R := 60.0
 const TALK_R := 36.0
 const HEAR_R := 14.0 # speech also goes to the message line
 const SAY_T := 4.0
@@ -96,6 +98,7 @@ const PATROL_FIRST := 8.0
 const RAID_FIRST := 360.0
 const RAID_RANGE := 420.0
 const RAID_SPD := 2.4
+const MUSTER_T := 18.0
 const MAX_RAIDS := 2
 const GS_REGEN := 0.004
 const WALLS := 1.3
@@ -129,13 +132,15 @@ const LINES := {
 		"Cavamos hondo y golpeamos fuerte.", "En mi clan nadie retrocede.", "¿Cuánto oro dices que había?", "Las montañas guardan memoria.",
 		"Me duelen las rodillas, no el brazo.", "Un buen filo no se presta. Ni a un primo.", "Mi abuelo decía: primero el escudo, luego la jarra.", "Huelo a orco. O es tu bota."],
 	"colina": ["A tus órdenes.", "La colina no olvida.", "Detrás de ti.", "Mantengo la guardia.", "¡Por el Salón de la Colina!"],
+	"hueste": ["¡Mantened la línea!", "Escudos juntos.", "¡Por los hombres!"],
 }
 const SHOUT := {"gob": "¡A por ellos!", "orco": "¡Aplastadlos!", "elfo": "¡Por el bosque!", "delfo": "¡Muerte desde la sombra!",
-	"enano": "¡Cerrad filas!", "colina": "¡Por la colina!"}
+	"enano": "¡Cerrad filas!", "colina": "¡Por la colina!", "hueste": "¡Por los hombres! ¡Cargad!"}
 const SPOT := {"gob": "¡%s! ¡Que no escapen!", "orco": "¡%s a la vista!", "elfo": "%s. Preparad las armas.", "delfo": "%s… a por ellos.",
-	"enano": "¡%s! ¡Escudos arriba!", "colina": "¡%s!"}
+	"enano": "¡%s! ¡Escudos arriba!", "colina": "¡%s!", "hueste": "¡%s!"}
 const WIN := ["¡Victoria!", "Registrad los cuerpos.", "¡Ja! Ni sudar me han hecho sudar."]
 const FLEE := "¡Retirada!"
+static var _dip_overrides: Dictionary = {}
 
 
 static func _mobs():
@@ -164,12 +169,23 @@ static func _rec():
 
 # ======================================================================= factions
 static func hostile(a: String, b: String) -> bool:
-	return a != "" and b != "" and a != b and (HOSTILE.get(a, []) as Array).has(b)
+	if a == "" or b == "" or a == b:
+		return false
+	var k := (a + "|" + b) if a < b else (b + "|" + a)
+	if _dip_overrides.has(k):
+		return bool(_dip_overrides[k])
+	return (HOSTILE.get(a, []) as Array).has(b)
+
+
+static func bind_dip(overrides: Dictionary) -> void:
+	_dip_overrides = overrides
 
 
 ## Faction of a mob: npc_ai.gd's for the races (orco / orco_jefe → orco), "colina" for recruits, hill guards
 ## and the hill town's garrisons, "" for animals and everything else.
 static func fac_of(o: Dictionary) -> String:
+	if o.has("army"):
+		return "hueste"
 	if o.has("rec") or o.has("rwg") or COLINA_KINDS.has(String(o.get("kind", ""))):
 		return "colina"
 	var f: String = _npc().faction(String(o.get("kind", "")))
@@ -186,7 +202,7 @@ static func cap_first(s: String) -> String:
 
 static func kind_for(race: String, role: String) -> String:
 	if race == "colina":
-		return "guardia_colina"
+		return {"cap": "caballero_colina", "rey": "caballero_colina", "arq": "arquero_colina", "esc": "guardia_colina"}.get(role, "soldado_colina")
 	var c: Dictionary = Ref.civ(race)
 	return String(c.get("k", {}).get(role, c.get("k", {}).get("gue", "gob_gue")))
 
@@ -194,9 +210,15 @@ static func kind_for(race: String, role: String) -> String:
 # ======================================================================= state
 static func st(w) -> Dictionary:
 	if not w.has_meta("rw"):
-		w.set_meta("rw", {"own": [], "gs": [], "home": {}, "lost": {}, "raid_cd": {}, "raids": [], "pat": {}, "ally": {},
+		w.set_meta("rw", {"own": [], "gs": [], "home": {}, "lost": {}, "tribes": {}, "raid_cd": {}, "raids": [], "pat": {}, "ally": {},
 			"news": [], "says": [], "nid": 0, "rev": 0, "clr": [], "kills": {}, "fail": 0, "busy": false, "off": false})
 	var s: Dictionary = w.get_meta("rw")
+	if not s.has("tribes"):
+		s.tribes = {}
+	if w.has_meta("dip"):
+		bind_dip(w.get_meta("dip").get("ovr", {}))
+	else:
+		_dip_overrides = {}
 	if (s.own as Array).size() != w.camps.size():
 		_init_camps(w, s)
 	return s
@@ -246,6 +268,8 @@ static func owner(w, i: int) -> String:
 
 
 static func holdings(w, race: String) -> int:
+	if race == "colina":
+		return 1 if not load("res://scripts/world/landmarks.gd").town(w).is_empty() else 0
 	var n := 0
 	for r in st(w).own:
 		if String(r) == race:
@@ -263,7 +287,7 @@ static func patrol_size(w, race: String) -> int:
 
 
 static func raid_size(w, race: String) -> int:
-	return clampi(3 + 2 * holdings(w, race), 4, 12)
+	return clampi(5 + 2 * holdings(w, race), 6, 16)
 
 
 static func lvl_bonus(w, race: String) -> int:
@@ -294,6 +318,11 @@ static func set_owner(w, i: int, race: String, how: String = "raid") -> void:
 	_apply_own(w, i, race)
 	_bump(s)
 	for r in [was, race]:
+		if RACES.has(r) and s.home.has(r):
+			if owner(w, int(s.home[r])) != r:
+				_start_tribe(w, s, r)
+			else:
+				_end_tribe(w, s, r)
 		if holdings(w, r) == 0:
 			if not s.lost.has(r):
 				s.lost[r] = w.T
@@ -301,6 +330,8 @@ static func set_owner(w, i: int, race: String, how: String = "raid") -> void:
 			s.lost.erase(r)
 	if how == "" or was == race:
 		return
+	if how == "raid" or how == "colina":
+		load("res://scripts/sim/diplomacy.gd").on_conquest(w, race, was)
 	var c: Dictionary = w.camps[i]
 	var txt := ""
 	if how == "rebuild":
@@ -349,10 +380,12 @@ static func tick(w, dt: float) -> void:
 	_says_tick(s, dt)
 	if not Coop.auth(w):
 		return
+	load("res://scripts/sim/diplomacy.gd").tick(w, dt)
 	if not w.P.adm.noai:
 		for i in w.camps.size():
 			s.gs[i] = minf(1.0, float(s.gs[i]) + GS_REGEN * dt)
 		_patrols(w, s, dt)
+		_tribes_tick(w, s, dt)
 		_raids(w, s, dt)
 		_holdings_tick(w, s)
 		_ally_tick(w, s)
@@ -626,7 +659,8 @@ static func _patrol_phys(w, s: Dictionary, p: Dictionary, dt: float) -> void:
 			p.pts = [gate_out(w, int(p.ci)) if int(p.ci) >= 0 else Vector2(float(p.x), float(p.z))]
 			p.wi = 0
 	# spotting hostile mobs: shout, line up and charge
-	if not fighting and not bool(p.ret) and int(w.T * 2) != int((w.T - dt) * 2):
+	var near_player := player_dist(w, L.pos.x, L.pos.z) <= 60.0
+	if not fighting and not bool(p.ret) and (near_player or int(w.T * 2) != int((w.T - dt) * 2)):
 		var best = null
 		var bd := SPOT_R
 		for e in w.ents:
@@ -639,6 +673,11 @@ static func _patrol_phys(w, s: Dictionary, p: Dictionary, dt: float) -> void:
 		if best != null:
 			if p.con == null:
 				say(w, L, String(SPOT.get(String(p.race), "¡%s!")) % cap_first(String(SHORT.get(fac_of(best), "enemigos"))))
+			for ally in m:
+				ally.aw = 2.0
+				ally.aws = 2
+				ally.angry = maxf(float(ally.get("angry", 0.0)), 15.0)
+				ally.pose = 2
 			p.con = {"x": best.pos.x, "z": best.pos.z}
 			p.halt = 0.0
 		else:
@@ -712,6 +751,8 @@ static func ai(w, o: Dictionary, dt: float, t: float, night: bool):
 	if o.has("rwg"):
 		return _hold(w, o, dt)
 	if o.has("rwp"):
+		if o.has("army") and float(o.angry) > 0:
+			return null # el jugador le ha pegado a un soldado: su propia IA se defiende
 		if Ref.mob(o.kind).has("gob") and not _ally_skip(w, o):
 			o.wt = 99.0 # no wander draws from goblin_ai.gd
 			var r = load("res://scripts/sim/goblin_ai.gd").gob_ai(w, o, dt, t, night)
@@ -932,7 +973,7 @@ static func strike(w, o: Dictionary, e: Dictionary, dmg: float, nx: float, nz: f
 			e.kx = float(e.kx) + nx * 2.0
 			e.kz = float(e.kz) + nz * 2.0
 			e.rwby = String(o.id)
-			load("res://scripts/sim/pets.gd").pet_hurt(w, e, dmg)
+			load("res://scripts/sim/pets.gd").pet_hurt(w, e, dmg, o)
 		return
 	var D = _duel()
 	var from: Vector3 = o.pos
@@ -947,6 +988,7 @@ static func strike(w, o: Dictionary, e: Dictionary, dmg: float, nx: float, nz: f
 		e.kz = float(e.kz) + nz * 2.5
 	dmg = maxf(1.0, JS.js_round(dmg))
 	e.hp = maxf(0.0, float(e.hp) - dmg)
+	load("res://scripts/sim/retaliation.gd").mark(w, e, o)
 	e.flash = 0.18
 	e.bar_t = 5.0
 	e.rwhp = float(e.hp)
@@ -975,6 +1017,7 @@ static func kill(w, e: Dictionary, killer: Dictionary) -> void:
 	load("res://scripts/sim/civs.gd").coin_drop(w, e, c)
 	var camp = e.get("camp")
 	var kf := fac_of(killer)
+	load("res://scripts/sim/diplomacy.gd").on_kill(w, e, "jugador" if killer.get("player", false) else kf)
 	var s := st(w)
 	s.kills[kf] = int(s.kills.get(kf, 0)) + 1
 	var nm: String = C.mob_name(e)
@@ -994,6 +1037,8 @@ static func kill(w, e: Dictionary, killer: Dictionary) -> void:
 static func march(w, o: Dictionary, dt: float) -> Array:
 	var s := st(w)
 	var g = _group(s, String(o.rwp))
+	if g != null and String(g.get("st", "")) == "muster":
+		return [0.0, 0.0, 0.0, null, true]
 	o.sw = maxf(0.0, float(o.get("sw", 0.0)) - dt * 2.2)
 	o.pose = 0
 	if g == null:
@@ -1088,7 +1133,7 @@ static func _group(s: Dictionary, id: String):
 	for r in s.raids:
 		if String(r.id) == id:
 			return r
-	return null
+	return s.get("army", {}).get(id) # compañías de la hueste (human_army.gd)
 
 
 ## Hill-town garrison idle: back to its post, facing out of the camp.
@@ -1131,11 +1176,11 @@ static func morale(w, o: Dictionary) -> Array:
 				pressing += 1
 		elif hostile(fac, ef) and _target_ok(e):
 			enemies += 1
-		elif e.tame and fac != "colina":
+		elif e.tame and fac != "colina" and fac != "hueste":
 			enemies += 1 # players' pets
 	for q in w.plist():
 		if q.alive and JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z) < 20.0:
-			if fac == "colina":
+			if fac == "colina" or fac == "hueste":
 				allies += 1
 			elif not _ally_skip(w, o):
 				enemies += 1
@@ -1143,13 +1188,79 @@ static func morale(w, o: Dictionary) -> Array:
 
 
 # ======================================================================= raids
+## Supervivientes que pasan a bandas dispersas: patrullan alrededor de su antigua fortaleza y reúnen fuerza.
+static func _start_tribe(w, s: Dictionary, race: String) -> void:
+	if s.tribes.has(race):
+		return
+	var i := int(s.home[race])
+	var c: Dictionary = w.camps[i]
+	s.tribes[race] = {"race": race, "home": i, "x": float(c.x), "z": float(c.z), "age": 0.0, "strength": 4.0, "phase": 0, "cd": 0.0, "retry": 0.0}
+	news(w, "%s se dispersan en tribus y vagan cerca de su antigua fortaleza" % cap_first(the_pl(race)), race, float(c.x), float(c.z))
+
+
+static func _end_tribe(w, s: Dictionary, race: String) -> void:
+	var key := "tribe_" + race
+	if s.pat.has(key):
+		_disband(w, s.pat[key])
+		s.pat.erase(key)
+	s.tribes.erase(race)
+
+
+static func _tribes_tick(w, s: Dictionary, dt: float) -> void:
+	for race in RACES:
+		if not s.home.has(race) or owner(w, int(s.home[race])) == race:
+			_end_tribe(w, s, race)
+			continue
+		if not s.tribes.has(race):
+			_start_tribe(w, s, race)
+		var t: Dictionary = s.tribes[race]
+		t.age = float(t.age) + dt
+		t.strength = minf(10.0, float(t.strength) + dt / 150.0) # caza y saqueo abstractos, lejos del jugador
+		t.cd = maxf(0.0, float(t.cd) - dt)
+		t.retry = maxf(0.0, float(t.get("retry", 0.0)) - dt)
+		var c: Dictionary = w.camps[int(t.home)]
+		var phase := int(floorf(float(t.age) / 45.0))
+		if phase != int(t.phase):
+			t.phase = phase
+		var a := float(phase) * 1.571
+		var goal := Vector2(float(c.x) + cos(a) * 85.0, float(c.z) + sin(a) * 85.0)
+		var cur := Vector2(float(t.x), float(t.z))
+		var d := cur.distance_to(goal)
+		if d > 0.1:
+			var step := minf(d, 1.0 * dt)
+			cur = cur.move_toward(goal, step)
+			t.x = cur.x
+			t.z = cur.y
+		var key: String = "tribe_" + String(race)
+		var p: Dictionary = s.pat.get(key, {})
+		if not p.is_empty() and bool(p.phys):
+			_patrol_phys(w, s, p, dt)
+		else:
+			if not p.is_empty():
+				p.cd = maxf(0.0, float(p.get("cd", 0.0)) - dt)
+		if (p.is_empty() or not bool(p.get("phys", false))) and w.spawning and float(t.cd) <= 0.0 and float(p.get("cd", 0.0)) <= 0.0 and near_player(w, cur.x, cur.y, MAT_R):
+			p = {"id": key, "ci": int(t.home), "k": phase, "pts": route(w, int(t.home), phase), "wi": 1,
+				"x": cur.x, "z": cur.y, "phys": false, "cd": 0.0, "n0": 0, "lx": cur.x, "lz": cur.y, "hd": 0.0,
+				"talk": 3.0, "tk": 0, "halt": 0.0, "fight": -99.0, "ret": false, "con": null, "won": 0.0, "race": race}
+			s.pat[key] = p
+			materialize(w, p, race, clampi(roundi(float(t.strength)), 3, 10), maxi(1, int(c.lvl) - 2), false)
+			t.cd = 120.0
+		if float(t.age) >= REBUILD_T and float(t.strength) >= 8.0 and float(t.retry) <= 0.0 and not _race_raid(s, race):
+			launch_raid(w, race, true)
+
+
+static func _race_raid(s: Dictionary, race: String) -> bool:
+	for r in s.raids:
+		if String(r.race) == race:
+			return true
+	return false
+
+
 static func _raids(w, s: Dictionary, dt: float) -> void:
 	var ri := 0
-	for race in RACES:
+	for race in WAR_RACES:
 		ri += 1
 		if holdings(w, race) == 0:
-			if s.lost.has(race) and w.T - float(s.lost[race]) >= REBUILD_T and s.home.has(race):
-				set_owner(w, int(s.home[race]), race, "rebuild")
 			continue
 		if not s.raid_cd.has(race):
 			s.raid_cd[race] = RAID_FIRST + ri * 60.0
@@ -1162,8 +1273,14 @@ static func _raids(w, s: Dictionary, dt: float) -> void:
 
 
 ## Picks the weakest hostile camp within RAID_RANGE of the race's holdings and sends a band. Returns it or null.
-static func launch_raid(w, race: String):
+static func launch_raid(w, race: String, retake: bool = false):
 	var s := st(w)
+	if not WAR_RACES.has(race):
+		return null
+	if retake and (not RACES.has(race) or not s.home.has(race) or not s.tribes.has(race)):
+		return null
+	if holdings(w, race) == 0 and not retake:
+		return null
 	if (s.raids as Array).size() >= MAX_RAIDS:
 		return null
 	for r in s.raids:
@@ -1171,36 +1288,57 @@ static func launch_raid(w, race: String):
 			return null
 	var best = null
 	var bs := INF
+	var base := Vector2.ZERO
+	if race == "colina":
+		var L: Dictionary = load("res://scripts/world/landmarks.gd").town(w)
+		if L.is_empty():
+			return null
+		base = load("res://scripts/world/landmarks.gd").to_world(L, 2.0, 126.0)
+	elif retake and s.tribes.has(race):
+		var tribe: Dictionary = s.tribes[race]
+		base = Vector2(float(tribe.x), float(tribe.z))
 	for j in w.camps.size():
+		if retake and j != int(s.home.get(race, -2)):
+			continue
 		if not hostile(race, owner(w, j)):
 			continue
 		var cj: Dictionary = w.camps[j]
-		for i in w.camps.size():
-			if owner(w, i) != race:
-				continue
-			var d := JS.hypot(float(cj.x) - float(w.camps[i].x), float(cj.z) - float(w.camps[i].z))
-			if d > RAID_RANGE:
+		var sources: Array = []
+		if race == "colina" or retake:
+			sources.append([-1, base])
+		else:
+			for i in w.camps.size():
+				if owner(w, i) == race:
+					sources.append([i, gate_out(w, i)])
+		for src in sources:
+			var d: float = (src[1] as Vector2).distance_to(Vector2(float(cj.x), float(cj.z)))
+			if d > (RAID_RANGE * 1.6 if race == "colina" or retake else RAID_RANGE):
 				continue
 			var sc := d * (0.6 + 0.4 * float(s.gs[j]))
 			if sc < bs:
 				bs = sc
-				best = [i, j]
+				best = [int(src[0]), j, src[1]]
 	if best == null:
 		return null
 	var fr: int = best[0]
 	var to: int = best[1]
 	s.nid = int(s.nid) + 1
-	var a := gate_out(w, fr)
+	var a: Vector2 = best[2]
 	var b := gate_out(w, to, 10.0)
 	var ct := Vector2(float(w.camps[to].x), float(w.camps[to].z))
 	var mid := _dry(w, a.lerp(b, 0.5), a)
-	var n := raid_size(w, race)
+	var n := roundi(float(s.tribes[race].strength)) if retake and s.tribes.has(race) else raid_size(w, race)
+	n += load("res://scripts/sim/diplomacy.gd").raid_help(w, race, owner(w, to))
+	load("res://scripts/sim/diplomacy.gd").on_raid(w, race, owner(w, to))
 	var r := {"id": "rwr%d" % int(s.nid), "race": race, "fr": fr, "to": to, "n": n, "n0": n,
-		"lvl": maxi(1, int(w.camps[fr].lvl) - 2 + lvl_bonus(w, race)), "pts": [a, mid, b, ct], "wi": 1, "x": a.x, "z": a.y,
-		"phys": false, "st": "march", "hd": 0.0, "lx": a.x, "lz": a.y, "t0": w.T, "fight": -99.0}
+		"lvl": maxi(1, (30 if race == "colina" or retake else int(w.camps[fr].lvl)) - 2 + lvl_bonus(w, race)), "pts": [a, mid, b, ct], "wi": 1, "x": a.x, "z": a.y,
+		"phys": false, "st": "muster", "mt": MUSTER_T, "hd": 0.0, "lx": a.x, "lz": a.y, "t0": w.T, "fight": -99.0}
+	r.retake = retake
+	if retake:
+		s.tribes[race].retry = 300.0
 	s.raids.append(r)
 	_bump(s)
-	var txt := "%s marchan contra %s" % [cap_first(the_pl(race)), camp_name(w, to)]
+	var txt := ("Los hombres de la colina reúnen una hueste en el Salón y marchan contra %s" % camp_name(w, to)) if race == "colina" else ("Los exiliados de %s reúnen fuerza para recuperar %s" % [String(w.camps[int(s.home[race])].n), camp_name(w, to)] if retake else "%s reúnen una hueste y marchan contra %s" % [cap_first(the_pl(race)), camp_name(w, to)])
 	if near_player(w, a.x, a.y, 300.0) or near_player(w, ct.x, ct.y, 300.0):
 		w.msg(txt)
 	return r
@@ -1213,6 +1351,14 @@ static func _raid_tick(w, s: Dictionary, r: Dictionary, dt: float) -> void:
 		_end_raid(w, s, r, "")
 		return
 	var c: Dictionary = w.camps[to]
+	if String(r.get("st", "")) == "muster":
+		r.mt = float(r.get("mt", MUSTER_T)) - dt
+		if not bool(r.phys) and w.spawning and near_player(w, float(r.x), float(r.z), MAT_R):
+			load("res://scripts/sim/siege.gd").materialize(w, r, race, int(r.n), int(r.lvl))
+		if float(r.mt) > 0.0:
+			return
+		r.st = "march"
+		_bump(s)
 	if bool(r.phys):
 		var m := members(w, String(r.id))
 		if m.is_empty():
@@ -1324,7 +1470,7 @@ static func conquer(w, r: Dictionary) -> void:
 	c.king_out = false
 	c.lead_dead = false # the fear belonged to the garrison that just lost; the new owners are not broken
 	c.cleared = false
-	set_owner(w, to, String(r.race), "raid")
+	set_owner(w, to, String(r.race), "rebuild" if bool(r.get("retake", false)) else "raid")
 	_end_raid(w, s, r, "")
 	_survivors(w, to, was, String(r.race))
 
@@ -1448,7 +1594,7 @@ static func resolve(w, r: Dictionary) -> Dictionary:
 			c.cd = 0.0
 		for o in members(w, String(r.id)):
 			_mobs().remove_ent(w, o)
-		set_owner(w, to, race, "raid")
+		set_owner(w, to, race, "rebuild" if bool(r.get("retake", false)) else "raid")
 		_end_raid(w, s, r, "")
 	else:
 		s.gs[to] = maxf(0.25, float(s.gs[to]) - 0.2)
@@ -1521,16 +1667,20 @@ static func save_data(w) -> Dictionary:
 	var s := st(w)
 	var raids: Array = []
 	for r in s.raids:
-		raids.append({"id": r.id, "race": r.race, "fr": int(r.fr), "to": int(r.to), "n": int(r.n), "n0": int(r.n0), "lvl": int(r.lvl),
-			"x": snappedf(float(r.x), 0.01), "z": snappedf(float(r.z), 0.01), "wi": int(r.wi)})
+		raids.append({"id": r.id, "race": r.race, "fr": int(r.fr), "to": int(r.to), "n": int(r.n), "n0": int(r.n0), "lvl": int(r.lvl), "retake": bool(r.get("retake", false)),
+			"x": snappedf(float(r.x), 0.01), "z": snappedf(float(r.z), 0.01), "wi": int(r.wi), "st": String(r.get("st", "march")), "mt": float(r.get("mt", 0.0))})
 	var gs: Array = []
 	for g in s.gs:
 		gs.append(snappedf(float(g), 0.001))
 	var news_: Array = []
 	for n in s.news:
 		news_.append({"n": String(n.n), "c": String(n.c), "x": float(n.x), "z": float(n.z)})
+	var tribes: Array = []
+	for race in s.tribes:
+		var t: Dictionary = s.tribes[race]
+		tribes.append({"race": race, "home": int(t.home), "x": float(t.x), "z": float(t.z), "age": float(t.age), "strength": float(t.strength), "phase": int(t.phase), "cd": float(t.cd), "retry": float(t.get("retry", 0.0))})
 	return {"v": 1, "own": (s.own as Array).duplicate(), "gs": gs, "lost": (s.lost as Dictionary).duplicate(),
-		"cd": (s.raid_cd as Dictionary).duplicate(), "raids": raids, "nid": int(s.nid), "news": news_}
+		"cd": (s.raid_cd as Dictionary).duplicate(), "raids": raids, "tribes": tribes, "nid": int(s.nid), "news": news_, "dip": load("res://scripts/sim/diplomacy.gd").save_data(w)}
 
 
 ## Tolerant: unknown races, wrong sizes or types are skipped; camps keep their builders then.
@@ -1555,29 +1705,53 @@ static func load_data(w, d) -> void:
 		for k in lost:
 			if RACES.has(String(k)) and (lost[k] is float or lost[k] is int):
 				s.lost[String(k)] = minf(float(lost[k]) - w.T, 0.0) + w.T # time already spent waiting is kept
+	s.tribes = {}
+	var tribes = d.get("tribes")
+	if tribes is Array:
+		for t in tribes:
+			if not (t is Dictionary) or not RACES.has(String(t.get("race", ""))):
+				continue
+			var race := String(t.race)
+			var home := int(t.get("home", -1)) if t.get("home") is int else -1
+			if home < 0 or home >= w.camps.size() or not s.home.has(race) or home != int(s.home[race]):
+				continue
+			var x := float(t.get("x", w.camps[home].x))
+			var z := float(t.get("z", w.camps[home].z))
+			if not is_finite(x) or not is_finite(z):
+				continue
+			s.tribes[race] = {"race": race, "home": home, "x": clampf(x, -Terrain.HALF, Terrain.HALF), "z": clampf(z, -Terrain.HALF, Terrain.HALF),
+				"age": clampf(float(t.get("age", 0.0)), 0.0, 10000000.0), "strength": clampf(float(t.get("strength", 4.0)), 2.0, 10.0),
+				"phase": clampi(int(t.get("phase", 0)), 0, 100000), "cd": clampf(float(t.get("cd", 0.0)), 0.0, 300.0), "retry": clampf(float(t.get("retry", 0.0)), 0.0, 600.0)}
 	var cd = d.get("cd")
 	if cd is Dictionary:
 		for k in cd:
-			if RACES.has(String(k)) and (cd[k] is float or cd[k] is int):
+			if WAR_RACES.has(String(k)) and (cd[k] is float or cd[k] is int):
 				s.raid_cd[String(k)] = clampf(float(cd[k]), 0.0, 2000.0)
 	s.nid = maxi(int(s.nid), int(d.get("nid", 0)) if (d.get("nid") is float or d.get("nid") is int) else 0)
 	s.raids = []
 	var rs = d.get("raids")
 	if rs is Array:
 		for x in rs:
-			if not (x is Dictionary) or not RACES.has(String(x.get("race", ""))):
+			if not (x is Dictionary) or not WAR_RACES.has(String(x.get("race", ""))):
 				continue
 			var fr := int(x.get("fr", -1)) if (x.get("fr") is float or x.get("fr") is int) else -1
 			var to := int(x.get("to", -1)) if (x.get("to") is float or x.get("to") is int) else -1
-			if fr < 0 or to < 0 or fr >= w.camps.size() or to >= w.camps.size():
+			var race := String(x.race)
+			if (fr < 0 and not (race == "colina" and fr == -1)) or to < 0 or to >= w.camps.size() or fr >= w.camps.size():
 				continue
-			var a := gate_out(w, fr)
+			var town: Dictionary = load("res://scripts/world/landmarks.gd").town(w)
+			if fr == -1 and town.is_empty():
+				continue
+			var a: Vector2 = gate_out(w, fr) if fr >= 0 else load("res://scripts/world/landmarks.gd").to_world(town, 2.0, 126.0)
 			var b := gate_out(w, to, 10.0)
 			var ct := Vector2(float(w.camps[to].x), float(w.camps[to].z))
 			var n := clampi(int(x.get("n", 4)), 1, 12)
-			s.raids.append({"id": String(x.get("id", "rwr%d" % (int(s.nid) + 1))), "race": String(x.race), "fr": fr, "to": to, "n": n,
+			var st0 := String(x.get("st", "march"))
+			if not ["muster", "march"].has(st0):
+				st0 = "march"
+			s.raids.append({"id": String(x.get("id", "rwr%d" % (int(s.nid) + 1))), "race": race, "fr": fr, "to": to, "n": n,
 				"n0": maxi(n, int(x.get("n0", n))), "lvl": clampi(int(x.get("lvl", 10)), 1, 200), "pts": [a, _dry(w, a.lerp(b, 0.5), a), b, ct],
-				"wi": clampi(int(x.get("wi", 1)), 1, 4), "x": float(x.get("x", a.x)), "z": float(x.get("z", a.y)), "phys": false, "st": "march",
+				"wi": clampi(int(x.get("wi", 1)), 1, 4), "x": float(x.get("x", a.x)), "z": float(x.get("z", a.y)), "phys": false, "st": st0, "mt": clampf(float(x.get("mt", 0.0)), 0.0, MUSTER_T), "retake": bool(x.get("retake", false)),
 				"hd": 0.0, "lx": a.x, "lz": a.y, "t0": w.T, "fight": -99.0})
 	var nw = d.get("news")
 	if nw is Array:
@@ -1586,6 +1760,7 @@ static func load_data(w, d) -> void:
 			if n is Dictionary and n.get("n") is String:
 				s.news.append({"n": String(n.n), "c": String(n.get("c", "#ffffff")), "t": -1.0, "x": float(n.get("x", 0.0)), "z": float(n.get("z", 0.0))})
 	_bump(s)
+	load("res://scripts/sim/diplomacy.gd").load_data(w, d.get("dip"))
 
 
 ## What clients need: owners, news, speech lines and raids (for the map).
@@ -1600,7 +1775,7 @@ static func snapshot(w) -> Dictionary:
 	var news_: Array = []
 	for n in s.news:
 		news_.append([String(n.n), String(n.c), float(n.x), float(n.z)])
-	return {"t": "rw", "own": (s.own as Array).duplicate(), "raids": raids, "says": says, "news": news_}
+	return {"t": "rw", "own": (s.own as Array).duplicate(), "raids": raids, "says": says, "news": news_, "dip": load("res://scripts/sim/diplomacy.gd").snapshot(w)}
 
 
 static func net_tick(w, s: Dictionary) -> void:
@@ -1654,6 +1829,7 @@ static func on_msg(w, m: Dictionary, _from: String, cn) -> void:
 		s.news = fresh
 		s.synced = true
 	_bump(s)
+	load("res://scripts/sim/diplomacy.gd").apply_snapshot(w, m.get("dip"))
 
 
 ## Compass tag of camp i: [" · orcos", colour] ("" for its builders).
@@ -1662,6 +1838,27 @@ static func owner_tag(w, i: int) -> Array:
 	var o := owner(w, i)
 	var b := String(c.get("civ", ""))
 	return [(" · " + String(SHORT.get(o, o))) if o != (b if b != "" else "gob") else "", String(COL.get(o, "#9adf3a"))]
+
+
+## API de diplomacia para asedios, cautivos y comercio; los sistemas nuevos llaman estos puentes.
+static func dip_slaves(w, holder: String, victim: String, n: int = 1) -> void:
+	load("res://scripts/sim/diplomacy.gd").on_slaves(w, holder, victim, n)
+
+
+static func dip_freed(w, liberator: String, victim: String, n: int = 1) -> void:
+	load("res://scripts/sim/diplomacy.gd").on_freed(w, liberator, victim, n)
+
+
+static func dip_help(w, helper: String, helped: String, n: int = 1) -> void:
+	load("res://scripts/sim/diplomacy.gd").on_help(w, helper, helped, n)
+
+
+static func dip_gift(w, giver: String, receiver: String, coins: int) -> void:
+	load("res://scripts/sim/diplomacy.gd").on_gift(w, giver, receiver, coins)
+
+
+static func dip_break(w, a: String, b: String, by: String = "", why: String = "") -> void:
+	load("res://scripts/sim/diplomacy.gd").break_pact(w, a, b, by, why)
 
 
 ## Map rows for race_wars_visual.gd: camps [x, z, owner, name, gs], raids, news, holdings per faction.

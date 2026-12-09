@@ -49,7 +49,8 @@ func run(h) -> void:
 		v.free()
 	h.eq(ElfRig.gait_for("warrior", 0.0, 1.0), "idle", "marcha: parado")
 	h.eq(ElfRig.gait_for("warrior", 1.2, 1.0), "walk", "marcha: andar")
-	h.eq(ElfRig.gait_for("warrior", 4.5, 1.0), "run", "marcha: correr")
+	h.eq(ElfRig.gait_for("warrior", 4.5, 1.0), "jog", "marcha: trotar")
+	h.eq(ElfRig.gait_for("warrior", 7.8, 1.0), "run", "marcha: correr")
 	var with_helm := range(30).filter(func(i): return ElfRig.helm_for("e%d" % i)).size()
 	h.ok(with_helm > 5 and with_helm < 25, "unos con yelmo y otros sin él (%d de 30)" % with_helm)
 	# cada elfo pelea distinto: ritmos, retardos y tajos preferidos no son iguales para todos
@@ -63,4 +64,30 @@ func run(h) -> void:
 		orders[str(tr.order)] = true
 	h.ok(tempos.size() > 8 and lags.size() > 6 and orders.size() >= 3, "los rasgos varían de un elfo a otro (%d ritmos, %d retardos, %d órdenes)" % [tempos.size(), lags.size(), orders.size()])
 	h.eq(str(ElfRig.traits("x1")), str(ElfRig.traits("x1")), "los rasgos son puros: mismo id, mismos rasgos")
+	_stance(h)
 	h.finished = true
+
+
+## En reposo unos elfos se quedan como siempre y otros clavan la espada (elf_stance.gd).
+func _stance(h) -> void:
+	var CV = load("res://scripts/game/creature_visual.gd")
+	var ids := {}
+	var i := 0
+	while ids.size() < 2 and i < 200:
+		var post: bool = ElfRig.traits("p%d" % i).post
+		if not ids.has(post):
+			ids[post] = "p%d" % i
+		i += 1
+	for post in [true, false]:
+		var v = CV.new()
+		h.tree.root.add_child(v)
+		v.setup("elfo_gue")
+		var o := {"id": ids[post], "hp": 50.0, "max": 50.0, "atk": 0.0, "flash": 0.0, "af": 0, "angry": 0.0, "kind": "elfo_gue", "pose": 0, "mv": 0.0, "sc": 1.0, "cy": 1.0, "r": 0.5}
+		for k in 120:
+			v.anim(o, 0.0, k / 30.0, 1.0 / 30.0)
+		var s: Dictionary = v.get_meta("elf_glb")
+		h.eq(s.cur, "stance_guard" if post else "idle", "reposo del elfo (guardián: %s)" % post)
+		v.anim(o, 0.9, 4.1, 1.0 / 30.0)
+		h.eq(s.cur, "walk", "al andar deja la postura")
+		h.tree.root.remove_child(v)
+		v.free()

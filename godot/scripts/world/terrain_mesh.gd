@@ -76,6 +76,8 @@ static func build(seg: int = SEG) -> ArrayMesh:
 			idx[k] = a; idx[k + 1] = b; idx[k + 2] = c
 			idx[k + 3] = b; idx[k + 4] = d; idx[k + 5] = c
 			k += 6
+	var grid_verts := verts.duplicate() # la rejilla sin afinar (sombras y hierba)
+	_refine(seg, hs, verts, norms, cols, idx)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -84,13 +86,84 @@ static func build(seg: int = SEG) -> ArrayMesh:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.set_meta("grid_verts", verts) # shadow_tiles (copy-on-write: no extra memory while unchanged)
+	m.set_meta("grid_verts", grid_verts) # shadow_tiles (copy-on-write: no extra memory while unchanged)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # winding not verified visually yet
 	m.surface_set_material(0, mat)
 	return m
+
+
+## En las crestas la malla de 2,5 m se separaba hasta 1,6 m del suelo que se pisa (Terrain.height): el jugador se
+## hundía o flotaba. Las celdas de la zona alcanzable (|x|,|z| < REFINE_LIM) que se separan más de REFINE_ERR se
+## parten en SUB x SUB; los vértices del borde con una celda sin partir quedan en la recta entre sus esquinas,
+## así no hay rendijas. Los n x n primeros vértices no cambian de sitio ni de orden.
+const SUB := 4
+const REFINE_ERR := 0.3
+const REFINE_BEND := 0.2 # filtro barato antes de medir
+const REFINE_LIM := 258.0
+
+
+static func _refine(seg: int, hs: PackedFloat64Array, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, idx: PackedInt32Array) -> void:
+	var n := seg + 1
+	var step := Terrain.S / seg
+	var bent := PackedByteArray()
+	bent.resize(n * n)
+	for j in range(1, seg):
+		for i in range(1, seg):
+			var c := j * n + i
+			if maxf(absf(hs[c - 1] + hs[c + 1] - 2.0 * hs[c]), absf(hs[c - n] + hs[c + n] - 2.0 * hs[c])) > REFINE_BEND:
+				bent[c] = 1
+	var fine := PackedByteArray()
+	fine.resize(seg * seg)
+	for j in seg:
+		var z := -Terrain.HALF + j * step
+		for i in seg:
+			var x := -Terrain.HALF + i * step
+			var a := j * n + i
+			if absf(x) > REFINE_LIM or absf(z) > REFINE_LIM or bent[a] + bent[a + 1] + bent[a + n] + bent[a + n + 1] == 0:
+				continue
+			var e := absf(Terrain.height(x + step * 0.5, z + step * 0.5) - (hs[a + 1] + hs[a + n]) * 0.5)
+			e = maxf(e, absf(Terrain.height(x + step * 0.5, z) - (hs[a] + hs[a + 1]) * 0.5))
+			e = maxf(e, absf(Terrain.height(x, z + step * 0.5) - (hs[a] + hs[a + n]) * 0.5))
+			if e > REFINE_ERR:
+				fine[j * seg + i] = 1
+	var kept := PackedInt32Array()
+	var h := step / SUB
+	for j in seg:
+		for i in seg:
+			var k := (j * seg + i) * 6
+			if fine[j * seg + i] == 0:
+				kept.append_array(idx.slice(k, k + 6))
+				continue
+			var base := verts.size()
+			var x0 := -Terrain.HALF + i * step
+			var z0 := -Terrain.HALF + j * step
+			var a := j * n + i
+			for sj in SUB + 1:
+				for si in SUB + 1:
+					var x := x0 + si * h
+					var z := z0 + sj * h
+					var y := Terrain.height(x, z)
+					if si == 0 and (i == 0 or fine[j * seg + i - 1] == 0):
+						y = lerpf(hs[a], hs[a + n], sj / float(SUB))
+					elif si == SUB and (i == seg - 1 or fine[j * seg + i + 1] == 0):
+						y = lerpf(hs[a + 1], hs[a + n + 1], sj / float(SUB))
+					elif sj == 0 and (j == 0 or fine[(j - 1) * seg + i] == 0):
+						y = lerpf(hs[a], hs[a + 1], si / float(SUB))
+					elif sj == SUB and (j == seg - 1 or fine[(j + 1) * seg + i] == 0):
+						y = lerpf(hs[a + n], hs[a + n + 1], si / float(SUB))
+					var nrm := Vector3(Terrain.height(x - h, z) - Terrain.height(x + h, z), 2 * h, Terrain.height(x, z - h) - Terrain.height(x, z + h)).normalized()
+					verts.append(Vector3(x, y, z))
+					norms.append(nrm)
+					cols.append(color_at(x, z, y, nrm.y))
+			for sj in SUB:
+				for si in SUB:
+					var q := base + sj * (SUB + 1) + si
+					kept.append_array([q, q + 1, q + SUB + 1, q + 1, q + SUB + 2, q + SUB + 1])
+	idx.clear()
+	idx.append_array(kept)
 
 
 ## Performance: the terrain is one mesh over the whole world, so every directional shadow split drew all of it
@@ -295,40 +368,3 @@ static func anime_material() -> ShaderMaterial:
 		_anime_mat.set_shader_parameter("detail", detail_texture())
 		_anime_mat.set_shader_parameter("plaza_r", Terrain.PLAZA)
 	return _anime_mat
-
-
-# ---------------- dark zone overlay (not in the reference) ----------------
-## Ash / charcoal ground of the Tierras Sombrías (landmarks.gd zone around the Torre Oscura) blended over the
-## reference colour c by k (0..1). Grey with no green, so the grass shader grows nothing there.
-static func dark_color(c: Color, x: float, z: float, k: float) -> Color:
-	if k <= 0.0:
-		return c
-	var v := Terrain.fbm(x / 18.0 + 11.0, z / 18.0, 2)
-	var ash := _lin(0.15 + v * 0.06, 0.135 + v * 0.05, 0.15 + v * 0.06)
-	return c.lerp(ash, clampf(k, 0.0, 1.0) * 0.93)
-
-
-## Re-colours the vertices of a built terrain mesh inside the zones (Terrain.height/biome untouched).
-## Returns the number of vertices changed.
-static func tint_zones(m: ArrayMesh, zones: Array) -> int:
-	if m == null or m.get_surface_count() == 0 or zones.is_empty():
-		return 0
-	var Lm = load("res://scripts/world/landmarks.gd")
-	var arr := m.surface_get_arrays(0)
-	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	var n := 0
-	for i in vs.size():
-		var p := vs[i]
-		var k := 0.0
-		for Z in zones:
-			k = maxf(k, Lm.zone_k(Z, p.x, p.z))
-		if k > 0.0:
-			cs[i] = dark_color(cs[i], p.x, p.z, k)
-			n += 1
-	arr[Mesh.ARRAY_COLOR] = cs
-	var mat := m.surface_get_material(0)
-	m.clear_surfaces()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.surface_set_material(0, mat)
-	return n

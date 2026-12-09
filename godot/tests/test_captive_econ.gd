@@ -235,7 +235,7 @@ func _work(h) -> void:
 func _market(h) -> void:
 	var w = _world()
 	var mer := {"race": "orco", "n": "Prueba, mercader", "x": w.P.pos.x, "z": w.P.pos.z, "y": w.P.pos.y,
-		"stock": {}, "captives": ["elfo"], "market": 0, "i": 0}
+		"stock": [], "captives": ["elfo"], "market": 0, "i": 0}
 	w.set_meta("markets", [{"i": 0, "n": "Mercado", "R": 18.0, "mer": [mer]}])
 	w.set_meta("trade_m", mer)
 	w.P.inv.moneda = 10
@@ -261,7 +261,7 @@ func _market(h) -> void:
 func _panel(h) -> void:
 	var w = _world()
 	var mer := {"race": "orco", "n": "Prueba, mercader", "x": w.P.pos.x, "z": w.P.pos.z, "y": w.P.pos.y,
-		"stock": {}, "captives": ["gob"], "market": 0, "i": 0}
+		"stock": [], "captives": ["gob"], "market": 0, "i": 0}
 	w.set_meta("markets", [{"i": 0, "n": "Mercado", "R": 18.0, "mer": [mer]}])
 	w.set_meta("trade_m", mer)
 	w.set_meta("iv_tab", "trade")

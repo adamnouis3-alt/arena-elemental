@@ -360,20 +360,33 @@ static func animate(v: Node3D, o: Dictionary, sp: float, t: float, dt: float) ->
 
 ## Gait parameters by name: duty (share of the cycle a hoof is down), `lift` (hoof clearance, front/hind, in the horse's
 ## own metres), `fold` (how far the cannon folds in the swing, front/hind) and `toe` (how far the hoof curls).
+## `hz`: la cadencia máxima, la de un caballo de verdad (paso ~1, trote ~1,6, galope ~2,3 trancos por segundo;
+## antes 1,8 / 2,7 / 3,2 y las patas iban demasiado deprisa, petición del usuario).
 const GAITS := {
-	"walk": {"duty": 0.64, "span": 0.85, "mid": [-0.2, -0.12], "hz": 1.8, "lift": [0.10, 0.08], "fold": [0.48, 0.25], "toe": [0.45, 0.35], "offs": [0.25, 0.75, 0.0, 0.5]},
-	"trot": {"duty": 0.45, "span": 0.85, "mid": [-0.2, -0.12], "hz": 2.7, "lift": [0.17, 0.14], "fold": [0.62, 0.36], "toe": [0.55, 0.40], "offs": [0.0, 0.5, 0.5, 0.0]},
-	"gallop": {"duty": 0.34, "span": 0.92, "mid": [-0.22, -0.1], "hz": 3.2, "lift": [0.22, 0.19], "fold": [0.85, 0.45], "toe": [0.65, 0.45], "offs": [0.42, 0.52, 0.0, 0.1]},
+	"walk": {"duty": 0.64, "span": 1.0, "mid": [-0.2, -0.12], "hz": 1.1, "lift": [0.10, 0.08], "fold": [0.75, 0.25], "toe": [0.45, 0.35], "offs": [0.25, 0.75, 0.0, 0.5]},
+	"trot": {"duty": 0.45, "span": 1.0, "mid": [-0.2, -0.12], "hz": 1.6, "lift": [0.17, 0.14], "fold": [1.05, 0.36], "toe": [0.5, 0.40], "offs": [0.0, 0.5, 0.5, 0.0]},
+	"gallop": {"duty": 0.34, "span": 1.1, "mid": [-0.22, -0.1], "hz": 2.3, "lift": [0.2, 0.19], "fold": [1.35, 0.45], "toe": [0.55, 0.45], "offs": [0.7, 0.58, 0.0, 0.9]},
+	# galope: pisan trasera, trasera, mano, mano y luego vuelo con las cuatro recogidas (antes era al revés, manos
+	# primero, y las manos iban dobladas mientras pisaban las patas: «parece que salta»). La pata pisa cuando
+	# (fase + offs) vuelve a 0: traseras en 0 y 0,1, manos en 0,3 y 0,42
 }
+
+
+## Cuánto más que `lift` sube la mano a media zancada (la caña doblada bajo el antebrazo).
+const FRONT_RISE := {"walk": 1.3, "trot": 1.9, "gallop": 2.3}
+
+
+## El menor apoyo de cada aire cuando el caballo corre más que su cadencia (ver pose).
+const DUTY_MIN := {"walk": 0.55, "trot": 0.32, "gallop": 0.2}
 
 
 ## Where a hoof is `p` (0..1, already shifted by the leg's offset) through its cycle, relative to its home square:
 ## [offset (horse frame), theta, fold]. `span` is how far the hoof travels back while it is down (the ground's pace,
 ## so it stays put in the world); the swing lifts early, flexes the knee or hock most in the first half, then reaches forward and lands
 ## with the leg nearly straight, as a horse's does.
-static func step_target(gait: String, front: bool, p: float, span: float) -> Array:
+static func step_target(gait: String, front: bool, p: float, span: float, duty_now := -1.0) -> Array:
 	var g: Dictionary = GAITS[gait]
-	var duty: float = g.duty
+	var duty: float = g.duty if duty_now <= 0.0 else duty_now
 	var i := 0 if front else 1
 	var mid: float = g.mid[i]
 	if front:
@@ -385,6 +398,19 @@ static func step_target(gait: String, front: bool, p: float, span: float) -> Arr
 	var flex := sin(PI * pow(s, 0.75)) # peaks about a third in, then the leg extends again to land
 	var rise := sin(PI * pow(s, 0.85))
 	var fwd := lerpf(s, smoothstep(0.0, 1.0, s), 0.55)
+	if front:
+		# la mano (petición del usuario: se veían raras, curvadas hacia atrás bajo la barriga): el casco despega
+		# y se recoge un momento detrás, pero enseguida el antebrazo va adelante con la rodilla alta y la caña
+		# colgando doblada bajo ella; en el último tercio la pata se estira hacia delante y se posa casi recta
+		# (otra vez el usuario: «¿un caballo dobla así la pata?», se curvaba en C). Codo, rodilla y menudillo no se
+		# doblan un poco a la vez: a media zancada el casco sube alto, casi al codo, con la rodilla muy doblada (la
+		# pata forma una L), y al estirarse hacia delante la rodilla ya va recta
+		# Y el tiempo (tercera vez: «estas tres», las dos manos dobladas mientras las patas pisan): la rodilla se
+		# dobla del todo justo al despegar, con el casco aún atrás, y a mitad de vuelo la pata ya va estirada hacia
+		# delante, lista para pisar mientras pisan las de atrás
+		flex = sin(PI * clampf(s / 0.6, 0.0, 1.0))
+		rise = sin(PI * pow(s, 0.65)) * FRONT_RISE.get(gait, 1.0)
+		fwd = smoothstep(0.12, 0.7, s)
 	var folded: float = g.fold[i] * flex
 	return [Vector3(0, g.lift[i] * rise, mid + lerpf(span * 0.5, -span * 0.5, fwd)), -g.toe[i] * flex, (-folded if front else folded)]
 
@@ -427,6 +453,9 @@ class Gait:
 	var _yaw := INF # last heading (world), for the turn rate
 	var _turn_rate := 0.0
 	var _bob_v := 0.0 # vertical speed of the back
+	## Para el jinete (ride_motion.gd): cómo se mueve el lomo (bote, cabeceo, balanceo) y el cabeceo del cuello.
+	var seat_xf := Transform3D()
+	var nod_now := 0.0
 	var _last_bob := 0.0
 	# springs: [angle, velocity]
 	## Rearing 0..1 (act_rear()), neighing 0..1 (act_neigh()), lying down 0..1 (set `lying`).
@@ -522,7 +551,9 @@ class Gait:
 
 	func pose(speed: float, dt: float, grazing := false, air := false) -> void:
 		_t += dt
-		var sp := speed / maxf(0.01, root.scale.x if root else 1.0)
+		# en metros del propio caballo: con su escala en el mundo (montado va a 1,3; antes solo contaba la del
+		# nodo y las patas corrían un 30 % de más)
+		var sp := speed / maxf(0.01, root.global_transform.basis.get_scale().x if root and root.is_inside_tree() else (root.scale.x if root else 1.0))
 		var freq := 0.0
 		var offs: Array = GAITS["walk"].offs
 		if sp < 0.25:
@@ -542,10 +573,14 @@ class Gait:
 		# far it travels back. Past the leg's reach (`span`) the legs step quicker, up to a horse's own cadence; beyond
 		# it (a ridden horse runs far faster than a real one) the hooves slide rather than the legs blurring
 		var stride := 0.0
+		var duty_now := -1.0
 		if freq > 0.0:
 			var gp: Dictionary = GAITS[gait]
 			freq = clampf(sp * float(gp.duty) / float(gp.span), freq, maxf(freq, float(gp.hz)))
-			stride = minf(sp * float(gp.duty) / freq, float(gp.span))
+			# más deprisa que la cadencia máxima: el casco pisa menos rato (como un caballo de verdad, que al galope
+			# rápido apenas toca el suelo) en vez de resbalar; con un mínimo, más allá sí resbala un poco
+			duty_now = clampf(float(gp.span) * freq / maxf(sp, 0.01), DUTY_MIN.get(gait, 0.3), float(gp.duty))
+			stride = minf(sp * duty_now / freq, float(gp.span))
 		phase = fmod(phase + dt * freq, 1.0)
 		# rearing, neighing, lying down and getting up
 		_rear_t = maxf(0.0, _rear_t - dt)
@@ -610,6 +645,7 @@ class Gait:
 		var trunk := Transform3D(Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, roll), Vector3(0, bob + breathe, 0))
 		var reared := _turn(Vector3(0, 0, H.HIND_SOLE.z), Basis(Vector3.RIGHT, 0.95 * rs))
 		trunk = reared * trunk
+		seat_xf = trunk
 		if dt > 0.0:
 			_bob_v = lerpf(_bob_v, (bob - _last_bob) / dt, minf(1.0, dt * 20.0))
 		_last_bob = bob
@@ -624,6 +660,7 @@ class Gait:
 			nod = 0.03 * sin(phase * TAU * 2.0)
 		elif gait == "gallop":
 			nod = 0.12 * sin(phase * TAU + 1.6)
+		nod_now = nod
 		var low := graze * 1.15 # the higher-set neck reaches a little farther down to the grass
 		var look := (sin(_t * 0.37) * 0.15 + sin(_t * 0.91 + 1.0) * 0.09) * (1.0 - graze) if gait == "stand" else 0.0
 		# flung up to neigh; reared, the neck reaches forward so the head stays over the forelegs; lower lying
@@ -682,7 +719,7 @@ class Gait:
 				fold = -1.2 if front else 0.7
 				theta = -0.6
 			elif gait != "stand":
-				var st: Array = H.step_target(gait, front, fmod(phase + float(offs[leg]), 1.0), stride)
+				var st: Array = H.step_target(gait, front, fmod(phase + float(offs[leg]), 1.0), stride, duty_now)
 				sole = home + st[0]
 				theta = st[1]
 				fold = st[2]

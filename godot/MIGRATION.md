@@ -85,17 +85,18 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Terrain mesh / colours | `terrain_mesh.gd` | `test_scene.gd`: 257² vertices, vertex y = H | Seen once. Central-difference normals; detail-noise shader not ported; culling disabled | Detail shader |
 | World generation | `worldgen.gd`, `extract_world.mjs` | `test_worldgen.gd` (148) vs the reference's own output incl. the `rnd` stream position after generation | Data exact | — |
 | Player movement / survival | `player_state.gd`, `player_sim.gd` | `test_movement.gd` (152): walk/run/stamina, jump/coyote/double jump, fly + mana, swim, climb, dash, food/water/regen, death/respawn, armour; `test_tame_ride.gd` mounted | Headless-verified. First-person facing fixed (face = yaw, mundo.html 1990) | Touch controls not ported |
-| Camera | `main.gd` (updateCam 3p + 1p, V) | `test_scene.gd`: 1p eye 1.62, hero hidden, back to 3p | Not seen | — |
+| Camera | `main.gd` (updateCam 3p + 1p, V) | `test_scene.gd` plus `test_player_gait.gd` / `test_elf_skin.gd`: 1p states, head culled during movement | 1p appearance not captured | Visual check |
 | Melee combat | `combat.gd` | `test_parity.gd` melee params (60 rows); `test_tame_ride.gd` kills | Hit logic verified; slash visuals in `fx_root` (not seen) | — |
 | Spells / magic / fusion (**new rules, not the reference**: 8 elements × bola/poderoso/ulti + shields) | `magic_data.gd`, `spells.gd`, `crafting.gd` (fuse), `fx_spells.gd`; hooks in `player_state.gd` (`chan`, `shield`, `cd` per tier), `player_sim.gd` (half speed while charging, shield absorb, hit interrupts), `world.gd` (plist: shadow shield hides), `combat.gd` (melee reveals), `pvp.gd` (generic `_bl` blasts), `coop.gd`/`protocol.gd` (`tr` in `cast`), `hud.gd` (8 slots), `inventory_ops.gd` (spell line), `main.gd` (R ulti, F shield, Y eat, 1-8) | `test_spells.gd` (224): costs (10 bolas / 3 poderosos / ulti takes all, needs 100), charge 3/10/2 s, half speed, interrupt + half refund, every bola status, the 8 poderosos, the 8 ultis, the 8 shields (absorb, break, 15 s, each effect), net `tr`; `test_fx.gd` visuals of 8×3 spells + shield bubble + charge circle; `test_pvp.gd`; `test_crafting.gd` fusion | Not seen. Fusion aura (`fx_root.gd`, `test_fx2.gd`) | Balance by play; remote players' shields and charge circles are not drawn (not sent) |
 | Creature stats / AI | `mobs.gd` | `test_parity.gd` 378 stat rows; `test_ai.gd` (360): sight ranges, chase, melee, deer flee, espectro orbs/fade, wander draw by draw, pushes, despawn/cap, ~1,800 spawn rolls | Headless-verified | Pet follow/fight not asserted |
 | Bosses / golems | `mobs.gd`, `worldgen.gd` | `test_worldgen.gd` lairs/golems; admin `/spawn` boss in `test_admin.gd` | `test_ai.gd`: Alfa charge/howls, Titán slam/volley, Wyvern volley/dive, leash/regen/reset, golem knockback/respawn | Co-op boss HP scaling not asserted |
 | Goblins / camps | `camps.gd`, `goblin_ai.gd`, `camp_visual.gd` | `test_camps.gd` (181); `test_fx.gd` stakes/door/torches/traps | Not seen. Not asserted: perched archers, shaman orbs, hurt → alarm +8 | — |
 | Taming / pets / mounts | `pets.gd` | `test_parity.gd` thresholds; `test_tame_ride.gd` full loop lobo + jabalí; `test_net.gd` co-op taming/riding | Loop verified; riding feel not seen | — |
+| Doma universal / caballería | `data/animal_taming.gd`, `pets.gd`, `horse_riders.gd`; hooks in `world.gd`, `mobs.gd` | `test_animal_taming.gd` (72): fauna, forced tame roll, mount, three patrol races, attack warning/cooldown and horse death | Headless verified; visual captures in `review/` | Review rider poses in game |
 | Wolf/boar models | `creature_visual.gd`, `wolf_look.gd`, `assets/shaders/wolf_fur*.gdshader*`, `assets/open-world-wildlife.glb` | `test_scene.gd`: both kinds bind GLB pivots (4 legs in reference order RearL/FrontL/RearR/FrontR, head, jaw child of head, torso, tail); bite opens jaw; legs swing. `test_wolf_look.gd` (65): wolf reskinned (8 parts + 8 fur shells), eyes/teeth/nose/tongue ids, wolf-space UVs, wounds = 1 − hp/max, hit flash, shared meshes / per-wolf materials | Wolf rendered offscreen on the GPU (Compatibility, RTX 5060 Ti) from 6 angles and checked by eye: white fur, blood on chest/muzzle/paws, X scars on shoulders, claw rakes on haunches, snout gash. Not played | **Deviation by request**: the reference paints the wolf with the GLB vertex colours; here it is the Arctic Blood Wolf (user's reference card). Euler order of head (x+y) may differ slightly from three.js XYZ |
 | Lobo Alfa model | `creature_visual.gd` (`_alfa_extras`) | `test_wolf_look.gd`: 2.6× body group, 5 ice spines, glow, glowing eyes, body tilts to .22 on attack, jaw/legs animate | Rendered offscreen once | Reference builds the alfa from primitives; here it is the GLB wolf at the same 2.6× with icy fur (deviation) |
 | Other creature models | `mob_models.gd`, `creature_visual.gd` | `test_models.gd` (268): every KINDS entry builds with its pivots/parts/sizes, animations move pivots | Not seen (headless) | Visual check |
-| Hero model / animation | `hero_model.gd`, `hero_visual.gd` | `test_models.gd`: every weapon/staff, all poses move limbs | Not seen. Cape back-face lighting unverified | Visual check |
+| Hero model / animation | `hero_model.gd`, `hero_visual.gd` | `test_models.gd`: every weapon/staff, all poses move limbs; `test_player_gait.gd`: gait cadence / head culling | Side render `review/player-gait.png`: walk, run, sprint and turn. Cape back-face lighting unverified | Gameplay check |
 | Gathering / eating / chests / fires | `interact.gd`, `inventory_ops.gd` | `test_interact.gd` (146): trees/rocks/ores/bushes/cacti/water/chests/fires/tunnels, respawn 180/240/120 s | Not played | — |
 | Crafting / forge / arcane table | `crafting.gd` | `test_crafting.gd` (52) | Not played | — |
 | Building | `building.gd`, `build_visual.gd` | `test_building.gd` (126); `test_scene.gd` piece node + ghost | Not seen. Wood/stone canvas textures → flat colours | — |
@@ -111,6 +112,19 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 | Neutral markets + trade (not in the original reference; mundo.html MARKETS/VAL/trade) | `civs.gd`, `civ_data.gd` (ref_data.gd installs `moneda`), `market_visual.gd`; hooks in `player_sim.gd` (no damage), `mobs.gd` (no target / no spawn / pushed out), `orcs.gd`, `building.gd`, `interact.gd` (E → trade, chest coins), `combat.gd` (coin drops), `admin.gd` (`/coins`, `/teleport mercado`), `hud.gd` (place name), `ui_inv.gd` (tab «Comercio»), `main.gd` | `test_civ_markets.gd`: markets, safe zone, buy/sell/prices, deterministic daily stock rotation, panel labels, coin drops, admin | Not seen. Market visual is primitives; merchants are simple figures | Race settlements: sites are reserved (`civ_terr`), not built or populated yet |
 | Effects / particles | `fx_*.gd` | `test_fx.gd` (207), incl. "no `w.rnd` draws"; `test_fx2.gd` (95): hit bursts, fusion burst/chain, aura, tree wind, ACES + glow + grade | Not seen; wind shader not yet compiled on a GPU | Env map, grade vignette |
 | Multiplayer / co-op | `net.gd`, `protocol.gd`, `coop.gd`, hooks in sim + `main.gd`/`ui_root.gd` | `test_net.gd` (200) over real ENet on 127.0.0.1: handshake, world state, ents snapshot, client hits, pets, builds, bfx, disconnects, room full | Never run between two machines; no latency/loss test | LAN/Internet test by the user; NAT traversal not provided |
+
+## Ejércitos humanos y tribus dispersas
+
+- El Salón de la Colina sirve de base humana; sus huestes usan soldados, arqueros y al caballero como capitán.
+- Cada campaña reúne su columna 18 s, marcha en formación y limita a 24 tropas físicas por bando; lejos del jugador sigue en modo abstracto.
+- Al perder la fortaleza, la raza forma una banda móvil que gana fuerza con caza y saqueo abstractos y prepara la reconquista tras 600 s.
+- La guerra sigue siendo anfitrión-autoritativa; las tribus se guardan en `rw` y las tropas cercanas usan el sync normal de entidades.
+## Diplomacia, corrupción y jinetes de la Torre (2026-12-09)
+
+- `diplomacy.gd` ofrece relaciones, emisarios visibles, tregua, paz, alianza y purga; `/diplomacia` muestra el estado y los pactos se guardan y sincronizan.
+- `race_wars.gd` consulta los pactos antes de combatir y expone `dip_slaves`, `dip_freed`, `dip_help`, `dip_gift` y `dip_break` para los sistemas de guerra y cautivos.
+- `corruption.gd` hace que la Torre intente tratos con humanos y elfos; los grupos convertidos llevan tinte oscuro, ojos rojos y una marca, y pueden ser purificados.
+- `shadow_wyverns.gd` monta jinetes espectrales en wyverns grises, los hace patrullar y asaltar con aviso y enfriamiento; los jinetes caen si la montura muere o queda muy herida. Pruebas específicas: `run_diplomacy_only.gd`.
 
 ## Decisions
 
@@ -133,10 +147,32 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 
 - Araña: se retira herida o tras fallar el salto, vuelve a cobertura, flanquea en grupo y ralentiza con una telaraña avisada y limitada por enfriamiento.
 - Escorpión: conserva la emboscada, rodea al objetivo, aguijonea durante su ataque/recuperación y retrocede; el Dragón Negro prioriza daño reciente y busca suelo llano.
+
+### Doma universal y patrullas montadas
+- La fauna animal que no es jefe ni raza acepta doma con comida; dificultad y nivel cambian la probabilidad, y la habilidad «Doma» y la clase Domador la aumentan.
+- Las especies de tamaño suficiente reciben datos de montura sin mover el índice de red `KINDS`.
+- Hombres y elfos patrullan a caballo; los elfos oscuros patrullan en corceles sombríos.
+- Las cargas tienen aviso visible, tiempo de preparación y enfriamiento; el jinete cae cuando pierde su montura.
 - Verificado: `compile_all.gd` (300 scripts), `test_mob_brains.gd` (9), `test_creatures.gd` (120), `test_ai.gd` (372), `test_spells.gd` (224) y `test_projectiles.gd` (145) pasan.
 - La prueba ENet (`test_net.gd`) no pudo abrir el socket local en este entorno; el canal de telaraña usa el efecto cooperativo existente con radio y duración acotados.
 
+### Territorio, represalia y hambre de los jefes alados
+
+- Wyvern y Dragón Negro patrullan alrededor de sus guaridas y vuelven a casa al salir de su radio.
+- Si reciben daño persiguen al atacante hasta una correa mayor; el recuerdo dura 45 s y los PNJ del mismo grupo racial también provocan represalia.
+- El hambre sube con el tiempo; cazan fauna próxima, dan un aviso, matan una presa y comen 18 s en el suelo, vulnerables.
+- La pose de mordisco se replica por `ents`. Pruebas: `test_flyer_brains.gd`, `test_flyer_roam.gd` y `test_mob_brains.gd`.
+## Primera persona y zancada del jugador
+
+- Primera persona oculta cara, cabeza, pelo y yelmo del héroe y del aspecto de elfo, sin perder los brazos y el arma visibles.
+- El héroe conserva fase de zancada según la distancia; el elfo mezcla clips al cambiar de ritmo y escala la reproducción para acompasar velocidades de andar, carrera y sprint.
+- El elfo inclina el tronco al acelerar y girar; `test_player_gait.gd` y `test_elf_skin.gd` comprueban ocultado, cadencia y transiciones. Captura lateral: `review/player-gait.png`.
+
 ## Change log
+- 2026-12-09 Claude: cuerno del jugador (tecla 9, `scripts/sim/player_horn.gd`, `tests/test_player_horn.gd`): cuerno de
+  plata con el elfo, cuerno de los hombres con el héroe; llama a mascotas y hombres, asusta a los enemigos débiles,
+  alarma a los campamentos; mensaje `phorn` en `coop.gd`. Cuernos nuevos de ElevenLabs para elfos y hombres (CREDITS_AUDIO.md).
+
 
 - 2026-12-09 Claude (integración de modelos nuevos): entran al juego los modelos terminados que faltaban.
   Gólem v2 (`assets/golem/golem.glb`, `scripts/game/golem_rig.gd`) para el gólem de práctica (`golem`: golpe,
@@ -224,6 +260,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   inventory tab, coin drops, place names) and `market_visual.gd` draws them; `Civs.generate` is kept (and tested) but
   not called in the game. The helper's market window (`ui_market.gd`) was dropped; `markets.gd` (its buy/sell helpers)
   stays for its tests only — follow-up: one price table.
+- 2026-12-09 Claude: la Torre Oscura (modelo, zona sombría, interior y guardianes) se eliminó; lo que sigue sobre ella es historial. La ciudad de la colina tiene ahora una ladera transitable (`landmarks.gd` `make_skirt`).
 - 2026-12-05 Claude (tower session): user request "remove castell, only keep one tower, on a dark biome, with an
   interior" (+ later: keep the hill town, populated and walkable). Removed the Castell de Sant Ferran (code, HUD
   name, `assets/sant_ferran/`, its OpenStreetMap credit in `main_menu.gd`) and the capitals Ciudad Blanca and Aguja
@@ -266,6 +303,7 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   más, asesino +25 % de velocidad. La estamina máxima ya no es fija (`P.mst()`). Se guardan `at` y `cls`
   (validados). Arreglado de paso el aviso de hambre que aún decía «[R] comer». `test_attributes.gd` (78).
 
+- 2026-12-09 Claude (montar): el jinete se mueve con el lomo del caballo (`ride_motion.gd`, `rider_legs.gd` `_seat_body`; el elfo inclina el tronco según el aire y lleva las riendas), silla nueva cortada del pelaje (`horse_mesh.gd` `saddle_parts`), caballo más lento (6 / 15), cascos que no resbalan (`DUTY_MIN`), mano delantera más natural, y R a caballo: se encabrita, relincha y el elfo alza la espada (`main.gd` `_rear_horse`, solo local). El orco en el lobo aún no lee la marcha del lobo.
 - 2026-12-09 Claude: todos los elfos en los modelos nuevos (`elf_rig.gd`): elfos de la luz = elfo guerrero, elfos oscuros = hechicera, en todos los roles (arquero con su arma en guardia al apuntar, no hay arco en `assets/`; mercader tranquilo con idle). Borrados `assets/elf_ai`, `assets/elf`, `assets/elf_vrm`, `elf_look.gd`, `elf_vrm.gd`, `elf_vrm_look.gd`, `tools/elf_ai`, el tinte de elfo oscuro, las orejas y `dress_civ` (copia en `~/models/backup/elfos_viejos_2026-12-09`). `elf_motion.gd` se queda: lo usan orcos y goblins. `test_elf_ai.gd` → `test_ual_foes.gd` (solo orcos y goblins); `test_elf_rig`, `test_civ_visuals` y `test_elf_gear` comprueban los roles nuevos.
 
 - Elección de personaje (héroe o elfo): selector «Personaje» en la pantalla de inicio y en Opciones → Controles (`main_menu.gd` `sync_char`), guardado en `user://aspecto.cfg` y sincronizado con F6. Solo lo ve quien juega; los compañeros del cooperativo aún ven el héroe. `test_character_pick.gd`.
@@ -284,3 +322,34 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
   En la GPU integrada AMD no cambia (≈20-30 ms): allí pesan los árboles (~7 ms, 3,2 M triángulos) y las sombras del
   sol (~5,7 ms); bajarlas cambiaría la imagen (menos cortes de sombra o LOD de árbol más bajos exportados en Blender).
   Prueba nueva `test_perf_lod.gd` `_offscreen`; `tests/run_perf_only.gd`.
+
+### Reacciones de razas y criaturas (2026-12-09)
+
+- Patrullas hostiles: barrido por tick dentro de 60 m del jugador y LOD lejano fuera de ese radio. El daño provoca respuesta inmediata del objetivo y su grupo; las presas huyen y las mascotas con orden pasiva no contraatacan.
+- Tabla simétrica de `race_wars.gd`: goblin → orco, elfo, enano, colina; orco → goblin, elfo, enano, colina; elfo → goblin, orco, elfo oscuro; elfo oscuro → elfo, enano, colina; enano → goblin, orco, elfo oscuro; colina → goblin, orco, elfo oscuro. Las parejas omitidas no son hostiles.
+- `retaliation.gd` centraliza la respuesta sin sustituir el controlador de cacerías. Verificado en `test_reactions.gd`, `test_race_wars.gd`, `test_npc_life.gd` y `test_wildlife.gd`.
+### Brechas y esclavos (2026-12-09)
+- Los muros tienen vida por material: el daño muestra deterioro y al romperse desactiva colisión y navegación para abrir paso.
+- Los atacantes usan arietes, rampas, hachas o cargas según su raza; los golpes del jugador también dañan estructuras.
+- Los cautivos de batallas cercanas son arrastrados al campamento vencedor y pasan a trabajar; la escena muestra grilletes y «¡Ayuda!».
+- E libera a un esclavo para que corra a una fortaleza de su raza; recuperar la base también libera a los supervivientes.
+- Verificado con `test_breach_slaves.gd`, `test_siege.gd` y `test_captive_econ.gd`.
+
+### Razas neutrales con el jugador (solo en Godot)
+
+- Colina, elfos y enanos no te atacan sin motivo (goblins, orcos, elfos oscuros, Torre y fieras siguen igual). `scripts/sim/neutrals.gd`: mientras `mobs.gd update_mobs` mueve a una criatura de esas razas (o su montura), `Neutrals.ctx` hace que `w.plist()`/`targets()` te oculten (`hostile_to`); `plist_all()` es la lista sin filtro. Sin objetivo no hay marcador rojo ni alarma de campamento.
+- Se enfadan por grupo y por jugador (`o.nang[id]`, `s.ang` por campamento, `ANGER_T` 150 s, se acorta si te alejas) cuando golpeas a uno o a su mascota (`retaliation.gd mark` → `offend`), matas a uno (`Diplomacy.on_kill` → `on_kill`), te quedas tras el aviso «¡Fuera de nuestras murallas!» (`WARN_T` 6 s; Salón y campamentos elfos/enanos) o hay corrupción de la raza.
+- Reputación = `Diplomacy.rel("jugador", raza)`: baja con cada ofensa, se recupera sola sin enfado; con ≤ -40 te gritan y a los 3 s atacan a la vista. Saludan con una frase corta al pasar. Tus mascotas no cazan a los tranquilos (`_is_pet_prey`). Prueba: `test_neutrals.gd`.
+
+### Sin textos sobre las cabezas (solo en Godot)
+
+- Opciones → Gráficos → «Mostrar nombres, diálogos y textos de combate» (`show_texts`, apagada por defecto; `Settings.show_texts`, fijada en `ui_root.gd apply_settings`). Apagada se ocultan: nombre/nivel/rareza y etiqueta de mascota (`mob_overlay.gd`), bocadillos de `say` (también saludos, diplomacia, corrupción, aldeanos, mercaderes, guardias) y «¡Ayuda!» de esclavos (`race_wars_visual.gd`) y el nombre de Maestra Ilia (`world_props.gd`).
+- Los datos siguen: `RW.say` guarda en `rw.says`, `sfx.gd _watch_says` toca la voz y el registro/noticias del HUD no cambian. Se quedan los marcadores («!», «?», «Zzz», barras de vida/jefe). Textos de combate: todo pasa por `fx_root.gd _floater` (daño, curación, Crítico, Bloqueo, Esquiva, Inmune, estados, botín, doma, captura); apagada no se dibuja ninguno, pero el evento `floater` y `stats.floaters` siguen (destello, sonido y partículas no cambian). Prueba: `test_hide_texts.gd`.
+
+### Neutrales: arma envainada, más ofensas y reputación por jugador (solo en Godot)
+
+- `neutrals.gd flags()` pone en `o.af` los bits `AF_CALM` (1<<20, neutral y sin enfado) y `AF_NOD` (1<<21, pasas a menos de 9 m); viajan con `ents`. `calm_pose.gd` (llamado desde `creature_visual.gd anim`) cabecea con el hueso `Head` (o el nodo `head`) y pasa el arma del enano y de los cuerpos de primitivas a la cadera; `elf_rig.gd` deja la espada en la vaina y, al enfadarse, reproduce el clip `draw`. El caballero solo cabecea (su arma va en la malla).
+- Ofensas con aviso primero (`offence`): abrir un cofre dentro de un asentamiento neutral (`interact.open_chest` → `chest_opened`) y liberar un esclavo (`captive_econ.free_slave` → `on_free`; la raza liberada +8 por `dip_freed`, la captora pierde fama). Con testigos a 28 m, la 1.ª vez gritan el aviso; la 2.ª en 90 s enfada al grupo. No hay cultivos ni «aliado del enemigo» como pacto del jugador, así que no cuentan.
+- Reputación por jugador: el local usa `Diplomacy.rel("jugador", raza)`; los compañeros, `s.prep[id][raza]` (se guarda en `Diplomacy.save_data` → `neut`). El anfitrión manda a cada invitado solo lo suyo (`nrep`, 3 enteros, cada 2 s si cambia) y el invitado envía `nthf` (x, z) al abrir un cofre; ambos se validan (`neutrals.gd on_msg`). El snapshot de diplomacia ya no lleva las claves «jugador». Pruebas: `test_neutrals2.gd`.
+- 2026-12-09 Claude (movimiento): capa visual y de entrada en `scripts/game/move_feel.gd`, sin tocar los archivos del jugador. Medido con `tests/probe_movimiento.gd`: la velocidad se pega con lerp (0 → 0,9 m/s en el primer fotograma al andar, 12,5 → 0,7 m/s en 0,25 s al soltar el esprint), el salto es simétrico (22 m/s² arriba y abajo) y el clip del elfo patinaba en el esprint. Hecho: clip y cadencia del elfo por velocidad con histéresis; inclinación adelante/atrás/ladeo, cabeza hacia la curva y escalones suavizados para héroe y elfo (`hero_visual.gd`); hundimiento al aterrizar en el elfo; salto con memoria, empujón de FOV y cámara que se aleja al esprintar (`main.gd`). Ya existían (y se probaron): coyote 0,12 s, escalón hasta 0,6 m, trepar hasta 1,6 m saltando, giro con inercia. Pendiente en `PROPUESTA_movimiento.patch` (archivo de otro desarrollador): frenada con patinazo, arranque sin tirón, caída más rápida. Prueba: `test_movimiento.gd`.
+- 2026-12-09 Claude (HUD nuevo): opción «Estilo de HUD» (Nuevo por defecto / Clásico). `hud_skin.gd` dibuja minimapa, barras, armas 1-3, barra de habilidades, brújula, lugar y tarjeta de misión; `radial_menu.gd` (Tab) abre los paneles existentes y el mapa grande; `hud_theme.gd` trae paleta e iconos. Prueba `test_hud_new.gd`; no cambia red ni guardado de partida (solo `hud_style` en ajustes).

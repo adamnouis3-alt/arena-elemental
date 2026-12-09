@@ -208,17 +208,8 @@ static func home_for(w, o: Dictionary):
 	var fac := NpcAI.faction(o.kind)
 	if fac == "":
 		return null
-	if fac == "torre":
-		var TG = load("res://scripts/sim/tower_guard.gd")
-		var L: Dictionary = TG.tower(w)
-		if L.is_empty():
-			return null
-		if not L.has("keep"):
-			return null
-		var p: Vector3 = TG.prison(L) # the courtyard (the keep is solid)
-		if JS.hypot(p.x - o.pos.x, p.z - o.pos.z) > HOME_R:
-			return null
-		return {"key": "torre", "x": p.x, "z": p.z, "y": p.y, "camp": -1}
+	if fac == "torre": # espectros sin hogar: ya no hay fortaleza que guarde presos
+		return null
 	var best = null
 	var bd := HOME_R
 	for c in w.camps:
@@ -518,8 +509,8 @@ static func jail(w, r: Dictionary, cell: Dictionary) -> void:
 		w.msg(MSG_JAIL)
 	elif String(r.type) == "m":
 		var e = w.find_ent(String(r.id))
-		# Camp humanoids go to work (captive_econ.gd). Animals, the player, conquest slaves and the
-		# Torre Oscura's courtyard (camp -1) stay on the cell path.
+		# Camp humanoids go to work (captive_econ.gd). Animals, the player, conquest slaves and
+		# cells without a camp (camp -1) stay on the cell path.
 		if e != null and NpcAI.is_humanoid(e.kind) and not e.tame and String(e.get("bond", "")) != "esclavo" and int(cell.get("camp", -1)) >= 0:
 			load("res://scripts/sim/captive_econ.gd").enlist(w, r, cell)
 			return

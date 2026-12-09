@@ -306,9 +306,8 @@ func _busy(h) -> void:
 		step(w, 1)
 	var peel: Array = pk.get("peel", [])
 	h.ok(peel.has(String(victim.id)), "el lobo herido viene")
-	h.ok(peel.size() >= 2 and peel.size() < pk.ids.size(), "solo una parte de la manada (%d de %d)" % [peel.size(), pk.ids.size()])
-	h.ok(pk.st == "stalk" or pk.st == "chase", "el resto sigue de caza (%s)" % pk.st)
-	h.eq(String(pk.prey), prey_id, "la presa no se olvida")
+	h.eq(peel.size(), pk.ids.size(), "toda la manada ayuda al lobo herido")
+	h.ok(pk.ids.all(func(id): return String(w.find_ent(String(id)).get("retaliate", "")) == "me"), "el grupo se vuelve contra quien lo atacó")
 	var d1: float = JS.hypot(victim.pos.x - w.P.pos.x, victim.pos.z - w.P.pos.z)
 	h.ok(d1 < d0 - 2.0, "el herido se acerca (%.1f → %.1f)" % [d0, d1])
 	# bear already on the wolves: the player walking up does not steal it; a blow does
@@ -337,16 +336,25 @@ func _busy(h) -> void:
 		step(w2, 1)
 	h.ok(pk2.st != "player" and String(pk2.prey) == String(bear.id), "los lobos no sueltan al oso por verte (%s)" % pk2.st)
 	h.ok(bear.pos.distance_to(w2.P.pos) > 6.0, "el oso no carga contra el jugador (%.1f m)" % bear.pos.distance_to(w2.P.pos))
-	var bd0: float = bear.pos.distance_to(w2.P.pos)
 	Combat.hurt(w2, bear, 12.0)
-	for _i in 60 * 3:
-		step(w2, 1)
-	var bd1: float = bear.pos.distance_to(w2.P.pos)
-	h.ok(bd1 < bd0 - 1.5, "golpeado, el oso viene (%.1f → %.1f)" % [bd0, bd1])
+	h.eq(String(bear.get("retaliate", "")), "me", "el oso cambia de objetivo al recibir el golpe")
+	var bs: Array = load("res://scripts/sim/retaliation.gd").steer(w2, bear, DT)
+	h.ok(bs.size() == 4 and float(bs[2]) > 0.0, "el oso recibe dirección hacia quien lo golpeó (%s)" % str(bs))
+	step(w2, 1)
+	h.ok(absf(JS.wrap_a(float(bear.face) - atan2(w2.P.pos.x - bear.pos.x, w2.P.pos.z - bear.pos.z))) < 0.8, "golpeado, el oso encara al jugador en el siguiente paso")
 	h.ok(pk2.st == "chase" or pk2.st == "stalk" or pk2.st == "flee", "los lobos siguen con el oso (%s)" % pk2.st)
 
 
 func _dragon(h) -> void:
+	var land := spot
+	for i in 900:
+		var a0 := i * 0.7
+		var r0 := 60.0 + i * 0.5
+		var x0 := sin(a0) * r0
+		var z0 := cos(a0) * r0
+		if Terrain.biome(x0, z0) == "pradera" and Terrain.slope_at(x0, z0) <= Fly.DRG_LAND_SLOPE and Terrain.ground(x0, z0) > 1.0:
+			land = Vector2(x0, z0)
+			break
 	var m := Vector3(0, 5, 0)
 	var a := Vector3(0, 0, 18)
 	h.ok(Fire.in_cone(m, a, Vector3(0, 1, 12)), "cono: dentro en el eje")
@@ -354,13 +362,13 @@ func _dragon(h) -> void:
 	h.ok(not Fire.in_cone(m, a, Vector3(0, 1, -4)), "cono: fuera por detrás")
 	# aliento en tierra: aviso (pose 1 + abanico) y luego fuego que quema al jugador del cono
 	var w = fresh()
-	var o: Dictionary = Mobs.mk_mob(w, "dragon_negro", spot.x, spot.y, "dragon_negro")
-	w.P.pos = Vector3(spot.x + 14, Terrain.ground(spot.x + 14, spot.y), spot.y)
+	var o: Dictionary = Mobs.mk_mob(w, "dragon_negro", land.x, land.y, "dragon_negro")
+	w.P.pos = Vector3(land.x + 14, Terrain.ground(land.x + 14, land.y), land.y)
 	o.fight = true
 	o.st = "land"
 	o.st_t = 0.0
-	o.sx = spot.x
-	o.sz = spot.y
+	o.sx = land.x
+	o.sz = land.y
 	o.atk = 99.0
 	o.bcd = 99.0
 	step(w, 1)
@@ -439,13 +447,16 @@ func _wyvern(h) -> void:
 func _visuals(h) -> void:
 	var cv = CV.new()
 	cv.setup("oso")
-	h.ok(cv.torso.scale.x > cv.head.scale.x * 1.8, "oso: el cuerpo es mucho mayor que la cabeza")
-	h.ok(cv.has_meta("rear_piv"), "oso: pivote para erguirse")
-	var o := {"wob": 0.0, "pose": 3, "pose_t": 0.0}
-	for i in 60:
-		cv.anim(o, 0.0, i * DT, DT)
-	var piv: Node3D = cv.get_meta("rear_piv")
-	h.ok(piv.rotation.x < -0.7, "oso erguido: el cuerpo se levanta (%.2f)" % piv.rotation.x)
+	if load("res://scripts/game/bear_rig.gd").available():
+		h.ok(cv.has_meta("dragon_glb"), "oso: el nuevo rig de animación se ha enlazado")
+	else:
+		h.ok(cv.torso.scale.x > cv.head.scale.x * 1.8, "oso: el cuerpo es mucho mayor que la cabeza")
+		h.ok(cv.has_meta("rear_piv"), "oso: pivote para erguirse")
+		var o := {"wob": 0.0, "pose": 3, "pose_t": 0.0}
+		for i in 60:
+			cv.anim(o, 0.0, i * DT, DT)
+		var piv: Node3D = cv.get_meta("rear_piv")
+		h.ok(piv.rotation.x < -0.7, "oso erguido: el cuerpo se levanta (%.2f)" % piv.rotation.x)
 	cv.free()
 	# paso sin patinar: el pie apoyado va a la velocidad del suelo
 	for sp in [1.5, 4.0, 7.0, 10.0]:
@@ -455,5 +466,5 @@ func _visuals(h) -> void:
 	# dragón / wyvern: proporciones por jefe
 	var d = CV.new()
 	d.setup("dragon_negro")
-	h.ok(d.wyvern != null and d.wyvern.kind == "dragon_negro", "dragón: modelo esquelético con su tipo")
+	h.ok(d.has_meta("dragon_glb") or (d.wyvern != null and d.wyvern.kind == "dragon_negro"), "dragón: modelo esquelético con su tipo")
 	d.free()

@@ -63,11 +63,8 @@ func _kinds(h) -> void:
 	h.eq(String(Ref.mob("aldeano_colina").n), "Aldeano de la colina", "Spanish name of the villager")
 	h.eq(String(Ref.mob("caballo").n), "Caballo", "Spanish name of the horse")
 	h.ok(not Ref.tame("caballo").is_empty(), "the horse is tamable")
-	var fastest := true
-	for k in Ref.t("MOUNT"):
-		if k != "caballo" and (float(Ref.mount(k).spd) >= float(Ref.mount("caballo").spd) or float(Ref.mount(k).run) >= float(Ref.mount("caballo").run)):
-			fastest = false
-	h.ok(fastest, "the horse is the fastest mount")
+	# ya no es la montura más rápida (el usuario lo quiso más lento): W trota y Espacio galopa
+	h.ok(float(Ref.mount("caballo").run) > float(Ref.mount("caballo").spd) * 2.0, "the horse gallops well past its trot")
 
 
 func _aabb(n: Node3D) -> AABB:
@@ -552,7 +549,6 @@ func _tame_ride(h) -> void:
 	w.input.run = false
 	var spd := acc / 60.0
 	h.near(spd, float(Ref.mount("caballo").run), 1.0, "galloping at MOUNT.caballo.run (%.1f)" % spd)
-	h.ok(spd > float(Ref.mount("ciervo").run), "faster than the deer, the fastest mount before")
 
 
 ## Getting on / off takes a moment now (pets.gd mount_tick): step the world until it is done.

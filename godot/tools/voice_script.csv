@@ -1,0 +1,102 @@
+raza,n,frase,ya_con_voz
+gob,1,¡Huelo carne fresca!,
+gob,2,El jefe dice que no se come hasta encontrar algo brillante.,
+gob,3,Mis pies… ¿cuánto falta?,
+gob,4,"Si vemos orcos, tú vas delante.",
+gob,5,¡Esa roca me ha mirado mal!,
+gob,6,Shh… algo se mueve entre los árboles.,
+gob,7,"Botín, botín, botín…",
+gob,8,"Los orcos huelen peor que nosotros. Bueno, casi.",
+gob,9,¿Y si nos volvemos y decimos que no había nadie?,
+gob,10,¡A por ellos!,
+gob,11,¡Victoria!,
+gob,12,Registrad los cuerpos.,
+gob,13,¡Ja! Ni sudar me han hecho sudar.,
+gob,14,¡Retirada!,
+orco,1,"Marchad, gusanos.",✔
+orco,2,Hoy correrá sangre goblin.,✔
+orco,3,¡Por el caudillo!,✔
+orco,4,Mi hacha tiene hambre.,✔
+orco,5,Esos enanos se esconden bajo tierra como topos.,✔
+orco,6,No os separéis. Los elfos disparan desde los árboles.,✔
+orco,7,"Al que se quede atrás, me lo como.",✔
+orco,8,"Cuando caiga la fortaleza, el botín será nuestro.",✔
+orco,9,Mi lobo huele sangre.,✔
+orco,10,Los lobos no han comido hoy.,✔
+orco,11,Los goblins no montan. Se caen.,✔
+orco,12,¡Aplastadlos!,✔
+orco,13,¡Victoria!,
+orco,14,Registrad los cuerpos.,
+orco,15,¡Ja! Ni sudar me han hecho sudar.,
+orco,16,¡Retirada!,✔
+elfo,1,El bosque está inquieto.,
+elfo,2,Silencio. Escucha el viento.,
+elfo,3,Los orcos han vuelto a talar los robles del norte.,
+elfo,4,Mantened la formación.,
+elfo,5,Huele a humo de forja orca.,
+elfo,6,Las estrellas guían nuestros pasos.,
+elfo,7,Que nadie pise los brotes.,
+elfo,8,¡Por el bosque!,
+elfo,9,¡Victoria!,
+elfo,10,Registrad los cuerpos.,
+elfo,11,¡Ja! Ni sudar me han hecho sudar.,
+elfo,12,¡Retirada!,
+delfo,1,La luz del día quema.,
+delfo,2,La Ciudadela exige tributo.,
+delfo,3,Los enanos cavan demasiado hondo.,
+delfo,4,Nadie nos verá llegar.,
+delfo,5,"Sombras, cubridnos.",
+delfo,6,Que tiemblen los de la superficie.,
+delfo,7,¡Muerte desde la sombra!,
+delfo,8,¡Victoria!,
+delfo,9,Registrad los cuerpos.,
+delfo,10,¡Ja! Ni sudar me han hecho sudar.,
+delfo,11,¡Retirada!,
+enano,1,¡Por la piedra y el martillo!,✔
+enano,2,"Esta tierra es blanda, no me fío.",✔
+enano,3,Echo de menos mi forja.,✔
+enano,4,"Barbas al viento, muchachos.",✔
+enano,5,"Si veis elfos oscuros, cerrad filas.",✔
+enano,6,"Una cerveza al volver, ¿eh?",✔
+enano,7,Cavamos hondo y golpeamos fuerte.,✔
+enano,8,En mi clan nadie retrocede.,✔
+enano,9,¿Cuánto oro dices que había?,✔
+enano,10,Las montañas guardan memoria.,✔
+enano,11,"Me duelen las rodillas, no el brazo.",✔
+enano,12,Un buen filo no se presta. Ni a un primo.,✔
+enano,13,"Mi abuelo decía: primero el escudo, luego la jarra.",✔
+enano,14,Huelo a orco. O es tu bota.,✔
+enano,15,¡Cerrad filas!,✔
+enano,16,¡Victoria!,
+enano,17,Registrad los cuerpos.,
+enano,18,¡Ja! Ni sudar me han hecho sudar.,
+enano,19,¡Retirada!,✔
+colina,1,A tus órdenes.,
+colina,2,La colina no olvida.,
+colina,3,Detrás de ti.,
+colina,4,Mantengo la guardia.,
+colina,5,¡Por el Salón de la Colina!,
+colina,6,¡Por la colina!,
+colina,7,¡Victoria!,
+colina,8,Registrad los cuerpos.,
+colina,9,¡Ja! Ni sudar me han hecho sudar.,
+colina,10,¡Retirada!,
+colina,11,¡Te seguimos!,
+colina,12,Esperamos aquí.,
+colina,13,¡A por él!,
+colina,14,Volvemos a la colina.,
+colina,15,¡Cuenta conmigo!,
+colina,16,¡De vuelta a tu servicio!,
+colina,17,Buen acero. Gracias.,
+colina,18,Con esto aguantaré más.,
+colina,19,No puedo llegar hasta ahí.,
+colina,20,Hecho.,
+colina,21,¡Voy con vosotros!,
+hueste,1,¡Mantened la línea!,
+hueste,2,Escudos juntos.,
+hueste,3,¡Por los hombres!,
+hueste,4,¡Por los hombres! ¡Cargad!,
+hueste,5,¡Victoria!,
+hueste,6,Registrad los cuerpos.,
+hueste,7,¡Ja! Ni sudar me han hecho sudar.,
+hueste,8,¡Retirada!,

@@ -68,7 +68,6 @@ const PERIPH := 1.9
 const PERIPH_MUL := 0.3
 const BEHIND_MUL := 0.12
 const NIGHT_MUL := 0.6
-const FOG_MUL := 0.45
 const SNEAK_MUL := 0.22
 const RUN_MUL := 1.15
 const ALERT_RANGE_MUL := 1.5
@@ -199,6 +198,9 @@ static func steer(w, o: Dictionary, tgt, mx: float, mz: float, sp: float, dt: fl
 		o.press = false
 		o.stance = "even"
 		_da().idle(o, dt)
+		if o.has("warb"): # batalla de la hueste (human_army.gd): manda la marcha
+			_flags(o)
+			return res
 		if o.ai_t <= 0:
 			o.ai_t = DECIDE_T
 			_hunt_pick(w, o)
@@ -491,10 +493,6 @@ static func _idle(w, o: Dictionary, mx: float, mz: float, sp: float, spd: float,
 		if watch == null:
 			if c != null:
 				watch = atan2(gp.x - float(c.x), gp.z - float(c.z))
-			elif o.has("guard") and o.has("home"):
-				var L: Dictionary = load("res://scripts/sim/tower_guard.gd").tower(w)
-				if not L.is_empty() and L.has("keep"):
-					watch = atan2(gp.x - float(L.keep.x), gp.z - float(L.keep.z))
 			if watch != null:
 				o.watch = watch
 		if watch != null and o.get("perch") == null and not o.get("king", false):
@@ -675,9 +673,6 @@ static func sight(w, o: Dictionary) -> float:
 		s *= 1.25
 	if w.is_night() and fac != "delfo" and fac != "torre":
 		s *= NIGHT_MUL
-	if fac != "torre":
-		var dk: float = load("res://scripts/world/landmarks.gd").dark_k(w, o.pos.x, o.pos.z)
-		s *= 1.0 - FOG_MUL * dk
 	if o.get("lsl", false): # dormido (npc_life.gd): solo le despierta el ruido o alguien encima
 		s *= 0.15
 	return s

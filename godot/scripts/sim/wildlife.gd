@@ -806,6 +806,7 @@ static func nat_hurt(w, v: Dictionary, dmg: float, kx: float = 0.0, kz: float = 
 	v.bar_t = 5.0
 	v.kx += kx
 	v.kz += kz
+	load("res://scripts/sim/retaliation.gd").mark(w, v, by)
 	if v.kind == "oso" and by != null and by.kind == "lobo":
 		v.wolf_t = 6.0
 	if v.kind == "ciervo":

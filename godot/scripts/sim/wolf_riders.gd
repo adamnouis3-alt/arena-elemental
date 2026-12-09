@@ -236,6 +236,10 @@ static func ai(w, o: Dictionary, dt: float, _t: float) -> Array:
 	o.lunge = 0.0
 	o.wst = "in"
 	o.wst_t = 0.0
+	if o.has("goto") and r != null: # en batalla: hacia donde manda la compañía (human_army.gd)
+		var g: Vector2 = o.goto
+		var gd := JS.hypot(g.x - o.pos.x, g.y - o.pos.z)
+		return _steer(w, o, atan2(g.x - o.pos.x, g.y - o.pos.z), TROT if gd > 4.0 else 0.0, dt)
 	if home != null:
 		var ring := float(o.get("pring", RING + 20.0))
 		if hd_home > ring + 30.0: # se alejó peleando: vuelve
@@ -365,7 +369,7 @@ static func _bite(w, o: Dictionary, r, q: Dictionary, def: Dictionary) -> void:
 		if r != null:
 			_wars().strike(w, r, q, dm * 1.6, dx / l, dz / l)
 		return
-	_combat().hit_target(w, q, dm, dx / l * 2.4, dz / l * 2.4)
+	_combat().hit_target(w, q, dm, dx / l * 2.4, dz / l * 2.4, "", o)
 
 
 # ======================================================================= el jinete en la silla
@@ -462,7 +466,7 @@ static func _strike(w, o: Dictionary, def: Dictionary) -> void:
 	if q.has("kind"):
 		cleave(w, o, q, dm * SLASH_MOB, dx / l, dz / l)
 	else:
-		_combat().hit_target(w, q, dm, dx / l * 1.6, dz / l * 1.6)
+		_combat().hit_target(w, q, dm, dx / l * 1.6, dz / l * 1.6, "", o)
 
 
 ## Tajo desde la silla contra una criatura: si la remata, a los humanoides les vuela la cabeza (dismember.gd).

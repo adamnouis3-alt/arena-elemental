@@ -290,21 +290,36 @@ static func ents(w, ts: float = -1.0) -> Dictionary:
 static func ent_row(o: Dictionary) -> Array:
 	var p: Vector3 = o.pos
 	var own = o.get("owner")
+	var rh = o.get("return_home", {})
+	var rha: Array = [fx(float(rh.get("x", 0.0))), fx(float(rh.get("z", 0.0))), int(rh.get("camp", -1))] if rh is Dictionary else []
 	return [o.id, kind_index(o.kind), fx(p.x), fx(p.y), fx(p.z), fx(float(o.rot_y)), int(JS.js_round(float(o.hp))), o.max,
 		1 if truthy(o.get("dead", 0)) else 0, own if truthy(own) else 0, 1 if truthy(o.get("ridden", false)) else 0,
 		int(o.get("pose", 0)) if o.get("pose") else 0, int(o.lvl) if o.get("lvl") else 1, int(o.rar) if o.get("rar") else 0,
-		int(o.get("af", 0)), int(o.get("parts", 0))]
+		int(o.get("af", 0)), int(o.get("parts", 0)), String(o.get("bond", "")), String(o.get("bond_race", "")), rha]
 
 
-## Destructures one row like applyEnts: [id,k,x,y,z,ry,hp,max,dd,own,rid,pose,lv,ra(,af,parts)]. {} if malformed.
-## af (npc_ai.gd AF_* visual state) and parts (dismember.gd mask) are newer: 0 when an old host omits them.
+## Destructures one row like applyEnts: base fields, af, parts, bond, race and return_home. {} if malformed.
+## The trailing fields are optional for older hosts; bond and return_home are validated before use.
 static func decode_ent_row(row) -> Dictionary:
 	if not (row is Array) or row.size() < 14 or not (row[0] is String):
 		return {}
 	return {"id": row[0], "k": ival(row[1], -1), "x": num(row[2]), "y": num(row[3]), "z": num(row[4]), "ry": num(row[5]),
 		"hp": num(row[6]), "max": num(row[7]), "dead": truthy(row[8]), "own": row[9] if row[9] is String and row[9] != "" else "",
 		"rid": truthy(row[10]), "pose": ival(row[11]), "lv": ival(row[12], 1) if ival(row[12]) else 1, "ra": clampi(ival(row[13]), 0, 6),
-		"af": ival(row[14]) if row.size() > 14 else 0, "parts": clampi(ival(row[15]), 0, 15) if row.size() > 15 else 0}
+		"af": ival(row[14]) if row.size() > 14 else 0, "parts": clampi(ival(row[15]), 0, 15) if row.size() > 15 else 0,
+		"bond": String(row[16]) if row.size() > 16 and ["", "peon", "esclavo", "returning"].has(String(row[16])) else "",
+		"bond_race": String(row[17]) if row.size() > 17 and ["gob", "orco", "elfo", "delfo", "enano"].has(String(row[17])) else "",
+		"return_home": _return_home(row[18]) if row.size() > 18 else {}}
+
+
+static func _return_home(v) -> Dictionary:
+	if not (v is Array) or v.size() < 3 or not (v[0] is int or v[0] is float) or not (v[1] is int or v[1] is float):
+		return {}
+	var x := float(v[0])
+	var z := float(v[1])
+	if not is_finite(x) or not is_finite(z) or absf(x) > 16000.0 or absf(z) > 16000.0:
+		return {}
+	return {"x": x, "z": z, "camp": clampi(ival(v[2], -1), -1, 10000)}
 
 
 # ---------------- combat ----------------

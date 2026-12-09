@@ -73,7 +73,7 @@ static func breathe(w, o: Dictionary, aim: Vector3, dt: float) -> void:
 		o.br_patch = PATCH_EVERY
 		var jx: float = (w.r() - 0.5) * 2.0
 		var jz: float = (w.r() - 0.5) * 2.0
-		add_patch(w, aim.x + jx, aim.z + jz)
+		add_patch(w, aim.x + jx, aim.z + jz, String(o.id))
 
 
 static func stop(o: Dictionary) -> void:
@@ -88,20 +88,20 @@ static func _cone_hits(w, o: Dictionary, m: Vector3, a: Vector3) -> void:
 		if not q.alive:
 			continue
 		if in_cone(m, a, q.pos + Vector3(0, 1.0, 0)):
-			Combat.hit_target(w, q, DMG, dir.x * 0.6, dir.z * 0.6, "fuego")
+			Combat.hit_target(w, q, DMG, dir.x * 0.6, dir.z * 0.6, "fuego", o)
 	var WL = load("res://scripts/sim/wildlife.gd")
 	for e in w.ents.duplicate():
 		if e == o or e.gone or e.dead or e.boss or e.tame or e.get("folk", false) or String(e.get("cap", "")) != "":
 			continue
 		if in_cone(m, a, e.pos + Vector3(0, float(e.cy), 0), float(e.r) * 0.6 + 0.5):
-			WL.nat_hurt(w, e, DMG_MOB, dir.x * 1.5, dir.z * 1.5)
+			WL.nat_hurt(w, e, DMG_MOB, dir.x * 1.5, dir.z * 1.5, o)
 
 
-static func add_patch(w, x: float, z: float) -> void:
+static func add_patch(w, x: float, z: float, by: String = "") -> void:
 	var g := Terrain.ground(x, z)
 	if g < -0.2: # sobre el agua no arde
 		return
-	w.fire_patches.append({"x": x, "z": z, "y": w.ground_at(x, z, g + 2.0), "r": PATCH_R, "t": PATCH_T, "tick": PATCH_TICK * 0.5})
+	w.fire_patches.append({"x": x, "z": z, "y": w.ground_at(x, z, g + 2.0), "r": PATCH_R, "t": PATCH_T, "tick": PATCH_TICK * 0.5, "by": by})
 	while w.fire_patches.size() > PATCH_MAX:
 		w.fire_patches.pop_front()
 
@@ -125,14 +125,14 @@ static func tick_patches(w, dt: float) -> void:
 				continue
 			if JS.hypot(q.pos.x - p.x, q.pos.z - p.z) < p.r and absf(q.pos.y - p.y) < 2.5:
 				hits[q.id] = true
-				Combat.hit_target(w, q, PATCH_DMG, 0, 0, "fuego")
+				Combat.hit_target(w, q, PATCH_DMG, 0, 0, "fuego", String(p.get("by", "npc")))
 		var WL = load("res://scripts/sim/wildlife.gd")
 		for e in w.ents.duplicate():
 			if e.gone or e.dead or e.boss or e.tame or e.get("folk", false) or hits.has(e.id):
 				continue
 			if JS.hypot(e.pos.x - p.x, e.pos.z - p.z) < p.r + float(e.r) * 0.5 and absf(e.pos.y - p.y) < 2.5:
 				hits[e.id] = true
-				WL.nat_hurt(w, e, PATCH_DMG, 0, 0)
+				WL.nat_hurt(w, e, PATCH_DMG, 0, 0, String(p.get("by", "npc")))
 
 
 ## Aviso del aliento en tierra: abanico rojo en el suelo durante `d` segundos (wild_fx.gd lo dibuja).

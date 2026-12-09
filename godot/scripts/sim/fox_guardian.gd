@@ -59,7 +59,7 @@ static func _strike(w, o: Dictionary, reach: float, arc: float, dmg: float, push
 		if d.length() > reach or absf(q.pos.y - o.pos.y) > 3.0 or (d.length() > 0.6 and fw.dot(d.normalized()) < arc):
 			continue
 		var n := d.normalized()
-		load("res://scripts/sim/combat.gd").hit_target(w, q, dmg, n.x * push, n.y * push)
+		load("res://scripts/sim/combat.gd").hit_target(w, q, dmg, n.x * push, n.y * push, "", o)
 
 
 static func _burn(w, o: Dictionary, dmg: float) -> void:
@@ -70,7 +70,7 @@ static func _burn(w, o: Dictionary, dmg: float) -> void:
 		var d := Vector2(q.pos.x - o.sx, q.pos.z - o.sz)
 		if d.length() < FIRE_R and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 3.0:
 			var n := d.normalized()
-			load("res://scripts/sim/combat.gd").hit_target(w, q, dmg, n.x * 1.6, n.y * 1.6, "fuego")
+			load("res://scripts/sim/combat.gd").hit_target(w, q, dmg, n.x * 1.6, n.y * 1.6, "fuego", o)
 
 
 static func tick(w, o: Dictionary, dt: float, _t: float) -> void:

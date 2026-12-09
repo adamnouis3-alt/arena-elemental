@@ -1,8 +1,7 @@
 ## Guarida del Dragón Negro (petición del usuario, no está en la referencia). Segundo jefe volador,
 ## kind "dragon_negro" (ref_data.gd). place(w) se llama UNA vez tras worldgen, civs_gen y Landmarks.place.
 ## Búsqueda determinista sin tiradas de w.rnd (solo las de Mobs.mk_mob): anfitrión e invitados eligen
-## el mismo sitio. Petición del usuario: el dragón duerme DETRÁS de la Torre Oscura (al lado opuesto de la plaza, dentro
-## de las Tierras Sombrías); si ahí no cabe, se busca como antes lejos del wyvern y de pueblos, campamentos y ruinas.
+## el mismo sitio (Landmarks.DRAGON_SITE, fijo).
 ## place_wyvern(w) lleva la guarida del wyvern a una repisa alta de la montaña más alta (la de la referencia queda en
 ## worldgen.gd por la prueba de paridad; aquí solo se mueve después, sin tiradas).
 extends RefCounted
@@ -16,58 +15,16 @@ const KIND := "dragon_negro"
 const FAR_FROM_WYVERN := 220.0
 
 
+## El sitio de siempre (el que el usuario eligió, detrás de donde estaba la antigua fortaleza); si no cabe, se busca
+## lejos del wyvern.
+
+
 static func find_site(w) -> Dictionary:
-	var behind := _behind_tower(w)
-	if not behind.is_empty():
-		return behind
-	return _find_far_site(w)
-
-
-## Detrás de la torre: en la dirección plaza→torre, a 60-125 m de su centro, dentro de ±50º. Terreno llano a 16 m.
-static func _behind_tower(w) -> Dictionary:
-	var Tw: Dictionary = Landmarks.tower(w)
-	if Tw.is_empty():
-		return {}
-	var tx := float(Tw.x)
-	var tz := float(Tw.z)
-	var base := atan2(tx, tz) # de la plaza (0, 0) a la torre
-	var poi: Array = Landmarks.pois(w)
-	for L in w.lairs:
-		poi.append([float(L.x), float(L.z), 60.0, false])
-	var lim := Terrain.S / 2 - 40
-	var best := {}
-	var bs := -1e9
-	for ring in 14:
-		var d := 62.0 + ring * 5.0
-		for ai in 21:
-			var a := base + deg_to_rad(-50.0 + ai * 5.0)
-			var x := tx + sin(a) * d
-			var z := tz + cos(a) * d
-			if absf(x) > lim or absf(z) > lim:
-				continue
-			var h := Terrain.height(x, z)
-			var sl := Terrain.slope_at(x, z)
-			if h < 2 or h > 70 or sl > 0.35:
-				continue
-			var ok := true
-			for k in 8:
-				var hh := Terrain.height(x + sin(k * 0.785) * 16, z + cos(k * 0.785) * 16)
-				if hh < 1 or absf(hh - h) > 8:
-					ok = false
-					break
-			if not ok:
-				continue
-			var clear := 1e9
-			for p in poi:
-				clear = minf(clear, Vector2(x - p[0], z - p[1]).length() - float(p[2]))
-			if clear < 30:
-				continue
-			# más detrás de la torre (en línea con el eje plaza→torre) y poco empinado
-			var s := -absf(rad_to_deg(wrapf(a - base, -PI, PI))) * 0.012 - sl * 8.0 - d * 0.012
-			if s > bs:
-				bs = s
-				best = {"k": KIND, "x": x, "z": z, "h": h}
-	return best
+	var h := Terrain.height(Landmarks.DRAGON_SITE.x, Landmarks.DRAGON_SITE.y)
+	for p in Landmarks.pois(w):
+		if Vector2(Landmarks.DRAGON_SITE.x - p[0], Landmarks.DRAGON_SITE.y - p[1]).length() - float(p[2]) < 30.0:
+			return _find_far_site(w)
+	return {"k": KIND, "x": Landmarks.DRAGON_SITE.x, "z": Landmarks.DRAGON_SITE.y, "h": h}
 
 
 static func _find_far_site(w) -> Dictionary:

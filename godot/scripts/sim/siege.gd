@@ -649,7 +649,7 @@ static func materialize(w, p: Dictionary, race: String, n: int, lvl: int) -> Arr
 	for k in comp.size():
 		var role: String = comp[k]
 		var sl: Vector2 = col.get(ids[k], Vector2(float(p.x), float(p.z)))
-		var kind: String = RW.kind_for(race, String(KIND_ROLE[role]))
+		var kind: String = RW.kind_for(race, "cap" if role == "cap" else String(KIND_ROLE[role]))
 		var o: Dictionary = Mobs.mk_mob(w, kind, sl.x, sl.y, null, {"lvl": lvl, "rar": 1 if k == 0 else 0})
 		o.rwp = String(p.id)
 		o.rws = k
@@ -699,6 +699,8 @@ static func _new_op(w, r: Dictionary, race: String, F: Dictionary) -> Dictionary
 static func raid_phys(w, s: Dictionary, r: Dictionary, m: Array, dt: float) -> bool:
 	if not bool(r.get("sg", false)):
 		return false
+	if String(r.get("st", "")) == "muster":
+		return true
 	var S := st(w)
 	var op = S.ops.get(String(r.id))
 	if op == null:
@@ -1527,7 +1529,7 @@ static func _fly_hit(w, f: Dictionary, a: Vector3, b: Vector3) -> bool:
 		w.fx({"k": "burst", "p": p, "c": "#d8c8a8"})
 		return true
 	for q in w.plist():
-		if not q.alive or fac == "colina" or float(RW.st(w).ally.get(fac, -1e9)) > w.T:
+		if not q.alive or fac == "colina" or fac == "elfo" or fac == "enano" or float(RW.st(w).ally.get(fac, -1e9)) > w.T:
 			continue
 		var p2 = Prj._seg_capsule(a, b, q.pos, 0.45, 1.85)
 		if p2 != null:
@@ -2125,8 +2127,6 @@ static func _repairs(w, S: Dictionary, dt: float) -> void:
 ## A player's blow from `o` facing `f` with reach / arc: the ram and the ramps take it. Returns how many works
 ## it reached (host applies the damage; clients only see the sparks).
 static func player_melee(w, o: Vector3, f: float, reach: float, arc: float, dmg: float) -> int:
-	if not w.has_meta("sg"):
-		return 0
 	var S := st(w)
 	var n := 0
 	var hit := func(p: Vector2, r: float) -> bool:
@@ -2177,6 +2177,19 @@ static func player_melee(w, o: Vector3, f: float, reach: float, arc: float, dmg:
 			n += 1
 			if Coop.auth(w):
 				damage_ramp(w, rp, dmg * (1.0 if not bool(rp.done) else 0.5))
+	for i in w.camps.size():
+		var c: Dictionary = w.camps[i]
+		for k in NSEG:
+			if breached(w, i, k):
+				continue
+			var p := seg_point(c, k)
+			if not hit.call(p, 1.2):
+				continue
+			n += 1
+			var y := Terrain.ground(p.x, p.y) + 1.2
+			w.fx({"k": "burst", "p": Vector3(p.x, y, p.y), "c": "#b0a08a"})
+			if Coop.auth(w):
+				damage_seg(w, i, k, dmg)
 	return n
 
 

@@ -58,7 +58,26 @@ func run(t) -> void:
 		hv.model.first_person = true
 		ES.sync(hv, P, st, 0.03)
 		t.ok(n.visible and not hv.model.g.visible, "en primera persona, los brazos del elfo")
-		t.ok(n.model.find_children("elf_hair*", "MeshInstance3D", true, false).all(func(m): return not m.visible), "sin pelo ni yelmo delante del ojo")
+		var prev_pose: Quaternion = n.skel.get_bone_pose_rotation(n._bone("Hips"))
+		for speed in [1.5, 2.4, 4.0, 6.0, 10.0]:
+			var gait: Dictionary = st.duplicate()
+			gait.hs = speed
+			ES.sync(hv, P, gait, 1.0 / 60.0)
+			var gait_pose: Quaternion = n.skel.get_bone_pose_rotation(n._bone("Hips"))
+			t.ok(prev_pose.angle_to(gait_pose) < 0.25, "el fundido locomotor evita un salto de pose al cambiar velocidad %.1f" % speed)
+			var stride_speed: float = {"walk": ES.WALK, "jog": ES.JOG, "run": ES.RUN}[n.cur] * n.ap.speed_scale * ES.SCALE
+			if speed != 2.4: # 2,4 m/s cae en el tramo bajo del trote cazador (elf_run.gd), que no baja de 0,6×: algo de deslizamiento aceptado
+				t.near(stride_speed, speed, 0.05, "cadencia del elfo acompasa %.1f m/s sin limitar la carrera" % speed)
+			prev_pose = gait_pose
+		for helm_on in [true, false]:
+			ES.helmet = helm_on
+			for move in [{"hs": 5.0, "ground": true}, {"hs": 10.0, "ground": true, "sprint": true},
+					{"hs": 6.0, "ground": false, "vy": 6.0}, {"hs": 1.5, "ground": true, "sneak": true}]:
+				var fp: Dictionary = st.duplicate()
+				fp.merge(move, true)
+				ES.sync(hv, P, fp, 1.0 / 60.0)
+				var hidden: Array = n.model.find_children("*", "MeshInstance3D", true, false).filter(func(m): return ["elf_body_armored", "elf_body_helm", "elf_helm", "elf_hair", "elf_scalp"].any(func(p): return String(m.name).begins_with(p)))
+				t.ok(not hidden.is_empty() and hidden.all(func(m): return not m.visible), "cara, pelo y yelmo ocultos en primera persona: " + str(move))
 		hv.model.first_person = false
 	ES.set_choice("oro", false)
 	ES.sync(hv, P, st, 0.03)
