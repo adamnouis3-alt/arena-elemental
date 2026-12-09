@@ -308,7 +308,7 @@ func _events(h) -> void:
 	h.ok(got.has("hit_stone"), "hit on a golem → stone")
 	h.ok(not got.has("hit_flesh"), "an elemental hit adds no blade sound")
 	h.ok(got.has("goblin_grunt"), "goblin attack → goblin_grunt")
-	h.ok(got.has("orc_cry"), "orc chief battle cry → orc_cry")
+	h.ok(got.has("orco_cry"), "orc chief battle cry → orco_cry (own voice)")
 	h.ok(got.has("door"), "plain sound names pass through")
 	h.eq((w.get_meta("sfx_q") as Array).size(), 0, "queue drained")
 	n.queue_free()

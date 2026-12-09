@@ -67,7 +67,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd
@@ -236,9 +236,11 @@ func creature_anim(h) -> void:
 	h.near(ti.legs[1].rotation.x, sin(1.0 * 5 + PI) * minf(0.45, 2.0 * 0.12), 1e-6, "titan legs t*5")
 	h.near((tex.core as Node3D).rotation.y, 2.0, 1e-6, "titan core spins t*2")
 	ti.free()
-	# wyvern wings
+	# Alas del wyvern alternativo.
 	var wy = CreatureVisual.new()
+	CreatureVisual.DragonRig.off = true
 	wy.setup("wyvern")
+	CreatureVisual.DragonRig.off = false
 	h.ok(wy.wyvern != null, "wyvern con modelo esquelético")
 	if wy.wyvern:
 		for state in [[0, 0.0, "Idle"], [0, 5.0, "Wingbeat"], [1, 0.0, "Roar"], [2, 0.0, "Wingbeat"]]:
@@ -274,9 +276,12 @@ func creature_anim(h) -> void:
 	h.near(sc.tail.rotation.x, 0.6 * 0.25, 1e-6, "scorpion tail raises when atk > cd-.35")
 	h.near(sc.tail.rotation.y, sin(8.0) * 0.4, 1e-6, "scorpion tail sway (animLegs)")
 	sc.free()
-	# spider: 8 legs move with alternate phases
-	var ar = CreatureVisual.new()
+	# Araña procedural de reserva: ocho patas animadas en fases alternas.
+	var spider_rig := preload("res://scripts/game/spider_rig.gd")
+	spider_rig.off = true
+	var ar := CreatureVisual.new()
 	ar.setup("arana")
+	spider_rig.off = false
 	ar.anim(_ent(), 5.0, 0.3, 1.0 / 60)
 	var moved := 0
 	for l in ar.legs:

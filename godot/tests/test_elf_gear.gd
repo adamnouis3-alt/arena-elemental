@@ -325,28 +325,14 @@ func _npcs(h) -> void:
 	h.eq(Gear.npc_gear("elfo_esc"), ["hoja_elfica", "arm_hojas"], "guardián: hoja y armadura")
 	h.eq(Gear.npc_gear("elfo_rey"), ["hoja_alba", "arm_hojas"], "reina: Hoja del alba")
 	h.eq(Gear.npc_gear("delfo_gue"), [], "los elfos oscuros no")
-	for k in ["elfo_gue", "elfo_esc", "elfo_rey"]:
+	# el equipo se ve en el modelo del elfo guerrero (elf_rig.gd): su espada y su armadura van en el GLB
+	for k in ["elfo_gue", "elfo_esc", "elfo_rey", "elfo_arq", "elfo_cha", "delfo_gue"]:
 		var v = CreatureVisual.new()
 		h.tree.root.add_child(v)
 		v.setup(k)
-		h.ok(v.rig, "%s: modelo glTF" % k)
-		h.ok(v.sword != null and String(v.sword.name) == "ElfBlade" and v.sword.visible, "%s: empuña la espada élfica" % k)
-		h.eq(String(v.get_meta("elf_blade", "")), Gear.npc_gear(k)[0], "%s: la espada que le toca" % k)
-		var old := v.find_child("Elf_Curved_Sword", true, false) as Node3D
-		h.ok(old == null or not old.visible, "%s: la espada del modelo, oculta" % k)
-		var ai: bool = String(v.model_path).begins_with("res://assets/elf_ai/") # el cuerpo de IA trae su armadura
-		for n in ["ElfArmorChest", "ElfArmorSkirt", "ElfArmorPauldronL", "ElfArmorPauldronR"]:
-			h.ok((v.find_child(n, true, false) != null) != ai, "%s: %s %s" % [k, n, "no (cuerpo IA)" if ai else ""])
-		if v.sword is MeshInstance3D:
-			var bb: AABB = (v.sword as MeshInstance3D).mesh.get_aabb()
-			var tip: Vector3 = v.sword.transform * Vector3(0, bb.end.y, 0)
-			h.ok(tip.length() > 0.5 and tip.length() < 1.3, "%s: la hoja tiene un largo sensato (%.2f)" % [k, tip.length()])
-		v.free()
-	for k in ["elfo_arq", "elfo_cha", "delfo_gue"]:
-		var v = CreatureVisual.new()
-		h.tree.root.add_child(v)
-		v.setup(k)
-		h.ok(v.find_child("ElfArmorChest", true, false) == null and v.find_child("ElfBlade", true, false) == null, "%s: sin equipo élfico" % k)
+		h.ok(v.has_meta("elf_glb"), "%s: modelo nuevo de elfo" % k)
+		h.ok(v.sword != null, "%s: lleva su arma" % k)
+		h.ok(v.find_child("ElfArmorChest", true, false) == null and v.find_child("ElfBlade", true, false) == null, "%s: sin piezas procedurales encima" % k)
 		v.free()
 
 

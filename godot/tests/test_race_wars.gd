@@ -55,6 +55,7 @@ var w
 
 func run(h) -> void:
 	w = World.new(World.WORLD_SEED, true)
+	w.set_meta("flyers_off", true) # el wyvern no caza a los de la prueba (flyer_roam.gd)
 	CivsGen.generate(w)
 	Landmarks.place(w)
 	w.spawning = false

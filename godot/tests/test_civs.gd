@@ -57,7 +57,7 @@ static func _ncols(w) -> int:
 # ---------------- tables ----------------
 func table_tests(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS: 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS: 17 reference + orco/orco_jefe + 24 civ kinds + caballero_espectral")
 	h.eq(kinds.slice(17, 19), ["orco", "orco_jefe"], "Godot-only orco/orco_jefe kept at 17-18")
 	var want: Array = []
 	for c in RACES:
@@ -338,7 +338,7 @@ func admin_tests(h, w) -> void:
 	h.eq(o.kind, "elfo_rey", "/spawn boss reina → elfo_rey")
 	h.ok(int(o.lvl) == 30 and int(o.rar) == 6 and float(o.angry) == 60.0, "leader boss: lvl 30, rar 6, angry 60")
 	h.eq(out, "Jefe invocado: Reina élfica", "boss message")
-	h.eq(Admin.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano", "boss list")
+	h.eq(Admin.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano, arana (Reina Araña)", "Lista de jefes")
 	Admin.run_cmd(w, "/tp mercado2")
 	var m2: Dictionary = Markets.list(w)[1]
 	h.near(P.pos.x, m2.x + 3, 1e-3, "/tp mercado2 x")

@@ -28,6 +28,7 @@ func run(h) -> void:
 	load("res://scripts/world/landmarks.gd").place(w0)
 	h.eq(w0.rnd.a, a0, "landmarks.gd no gasta números de w.rnd")
 	gen(h, w0)
+	rotation(h, w0)
 	safe(h, w0)
 	trade(h, w0)
 	coins(h)
@@ -83,6 +84,30 @@ func gen(h, w) -> void:
 	h.eq(standing, 0, "sin árboles dentro del mercado")
 	h.eq(Civs.place_name(w, M[0].x, M[0].z), String(M[0].n) + " · zona neutral", "nombre del lugar")
 	h.eq(Civs.place_name(w, TT[0].x, TT[0].z), "Fortaleza orca", "nombre del territorio")
+
+
+func rotation(h, w) -> void:
+	var M: Array = Civs.markets(w)
+	var day_len := float(Ref.t("DAY"))
+	for m in M:
+		for v in m.mer:
+			var base: Array = v.stock.duplicate()
+			w.T = 0.0
+			h.eq(Civs.stock_for(w, v), base, "%s día 0 conserva el stock original" % v.race)
+			w.T = day_len * 1.1
+			var extras: Array = Civs.rotating_stock(w, v)
+			h.ok(extras.size() >= 2 and extras.size() <= 4, "%s: 2-4 artículos rotativos" % v.race)
+			h.eq(Civs.rotating_stock(w, v), extras, "%s: stock estable durante el día" % v.race)
+			for k in extras:
+				h.ok(Civs.stock_for(w, v).has(k), "%s: extra disponible para comprar" % v.race)
+			w.T = day_len * 2.1
+			h.ok(Civs.rotating_stock(w, v) != extras, "%s: los extras cambian al día siguiente" % v.race)
+			for k in extras:
+				h.ok(not base.has(k), "%s: extra distinto de la mercancía base" % v.race)
+				h.ok(Ref.t("ITEMS").has(k) and Civs.price(k) > 0, "%s: %s existe y tiene precio" % [v.race, k])
+			for k in base:
+				h.ok(Civs.stock_for(w, v).has(k), "%s: conserva %s" % [v.race, k])
+	w.T = 0.0
 
 
 func safe(h, w) -> void:
@@ -141,8 +166,11 @@ func trade(h, w) -> void:
 	h.tree.root.add_child(ui)
 	ui.setup(null, false)
 	ui.w = w
+	w.T = float(Ref.t("DAY")) * 1.1
 	ui.refresh(w, "", 0.016)
 	h.ok(ui.find_child("tab_trade", true, false) != null, "pestaña Comercio visible")
+	h.ok(_has_text(ui, "Género nuevo cada amanecer"), "aviso de reposición diaria")
+	h.ok(_has_text(ui, "Hoy · Precio"), "los extras aparecen marcados como Hoy")
 	var b = ui.find_child("buy_hierro", true, false)
 	h.ok(b != null and not b.disabled, "botón comprar hierro")
 	var before: int = int(P.inv.hierro)
@@ -156,6 +184,16 @@ func trade(h, w) -> void:
 	h.ok(ui.find_child("tab_trade", true, false) == null, "la pestaña desaparece")
 	ui.queue_free()
 	Interact.close_ui(w)
+	w.T = 0.0
+
+
+func _has_text(node: Node, part: String) -> bool:
+	if node is Label and (node as Label).text.contains(part):
+		return true
+	for child in node.get_children():
+		if _has_text(child, part):
+			return true
+	return false
 
 
 func coins(h) -> void:

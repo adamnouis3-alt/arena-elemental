@@ -1,6 +1,6 @@
 ## Civilisation visuals (creature_visual.gd / mob_models.gd / camp_visual.gd) and capitals (landmarks.gd +
-## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), elf glTF (arq on the archer),
-## dark elves = elf models re-tinted, dwarves = civBody port; a hand prop each; clips by state; merchants.
+## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), todos los elfos en el elfo guerrero y
+## los elfos oscuros en la hechicera (elf_rig.gd), dwarves = civBody port; a hand prop each; clips by state; merchants.
 ## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Torre Oscura
 ## and the Salón de la Colina only, Spanish names, clear of the settlements, models without foreign names.
 extends RefCounted
@@ -52,6 +52,29 @@ func _kinds(h) -> void:
 			h.tree.root.add_child(v)
 			v.setup(k)
 			var want := CreatureVisual.civ_model_path(race, role)
+			if k == "enano_gue": # enano guerrero nuevo (dwarf_rig.gd)
+				h.ok(v.has_meta("dwarf_glb") and v.sword != null, "%s: modelo con esqueleto y hacha" % k)
+				if v.has_meta("dwarf_glb"):
+					var ap: AnimationPlayer = v.get_meta("dwarf_glb").ap
+					for clip in ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard", "attack", "attack2", "attack3", "hit", "death", "stealth_victim", "exec_victim"]:
+						h.ok(ap.has_animation(clip), "%s: clip %s" % [k, clip])
+					var DR = load("res://scripts/game/dwarf_rig.gd") # mitad con casco, según el id
+					var with_helm := range(20).filter(func(i): return DR.helm_for("m%d" % i)).size()
+					h.ok(with_helm > 4 and with_helm < 16, "%s: unos con casco y otros sin él (%d de 20)" % [k, with_helm])
+					for id in ["m1", "m2"]:
+						v.get_meta("dwarf_glb").helmed = false
+						DR.animate(v, {"id": id, "hp": 10.0}, 0.0, 0.016)
+						h.eq((v.get_meta("dwarf_glb").helm as Node3D).visible, DR.helm_for(id), "%s: casco de %s" % [k, id])
+				v.free()
+				continue
+			if race == "elfo" or race == "delfo": # todos los roles en el modelo nuevo (elf_rig.gd)
+				var es: Dictionary = v.get_meta("elf_glb", {})
+				h.eq(String(es.get("k", "")), "warrior" if race == "elfo" else "sorc", "%s: modelo nuevo" % k)
+				h.eq(String(es.get("role", "")), role, "%s: rol en el rig" % k)
+				h.ok(v.sword != null, "%s: espada o báculo en la mano" % k)
+				h.ok(v.find_child("Elf_Curved_Sword", true, false) == null, "%s: nada del elfo viejo" % k)
+				v.free()
+				continue
 			if race == "enano":
 				h.ok(not v.rig and v.has_meta("mm_model"), "%s: procedural civBody" % k)
 				var ex: Dictionary = v.get_meta("mm_extra")
@@ -82,40 +105,27 @@ static func _mat_named(v, nm: String) -> StandardMaterial3D:
 
 
 func _tint(h) -> void:
+	# cada elfo lleva sus propios materiales: el destello de un golpe no se contagia a los demás
 	var e = CreatureVisual.new()
-	var d = CreatureVisual.new()
-	h.tree.root.add_child(e)
-	h.tree.root.add_child(d)
-	e.setup("elfo_gue")
-	d.setup("delfo_gue")
-	if String(e.model_path).begins_with("res://assets/elf_ai/"): # cuerpos de IA: piel y ojos en su propia textura
-		h.ok(_mat_named(e, "Elf_AI") != null and _mat_named(d, "Elf_AI") != null, "AI elf material on both")
-		h.ok(String(d.model_path) != String(e.model_path), "dark elves get their own AI model")
-		e.free()
-		d.free()
-		return
-	var es := _mat_named(e, "Elf_Skin")
-	var ds := _mat_named(d, "Elf_Skin")
-	h.ok(es != null and ds != null, "elf skin material on both")
-	if es and ds:
-		h.ok(es.albedo_color.v > ds.albedo_color.v + 0.3, "dark-elf skin darker (%.2f vs %.2f)" % [ds.albedo_color.v, es.albedo_color.v])
-		h.ok(ds.albedo_color.b > ds.albedo_color.g, "dark-elf skin violet-grey")
-	var eye := _mat_named(d, "Elf_Eye")
-	h.ok(eye != null and eye.emission_enabled and eye.emission.b > eye.emission.g, "dark-elf eyes glow violet")
-	# per-instance: a second elf keeps the light skin; the flash restores the eye glow
 	var e2 = CreatureVisual.new()
+	h.tree.root.add_child(e)
 	h.tree.root.add_child(e2)
+	e.setup("elfo_gue")
 	e2.setup("elfo_esc")
-	h.near(_mat_named(e2, "Elf_Skin").albedo_color.v, es.albedo_color.v, 1e-4, "tint does not leak to other elves")
-	d.set_flash(1.0, "#ffffff")
-	d.set_flash(0.0, "#ffffff")
-	h.ok(eye.emission_enabled and eye.emission.b > eye.emission.g, "eye glow restored after the hit flash")
-	for v in [e, d, e2]:
+	h.ok(not e.mats.is_empty() and not e2.mats.is_empty(), "elfos: materiales propios")
+	if not e.mats.is_empty() and not e2.mats.is_empty():
+		h.ok(e.mats[0] != e2.mats[0], "los materiales no se comparten entre elfos")
+		var c0: Color = (e2.mats[0] as StandardMaterial3D).emission
+		e.set_flash(1.0, "#ffffff")
+		h.ok((e.mats[0] as StandardMaterial3D).emission_enabled, "el elfo golpeado destella")
+		h.ok((e2.mats[0] as StandardMaterial3D).emission.is_equal_approx(c0), "el destello no se contagia")
+		e.set_flash(0.0, "#ffffff")
+	for v in [e, e2]:
 		v.free()
 
 
 func _anims(h) -> void:
-	for k in ["elfo_gue", "delfo_cha", "orco_arq", "elfo_arq"]:
+	for k in ["orco_arq"]:
 		var v = CreatureVisual.new()
 		h.tree.root.add_child(v)
 		v.setup(k)
@@ -127,16 +137,34 @@ func _anims(h) -> void:
 		o.sw = 1.0
 		v.anim(o, 4.0, 0.2, 0.016)
 		h.eq(v.orc_anim, "Attack", "%s: swing (sw) → Attack" % k)
-		var ca := String(v.anim_player.current_animation) # elfos de IA: un tajo de la biblioteca "ual" (elf_motion.gd)
+		var ca := String(v.anim_player.current_animation) # orcos: un tajo de la biblioteca "ual" (elf_motion.gd)
 		h.ok(ca == "Attack" or (v.has_meta("elf_ual") and ca.begins_with("ual/sword")), "%s: player plays an attack (%s)" % [k, ca])
 		o.sw = 0.0
 		for i in 60:
 			v.anim(o, 0.0, 0.3 + i * 0.016, 0.016)
 		h.eq(v.orc_anim, "Idle", "%s: back to Idle" % k)
 		v.free()
+	# elfos (elf_rig.gd): el arquero apunta en guardia; el mercader sigue tranquilo aunque esté enfadado
+	var ER = load("res://scripts/game/elf_rig.gd")
+	for k in ["elfo_arq", "delfo_arq"]:
+		var a = CreatureVisual.new()
+		h.tree.root.add_child(a)
+		a.setup(k)
+		for i in 10:
+			ER.animate(a, {"id": "a1", "hp": 10.0, "aim": true}, 0.0, 0.016)
+		h.eq(String(a.get_meta("elf_glb").cur), "guard", "%s: apunta en guardia" % k)
+		a.free()
+	for k in ["elfo_mer", "delfo_mer"]:
+		var m = CreatureVisual.new()
+		h.tree.root.add_child(m)
+		m.setup(k)
+		for i in 10:
+			ER.animate(m, {"id": "m1", "hp": 10.0, "angry": 1.0}, 0.0, 0.016)
+		h.eq(String(m.get_meta("elf_glb").cur), "idle", "%s: tranquilo, en idle" % k)
+		m.free()
 	var dw = CreatureVisual.new()
 	h.tree.root.add_child(dw)
-	dw.setup("enano_gue")
+	dw.setup("enano_esc")
 	var o2 := {"wob": 0.0, "pose": 0, "sw": 0.0, "lvl": 48}
 	dw.anim(o2, 0.0, 0.0, 0.016)
 	h.eq(dw.civ_anim, "Idle", "dwarf: Idle")
@@ -157,7 +185,9 @@ func _merchants(h) -> void:
 		h.tree.root.add_child(v)
 		v.setup(race + "_mer")
 		h.ok(v.merchant, "%s merchant flag" % race)
-		if v.rig:
+		if v.has_meta("elf_glb"): # elfos: el modelo nuevo, en rol de mercader
+			h.eq(String(v.get_meta("elf_glb").role), "mer", "%s merchant: rol mer en el rig" % race)
+		elif v.rig:
 			h.ok(v.props.has("hat") and v.props.has("pack") and not v.sword.visible, "%s merchant: hat + pack, no weapon" % race)
 		else:
 			var m: Node3D = v.get_meta("mm_model")
@@ -194,6 +224,15 @@ func _world(h) -> void:
 			h.ok(not rec.tc.is_equal_approx(CampVisual.TORCH_IDLE), "%s torches in race colour" % rec.civ)
 	h.eq(civ_recs, civ_camps, "every civ camp drawn with its race look")
 	cv.free()
+	# mercados: los mercaderes elfos llevan el modelo nuevo (elf_rig.gd, rol mer); los demás, su figura
+	var mv: Node3D = load("res://scripts/game/market_visual.gd").build(w)
+	h.tree.root.add_child(mv)
+	var elf_mer := mv.get_children().filter(func(c): return c.has_meta("elf_glb"))
+	h.eq(elf_mer.size(), 2 * load("res://scripts/sim/markets.gd").list(w).size(), "un elfo y un elfo oscuro con el modelo nuevo en cada mercado")
+	for c in elf_mer:
+		h.eq(String(c.get_meta("elf_glb").role), "mer", "%s: rol de mercader" % c.name)
+	mv._process(0.016)
+	mv.free()
 	var s0: int = w.rnd.a
 	var lms: Array = Landmarks.place(w)
 	h.eq(w.rnd.a, s0, "Landmarks.place spends no w.rnd draws")

@@ -77,6 +77,13 @@ func run(h) -> void:
 	m.free()
 	var v = CV.new()
 	v.setup(TG.KIND)
-	h.ok(v.legs.size() == 2, "creature visual binds the procedural knight")
+	h.ok(v.has_meta("wraith_glb"), "the guardian wears the dark spectral model (shadow_rig.gd)")
 	v.free()
+	var SR = load("res://scripts/game/shadow_rig.gd")
+	SR.off = true
+	v = CV.new()
+	v.setup(TG.KIND)
+	h.ok(v.legs.size() == 2, "without the model, the procedural knight")
+	v.free()
+	SR.off = false
 	h.finished = true

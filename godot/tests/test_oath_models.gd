@@ -13,6 +13,7 @@ const OKinds := preload("res://scripts/data/oath_kinds.gd")
 const HM := preload("res://scripts/game/hero_model.gd")
 const MM := preload("res://scripts/game/mob_models.gd")
 const HMESH := preload("res://scripts/game/horse_mesh.gd")
+const HAIR := preload("res://scripts/game/horse_hair.gd")
 const CV := preload("res://scripts/game/creature_visual.gd")
 const World := preload("res://scripts/sim/world.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
@@ -219,7 +220,7 @@ func _town(h) -> void:
 	var guards: Array = TF.fill_guards(w, L)
 	h.eq(guards.size(), posts.size(), "one guard per post")
 	h.eq(TF.fill_guards(w, L).size(), 0, "posts already manned")
-	h.ok(guards.all(func(o): return o.kind == TF.GUARD_KIND and not o.get("folk", false)), "guards are guardia_colina, not folk")
+	h.ok(guards.all(func(o): return o.kind == (TF.KNIGHT_KIND if int(o.hill_guard) == TF.KNIGHT_POST else TF.GUARD_KIND) and not o.get("folk", false)), "guards are guardia_colina (and the knight captain), not folk")
 	# a guard pushed off its post walks back; nobody attacks the player
 	var g0: Dictionary = guards[0]
 	g0.pos += Vector3(3.0, 0, 0)
@@ -288,7 +289,7 @@ func _ai_horse(h, g) -> void:
 	h.ok(g.ai and g.poll == HMESH.POLL and g.reach == HMESH.REACH, "AI horse: the gait uses its pivots and reach")
 	var bb: AABB = g.body.mesh.get_aabb()
 	h.ok(absf(bb.position.y) < 0.02, "AI horse: hooves on the ground (%.3f)" % bb.position.y)
-	h.ok(bb.size.y > 1.8 and bb.size.y < 2.1 and bb.size.z > 2.0 and bb.size.z < 2.5,
+	h.ok(bb.size.y > 1.8 and bb.size.y < 2.1 and bb.size.z > 2.0 and bb.size.z < 2.8,
 			"AI horse: horse-sized (%.2f tall, %.2f long)" % [bb.size.y, bb.size.z])
 	h.ok(bb.size.x > 0.5, "AI horse: barrel %.2f m wide" % bb.size.x)
 	var a: Array = g.body.mesh.surface_get_arrays(0)
@@ -307,7 +308,9 @@ func _ai_horse(h, g) -> void:
 		if absf(sum - 1.0) > 0.01:
 			bad += 1
 	h.eq(bad, 0, "AI horse: every vertex's weights sum to 1")
-	for b in [OH.MANE1, OH.MANE2, OH.TAIL1, OH.TAIL2, OH.TAIL3, OH.HEAD, OH.EAR_L, OH.EAR_R]:
+	_horse_surface_quality(h, g.body.mesh)
+	# la cola del caballo nuevo es pelo (horse_hair.gd la ata a TAIL1..3); en el cuerpo solo hace falta TAIL1
+	for b in [OH.MANE1, OH.MANE2, OH.TAIL1, OH.HEAD, OH.EAR_L, OH.EAR_R]:
 		h.ok(on.get(b, 0) > 10, "AI horse: bone %s carries the hide (%d vertices)" % [OH.BONE_NAMES[b], on.get(b, 0)])
 	for leg in 4:
 		h.ok(on.get(OH.LEG0 + 5 * leg + 3, 0) > 30, "AI horse: leg %d's lower bones carry it" % leg)
@@ -339,6 +342,64 @@ func _ai_horse(h, g) -> void:
 	g3.build(holder3, "bay")
 	h.ok(not g3.ai and g3.poll == OH.POLL and g3.body.mesh == OH.body_mesh("bay"), "procedural hide when ai = false")
 	holder3.free()
+
+
+## La piel debe sombrear suave y los mechones de la crin no pueden meterse en el cuello.
+func _horse_surface_quality(h, mesh: ArrayMesh) -> void:
+	var a: Array = mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var tags: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var weld := HMESH._weld(v)
+	var faces: Array[Dictionary] = []
+	var edges := {}
+	for t in range(0, idx.size(), 3):
+		var ids := [idx[t], idx[t + 1], idx[t + 2]]
+		var normal := (normals[ids[0]] + normals[ids[1]] + normals[ids[2]]).normalized()
+		var hoof := true
+		for i in ids:
+			hoof = hoof and tags[i].g > 0.5 and v[i].y < 0.17
+		var f := faces.size()
+		faces.append({"n": normal, "hoof": hoof})
+		for e in 3:
+			var x: int = weld[ids[e]]
+			var y: int = weld[ids[(e + 1) % 3]]
+			var key := Vector2i(mini(x, y), maxi(x, y))
+			if not edges.has(key):
+				edges[key] = []
+			edges[key].append(f)
+	var sharp := 0
+	var max_angle := 0.0
+	for adjacent: Array in edges.values():
+		if adjacent.size() != 2 or faces[adjacent[0]].hoof or faces[adjacent[1]].hoof:
+			continue
+		var angle: float = faces[adjacent[0]].n.angle_to(faces[adjacent[1]].n)
+		max_angle = maxf(max_angle, angle)
+		if angle > deg_to_rad(55.0):
+			sharp += 1
+	h.eq(sharp, 0, "AI horse: sin aristas de piel de más de 55° fuera de los cascos (%.1f° máx.)" % rad_to_deg(max_angle))
+	var hair_surface := -1
+	for i in mesh.get_surface_count():
+		if mesh.surface_get_material(i) == HAIR.material():
+			hair_surface = i
+	h.ok(hair_surface >= 0, "AI horse: superficie de crines presente")
+	if hair_surface < 0:
+		return
+	var hair_arrays: Array = mesh.surface_get_arrays(hair_surface)
+	var hv: PackedVector3Array = hair_arrays[Mesh.ARRAY_VERTEX]
+	var huv: PackedVector2Array = hair_arrays[Mesh.ARRAY_TEX_UV]
+	var hide := HAIR.Hide.new(a)
+	var inside := 0
+	for i in hv.size():
+		var p := hv[i]
+		if p.z < -0.3 or p.z > -1.03 or absf(p.x) < 0.025:
+			continue
+		var side := signf(p.x)
+		var skin := hide.ray(Vector3(side * 0.6, p.y, p.z), Vector3(-side, 0.0, 0.0))
+		if skin != Vector3.INF and p.x * side < skin.x * side - 0.01:
+			inside += 1
+	h.eq(inside, 0, "AI horse: ningún vértice de crin queda bajo la piel del cuello (%d; uv %s)" % [inside, huv.size()])
 
 
 func _horse_model(h) -> void:

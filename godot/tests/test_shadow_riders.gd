@@ -657,13 +657,56 @@ func _visual(h) -> void:
 	h.ok(lv.find_child("DarkAura", true, false) != null, "aura")
 	var moved := tips.size() > 2 and (tips[-1] as Vector3).distance_to(tips[0]) > 0.1
 	h.ok(moved, "the swing moves the flail head")
-	# riders get their rags
+	# el jinete: modelo propio (shadow_rig.gd)
 	var rv = CreatureVisual.new()
 	root.add_child(rv)
 	rv.setup(SR.RIDER)
-	rv.anim({"id": "v3", "kind": SR.RIDER, "pose": 0, "af": 0, "mv": 6.0}, 6.0, 0.0, DT)
-	h.ok(rv.find_child("Cloak0", true, false) != null and rv.find_child("Breastplate", true, false) != null, "rider's ragged cloak and armour")
-	for n in [cv, lv, rv]:
+	h.ok(rv.has_meta("wraith_glb") and rv.sword != null, "jinete: modelo con esqueleto y mandoble")
+	var W = load("res://scripts/game/shadow_rig.gd")
+	if rv.has_meta("wraith_glb"):
+		var g: Dictionary = rv.get_meta("wraith_glb")
+		var ap: AnimationPlayer = g.ap
+		for clip in ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard", "attack", "attack2", "attack3", "hit",
+				"screech", "search", "death", "ride", "ride_gallop", "ride_slash", "ride_screech"]:
+			h.ok(ap.has_animation(clip), "jinete: clip %s" % clip)
+		h.eq((g.sim as SpringBoneSimulator3D).get_setting_count(), W.CHAINS, "jinete: capa con física")
+		var ro := {"id": "v3", "kind": SR.RIDER, "pose": 0, "af": 0, "hp": 220.0, "atk": 0.0}
+		rv.anim(ro, 6.0, 0.0, DT)
+		h.eq(String(g.cur), "run", "jinete: corre")
+		ro.af = 2
+		rv.anim(ro, 0.0, 0.1, DT)
+		h.eq(String(g.cur), "attack", "jinete: carga el mandoble")
+		ro.af = 0
+		rv.anim(ro, 0.0, 0.2, DT)
+		h.ok(String(g.cur) == "attack" and ap.speed_scale > 0.0, "jinete: descarga el golpe")
+		ro.pose = SR.POSE_SHRIEK
+		rv.anim(ro, 0.0, 0.3, DT)
+		h.eq(String(g.cur), "screech", "jinete: chilla")
+		ro.srd = "v1"
+		ro.pose = 0
+		for i in 150:
+			rv.anim(ro, 0.0, 0.4 + i * DT, DT)
+		h.eq(String(g.cur), "ride", "jinete: sentado en la silla")
+		ro.pose = SR.POSE_SWORD
+		ro.af = 2
+		rv.anim(ro, 0.0, 3.0, DT)
+		h.eq(String(g.cur), "ride_slash", "jinete: alza la hoja desde la silla")
+		ro.hp = 0.0
+		for i in 150:
+			rv.anim(ro, 0.0, 3.1 + i * DT, DT)
+		h.ok(g.dead and String(g.cur) == "death" and g.dropped, "jinete: se desploma y suelta la espada")
+		h.ok(float((g.mats[0] as ShaderMaterial).get_shader_parameter("dissolve")) > 0.3, "jinete: se deshace")
+		h.ok(rv.find_child("Sword", false, false) != null, "jinete: la espada queda suelta")
+	h.eq(W.gait_for(0.0, 1.05), "idle", "jinete: parado")
+	h.eq(W.gait_for(0.8, 1.05), "walk", "jinete: acecha andando")
+	W.off = true # sin el GLB sigue el jinete de siempre
+	var old = CreatureVisual.new()
+	root.add_child(old)
+	old.setup(SR.RIDER)
+	old.anim({"id": "v4", "kind": SR.RIDER, "pose": 0, "af": 0, "mv": 6.0}, 6.0, 0.0, DT)
+	h.ok(old.find_child("Cloak0", true, false) != null and old.find_child("Breastplate", true, false) != null, "jinete sin GLB: capa y armadura")
+	W.off = false
+	for n in [cv, lv, rv, old]:
 		n.free()
 
 
