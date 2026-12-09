@@ -1,6 +1,12 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Carreras anime del héroe (tools/blender/hero_moves.py → hero_moves.glb → hero_clips.res): `run_unarmed_ninja`
+  (torso muy adelantado, brazos atrás; sin arma, katana envainada o báculo) y `run_sword_anime` (hoja desenvainada
+  atrás siguiendo el brazo, el otro brazo braceando). Sustituyen a jog/sprint del paquete al correr y esprintar;
+  se reproducen a hs / RUN_V (7,4 m/s) con el pie apoyado fijo en el suelo (medido en juego a 5,4 m/s: ~0,2 m/s de
+  resbalón). Mismo ciclo de piernas: al desenvainar o guardar corriendo solo cambian los brazos (fundido 0,32 s).
+  Velocidades, combate y estadísticas sin tocar. Capturas `corre_*` y `esprint_*` en tools/shot_poses.gd.
 - HUD rehecho con la segunda referencia: barras gruesas con «actual / máximo» dentro (EXP con el nivel dentro
   y el % a la derecha), armas en casillas numeradas, misiones con emblema, botón de plegar, actual y siguiente,
   placas de hora y de lugar, brújula con alas y barra de 8 habilidades con resplandor y tecla debajo. Letra sin

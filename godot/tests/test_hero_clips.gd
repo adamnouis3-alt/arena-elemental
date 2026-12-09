@@ -106,7 +106,18 @@ func run(h) -> void:
 	h.eq(HC.pick({"pry": 0.8, "gw": "espada"})[0], "sword_block", "parry: the blade beats the blow aside (sword_block)")
 	h.eq(HC.pick({"drawn": true, "gw": "espada", "hs": 0.0})[0], "armed_idle", "sword drawn, standing: the ready stance")
 	h.eq(HC.combat({"drawn": true, "gw": "katana", "hs": 5.0})[0], "armed_idle", "katana drawn, running: the ready stance over the arms")
-	h.eq(HC.pick({"drawn": true, "gw": "katana", "hs": 5.0})[0], "jog", "blade drawn, running: jog")
+	# carreras anime (hero_moves.py): espadachín con la hoja en la mano, ninja sin ella
+	h.eq(HC.pick({"drawn": true, "gw": "katana", "hs": 5.0})[0], "run_sword_anime", "hoja desenvainada, corriendo: carrera de espadachín")
+	h.eq(HC.pick({"drawn": false, "gw": "katana", "hs": 5.0})[0], "run_unarmed_ninja", "katana envainada: carrera ninja")
+	h.eq(HC.pick({"hs": 5.4})[0], "run_unarmed_ninja", "sin arma: carrera ninja")
+	h.eq(HC.pick({"drawn": true, "gw": "baculo", "hs": 6.0})[0], "run_unarmed_ninja", "báculo en la mano: carrera ninja")
+	h.eq(HC.pick({"hs": 13.0})[0], "run_unarmed_ninja", "esprint: la misma carrera, más deprisa")
+	h.near(float(HC.pick({"hs": 5.4})[1]), 5.4 / HC.RUN_V, 1e-6, "la carrera va a hs / RUN_V (los pies no resbalan)")
+	h.near(float(HC.pick({"hs": 13.0})[1]), 13.0 / HC.RUN_V, 1e-6, "esprint: más zancadas por segundo")
+	h.eq(HC.pick({"hs": 2.0})[0], "walk", "andando: el paso del paquete")
+	for nm in ["run_unarmed_ninja", "run_sword_anime"]:
+		var ra: Animation = HC.lib().get_animation(nm)
+		h.ok(ra != null and ra.loop_mode == Animation.LOOP_LINEAR, nm + ": bucle")
 	A.w = "espada"
 	h.eq(HC.combat({"atk": A, "hs": 5.0})[0], "atk_sl_b", "a swing while running plays on the upper body")
 	h.ok(not HC._overlay_ok({"climb": true}), "no sword layer while climbing")

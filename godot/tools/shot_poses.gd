@@ -23,7 +23,9 @@ const TOMAS := [
 	["aterriza", 0], ["idle_arma_frente", 90], ["idle_envainada_frente", 90], ["idle_arma_lado", 90],
 	["aire_h", 0], ["aire_up", 0], ["aire_down", 0], ["aire_lunge", 0], ["aire_flip", 0], ["aire_spin", 0],
 	["aire_combo", 0], ["aire_h_amago", 0], ["aire_h_fin", 0], ["aire_h_frente", 0],
-	["menu_eq", 40], ["menu_bag", 30], ["menu_quest", 30], ["menu_map", 30], ["menu_eq_cmp", 40]]
+	["corre_ninja_lado", 45], ["corre_ninja_lado2", 50], ["corre_ninja_3q", 45], ["corre_espada_lado", 45],
+	["corre_espada_lado2", 50], ["corre_espada_3q", 45], ["corre_espada_atras", 45], ["esprint_ninja", 55],
+	["esprint_espada", 55], ["corre_ninja_lado3", 54], ["corre_ninja_lado4", 58], ["corre_espada_lado3", 54], ["corre_espada_lado4", 58], ["menu_eq", 40], ["menu_bag", 30], ["menu_quest", 30], ["menu_map", 30], ["menu_eq_cmp", 40]]
 ## Ataques en vuelo: [tipo, fuerte, encadenado, combo previo (P.combo), momento: "golpe" / "amago" / "fin", ángulo]
 const AIRE := {"aire_h": ["sl", false, false, 0, "golpe", 0.75], "aire_up": ["sl", false, false, 1, "golpe", 0.75],
 	"aire_down": ["ov", false, false, 0, "golpe", 0.75], "aire_lunge": ["pk", false, false, 0, "golpe", 0.5],
@@ -183,7 +185,7 @@ func _reset() -> void:
 	var w = main.world
 	if main.ui.inv.visible:
 		main.ui.close_panels()
-	_keys([KEY_D, KEY_A, KEY_W, KEY_SPACE], false)
+	_keys([KEY_D, KEY_A, KEY_W, KEY_S, KEY_SPACE], false)
 	_hold = {}
 	_spin = 0.0
 	for k in w.input:
@@ -212,6 +214,18 @@ func _start(k: String) -> void:
 		_aire = k
 		_wait = 70
 		_step = 8
+		return
+	if k.begins_with("corre_") or k.begins_with("esprint_"): # carreras (hero_moves.py): ninja envainada, espadachín con la hoja
+		if k.contains("ninja"):
+			P.set_meta("sheathed", true)
+		var ks: Array = [KEY_D]
+		if k.ends_with("_3q"):
+			ks = [KEY_S, KEY_D]
+		elif k.ends_with("_atras"):
+			ks = [KEY_W, KEY_A]
+		if k.begins_with("esprint_"):
+			ks.append(KEY_SPACE)
+		_keys(ks, true)
 		return
 	if k.begins_with("menu_"): # menú de inventario abierto en una pestaña
 		P.inv["espada"] = int(P.inv.get("espada", 0)) + 1

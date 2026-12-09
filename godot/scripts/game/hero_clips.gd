@@ -18,6 +18,15 @@ const JOG_V := 4.2
 const SPRINT_V := 8.0
 const WALK_MAX := 2.8
 const JOG_MAX := 8.6
+## Carreras anime (tools/blender/hero_moves.py): ninja sin espada en la mano (Naruto: torso muy adelantado y los
+## brazos atrás) y de espadachín con la hoja desenvainada (SAO: la katana atrás siguiendo el brazo). Mismo ciclo de
+## piernas en las dos: al desenvainar o guardar corriendo solo cambian los brazos. RUN_V: m/s que cubren a
+## velocidad 1 (pie apoyado quieto en el suelo); el clip se reproduce a hs / RUN_V.
+const RUN_NINJA := "run_unarmed_ninja"
+const RUN_SWORD := "run_sword_anime"
+const RUN_V := 7.4
+const RUN_RATE := Vector2(0.6, 2.2)
+const RUN_SWAP_FADE := 0.32
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
 ## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
@@ -206,9 +215,27 @@ static func pick(s: Dictionary) -> Array:
 		return ["idle_relaxed" if _has("idle_relaxed") else "idle", 1.0, -1.0]
 	if hs < WALK_MAX:
 		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
+	var rc := run_clip(s)
+	if rc != "":
+		return [rc, clampf(hs / RUN_V, RUN_RATE.x, RUN_RATE.y), -1.0]
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## La carrera anime para el estado: de espadachín con una hoja desenvainada en la mano, ninja si no (envainada a la
+## espalda, báculo, puños u otra arma); "" si la biblioteca no las tiene (se usan jog / sprint del paquete).
+static func run_clip(s: Dictionary) -> String:
+	var gw = s.get("gw")
+	var blade: bool = _on(s.get("drawn")) and gw != null and _blades().has(String(gw))
+	var nm := RUN_SWORD if blade else RUN_NINJA
+	return nm if _has(nm) else ""
+
+
+## La postura de reposo con el arma (guardia baja) no se pone encima de la carrera de espadachín: el clip ya lleva
+## el brazo de la espada; los golpes, la guardia alzada, paradas y amagos sí.
+static func _rest_upper(nm: String) -> bool:
+	return nm == "armed_idle" or nm == "sword_idle" or nm.ends_with("guard")
 
 
 ## Clip de vuelo para el estado (hero_visual.gd: fto despegue 0..1+, fbrk frenada, fh altura sobre el suelo, fvy
@@ -450,6 +477,8 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var up := combat(s) if String(p[0]) != String(combat(s)[0]) and _overlay_ok(s) else ["", 1.0, -1.0]
 	if String(up[0]) == "armed_idle" and (not bool(s.get("ground", true)) or String(p[0]) == "jump_land"):
 		up = ["", 1.0, -1.0] # saltando y al caer los brazos siguen el salto (la guardia vuelve al estar de pie)
+	if String(p[0]) == RUN_SWORD and _rest_upper(String(up[0])) and not _on(s.get("guard")) and float(s.get("feint", -1.0)) < 0.0:
+		up = ["", 1.0, -1.0] # corriendo con la hoja: los brazos del propio clip
 	if bool(hm.get("first_person")):
 		p = ["", 1.0, -1.0] # legs: hidden under the view
 		up = combat(s)
@@ -474,7 +503,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		fast = fast or (s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)))
 	w = move_toward(w, 1.0 if want != "" else 0.0, dt * (OFF_FAST if fast else LAYER_IN))
 	if want != "" and want != cur:
-		var loco := ["walk", "jog", "sprint", "crouch_walk"]
+		var loco := ["walk", "jog", "sprint", "crouch_walk", RUN_NINJA, RUN_SWORD]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint
 		var ph := fmod(cur_t, _len(cur)) / _len(cur) if keep and cur != "" else 0.0
 		prev = cur
@@ -483,6 +512,8 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
 		_fade_len = FLY_FADE if (cur.begins_with("fly_") and (prev.begins_with("f") or prev.begins_with("air_"))) 			or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
+		if (cur == RUN_NINJA and prev == RUN_SWORD) or (cur == RUN_SWORD and prev == RUN_NINJA):
+			_fade_len = RUN_SWAP_FADE # desenvainar / guardar corriendo: los brazos cambian despacio, las piernas siguen
 	_gw = String(s.get("gw", "")) if s.get("gw") != null else ""
 	var rh := 0.0 if _gw == "arco" or _gw == "" else 1.0 # melee weapons always sit in the right hand (the bow: left)
 	if cur == "" and uw <= 0.001:
@@ -782,7 +813,7 @@ func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 
 var _gw := ""
 ## Clips en los que la mano izquierda va libre aunque el arma sea a dos manos.
-const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed"]
+const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed", RUN_SWORD, RUN_NINJA]
 const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
 var _th := 0.0 # peso de la mano izquierda en el mango
 var _dt := 0.016
