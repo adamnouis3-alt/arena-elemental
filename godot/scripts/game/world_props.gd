@@ -129,7 +129,7 @@ var flower_count := 0
 var sparkle_count := 0
 var village_built := false
 var lair_obelisks := 0
-var landmarks: Array = [] # landmark_visual.gd nodes (Torre Oscura, Salón de la Colina)
+var landmarks: Array = [] # landmark_visual.gd nodes (Salón de la Colina)
 ## Grass (instanced blades): off in headless runs (it needs the GPU and a terrain texture).
 var grass_enabled := DisplayServer.get_name() != "headless"
 var grass_mi: MultiMeshInstance3D = null
@@ -206,7 +206,11 @@ func _mm(mesh: Mesh, mat: Material, n: int, colors: bool) -> MultiMesh:
 	return mm
 
 
+var _w = null # el mundo de build()
+
+
 func build(w) -> void:
+	_w = w
 	_pil_mat = _mat(Color("#7a7280"), 0.9)
 	_plaza()
 	_trees(w)
@@ -229,11 +233,6 @@ func _landmarks(w) -> void:
 		add_child(lv)
 		lv.build(L)
 		landmarks.append(lv)
-
-
-## Dead, charred look of plants in the Tierras Sombrías (landmarks.gd dark zone): colour c darkened by k.
-static func charred(c: Color, k: float) -> Color:
-	return c if k <= 0.0 else c.lerp(Color(0.018, 0.016, 0.02), clampf(k, 0.0, 1.0) * 0.9)
 
 
 ## Resources removed during generation (lairs, village, camps, landmarks) are not drawn.
@@ -326,7 +325,7 @@ static func wind_material(amt: float, amt_z: float, from: float, rough: float) -
 
 
 ## Tree meshes from the user's own vegetation library (tools/make_trees.py): pino, cipres, roble, olivo.
-## UV0 carries u = shade / 2 and v = leaf flag; leaves take the instance colour (biome / snow / charred tint).
+## UV0 carries u = shade / 2 and v = leaf flag; leaves take the instance colour (biome / snow tint).
 const TREES_GLB := "res://assets/trees/arboles.glb"
 const TREE_SHADER := """
 shader_type spatial;
@@ -478,7 +477,7 @@ func _trees(w) -> void:
 		elif nice and (v == 1 or v == 3):
 			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green
 		mm.set_instance_transform(next[v], xf)
-		mm.set_instance_color(next[v], charred(anime_leaf(c), Landmarks.dark_k(w, t.x, t.z)))
+		mm.set_instance_color(next[v], anime_leaf(c))
 		tree_slot.append([v, next[v]])
 		next[v] += 1
 	_chunk_trees(w, vars)
@@ -694,7 +693,7 @@ func _bushes(w) -> void:
 		var b: Dictionary = w.bushes[i]
 		var hide := _hidden(b)
 		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3.ZERO if hide else Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
-		mb.set_instance_color(i, charred(anime_leaf(b.c), Landmarks.dark_k(w, b.x, b.z)))
+		mb.set_instance_color(i, anime_leaf(b.c))
 		for k in 5:
 			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis().scaled(Vector3.ZERO) if hide else Basis(), b.berries[k]))
 
@@ -914,6 +913,7 @@ func _village(w) -> void:
 	lb.outline_size = 8
 	lb.no_depth_test = true # mkLabel: depthTest:false
 	lb.position.y = 1.7 * NPC_SCALE
+	lb.name = "Nombre"
 	npc.add_child(lb)
 	npc_mark = Label3D.new()
 	npc_mark.text = "!"
@@ -945,6 +945,9 @@ func animate(w, dt: float, t: float) -> void:
 		if JS.hypot(dx, dz) < 10:
 			npc.rotation.y += JS.wrap_a(atan2(dx, dz) - npc.rotation.y) * 0.08
 		var q: Dictionary = w.P.q
+		var nl = npc.get_node_or_null("Nombre")
+		if nl != null:
+			nl.visible = load("res://scripts/game/settings.gd").show_texts
 		npc_mark.visible = bool(q.get("done", false)) or int(q.get("n", 0)) == 0
 		npc_mark.position.y = (2.05 + sin(t * 3) * 0.06) * NPC_SCALE
 		npc_model.anim({"hs": 0.0, "ground": true}, t)
@@ -1049,7 +1052,7 @@ func _grass_tick(w, t: float) -> void:
 		return
 	var arrs: Array = par.terrain_node.mesh.surface_get_arrays(0) if par.terrain_node.mesh != null else []
 	var n := TerrainMesh.SEG + 1
-	if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array and arrs[Mesh.ARRAY_VERTEX].size() == n * n and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and arrs[Mesh.ARRAY_COLOR].size() == n * n:
+	if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array and arrs[Mesh.ARRAY_VERTEX].size() >= n * n and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and arrs[Mesh.ARRAY_COLOR].size() >= n * n:
 		var vs: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
 		var cs: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
 		var img := Image.create_empty(n, n, false, Image.FORMAT_RGBAF)
@@ -1061,7 +1064,30 @@ func _grass_tick(w, t: float) -> void:
 		_grass_task = WorkerThreadPool.add_task(func(): _grass_img = terrain_image())
 
 
+## La hierba también crece en la ladera de la montaña (landmarks.gd): sube la altura del mapa de hierba.
+func _grass_mountain(img: Image) -> void:
+	var step := Terrain.S / TerrainMesh.SEG
+	for L in Landmarks.list(_w):
+		var o := float(L.out)
+		var i0 := maxi(0, int((float(L.x) - o + Terrain.HALF) / step))
+		var j0 := maxi(0, int((float(L.z) - o + Terrain.HALF) / step))
+		var i1 := mini(TerrainMesh.SEG, int((float(L.x) + o + Terrain.HALF) / step) + 1)
+		var j1 := mini(TerrainMesh.SEG, int((float(L.z) + o + Terrain.HALF) / step) + 1)
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				var x := -Terrain.HALF + i * step
+				var z := -Terrain.HALF + j * step
+				var c := img.get_pixel(i, j)
+				if Landmarks.walk_floor(L, x, z) > -1e8:
+					continue # el pueblo: su suelo es del modelo
+				var h := Landmarks.skirt_h(L, x, z)
+				if h > c.a:
+					c.a = h
+					img.set_pixel(i, j, c)
+
+
 func _build_grass(img: Image) -> void:
+	_grass_mountain(img)
 	var tex := ImageTexture.create_from_image(img)
 	var seg := float(TerrainMesh.SEG)
 	var code := GRASS_SHADER.replace("%GR%", "%.1f" % GR).replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)

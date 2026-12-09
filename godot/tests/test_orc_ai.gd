@@ -78,16 +78,16 @@ func run(h) -> void:
 		h.ok(far < 1.0, "%s: attack pose stays within reach (%.2f m)" % [nm, far])
 		h.ok(stretched < 60, "%s: no edge stretched 3x in the attack (%d)" % [nm, stretched])
 		root.free()
-	# the game picks them per role: only the orc warlord is AI; goblins all are
+	# the game picks them per role: goblins use the AI bodies (the orcs all wear orc_rig.gd now)
 	h.eq(CreatureVisual.civ_model_path("orco", "exp"), "res://assets/orc/orco.gltf", "common orcs: their own model")
 	h.eq(CreatureVisual.civ_model_path("orco", "gue"), "res://assets/orc/orco_jefe.gltf", "orc warriors: the big orc")
 	h.eq(CreatureVisual.civ_model_path("orco", "rey"), "res://assets/orc_ai/orc_pale_ai.gltf", "orc warlord: pale AI body")
-	for k in ["orco_rey", "gob_gue", "gob_arq", "gob_esc", "gob_rey"]:
+	for k in ["gob_gue", "gob_arq", "gob_esc", "gob_rey"]:
 		var v = CreatureVisual.new()
 		h.tree.root.add_child(v)
 		v.setup(k)
 		h.ok(v.rig and v.anim_player != null, "%s: rigged with its clips" % k)
-		var want := "res://assets/orc_ai/" if k.begins_with("orco") else "res://assets/goblin_ai/"
+		var want := "res://assets/goblin_ai/"
 		h.ok(String(v.model_path).begins_with(want), "%s: AI model (%s)" % [k, v.model_path])
 		if k.begins_with("gob"):
 			var m := v.get_child(v.get_child_count() - 1) as Node3D

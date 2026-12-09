@@ -72,7 +72,7 @@ static func turn(o: Dictionary) -> float:
 
 
 static func leash(o: Dictionary) -> float:
-	return Roam.LEASH # sin correa: recorren el mapa (flyer_roam.gd)
+	return Roam.leash(o) # casa en calma, radio de caza con hambre y correa amplia en combate
 
 
 static func climb(o: Dictionary) -> float:
@@ -150,7 +150,7 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 				var qd := JS.hypot(q.pos.x - o.sx, q.pos.z - o.sz)
 				if qd < R and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 4:
 					var qn := qd if qd else 1.0
-					Roam.hit(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5)
+					Roam.hit(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5, "", o)
 			w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": bcol})
 	elif o.st == "swoop":
 		# pasada rasante: baja en picado suave, cruza al objetivo con las garras y vuelve a subir
@@ -166,7 +166,7 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 				continue
 			if JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < float(o.r) + 1.2 and absf(gp.y - q.pos.y) < 5.5: # not someone far above
 				o.hit_s[q.id] = true
-				Roam.hit(w, q, WYV_SWOOP_DMG, o.cdx * 2.5, o.cdz * 2.5)
+				Roam.hit(w, q, WYV_SWOOP_DMG, o.cdx * 2.5, o.cdz * 2.5, "", o)
 				_grab(w, o, q)
 		if o.st_t <= 0:
 			o.st = "walk"

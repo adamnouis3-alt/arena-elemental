@@ -19,7 +19,7 @@ const OK := preload("res://scripts/game/oath_kit.gd")
 const OW := preload("res://scripts/game/oath_weapons.gd")
 
 const LOOKS := {"aldeano_colina": "aldeano", "aldeana_colina": "aldeana", "herrero_colina": "herrero",
-	"guardia_colina": "guardia"}
+	"guardia_colina": "guardia", "soldado_colina": "guardia", "arquero_colina": "guardia"}
 ## creature_visual.gd role of each look (civBody arm poses): townsfolk walk with their arms swinging
 const ROLES := {"aldeano": "folk", "aldeana": "folk", "herrero": "folk", "guardia": "gue"}
 

@@ -32,6 +32,13 @@ const BOUT := [80.0, 140.0] # s de patrulla antes de volver a casa
 const REST := [20.0, 38.0] # s de descanso en la guarida
 const ARRIVE := 16.0 # m para dar por alcanzado un punto de ruta (en el aire: R_MIN × 1,3, ver arrive_r)
 const HUNT_BIAS := 0.6 # prob. de que el siguiente punto de ruta sea cerca de un PNJ
+const HOME_R := {"wyvern": 190.0, "dragon_negro": 260.0} # zona de patrulla alrededor de la guarida
+const CHASE_LEASH := {"wyvern": 330.0, "dragon_negro": 420.0} # persecución máxima desde casa
+const HUNT_R := 70.0 # la fauna solo se caza dentro o cerca del territorio
+const HUNGER_RATE := 0.0015 # llega a hambre plena en unos 11 minutos
+const HUNGER_AT := 0.68
+const FEED_T := 18.0
+const WILD_PREY := ["ciervo", "jabali", "lobo", "oso", "caballo"]
 
 
 ## ¿Puede el jefe volador tratar a este PNJ como presa?
@@ -49,6 +56,99 @@ static func _safe(w, x: float, z: float) -> bool:
 	return load("res://scripts/sim/civs.gd").in_safe(w, x, z, 4.0)
 
 
+static func _home_dist(o: Dictionary, p: Vector3) -> float:
+	return Vector2(p.x - float(o.home.x), p.z - float(o.home.z)).length()
+
+
+static func leash(o: Dictionary) -> float:
+	if o.get("fight", false) and o.get("revenge", false):
+		return float(CHASE_LEASH[o.kind])
+	return float(HOME_R[o.kind]) + (HUNT_R if String(o.get("hstate", "")) == "hunt" else 0.0)
+
+
+static func _is_wild(e: Dictionary) -> bool:
+	return String(e.kind) in WILD_PREY and not e.get("dead", false) and not e.get("gone", false) and not e.get("tame", false) and not e.get("folk", false) and not e.get("boss", false)
+
+
+static func _nearest_wild(w, o: Dictionary):
+	var best = null
+	var bd := HUNT_R
+	for e in w.ents:
+		if not _is_wild(e) or _safe(w, e.pos.x, e.pos.z) or _home_dist(o, e.pos) > float(HOME_R[o.kind]) + HUNT_R:
+			continue
+		var d := Vector2(e.pos.x - o.pos.x, e.pos.z - o.pos.z).length()
+		if d < bd:
+			best = e
+			bd = d
+	return best
+
+
+## Caza con aviso, muerte de fauna y comida vulnerable en el suelo.
+static func hunger(w, o: Dictionary, dt: float, t: float) -> Array:
+	var kind := String(o.kind)
+	o.hunger = clampf(float(o.get("hunger", 0.35)) + HUNGER_RATE * dt, 0.0, 1.0)
+	var H0: Dictionary = o.home
+	var home := Vector2(float(H0.x), float(H0.z))
+	var gp: Vector3 = o.pos
+	var mx := 0.0
+	var mz := 0.0
+	var sp := 0.0
+	var hs := String(o.get("hstate", ""))
+	if hs == "eat":
+		o.hunt_t = float(o.get("hunt_t", 0.0)) - dt
+		o.fh = 0.0
+		o.pose = 2 if fmod(float(t), 1.4) < 0.12 else 0 # pulso corto: un bocado que también ven los invitados
+		o.st = "swoop" if int(o.pose) == 2 else "walk" # activa el clip bite del rig, sin cambiarlo
+		if float(o.hunt_t) <= 0.0:
+			o.hstate = ""
+			o.hunger = 0.08
+			o.pose = 0
+		return [0.0, 0.0, 0.0]
+	if hs == "strike":
+		o.hunt_t = float(o.get("hunt_t", 0.0)) - dt
+		o.fh = 0.0
+		o.st = "walk"
+		o.pose = 1
+		if float(o.hunt_t) <= 0.0:
+			var prey = w.find_ent(String(o.get("hunt_id", "")))
+			if prey != null and _is_wild(prey) and not _safe(w, prey.pos.x, prey.pos.z) and _home_dist(o, prey.pos) <= float(HOME_R[kind]) + HUNT_R:
+				load("res://scripts/sim/wildlife.gd").nat_hurt(w, prey, float(prey.hp) + 10.0, 0.0, 0.0, o)
+				o.hstate = "eat"
+				o.hunt_t = FEED_T
+				o.hunger = maxf(float(o.hunger), HUNGER_AT)
+				o.pose = 2
+				w.fx({"k": "burst", "p": Vector3(gp.x, gp.y + 2.0, gp.z), "c": "#8a0a0a"})
+			else:
+				o.hstate = ""
+		return [0.0, 0.0, 0.0]
+	if float(o.hunger) >= HUNGER_AT and not o.fight and hs != "return":
+		var prey = _nearest_wild(w, o)
+		if prey != null:
+			o.hstate = "hunt"
+			o.hunt_id = String(prey.id)
+			o.st = "walk"
+			var d := Vector2(prey.pos.x - gp.x, prey.pos.z - gp.z).length()
+			if d < 12.0 and float(o.y) < 3.0:
+				o.hstate = "strike"
+				o.hunt_t = 0.9
+				o.pose = 1
+				w.fx({"k": "tele", "x": prey.pos.x, "z": prey.pos.z, "r": 4.0, "d": 0.9, "c": "#ffb33a"})
+				return [0.0, 0.0, 0.0]
+			var l := maxf(0.01, d)
+			var hd := atan2(prey.pos.x - gp.x, prey.pos.z - gp.z)
+			o.fh = 0.0 # aterriza junto a la presa antes del mordisco
+			return [sin(hd), cos(hd), minf(float(load("res://scripts/data/ref_data.gd").mob(kind).spd) * 0.8, l * 0.8)]
+		o.hstate = ""
+	# Si no hay fauna a tiro, vuelve dentro del radio doméstico antes de patrullar.
+	if _home_dist(o, gp) > float(HOME_R[kind]) and not o.fight:
+		o.hstate = "return"
+		var hd_home := atan2(home.x - gp.x, home.y - gp.z)
+		return [sin(hd_home), cos(hd_home), float(load("res://scripts/data/ref_data.gd").mob(kind).spd) * 0.8]
+	if hs == "return":
+		o.hstate = ""
+	return []
+
+
 ## Representante de un PNJ para el código de flyers.gd, que espera {id, pos, alive}.
 static func proxy(e: Dictionary) -> Dictionary:
 	return {"id": e.id, "pos": e.pos, "alive": true, "npc": e}
@@ -64,11 +164,11 @@ static func targets(w, c: Vector3, r: float) -> Array:
 
 
 ## Golpe a un blanco de targets(): un PNJ recibe el daño como cualquier criatura; el resto, como siempre.
-static func hit(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "") -> void:
+static func hit(w, q: Dictionary, d: float, kx: float, kz: float, e: String = "", by = null) -> void:
 	if q.has("npc"):
-		load("res://scripts/sim/combat.gd").hurt(w, q.npc, d, e, kx, kz)
+		load("res://scripts/sim/combat.gd").hurt(w, q.npc, d, e, kx, kz, 0.0, by)
 	else:
-		load("res://scripts/sim/combat.gd").hit_target(w, q, d, kx, kz, e)
+		load("res://scripts/sim/combat.gd").hit_target(w, q, d, kx, kz, e, by)
 
 
 ## Presa del jefe: [blanco | null, distancia]. Manda el daño reciente de un jugador; si no, el jugador o
@@ -85,39 +185,66 @@ static func pick(w, o: Dictionary, H0: Dictionary) -> Array:
 		var q = _resolve(w, keep)
 		if q != null:
 			var kd := JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z)
-			if kd < (ar_n if keep.npc else ar_p) * DROP and not _safe(w, q.pos.x, q.pos.z):
+			var kh: Dictionary = o.get("threat", {}).get(String(q.id), {})
+			var kr: bool = w.T - float(kh.get("t", -1e9)) < 45.0 and float(kh.get("d", 0.0)) > 0.0
+			var kl: float = float(CHASE_LEASH[o.kind]) if kr else float(HOME_R[o.kind])
+			if kd < (ar_n if keep.npc else ar_p) * DROP and _home_dist(o, q.pos) <= kl and not _safe(w, q.pos.x, q.pos.z):
+				o.revenge = kr
 				return [q, kd]
 	o.pk_next = w.T + SCAN_T
 	var best = null
 	var bs := -1e20
 	var threat: Dictionary = o.get("threat", {})
+	var hostile_races := {}
+	var RefData = load("res://scripts/data/ref_data.gd")
+	for tid in threat:
+		var src = w.find_ent(String(tid))
+		if src != null and w.T - float(threat[tid].get("t", -1e9)) < 45.0:
+			var race: String = RefData.civ_of(String(src.kind))
+			if race != "":
+				hostile_races[race] = true
 	for q in w.targets():
 		if not q.alive or _safe(w, q.pos.x, q.pos.z) or w.cols.cave_at(q.pos.x, q.pos.z, q.pos.y) != null:
 			continue
 		var d := JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z)
-		if d > ar_p:
-			continue
 		var hit_t: Dictionary = threat.get(String(q.id), {})
 		var age := float(w.T) - float(hit_t.get("t", -1e9))
-		var recent := maxf(0.0, float(hit_t.get("d", 0.0)) * (1.0 - age / 20.0)) if age < 20.0 else 0.0
+		var recent := maxf(0.0, float(hit_t.get("d", 0.0)) * (1.0 - age / 45.0)) if age < 45.0 else 0.0
+		var ql: float = float(CHASE_LEASH[o.kind]) if recent > 0.0 else float(HOME_R[o.kind])
+		if (d > ar_p and recent <= 0.0) or _home_dist(o, q.pos) > ql:
+			continue
 		var score := (10000.0 + recent * 10.0 - d) if recent > 0 else -d
 		if score > bs:
 			bs = score
 			best = q
 	if best != null:
 		o.pk = {"id": String(best.id), "npc": false}
+		o.revenge = threat.has(String(best.id)) and w.T - float(threat[String(best.id)].get("t", -1e9)) < 45.0
 		return [best, JS.hypot(best.pos.x - gp.x, best.pos.z - gp.z)]
 	var bd := ar_n
 	var pe = null
 	for e in w.ents:
 		var d := JS.hypot(e.pos.x - gp.x, e.pos.z - gp.z)
-		if d < bd and is_prey(w, e):
-			bd = d
-			pe = e
+		if not is_prey(w, e):
+			continue
+		var race: String = RefData.civ_of(String(e.kind))
+		var grouped: bool = hostile_races.has(race) and race != ""
+		var el: float = float(CHASE_LEASH[o.kind]) if grouped else float(HOME_R[o.kind])
+		if _home_dist(o, e.pos) > el:
+			continue
+		if (d < bd or grouped) and (d <= ar_n or grouped):
+			if grouped and (pe == null or not hostile_races.has(RefData.civ_of(String(pe.kind)))):
+				bd = d
+				pe = e
+			elif not grouped and d < bd:
+				bd = d
+				pe = e
 	if pe != null:
 		o.pk = {"id": String(pe.id), "npc": true}
+		o.revenge = hostile_races.has(RefData.civ_of(String(pe.kind)))
 		return [proxy(pe), bd]
 	o.pk = {}
+	o.revenge = false
 	return [null, 1e9]
 
 
@@ -143,6 +270,8 @@ static func roam(w, o: Dictionary, dt: float, t: float) -> Array:
 	if R.is_empty():
 		R = {"st": "home", "t": 0.0, "wp": Vector2(H0.x, H0.z), "h": float(o.get("rot_y", 0.0)), "rest": 0.0}
 		o.rm = R
+	if _home_dist(o, gp) > float(HOME_R[kind]):
+		R.st = "home"
 	R.t = float(R.t) + dt
 	var home := Vector2(H0.x, H0.z)
 	var at_home := Vector2(gp.x, gp.z).distance_to(home) < ARRIVE * 0.6
@@ -164,7 +293,7 @@ static func roam(w, o: Dictionary, dt: float, t: float) -> Array:
 			var hd := _steer(o, R, home, dt)
 			mx = sin(hd)
 			mz = cos(hd)
-			sp = minf(def_spd * float(CRUISE_V[kind]), maxf(3.0, l * 0.9)) if l > 3.0 else 0.0
+			sp = minf(def_spd * float(CRUISE_V[kind]), maxf(3.0, l * (0.08 if l < 100.0 else 0.9))) if l > 3.0 else 0.0
 			o.fh = clampf((l - 10.0) * 0.5, 0.0, _cruise(o, t)) if l < 90.0 else _cruise(o, t)
 			if at_home and float(o.y) < 1.0:
 				R.st = "rest"
@@ -200,7 +329,7 @@ static func _next(w, o: Dictionary, R: Dictionary) -> void:
 	if not R.has("bout") or float(R.t) > float(R.bout):
 		R.t = 0.0
 		R.bout = lerpf(BOUT[0], BOUT[1], w.r())
-	var lim: float = Terrain.S / 2.0 - EDGE - 40.0
+	var lim: float = minf(float(HOME_R[o.kind]) * 0.72, Terrain.S / 2.0 - EDGE - 40.0)
 	var p := Vector2.ZERO
 	var gp: Vector3 = o.pos
 	var rmin := float(R_MIN[String(o.kind)])
@@ -215,12 +344,15 @@ static func _next(w, o: Dictionary, R: Dictionary) -> void:
 					cand.append(e)
 			if not cand.is_empty():
 				var e: Dictionary = cand[int(w.r() * cand.size()) % cand.size()]
-				p = Vector2(e.pos.x + (w.r() - 0.5) * 40.0, e.pos.z + (w.r() - 0.5) * 40.0)
-				chosen = true
+				if _home_dist(o, e.pos) <= lim:
+					p = Vector2(e.pos.x + (w.r() - 0.5) * 40.0, e.pos.z + (w.r() - 0.5) * 40.0)
+					chosen = true
 		if not chosen:
-			p = Vector2((w.r() * 2.0 - 1.0) * lim, (w.r() * 2.0 - 1.0) * lim)
-		p.x = clampf(p.x, -lim, lim)
-		p.y = clampf(p.y, -lim, lim)
+			var a: float = float(w.r()) * TAU
+			var r: float = sqrt(float(w.r())) * lim
+			p = Vector2(float(o.home.x) + sin(a) * r, float(o.home.z) + cos(a) * r)
+		p.x = clampf(p.x, -Terrain.S / 2.0 + EDGE, Terrain.S / 2.0 - EDGE)
+		p.y = clampf(p.y, -Terrain.S / 2.0 + EDGE, Terrain.S / 2.0 - EDGE)
 		var dd := Vector2(p.x - gp.x, p.y - gp.z)
 		if dd.length() > rmin * 3.0 and absf(wrapf(atan2(dd.x, dd.y) - hd0, -PI, PI)) < 1.9:
 			break
@@ -249,11 +381,12 @@ static func _fh_ahead(o: Dictionary, gp: Vector3, heading: float, t: float) -> f
 	return maxf(_cruise(o, t), hm - g0 + RIDGE_CLEAR)
 
 
-## Dentro del mapa: el borde no se atraviesa (con correa infinita ya no lo frena la guarida).
-static func clamp_map(gp: Vector3) -> void:
+## Limita la posición dentro del mapa; el resultado se reasigna porque Vector3 es un valor.
+static func clamp_map(gp: Vector3) -> Vector3:
 	var lim: float = Terrain.S / 2.0 - EDGE
 	gp.x = clampf(gp.x, -lim, lim)
 	gp.z = clampf(gp.z, -lim, lim)
+	return gp
 
 
 # ======================================================================= dinámica de vuelo

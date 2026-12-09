@@ -7,6 +7,7 @@ const HeroModel := preload("res://scripts/game/hero_model.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Freerun := preload("res://scripts/sim/freerun.gd")
 const ElfSkin := preload("res://scripts/game/elf_skin.gd") # F6: jugar como elfo
+const MoveFeel := preload("res://scripts/game/move_feel.gd") # inclinación, escalones y mirada (héroe y elfo)
 
 var model # HeroModel
 var _clips = preload("res://scripts/game/hero_clips.gd").new() # idle / run / crouch / jump / roll clips (CC0 pack)
@@ -15,6 +16,7 @@ var arms: Array[Node3D] = []
 var _el := -1
 var _prev_rot := INF # facing last frame (turn rate → banking)
 var _turn := 0.0
+var _mf := MoveFeel.new() # capa de cuerpo: inclinación al acelerar y girar, escalones suaves, cabeza hacia la curva
 var _stride := INF # gait phase, advanced by the distance walked (no foot sliding)
 var _blk := 0.0 # block recoil (1 → 0 in BLK_T)
 var _pry := 0.0 # parry deflection (1 → 0 in PRY_T)
@@ -159,6 +161,17 @@ func anim(P, t: float, _dt: float) -> void:
 			st.blk = _blk
 		if _pry > 0:
 			st.pry = _pry
+	if P is Object and not model.first_person: # inclinación, escalón y mirada: para el héroe y el elfo (move_feel.gd)
+		_mf.update(float(P.pos.y), st, _dt)
+		var elf := ElfSkin.choice() != "" # el elfo ya se inclina solo (elf_run.gd Run.lean): no doblar
+		rotation.x = 0.0 if elf else _mf.lean_f
+		rotation.z = 0.0 if elf else -_mf.bank
+		position.y += _mf.step_dy
+		st.lean_f = _mf.lean_f
+		st.look_h = _mf.head_yaw
+	else:
+		rotation.x = 0.0
+		rotation.z = 0.0
 	var had_vrm: bool = model.get("vrm") != null
 	model.anim(st, t)
 	if not had_vrm and model.get("vrm") != null and P.dead <= 0:

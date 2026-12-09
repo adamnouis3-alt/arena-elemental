@@ -1,33 +1,28 @@
-## Visual of a landmark placed by scripts/world/landmarks.gd (not in the reference): the Torre Oscura or the
-## Salón de la Colina. Instantiates the landmark's glTF (assets/capitals/) with Landmarks.model_transform(L),
-## removes the triangles of the shared cuts (data/landmark_walk.json "cuts", the same cuts the walk bake used;
-## none at present), casts shadows, and adds the apron ramp at the entrance, the side ramps and the stone
-## foundation under the low side. No floating name: the HUD shows the place name when the player walks in.
-##
-## Torre Oscura: exterior-only. The glTF is drawn whole (no cut-out door, no procedural interior, nothing
-## hidden or swapped while the player is near): the keep and the watchtowers are solid, as in the walk bake.
+## Visual of a landmark placed by scripts/world/landmarks.gd (not in the reference): the Salón de la Colina.
+## Instantiates the landmark's glTF (assets/capitals/) with Landmarks.model_transform(L), removes the triangles of
+## the shared cuts (data/landmark_walk.json "cuts", the same cuts the walk bake used; none at present), casts
+## shadows, and adds the grassy mountainside under it. No floating name: the HUD shows the place name.
 extends Node3D
 
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const T := preload("res://scripts/world/terrain.gd")
 const BV := preload("res://scripts/game/build_visual.gd") # texturas pintadas
+const TerrainMesh := preload("res://scripts/world/terrain_mesh.gd")
+const Toon := preload("res://scripts/game/toon_kit.gd")
 
 var L: Dictionary = {}
 var model: Node3D = null
 var mesh_count := 0
 var surface_count := 0
 var cut_tris := 0
-var foundation_n := 0 # skirt blocks under the low side
+var skirt_n := 0 # triángulos de la ladera
 var sign_label: Label3D = null # no floating names (user request)
 
-var _stone: StandardMaterial3D
-var _floor: StandardMaterial3D
 
 
 func build(rec: Dictionary) -> void:
 	L = rec
 	name = "Landmark_" + String(rec.k)
-	_mats()
 	var ps := load(String(rec.model)) as PackedScene
 	if ps != null:
 		model = ps.instantiate() as Node3D
@@ -43,24 +38,19 @@ func build(rec: Dictionary) -> void:
 				surface_count += inst.mesh.get_surface_count()
 				_apply_cuts(inst, cuts)
 				_restyle(inst)
-	_apron()
-	_ramps()
-	_foundation()
+	_skirt()
 
 
 # ---------------- estilo anime: colores de los materiales del glTF ----------------
-## Nombre del material del glTF → [albedo, emisión (o null), energía]. Torre: piedra pizarra violeta, hierro
-## plateado, vanos y cristales que brillan en violeta. Salón de la Colina: hierba lima, piedra cálida, madera
+## Nombre del material del glTF → [albedo, emisión (o null), energía]. Salón de la Colina: hierba lima, piedra cálida, madera
 ## rojiza, tejados bermellón y oro.
 const PALETTE := {
-	"torre_oscura": {"Stone_Black": ["#2e2846"], "Stone_Basalt": ["#4a4068"], "Iron": ["#9a9ab8"],
-		"Deep_Recess": ["#241634", "#6a28c8", 0.9], "Fire_Emissive": ["#c890ff", "#a040ff", 3.0]},
 	"salon_colina": {"Grass": ["#7cc850"], "Earth": ["#b08058"], "Stone_Grey": ["#c8b8a0"], "Wood": ["#8a4e2a"],
 		"Wood_Carved": ["#c87c3a"], "Thatch": ["#d84a30"], "Deep_Recess": ["#2a1c18"], "Leaf": ["#3cb860"],
 		"Gold": ["#ffc84a", "#ff9a20", 0.5]},
 }
 ## Textura pintada de cada material del glTF: [tipo de build_visual.tex, metros por repetición].
-const TEXK := {"Stone_Black": ["piedra", 4.0], "Stone_Basalt": ["piedra", 3.0], "Iron": ["oro", 2.0], "Stone_Grey": ["piedra", 2.5],
+const TEXK := {"Stone_Grey": ["piedra", 2.5],
 	"Wood": ["madera", 2.0], "Wood_Carved": ["madera", 1.5], "Thatch": ["tejas", 2.5], "Gold": ["oro", 1.0], "Grass": ["suave", 8.0],
 	"Earth": ["suave", 5.0], "Leaf": ["suave", 3.0]}
 var _restyled := {} # material original → copia recoloreada
@@ -167,140 +157,113 @@ func _apply_cuts(inst: MeshInstance3D, cuts: Array) -> void:
 	inst.mesh = out
 
 
-# ---------------- materials ----------------
-func _mats() -> void:
-	# estilo anime (amigo): piedra pizarra violeta
-	_stone = _m(Color("#3a3052"), 0.92)
-	_floor = _m(Color("#4a3e64"), 0.85)
+# ---------------- la ladera de la montaña (Landmarks.make_skirt) ----------------
+const SKIRT_STEP := 2 # celdas de la rejilla por vértice (~2 m)
 
 
-static func _m(c: Color, rough: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = rough
-	return m
-
-
-# ---------------- foundation under the low side ----------------
-## Stone skirt from the model's base down into the terrain along the edge of the footprint (the cells of the
-## baked grid that hold geometry or floor, with an empty neighbour), where the ground is lower than the base.
-func _foundation() -> void:
-	var D := Landmarks.walk_data(String(L.walk))
-	if D.is_empty():
+## Malla de la ladera: la misma rejilla que pisa el jugador, con los colores y la pintura del terreno.
+func _skirt() -> void:
+	if not L.has("skirt"):
 		return
-	var nx: int = D.nx
-	var nz: int = D.nz
-	var cell: float = D.cell
-	var s: float = float(L.s)
-	var base: float = float(L.y)
-	var used := func(i: int, j: int) -> bool:
-		if i < 0 or j < 0 or i >= nx or j >= nz:
-			return false
-		var c := j * nx + i
-		return D.O[c] == 1 or not is_nan(D.F[c])
-	var xf := Landmarks.model_transform(L)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1, 1, 1)
-	mm.mesh = bm
-	var tf: Array = []
+	var K: Dictionary = L.skirt
+	var D := Landmarks.walk_data(String(L.walk))
+	var S: PackedFloat32Array = K.S
+	var cell: float = K.cell
+	var nx: int = (int(K.nx) - 1) / SKIRT_STEP + 1
+	var nz: int = (int(K.nz) - 1) / SKIRT_STEP + 1
+	var ext := _outside(D)
+	var vs := PackedVector3Array()
+	var town := PackedByteArray() # vértice sobre el suelo del pueblo (lo tapa el modelo)
+	var vis := PackedByteArray() # vértice por encima del terreno
+	vs.resize(nx * nz)
+	town.resize(nx * nz)
+	vis.resize(nx * nz)
 	for j in nz:
 		for i in nx:
-			if not used.call(i, j):
-				continue
-			if used.call(i + 1, j) and used.call(i - 1, j) and used.call(i, j + 1) and used.call(i, j - 1):
-				continue
-			var mc := Vector2(float(D.x0) + (i + 0.5) * cell, float(D.z0) + (j + 0.5) * cell)
-			var q := Landmarks.to_world(L, mc.x, mc.y)
+			var gi := i * SKIRT_STEP
+			var gj := j * SKIRT_STEP
+			var q := Landmarks.to_world(L, float(K.x0) + (gi + 0.5) * cell, float(K.z0) + (gj + 0.5) * cell)
 			var g := T.ground(q.x, q.y)
-			if g > base - 0.2:
+			var y: float = S[gj * int(K.nx) + gi]
+			var mi := gi - Landmarks.SKIRT_CELLS
+			var mj := gj - Landmarks.SKIRT_CELLS
+			var k := j * nx + i
+			if mi >= 0 and mj >= 0 and mi < int(D.nx) and mj < int(D.nz) and ext[mj * int(D.nx) + mi] == 0:
+				town[k] = 1 # dentro del pueblo (suelo, casas): lo tapa el modelo
+				y -= 0.25 if not is_nan(D.F[mj * int(D.nx) + mi]) else 1.5
+			vis[k] = 1 if y > g - 0.2 else 0
+			vs[k] = Vector3(q.x, maxf(y, g - 0.6), q.y) # el borde se mete bajo el terreno: sin rendijas
+	var ns := PackedVector3Array()
+	var cs := PackedColorArray()
+	ns.resize(nx * nz)
+	cs.resize(nx * nz)
+	var dd := cell * float(L.s) * SKIRT_STEP * 2.0
+	for j in nz:
+		for i in nx:
+			var l: Vector3 = vs[j * nx + maxi(i - 1, 0)]
+			var r: Vector3 = vs[j * nx + mini(i + 1, nx - 1)]
+			var d: Vector3 = vs[maxi(j - 1, 0) * nx + i]
+			var u: Vector3 = vs[mini(j + 1, nz - 1) * nx + i]
+			var nm := (u - d).cross(r - l)
+			if nm.y < 0:
+				nm = -nm
+			nm = nm.normalized() if nm.length() > dd * 0.01 else Vector3.UP
+			var v := vs[j * nx + i]
+			ns[j * nx + i] = nm
+			# color del terreno (sin la nieve de las cumbres), con vetas de roca
+			var col := TerrainMesh.color_at(v.x, v.z, minf(v.y, 30.0), nm.y)
+			var rock := smoothstep(0.12, 0.3, T.fbm(v.x / 9.0, v.z / 9.0, 3))
+			cs[j * nx + i] = col.lerp(Color(0.2, 0.17, 0.17), rock * 0.75)
+	var idx := PackedInt32Array()
+	for j in nz - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			var q := [a, a + 1, a + nx, a + nx + 1]
+			if q.all(func(k): return town[k] == 1) or not q.any(func(k): return vis[k] == 1):
 				continue
-			var hgt := base - g + 1.0
-			var t := Transform3D(xf.basis.orthonormalized().scaled(Vector3(cell * s * 1.02, hgt, cell * s * 1.02)), Vector3(q.x, base - hgt * 0.5 + 0.05, q.y))
-			tf.append(t)
-	if tf.is_empty():
-		return
-	mm.instance_count = tf.size()
-	for k in tf.size():
-		mm.set_instance_transform(k, tf[k])
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	var mat := _stone.duplicate() as StandardMaterial3D
-	if String(L.k) == Landmarks.TOWN_KEY:
-		mat.albedo_color = Color("#a89880")
-	mi.material_override = mat
-	mi.name = "Foundation"
-	add_child(mi)
-	foundation_n = tf.size()
-
-
-# ---------------- apron ramp at the entrance ----------------
-func _apron() -> void:
-	if not L.has("apron") or float(L.apron.len) <= 0.0:
-		return
-	var A: Dictionary = L.apron
-	var s: float = float(L.s)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw := Landmarks.APRON_HALF
-	var ln: float = float(A.len)
-	var corner := func(side: float, along: float, top: bool) -> Vector3:
-		var q: Vector2 = Landmarks.to_world(L, float(A.mx) + side / s, float(A.mz) + along / s)
-		var y: float = float(A.y) - maxf(0.0, along) * Landmarks.APRON_SLOPE
-		return Vector3(q.x, y if top else y - 3.0, q.y)
-	var a: Vector3 = corner.call(-hw, -0.5, true)
-	var b: Vector3 = corner.call(hw, -0.5, true)
-	var c: Vector3 = corner.call(hw, ln, true)
-	var d: Vector3 = corner.call(-hw, ln, true)
-	_quad(st, a, b, c, d)
-	for sd in [-hw, hw]:
-		_quad(st, corner.call(sd, -0.5, false), corner.call(sd, -0.5, true), corner.call(sd, ln, true), corner.call(sd, ln, false))
+			idx.append_array([a, a + 1, a + nx, a + 1, a + nx + 1, a + nx])
+	skirt_n = idx.size() / 3
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_COLOR] = cs
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var mat := _floor.duplicate() as StandardMaterial3D
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if String(L.k) == Landmarks.TOWN_KEY:
-		mat.albedo_color = Color("#b8a888")
-	mi.material_override = mat
-	mi.name = "Apron"
+	mi.mesh = am
+	if Toon.active():
+		mi.material_override = TerrainMesh.anime_material()
+		mi.set_meta("no_toon", true)
+	else:
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.92
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = mat
+	mi.name = "Ladera"
 	add_child(mi)
 
 
-## The extra side ramps (Landmarks.add_ramps): same stone slab as the front apron.
-func _ramps() -> void:
-	var rs: Array = L.get("ramps", [])
-	if rs.is_empty():
-		return
-	var s: float = float(L.s)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw := Landmarks.APRON_HALF
-	for R in rs:
-		var dir := Vector2(float(R.dx), float(R.dz))
-		var pp := Vector2(dir.y, -dir.x)
-		var ln: float = float(R.len)
-		var corner := func(side: float, along: float, top: bool) -> Vector3:
-			var mq: Vector2 = Vector2(float(R.mx), float(R.mz)) + (dir * along + pp * side) / s
-			var q: Vector2 = Landmarks.to_world(L, mq.x, mq.y)
-			var y: float = float(R.y) - maxf(0.0, along) * Landmarks.APRON_SLOPE
-			return Vector3(q.x, y if top else y - 3.0, q.y)
-		_quad(st, corner.call(-hw, -0.5, true), corner.call(hw, -0.5, true), corner.call(hw, ln, true), corner.call(-hw, ln, true))
-		for sd in [-hw, hw]:
-			_quad(st, corner.call(sd, -0.5, false), corner.call(sd, -0.5, true), corner.call(sd, ln, true), corner.call(sd, ln, false))
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var mat := _floor.duplicate() as StandardMaterial3D
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if String(L.k) == Landmarks.TOWN_KEY:
-		mat.albedo_color = Color("#5a564e")
-	mi.material_override = mat
-	mi.name = "Ramps"
-	add_child(mi)
-
-
-static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	var n := (b - a).cross(c - a).normalized()
-	for v in [a, b, c, a, c, d]:
-		st.set_normal(n)
-		st.add_vertex(v)
+## 1 en las celdas del horneado que quedan fuera del pueblo (no pisables y unidas al borde de la rejilla).
+static func _outside(D: Dictionary) -> PackedByteArray:
+	var nx: int = D.nx
+	var nz: int = D.nz
+	var out := PackedByteArray()
+	out.resize(nx * nz)
+	var open_: Array = []
+	for j in nz:
+		for i in nx:
+			if (i == 0 or j == 0 or i == nx - 1 or j == nz - 1) and is_nan(D.F[j * nx + i]):
+				out[j * nx + i] = 1
+				open_.append(j * nx + i)
+	while not open_.is_empty():
+		var c: int = open_.pop_back()
+		var i := c % nx
+		var j := c / nx
+		for e in [c - 1 if i > 0 else -1, c + 1 if i < nx - 1 else -1, c - nx if j > 0 else -1, c + nx if j < nz - 1 else -1]:
+			if e >= 0 and out[e] == 0 and is_nan(D.F[e]):
+				out[e] = 1
+				open_.append(e)
+	return out

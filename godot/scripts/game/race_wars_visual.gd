@@ -18,6 +18,7 @@ const Landmarks := preload("res://scripts/world/landmarks.gd")
 
 var main
 var bubbles := {} # ent id -> Label3D
+var slave_marks := {} # ent id -> cuffs and help marker
 var banners := {} # camp index -> {n: Node3D, mat, lbl, own}
 var layer: CanvasLayer
 var men_panel: PanelContainer
@@ -176,6 +177,7 @@ func _process(dt: float) -> void:
 	if w == null or not w.generated or w.camps.is_empty():
 		return
 	_bubbles(w)
+	_slave_marks(w)
 	_ban_t -= dt
 	if _ban_t <= 0:
 		_ban_t = 0.5
@@ -189,7 +191,8 @@ func _bubbles(w) -> void:
 	var s: Dictionary = RW.st(w)
 	var seen := {}
 	var k := 0
-	for x in s.says:
+	var shown: bool = load("res://scripts/game/settings.gd").show_texts
+	for x in (s.says if shown else []): # el dato `says` sigue (voces); sin la opción no se dibuja el texto
 		k += 1
 		var id := String(x.id)
 		var o = w.find_ent(id)
@@ -220,6 +223,52 @@ func _bubbles(w) -> void:
 		if not seen.has(id):
 			bubbles[id].queue_free()
 			bubbles.erase(id)
+
+
+func _slave_marks(w) -> void:
+	var seen := {}
+	for e in w.ents:
+		if e.gone or e.dead or String(e.get("bond", "")) != "esclavo":
+			continue
+		var id := String(e.id)
+		seen[id] = true
+		var mark: Node3D = slave_marks.get(id)
+		if mark == null:
+			mark = Node3D.new()
+			var gold := StandardMaterial3D.new()
+			gold.albedo_color = Color("#d5a846")
+			gold.metallic = 0.55
+			for side in [-1, 1]:
+				var cuff := MeshInstance3D.new()
+				var ring := TorusMesh.new()
+				ring.inner_radius = 0.055
+				ring.outer_radius = 0.085
+				cuff.mesh = ring
+				cuff.material_override = gold
+				cuff.position = Vector3(float(side) * 0.2, 0.13, 0.0)
+				mark.add_child(cuff)
+			var help := Label3D.new()
+			help.text = "¡Ayuda!"
+			help.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			help.pixel_size = 0.0045
+			help.font_size = 52
+			help.outline_size = 12
+			help.outline_modulate = Color(0, 0, 0, 0.9)
+			help.modulate = Color("#ffd58a")
+			help.no_depth_test = true
+			help.name = "Ayuda"
+			help.position.y = float(e.get("cy", 1.0)) * 2.0 + 1.25
+			mark.add_child(help)
+			add_child(mark)
+			slave_marks[id] = mark
+		mark.position = e.pos
+		var hl = mark.get_node_or_null("Ayuda")
+		if hl != null:
+			hl.visible = load("res://scripts/game/settings.gd").show_texts
+	for id in slave_marks.keys():
+		if not seen.has(id):
+			slave_marks[id].queue_free()
+			slave_marks.erase(id)
 
 
 # ---------------------------------------------------------------- banners

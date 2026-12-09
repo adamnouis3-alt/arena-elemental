@@ -57,6 +57,8 @@ var ko_dim: ColorRect
 var ko_label: Label
 var sneak_label: Label
 var quest_label: RichTextLabel
+var skin # hud_skin.gd: piezas del estilo nuevo
+var new_style := true # Opciones → Estilo de HUD (Nuevo / Clásico)
 var player_name := "Explorador"
 var ui_open := false # set by ui_root: hides #qt while a panel is open
 var _msg_key := ""
@@ -73,6 +75,9 @@ func _init() -> void:
 	_build_center()
 	_build_right()
 	_build_bottom()
+	skin = load("res://scripts/game/hud_skin.gd").new()
+	add_child(skin)
+	set_style("nuevo")
 
 
 # ---------------- construction ----------------
@@ -426,6 +431,38 @@ func _style_slots(sel: int) -> void:
 		slots[i].on = on
 
 
+## Estilo de HUD: "nuevo" enciende hud_skin.gd y esconde las piezas clásicas que reemplaza (se mantienen aviso, jefe, alarma,
+## noticias, indicaciones y construcción); "clasico" deja el HUD de siempre.
+func set_style(st: String) -> void:
+	new_style = st != "clasico"
+	skin.visible = new_style
+	var up := 20.0 if new_style else 0.0 # el texto del hechizo y el aviso suben sobre la barra nueva
+	spell_box.offset_top = -84 - 22 - up
+	spell_box.offset_bottom = -84 - up
+	prompt_panel.offset_top = -116 - 32 - up
+	prompt_panel.offset_bottom = -116 - up
+	if not new_style:
+		for pb in bars:
+			bars[pb].visible = true
+		pname.get_parent().visible = true
+		for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place]:
+			n.visible = true
+		bars_box.position = Vector2(24, 20)
+
+
+## Cada fotograma en estilo nuevo: apaga lo clásico que ya dibuja el skin y le pasa los datos.
+func _apply_new(w, hi: Dictionary, cdp: float) -> void:
+	var Sp = load("res://scripts/sim/spells.gd")
+	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, pname.get_parent()]:
+		n.visible = false
+	for pb in bars:
+		bars[pb].visible = false
+	bars_box.position = Vector2(24, skin.bars_bottom() + 14 + 3 * 70 + 6) * skin.k
+	bars_box.visible = true
+	var P = w.P
+	skin.update(w, cdp, Sp.charge_frac(P) if P.chan != null else -1.0, float(hi.opacity), String(w.get_meta("ui", "")) == "map")
+
+
 # ---------------- reference text helpers ----------------
 ## function placeName()
 static func place_name(w) -> String:
@@ -460,8 +497,6 @@ static func place_name(w) -> String:
 	var V = w.village
 	if V != null and JS.hypot(V.x - x, V.z - z) < 20:
 		return "Aldea de Ilia"
-	if Landmarks.dark_k(w, x, z) > 0.5: # zone of the Torre Oscura (landmarks.gd), an overlay on the biomes
-		return Landmarks.ZONE_NAME
 	var bi := Terrain.biome(x, z)
 	if h < 0.5:
 		return "Lago"
@@ -628,7 +663,9 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	_msg(w, dt)
 	bars_bg.position = bars_box.position - Vector2(12, 10) # el marco sigue a la caja (crece con los recursos)
 	bars_bg.size = bars_box.size + Vector2(24, 18)
-	bars_bg.visible = playing # en el menú de inicio no tapa el emblema
+	bars_bg.visible = playing and not new_style # en el menú de inicio no tapa el emblema
+	if new_style:
+		_apply_new(w, hi, cdp)
 
 
 func _sel_slot() -> int:

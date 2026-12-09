@@ -25,6 +25,7 @@ const Weather := preload("res://scripts/sim/weather.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 const UiInv := preload("res://scripts/game/ui_inv.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
+const Radial := preload("res://scripts/game/radial_menu.gd")
 
 const TXT := Color("#f1ece4")
 const START_LI := [
@@ -97,6 +98,7 @@ var fps_label: Label
 var _fps_t := 0.0
 var _gfx_applied := false
 var started := false
+var radial # menú radial del HUD nuevo (Tab), radial_menu.gd
 var mouse_free := false # what refresh() last asked of Input.mouse_mode
 var pin_free := false # F1: keep the cursor free (to reach other windows) until F1 again
 var _adm_n := -1
@@ -119,6 +121,10 @@ func _init() -> void:
 	inv.visible = false
 	inv.close_requested.connect(close_panels)
 	add_child(inv)
+	radial = Radial.new()
+	radial.chosen.connect(_radial_pick)
+	radial.closed.connect(_radial_closed)
+	add_child(radial)
 	_build_quest()
 	_build_adm()
 	_build_start()
@@ -407,6 +413,51 @@ func open_adm() -> void:
 	_render_adm_log()
 	if adm_input.is_inside_tree():
 		adm_input.call_deferred("grab_focus")
+
+
+## Tab en el HUD nuevo: abre el anillo (si no hay otro panel). Las teclas I, K, L y P siguen abriendo sus pestañas.
+func open_radial() -> void:
+	if w == null or not w.playing or w.ui_open:
+		return
+	w.ui_open = true
+	w.set_meta("ui", "radial")
+	radial.player_name = my_name()
+	radial.open()
+	_sync_panels()
+
+
+## El anillo se cerró (Esc, Tab o clic derecho; con una elección, _radial_pick sigue).
+func _radial_closed() -> void:
+	if w != null and ui(w) == "radial":
+		Interact.close_ui(w)
+		_sync_panels()
+
+
+## Cada segmento abre el panel que ya existía: Inventario/Equipo/Fabricación/Habilidades/Personaje son pestañas de ui_inv.gd.
+func _radial_pick(id: String) -> void:
+	match id:
+		"inv", "equipo":
+			w.set_meta("iv_tab", "bag")
+			inv.fil = "eq" if id == "equipo" else "all"
+			open_inv()
+		"hab":
+			w.set_meta("iv_tab", "hab")
+			open_inv()
+		"fab":
+			w.set_meta("iv_tab", "craft")
+			open_inv()
+		"pj":
+			w.set_meta("iv_tab", "atr")
+			open_inv()
+		"mision":
+			Interact.open_quest(w)
+		"mapa":
+			w.ui_open = true
+			w.set_meta("ui", "map")
+		"ajustes":
+			pause()
+			menu.show_section("opciones")
+	_sync_panels()
 
 
 ## closeInv / closeQuest / closeAdm
@@ -738,6 +789,10 @@ func apply_settings() -> void:
 	Settings.apply_window(settings, not headless)
 	Settings.apply_audio(settings)
 	fps_label.visible = bool(settings.show_fps)
+	load("res://scripts/game/settings.gd").show_texts = bool(settings.get("show_texts", false)) # Opciones → Mostrar nombres y diálogos
+	load("res://scripts/game/settings.gd").hud_style = String(settings.get("hud_style", "nuevo")) # Opciones → Estilo de HUD
+	if hud != null:
+		hud.set_style(String(settings.get("hud_style", "nuevo")))
 	load("res://scripts/sim/dismember.gd").enabled = bool(settings.get("gore", true)) # Opciones → Desmembramiento
 	load("res://scripts/sim/world.gd").unseen = bool(settings.get("unseen", false)) # Opciones → Los enemigos no me ven
 
@@ -774,6 +829,14 @@ func handle_input(e: InputEvent) -> bool:
 				start_game()
 		return true
 	match ui(w):
+		"radial":
+			if (k == KEY_ESCAPE or k == KEY_TAB) and not e.echo:
+				radial.close()
+			return true
+		"map":
+			if k == KEY_ESCAPE or (k == KEY_TAB and not e.echo):
+				close_panels()
+			return true
 		"adm":
 			if k == KEY_ESCAPE or k == KEY_QUOTELEFT or k == KEY_F2:
 				close_panels()
@@ -793,6 +856,9 @@ func handle_input(e: InputEvent) -> bool:
 		return false
 	if (k == KEY_K or k == KEY_L) and w.bm.get("on", false):
 		return false # build mode: K = hire builders, L free (builders.gd)
+	if k == KEY_TAB and hud.new_style: # HUD nuevo: Tab abre el menú radial
+		open_radial()
+		return true
 	if k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L:
 		if k == KEY_K: # K: árbol de habilidades (skills.gd)
 			w.set_meta("iv_tab", "hab")
@@ -829,6 +895,9 @@ func _sync_panels() -> void:
 	var u := ui(w)
 	if u != "" and not w.ui_open:
 		w.ui_open = true
+	if radial.is_open and u != "radial": # otro panel (o la muerte) se llevó el foco: el anillo se quita sin avisar
+		radial.is_open = false
+		radial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inv.visible = u == "inv"
 	quest.visible = u == "quest"
 	adm.visible = u == "adm"

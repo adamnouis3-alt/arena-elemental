@@ -344,7 +344,7 @@ static func _ai(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: Array, d
 			o.pose = 1
 			o.pose_t = 0.4
 			o.sw = 0.3
-			Combat.hit_target(w, tgt, float(o.dm) if float(o.dm) > 0 else float(def.dmg), dx / l, dz / l)
+			Combat.hit_target(w, tgt, float(o.dm) if float(o.dm) > 0 else float(def.dmg), dx / l, dz / l, "", o)
 			o.kx = float(o.kx) - dx / l * 1.5
 			o.kz = float(o.kz) - dz / l * 1.5
 		if boss and not reeling:
@@ -442,7 +442,7 @@ static func _boss_moves(w, D: Dictionary, R: Dictionary, o: Dictionary, inside: 
 			for q in inside:
 				var d := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
 				if d < 5.0 and load("res://scripts/sim/reach.gd").aoe_ok(o.pos, q): # ground slam: not someone high above
-					Combat.hit_target(w, q, float(o.dm) * 1.6, (q.pos.x - o.pos.x) / maxf(d, 0.1) * 2.0, (q.pos.z - o.pos.z) / maxf(d, 0.1) * 2.0)
+					Combat.hit_target(w, q, float(o.dm) * 1.6, (q.pos.x - o.pos.x) / maxf(d, 0.1) * 2.0, (q.pos.z - o.pos.z) / maxf(d, 0.1) * 2.0, "", o)
 	elif float(o.slam) <= 0.0:
 		o.slam = 6.5
 		o.slam_t = 1.0
@@ -762,10 +762,8 @@ static func board(w) -> Dictionary:
 		return w.get_meta("dng_board")
 	var B := {}
 	var M := Landmarks.town(w)
-	if not M.is_empty() and M.has("apron"):
-		var A: Dictionary = M.apron
-		var s: float = float(M.s)
-		var mp := Vector2(float(A.mx) + 6.5 / s, float(A.mz) + (float(A.len) + 2.5) / s)
+	if not M.is_empty():
+		var mp := Landmarks.TOWN_FOOT_M + Vector2(6.5, 2.5) / float(M.s) # junto a la puerta
 		var q := Landmarks.to_world(M, mp.x, mp.y)
 		B = {"x": q.x, "z": q.y, "rot": float(M.rot)}
 	elif w.village != null:

@@ -71,7 +71,7 @@ const KEYS := [
 	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Alternar agacharse"], ["H", "Montar / bajar"], ["G", "Volar"],
 	["Z / Mayús", "Bajar en vuelo (Espacio: subir; avanzando, turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
 	["J", "Lanzar arma (la de la mano; recógela con E)"], ["U", "Lanzar arrojadiza (jabalina, hacha o cuchillo)"],
-	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["V", "Primera / tercera persona"],
+	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["9", "Cuerno: llama a tus mascotas y hombres, y asusta a los enemigos débiles (20 s)"], ["V", "Primera / tercera persona"],
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
 	["P / N / K (construyendo)", "Plano gratis · casas hechas (Cabaña, Casa de piedra, Torre de vigía, Muralla) · contratar constructores con monedas"],
 	["I / Tab", "Mochila"],
@@ -1215,6 +1215,7 @@ func _build_options() -> void:
 	# Gráficos
 	var g := _opt_page("graficos", v)
 	# estilo gráfico (anime / clásico): el Converter de toon_kit.gd se crea al arrancar la partida (main.gd)
+	_option(g, "hud_style", "Estilo de HUD", Settings.HUD_STYLE_NAMES, func(i: int): ui.set_setting("hud_style", Settings.HUD_STYLES[i]))
 	_option(g, "estilo", "Estilo gráfico", Settings.STYLE_NAMES, func(i: int): ui.set_setting("estilo", Settings.STYLES[i]))
 	var eh := Kit.label("Se aplica al volver a empezar la partida", 13, MUTED)
 	eh.name = "estilo_ayuda"
@@ -1237,6 +1238,7 @@ func _build_options() -> void:
 	_slider(g, "fov", "Campo de visión", 50, 100, 1, 1.0, "%d°")
 	_check(g, "show_fps", "Mostrar FPS")
 	_check(g, "gore", "Desmembramiento")
+	_check(g, "show_texts", "Mostrar nombres, diálogos y textos de combate")
 	# Controles
 	var c := _opt_page("controles", v)
 	_slider(c, "mouse_sens", "Sensibilidad del ratón", 20, 300, 5, 100.0, "%d %%")
@@ -1411,6 +1413,8 @@ func sync_options(s: Dictionary) -> void:
 					idx = maxi(0, Settings.FPS_LIMITS.find(int(v)))
 				"estilo":
 					idx = maxi(0, Settings.STYLES.find(String(v)))
+				"hud_style":
+					idx = maxi(0, Settings.HUD_STYLES.find(String(v)))
 				_:
 					idx = int(v)
 			(c as OptionButton).select(idx)

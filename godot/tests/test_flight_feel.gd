@@ -210,7 +210,7 @@ func _boss(h, kind: String) -> void:
 	h.ok(fh_step <= Roam.FH_RATE * DT + 1e-4, "%s: el objetivo de altura no salta (%.3f m/fotograma)" % [kind, fh_step])
 	h.ok(dive_off < 0.6, "%s: picados y pasadas alineados con la trayectoria (%.2f rad)" % [kind, dive_off])
 	h.ok(float(st.glide) > float(st.air) * 0.2, "%s: planea entre aletazos (%.1f de %.1f s)" % [kind, st.glide, st.air])
-	h.ok(String(o.rm.get("st", "")) == "rest" or float(o.y) < 0.5, "%s: vuelve a posarse (%s, y %.1f)" % [kind, o.rm.get("st", ""), o.y])
+	h.ok(String(o.rm.get("st", "")) in ["home", "rest"] or float(o.y) < 0.5, "%s: vuelve a su guarida (%s, y %.1f)" % [kind, o.rm.get("st", ""), o.y])
 	v.free()
 
 

@@ -46,12 +46,21 @@ const MUSCLE_KEYS := ["arm_fwd", "arm_side", "arm_up", "elbow", "hip", "knee"]
 ## y yelmo de guerra (cresta, nasal, carrilleras), rígido sobre la cabeza.
 const GEAR := ["orc_gear_belt", "orc_gear_leather", "orc_gear_iron", "orc_gear_cloth", "orc_gear_helm"]
 
-## Color de piel de cada orco (según su id, igual en el anfitrión y en los invitados): verde, pálido o negruzco.
-## Las texturas pálida y oscura salen de la verde conservando sus manchas y relieve.
-const SKINS := ["verde", "palido", "oscuro"]
+## Color de piel de cada orco (según su id, igual en el anfitrión y en los invitados): [textura base, tinte].
+## Las texturas pálida y oscura salen de la verde conservando sus manchas y relieve; el tinte multiplica encima.
+const TONES := {
+	"verde": ["verde", Color(1, 1, 1)],
+	"palido": ["palido", Color(1, 1, 1)],
+	"oscuro": ["oscuro", Color(1, 1, 1)],
+	"oliva": ["verde", Color(1.1, 0.92, 0.55)],
+	"musgo": ["verde", Color(0.62, 0.9, 0.78)],
+	"gris": ["palido", Color(0.7, 0.74, 0.82)],
+	"azulado": ["palido", Color(0.58, 0.74, 1.0)],
+	"rojizo": ["palido", Color(0.82, 0.5, 0.4)],
+	"pardo": ["palido", Color(0.82, 0.64, 0.44)],
+}
+const SKINS := ["verde", "palido", "oscuro", "oliva", "musgo", "gris", "azulado", "rojizo", "pardo"]
 const SKIN_TEX := {"palido": "res://assets/orc_rig/orc_skin_pale.png", "oscuro": "res://assets/orc_rig/orc_skin_dark.png"}
-
-## Piezas dentro de la cabeza (boca, dientes, ojos): sin contorno toon.
 const INNER := ["orc_mouth", "orc_teeth", "orc_eyes", "orc_corneas"]
 ## Contorno del cuerpo: el mismo casco invertido de toon_kit.gd, pero empujado OL_PUSH m hacia atrás (en la vista),
 ## para que no asome por los pliegues de la cara (comisuras, nariz, párpados) y solo quede en la silueta.
@@ -225,18 +234,21 @@ static func _play(s: Dictionary, clip: String, blend: float, speed: float, from 
 
 ## Tono de piel de un orco según su id (puro: lo usan los tests).
 static func skin_for(id) -> String:
-	return SKINS[absi(String(id).hash()) % SKINS.size()]
+	return SKINS[String(id).md5_text().left(7).hex_to_int() % SKINS.size()] # md5: con hash() casi todos salían del mismo color
 
 
 ## Cambia la textura de la piel (también en el material toon si ya se convirtió).
 static func set_skin(s: Dictionary, tone: String) -> void:
 	s.tone = tone
+	var t: Array = TONES.get(tone, TONES.verde)
 	for k in s.skin:
-		var tex: Texture2D = load(SKIN_TEX[tone]) if SKIN_TEX.has(tone) else k[3]
+		var tex: Texture2D = load(SKIN_TEX[t[0]]) if SKIN_TEX.has(t[0]) else k[3]
 		(k[2] as StandardMaterial3D).albedo_texture = tex
+		(k[2] as StandardMaterial3D).albedo_color = t[1]
 		var cur = (k[0] as MeshInstance3D).get_surface_override_material(int(k[1]))
 		if cur is ShaderMaterial:
 			(cur as ShaderMaterial).set_shader_parameter("tex", tex)
+			(cur as ShaderMaterial).set_shader_parameter("albedo", t[1])
 
 
 ## Cambia el contorno toon del cuerpo por el que no asoma en los pliegues (OL_CODE), cuando el conversor ya lo puso.
@@ -267,6 +279,7 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 		s.olfix = fix_outline(s)
 	if String(s.tone) == "":
 		set_skin(s, String(o.get("tone", skin_for(o.get("id", "")))))
+		load("res://scripts/game/orc_head.gd").style(cv, String(o.get("id", ""))) # yelmo, pelo o calva
 	var ap: AnimationPlayer = s.ap
 	var hp := float(o.get("hp", 1.0))
 	var tk := String(o.get("tkv", "")) # víctima de un asesinato sigiloso / ejecución (takedowns.gd)
@@ -338,6 +351,8 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	s.flash = flash
 	s.yaw = yaw
 	ap.advance(dt)
+	if s.has("bow"):
+		load("res://scripts/game/orc_bow.gd").pose(cv, o, dt)
 	muscles(s)
 
 

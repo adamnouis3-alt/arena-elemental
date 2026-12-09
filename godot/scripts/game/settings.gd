@@ -16,6 +16,9 @@ const MSAA_NAMES := ["No", "2x", "4x", "8x"]
 const MSAA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 const FPS_LIMITS := [0, 30, 60, 120, 144]
 const STYLES := ["anime", "clasico"]
+const HUD_STYLES := ["nuevo", "clasico"] # Opciones → Estilo de HUD
+const HUD_STYLE_NAMES := ["Nuevo", "Clásico"]
+static var hud_style := "nuevo" # fijado en ui_root.gd apply_settings
 const STYLE_NAMES := ["Anime", "Clásico"]
 const BASE_FAR := 900.0 # main.gd cam.far
 ## Sound bus -> its volume key (Opciones → Sonido).
@@ -28,6 +31,10 @@ const PRESETS := {
 	"alta": {"shadows": 2, "render_scale": 1.0, "msaa": 1, "glow": true, "view_dist": 1.0},
 	"ultra": {"shadows": 3, "render_scale": 1.0, "msaa": 2, "glow": true, "view_dist": 1.25},
 }
+
+## Mostrar nombres, niveles y diálogos flotantes sobre los personajes (Opciones → Mostrar nombres y diálogos). Los datos siguen
+## existiendo (say, voces, noticias); solo se oculta el texto en el mundo.
+static var show_texts := false
 
 ## key -> [section, default]
 const SCHEMA := {
@@ -42,7 +49,9 @@ const SCHEMA := {
 	"max_fps": ["graficos", 0],
 	"fov": ["graficos", 62.0],
 	"show_fps": ["graficos", false],
+	"show_texts": ["graficos", false], # Mostrar nombres, diálogos y textos de combate flotantes (off: solo marcadores)
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
+	"hud_style": ["graficos", "nuevo"], # HUD: "nuevo" (anillo radial, minimapa) o "clasico"
 	"estilo": ["graficos", "anime"], # estilo gráfico: "anime" (cel shading, toon_kit.gd) o "clasico"
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
@@ -122,6 +131,8 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	s.volume = clampf(float(s.volume), 0.0, 1.0)
 	for k in AUDIO_BUSES:
 		s[AUDIO_BUSES[k]] = clampf(float(s[AUDIO_BUSES[k]]), 0.0, 1.0)
+	if not HUD_STYLES.has(s.hud_style):
+		s.hud_style = "nuevo"
 	if not STYLES.has(s.estilo):
 		s.estilo = "anime"
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):

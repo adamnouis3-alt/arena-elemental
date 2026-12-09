@@ -95,6 +95,20 @@ static func h01(a: int, b: int, c: int) -> float:
 	return float(absi(hash([a, b, c, 7177])) % 100003) / 100003.0
 
 
+## Criaturas enemigas a mano de un jinete de batalla (r.bm, human_army.gd); fuera de ella, ninguna.
+static func _foes(w, r: Dictionary) -> Array:
+	var out: Array = []
+	if not r.has("bm"):
+		return out
+	var RW = load("res://scripts/sim/race_wars.gd")
+	var fac: String = RW.fac_of(r)
+	for e in w.ents:
+		if not e.gone and not e.dead and absf(e.pos.x - r.pos.x) < 12.0 and absf(e.pos.z - r.pos.z) < 12.0 \
+				and RW.hostile(fac, RW.fac_of(e)) and RW._target_ok(e) and String(e.get("cap", "")) == "":
+			out.append(e)
+	return out
+
+
 static func is_boar(o: Dictionary) -> bool:
 	return String(o.get("kind", "")) == BOAR
 
@@ -276,7 +290,15 @@ static func ai(w, o: Dictionary, dt: float, _t: float) -> Array:
 	if home != null:
 		hd_home = JS.hypot(float(home.x) - o.pos.x, float(home.z) - o.pos.z)
 	var engaged := false
-	if q != null:
+	var foe = null
+	if r != null and o.has("bm"): # en batalla carga contra el ejército enemigo antes que contra el jugador
+		foe = load("res://scripts/sim/race_wars.gd").enemy_for(w, r, dt, 45.0, o.pos)
+		if foe != null:
+			q = foe
+			d = JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
+	if foe != null:
+		engaged = true
+	elif q != null:
 		if r != null:
 			var aware: bool = int(r.get("aws", 0)) >= 2 or float(r.angry) > 0 or float(o.angry) > 0
 			engaged = aware and d < SIGHT * 1.6
@@ -301,7 +323,11 @@ static func ai(w, o: Dictionary, dt: float, _t: float) -> Array:
 		if String(o.get("bst", "")) == "charge":
 			o.pose = 0
 		o.bst = "loose" if o.get("bfree", false) or home == null else "patrol"
-		res = _calm(w, o, r, home, hd_home, dt)
+		if o.has("goto") and r != null:
+			var g: Vector2 = o.goto
+			res = _steer_to(o, atan2(g.x - o.pos.x, g.y - o.pos.z), TROT if JS.hypot(g.x - o.pos.x, g.y - o.pos.z) > 4.0 else 0.0, dt)
+		else:
+			res = _calm(w, o, r, home, hd_home, dt)
 	return [res[0], res[1], res[2], false]
 
 
@@ -360,8 +386,9 @@ static func start_charge(_w, o: Dictionary, q: Dictionary) -> void:
 ## Charge: everything in front of the tusks is gored once per pass.
 static func _gore_sweep(w, o: Dictionary, dir: Vector2, def: Dictionary) -> void:
 	var hits: Dictionary = o.get("hits", {})
-	for q in w.targets():
-		if not q.alive:
+	var r = rider_of(w, o)
+	for q in w.targets() + (_foes(w, r) if r != null else []):
+		if not q.get("alive", true):
 			continue
 		var id := String(q.id)
 		if hits.has(id):
@@ -385,7 +412,12 @@ static func _gore(w, o: Dictionary, q: Dictionary, dir: Vector2, def: Dictionary
 	if q.has("pet"):
 		q.pet.kx += kx * 3.0
 		q.pet.kz += kz * 3.0
-	_combat().hit_target(w, q, dm, kx, kz)
+	if q.has("kind"): # criatura enemiga en batalla: la baja cuenta para el jinete
+		var r = rider_of(w, o)
+		if r != null:
+			load("res://scripts/sim/race_wars.gd").strike(w, r, q, dm, dir.x, dir.y)
+	else:
+		_combat().hit_target(w, q, dm, kx, kz, "", o)
 	o.atk = float(def.cd)
 	o.pose = 1
 	o.gore_t = GORE_T
@@ -471,8 +503,8 @@ static func rider_tick(w, o: Dictionary, dt: float, _t: float) -> void:
 static func _axe_target(w, o: Dictionary):
 	var best = null
 	var bd := AXE_REACH
-	for q in w.targets():
-		if not q.alive:
+	for q in w.targets() + _foes(w, o):
+		if not q.get("alive", true):
 			continue
 		var d := JS.hypot(q.pos.x - o.pos.x, q.pos.z - o.pos.z)
 		if d < bd and absf(q.pos.y - o.pos.y) < 2.5:
@@ -485,8 +517,8 @@ static func _axe(w, o: Dictionary, def: Dictionary) -> void:
 	o.pend = 0.0
 	o.sw = 1.0
 	o.atk = float(def.cd)
-	for q in w.targets():
-		if String(q.id) != String(o.get("ptg", "")) or not q.alive:
+	for q in w.targets() + _foes(w, o):
+		if String(q.id) != String(o.get("ptg", "")) or not q.get("alive", true):
 			continue
 		var dx: float = q.pos.x - o.pos.x
 		var dz: float = q.pos.z - o.pos.z
@@ -495,7 +527,10 @@ static func _axe(w, o: Dictionary, def: Dictionary) -> void:
 			return
 		l = maxf(l, 0.01)
 		var dm: float = float(o.dm) if float(o.get("dm", 0.0)) > 0 else float(def.dmg)
-		_combat().hit_target(w, q, dm, dx / l * 1.4, dz / l * 1.4)
+		if q.has("kind"):
+			load("res://scripts/sim/race_wars.gd").strike(w, o, q, dm * 1.6, dx / l, dz / l)
+		else:
+			_combat().hit_target(w, q, dm, dx / l * 1.4, dz / l * 1.4, "", o)
 		return
 
 

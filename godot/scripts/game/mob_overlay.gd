@@ -273,10 +273,11 @@ func update(o: Dictionary, ppos: Vector3, pet_text: String = "") -> void:
 		lbl2.text = "%s · %s" % [R.n, tier_of(lv)]
 		lbl2.modulate = Color(String(R.c))
 	var near := JS.hypot(o.pos.x - ppos.x, o.pos.z - ppos.z) < TAG_RANGE
-	var vis: bool = not o.tame and not o.dead and near
+	var shown: bool = load("res://scripts/game/settings.gd").show_texts # opción: nombres y niveles ocultos por defecto
+	var vis: bool = shown and not o.tame and not o.dead and near
 	lbl1.visible = vis
 	lbl2.visible = vis
-	pet_lbl.visible = o.tame and pet_text != ""
+	pet_lbl.visible = shown and o.tame and pet_text != ""
 	if pet_lbl.visible:
 		var def: Dictionary = Ref.mob(o.kind)
 		pet_lbl.position.y = (float(def.cy) if def.has("sc") else float(o.get("cy", def.cy))) * 2 + 0.85

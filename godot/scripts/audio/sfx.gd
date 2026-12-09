@@ -117,6 +117,8 @@ const VOICE := {
 	"dragon_negro": {"attack": ["dragon_growl", 1.0], "hurt": ["dragon_hit", 1.0], "death": ["dragon_death", 1.0], "bite": ["bite", 1.0]},
 	"espectro": {"attack": ["spectral_wail", 1.25], "hurt": ["hit_ghost", 1.0], "death": ["spectral_wail", 0.8]},
 	"caballero_espectral": {"attack": ["spectral_wail", 1.0], "hurt": ["hit_ghost", 0.8], "death": ["spectral_wail", 0.65]},
+	"jinete_espectral": {"attack": ["spectral_wail", 1.1], "hurt": ["hit_ghost", 0.9], "death": ["spectral_wail", 0.7], "cry": ["spectral_wail", 1.0]},
+	"heraldo_sombra": {"attack": ["spectral_wail", 0.85], "hurt": ["hit_ghost", 0.7], "death": ["spectral_wail", 0.55], "cry": ["spectral_wail", 0.82]},
 	"titan": {"attack": ["bear_growl", 0.55], "hurt": ["bear_hit", 0.55], "death": ["bear_death", 0.5]},
 	"golem": {"attack": ["golem_rumble", 1.0], "hurt": ["golem_rumble", 1.3], "death": ["rock_fall", 1.0]},
 }
@@ -531,7 +533,7 @@ func update(w, dt: float, events: Array) -> void:
 		music.update(w, dt, danger, amb != null and amb.in_dungeon)
 
 
-## Las viñetas de orcos y enanos se oyen: cada una nueva toca su frase (voice_lines.gd). También en los invitados.
+## Las viñetas de orcos, enanos, hombres, elfos y elfos oscuros se oyen: cada una nueva toca su frase (voice_lines.gd). También en los invitados.
 var _said := {}
 
 
@@ -547,8 +549,12 @@ func _watch_says(w) -> void:
 		var e = w.find_ent(String(x.id))
 		if e == null:
 			continue
-		var snd: String = load("res://scripts/data/voice_lines.gd").sound(
-			load("res://scripts/sim/npc_ai.gd").faction(String(e.kind)), String(x.n))
+		var fac: String = load("res://scripts/sim/race_wars.gd").fac_of(e)
+		if fac == "" and String(e.kind).ends_with("_colina"): # el capitán y los soldados en los invitados
+			fac = "colina"
+		if String(e.kind) == "caballero_colina": # el rey de los hombres tiene voz propia
+			fac = "rey"
+		var snd: String = load("res://scripts/data/voice_lines.gd").sound(fac, String(x.n), String(x.id))
 		if snd != "": # cada individuo, un pelín más agudo o grave
 			emit(snd, e.pos + Vector3(0, 1.6, 0), {"pitch": 0.95 + float(absi(hash(String(x.id))) % 11) / 100.0})
 	_said = live
@@ -632,6 +638,9 @@ func creature(kind: String, what: String, pos) -> void:
 		return
 	if kind == "enano_gue" and banks.has("enano_" + what): # voz propia grabada (samples.gd)
 		emit("enano_" + what, pos)
+		return
+	if what == "cry" and (kind == "jinete_espectral" or kind == "heraldo_sombra") and banks.has("nazgul_voz"):
+		emit("nazgul_voz", pos, {"pitch": float(v[1])})
 		return
 	if kind.begins_with("orco") and banks.has("orco_" + what):
 		emit("orco_" + what, pos, {"pitch": float(v[1])})
@@ -1107,6 +1116,9 @@ func _watch_ents(w, dt: float) -> void:
 		if not dead and (kind == "espectro" or kind == "caballero_espectral") and d < 45.0 and float(s.alarm) <= 0.0:
 			s.alarm = _rng.randf_range(6.0, 14.0) # a spectre moans now and then
 			emit("spectral_wail", head, {"pitch": _rng.randf_range(0.9, 1.15), "db": -3.0})
+		if not dead and (kind == "jinete_espectral" or kind == "heraldo_sombra") and d < 45.0 and float(s.alarm) <= 0.0:
+			s.alarm = _rng.randf_range(18.0, 32.0) # el jinete espectral habla de vez en cuando
+			creature(kind, "cry", head)
 		if not dead and (kind == "dragon_negro" or kind == "wyvern") and \
 				(speed > 2.0 or pos.y > Terrain.ground(pos.x, pos.z) + 3.0):
 			s.wing = float(s.get("wing", 0.0)) - dt

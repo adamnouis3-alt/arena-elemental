@@ -20,7 +20,7 @@ const LOOPS := ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard"]
 const HAIR_FAR := 42.0 # más lejos el pelo va quieto (la física cuesta)
 const CARDS_FAR := 75.0 # y más lejos aún se ocultan las tiras (queda la capa de raíces)
 const MODELS := {
-	"warrior": {"path": "res://assets/elf_hero/elfo.glb", "scale": 0.97, "walk": 1.25, "jog": 2.7, "run": 4.3,
+	"warrior": {"path": "res://assets/elf_hero/elfo.glb", "scale": 0.97, "walk": 0.75, "jog": 4.5, "run": 8.0, "walk_to": 1.8, "run_from": 6.0,
 		"hair": "res://assets/elf_hero/elf_hair.gd", "cards": "elf_hair"},
 	"sorc": {"path": "res://assets/elf_sorc/sorceress.glb", "scale": 0.93, "walk": 1.21, "jog": 2.64, "run": 4.22,
 		"hair": "res://assets/elf_sorc/sorc_hair.gd", "cards": "sorc_hair",
@@ -31,6 +31,8 @@ const GRIP := {
 	"warrior": [Vector3(0.030, 0.072, -0.0014), Vector3(0.0512, 0.5634, -0.8246), Vector3(0.0028, 0.9990, -0.0449)],
 	"sorc": [Vector3(0.02990, 0.07195, -0.00376), Vector3(-0.02610, 0.56837, -0.82236), Vector3(-0.00124, 0.99924, -0.03895)],
 }
+const Run := preload("res://scripts/game/elf_run.gd")
+const Stance := preload("res://scripts/game/elf_stance.gd")
 const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips del guerrero con la espada en la vaina
 
 ## Rasgos de combate de un elfo, puros (mismo id → mismos rasgos en anfitrión e invitados). r(i) en [0,1).
@@ -41,7 +43,8 @@ static func traits(id) -> Dictionary:
 	if r.call(2) > 0.66: order = [2, 1, 0]
 	return {"tempo": lerpf(0.86, 1.2, r.call(0)), "lag": r.call(3) * 0.32, "order": order, "mix": r.call(4) * 0.6,
 		"tough": r.call(5), "stagger": lerpf(0.8, 1.5, r.call(6)), "gait": lerpf(0.94, 1.07, r.call(7)),
-		"guard_after": lerpf(0.0, 0.5, r.call(8)), "idle_speed": lerpf(0.9, 1.1, r.call(9)), "hcol": r.call(10), "hlen": r.call(11)}
+		"guard_after": lerpf(0.0, 0.5, r.call(8)), "idle_speed": lerpf(0.9, 1.1, r.call(9)), "hcol": r.call(10), "hlen": r.call(11),
+		"post": r.call(12) < 0.5, "settle": lerpf(1.2, 3.5, r.call(13))} # post: en reposo clava la espada (elf_stance.gd)
 
 
 ## Colores de pelo (multiplican la textura plateada) y cuota de cada uno: [prob. acumulada, color]
@@ -86,6 +89,9 @@ static func build(cv: Node3D, k: String, role := "") -> Node3D:
 	for clip in LOOPS:
 		if ap.has_animation(clip):
 			ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	if k == "warrior": # andar noble (elf_walk.gd)
+		load("res://scripts/game/elf_walk.gd").noble(ap, skel)
+		Run.apply(ap, skel) # trote cazador y carrera de carga
 	var sim: SpringBoneSimulator3D = load(String(cfg.hair)).setup(model)
 	var mats: Array = cv.get("mats")
 	for node in model.find_children("*", "GeometryInstance3D", true, false):
@@ -126,9 +132,11 @@ static func build(cv: Node3D, k: String, role := "") -> Node3D:
 			scalp_mats.append(sm)
 	var st := {"ap": ap, "sim": sim, "skel": skel, "k": k, "cur": "idle", "dead": false, "action": 0.0, "hold": -1.0,
 		"atk": INF, "hp": INF, "flash": 0.0, "yaw": INF, "turn": 0.0, "swing": 0, "fight": 0.0, "aws": 0,
-		"helm": helm, "bare": bare, "helmed": false, "bare_on": true, "cards": cards, "hair_mats": hair_mats, "scalp_mats": scalp_mats, "sword": null, "role": role, "near": true, "cards_on": true, "tr": {}, "pend": -1.0, "pend_clip": "", "pend_from": 0.0, "swing_speed": 1.0, "nswing": 0, "hit_n": 0}
+		"helm": helm, "bare": bare, "helmed": false, "bare_on": true, "cards": cards, "hair_mats": hair_mats, "scalp_mats": scalp_mats, "sword": null, "role": role, "near": true, "cards_on": true, "tr": {}, "pend": -1.0, "pend_clip": "", "pend_from": 0.0, "swing_speed": 1.0, "nswing": 0, "hit_n": 0, "still": 0.0, "stw": 0.0, "turnw": 1.0, "model": model}
 	if k == "warrior":
 		st.sword = _prepare_sword(st, model)
+		if role != "mer" and st.sword != null and not ap.has_animation(Stance.NPC_CLIP):
+			Stance.add(ap, skel, Stance.NPC_CLIP, Stance.skin_points(st.sword as MeshInstance3D, skel))
 	else:
 		st.sword = _attach_staff(skel, String(cfg.staff))
 	ap.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -194,7 +202,7 @@ static func _prepare_sword(st: Dictionary, model: Node3D) -> Node3D:
 	return blade
 
 
-static func _sword_in_hand(st: Dictionary) -> void:
+static func _sword_in_hand(st: Dictionary, turn_w := 1.0) -> void:
 	var skel: Skeleton3D = st.skel
 	if not st.has("rel"):
 		return
@@ -203,7 +211,7 @@ static func _sword_in_hand(st: Dictionary) -> void:
 	# gira la muñeca: la hoja baja hacia delante en vez de salir de lado (elf_skin.gd _carry)
 	var G := skel.get_bone_global_pose(st.hand)
 	var now := (G.basis * (GRIP.warrior[1] as Vector3)).normalized()
-	var turn := Basis(Quaternion(now, Vector3(-0.18, -0.60, 0.78).normalized()))
+	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(now, Vector3(-0.18, -0.60, 0.78).normalized()), turn_w))
 	var loc := skel.get_bone_global_pose(skel.get_bone_parent(st.hand)).basis.inverse() * turn * G.basis
 	skel.set_bone_pose_rotation(st.hand, loc.get_rotation_quaternion())
 	var want: Transform3D = skel.get_bone_global_pose(st.hand) * (st.rel as Transform3D)
@@ -241,9 +249,9 @@ static func gait_for(k: String, sp: float, sc: float) -> String:
 		return "idle"
 	var cfg: Dictionary = MODELS[k]
 	var v := sp / maxf(0.01, sc * float(cfg.scale))
-	if v >= (float(cfg.jog) + float(cfg.run)) * 0.5:
+	if v >= float(cfg.get("run_from", (float(cfg.jog) + float(cfg.run)) * 0.5)):
 		return "run"
-	if v >= (float(cfg.walk) + float(cfg.jog)) * 0.5:
+	if v >= float(cfg.get("walk_to", (float(cfg.walk) + float(cfg.jog)) * 0.5)):
 		return "jog"
 	return "walk"
 
@@ -287,10 +295,18 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 		if not s.dead:
 			s.dead = true
 			_play(s, "death", 0.08, 1.0, 0.0)
+			if is_instance_valid(s.get("model")):
+				(s.model as Node3D).rotation = Vector3.ZERO
 		ap.advance(dt)
 		return
 	var aws := int(o.get("aws", 0))
 	s.aws = aws
+	var calm: bool = (af & 1048576) != 0 # neutral y tranquilo (neutrals.gd): espada en la vaina; al enfadarse, clip draw
+	if bool(s.get("calm", false)) and not calm and k == "warrior" and ap.has_animation("draw"):
+		_play(s, "draw", 0.1, 2.2, 0.0)
+		s.action = ap.get_animation("draw").length / 2.2
+		s.hold = -1.0
+	s.calm = calm
 	var atk := float(o.get("atk", 0.0))
 	var flash := float(o.get("flash", 0.0))
 	var hit: bool = flash > float(s.flash) + 0.05 or (s.hp != INF and hp < float(s.hp))
@@ -303,6 +319,8 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	if swing or hit or (af & 3) != 0:
 		s.fight = FIGHT_T
 	var hold := WINDUP_AT if (af & 2) else (GUARD_AT if (af & 1) else -1.0)
+	var quiet := sp <= 0.12 and float(s.fight) <= 0.0 and float(s.action) <= 0.0 and absf(float(s.turn)) <= 0.35
+	s.still = float(s.still) + dt if quiet else 0.0
 	if float(s.pend) >= 0.0: # el tajo ya decidido espera su retardo (cada uno tarda lo suyo en reaccionar)
 		s.pend = float(s.pend) - dt
 		if float(s.pend) < 0.0:
@@ -353,8 +371,10 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 			_play(s, g, 0.22, sp / (maxf(0.01, sc) * float(cfg.scale) * float(cfg[g])) * float(tr.gait))
 		elif absf(float(s.turn)) > 0.35:
 			_play(s, "turn_l" if float(s.turn) > 0.0 else "turn_r", 0.2, clampf(absf(float(s.turn)) / deg_to_rad(90.0), 0.5, 2.0))
-		elif s.role != "mer" and (float(o.get("angry", 0.0)) > 0.0 or (float(s.fight) > 0.0 and float(s.fight) < FIGHT_T - float(tr.guard_after))):
+		elif s.role != "mer" and not calm and (float(o.get("angry", 0.0)) > 0.0 or (float(s.fight) > 0.0 and float(s.fight) < FIGHT_T - float(tr.guard_after))):
 			_play(s, "guard", 0.25, float(tr.idle_speed))
+		elif bool(tr.post) and k == "warrior" and s.role != "mer" and float(s.still) > float(tr.settle):
+			_play(s, Stance.NPC_CLIP, 0.8, float(tr.idle_speed)) # unos descansan clavando la espada
 		else:
 			_play(s, "idle", 0.25, float(tr.idle_speed))
 	s.atk = atk
@@ -362,8 +382,16 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	s.flash = flash
 	s.yaw = yaw
 	ap.advance(dt)
-	if k == "warrior" and STOWED.has(String(s.cur)) and s.role != "mer": # el mercader la deja en la vaina
-		_sword_in_hand(s)
+	if k == "warrior" and is_instance_valid(s.get("model")):
+		var tilt := Run.lean(s, sp, float(s.turn), dt, float(s.action) <= 0.0)
+		var mdl: Node3D = s.model
+		mdl.rotation = Vector3(tilt.x, 0.0, tilt.y)
+	var posed := String(s.cur) == Stance.NPC_CLIP
+	s.stw = move_toward(float(s.stw), 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
+	if k == "warrior" and (posed or STOWED.has(String(s.cur))) and s.role != "mer" and not bool(s.get("calm", false)): # el mercader y el neutral tranquilo (neutrals.gd) la dejan en la vaina
+		var ran := String(s.cur) == "jog" or String(s.cur) == "run" # esos clips ya traen la muñeca puesta
+		s.turnw = move_toward(float(s.turnw), 0.0 if ran else 1.0, dt / 0.22)
+		_sword_in_hand(s, minf(float(s.turnw), 1.0 - float(s.stw)))
 
 
 ## Más lejos que HAIR_FAR el pelo no tiene física; más lejos que CARDS_FAR se ocultan las tiras.

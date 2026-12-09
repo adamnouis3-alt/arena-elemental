@@ -835,7 +835,7 @@ func _two_hand(hm, sk: Skeleton3D, k: float) -> void:
 
 
 func _restore_weapons(_hm) -> void:
-	for wn in _w0:
+	for wn in _w0.keys(): # copia: recorrer el diccionario vivo dejó el juego colgado en este bucle
 		if is_instance_valid(wn):
 			(wn as Node3D).position = _w0[wn]
 			(wn as Node3D).rotation = Vector3((wn as Node3D).rotation.x, 0.0, 0.0)

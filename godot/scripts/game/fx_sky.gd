@@ -36,8 +36,8 @@ float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a 
 vec3 anime_sky(vec3 d, bool cube) {
 	float h = d.y;
 	float t = smoothstep(-0.02, 0.62, h);
-	vec3 zen = mix(vec3(0.03, 0.035, 0.14), vec3(0.06, 0.26, 0.82), day);
-	vec3 hor = mix(vec3(0.09, 0.08, 0.24), vec3(0.50, 0.75, 0.98), day);
+	vec3 zen = mix(vec3(0.055, 0.08, 0.25), vec3(0.06, 0.26, 0.82), day);
+	vec3 hor = mix(vec3(0.17, 0.2, 0.42), vec3(0.50, 0.75, 0.98), day);
 	vec3 c = mix(hor, zen, sqrt(t));
 	float s = max(dot(d, sun_dir), 0.0);
 	float sh = 1.0 - smoothstep(0.0, 0.42, abs(sun_dir.y)); // cerca del ocaso
@@ -73,7 +73,7 @@ void sky() {
 	} else {
 	float h = d.y;
 	float t = smoothstep(-0.05, 0.55, h);
-	vec3 c = mix(mix(vec3(0.03, 0.05, 0.1), vec3(0.72, 0.84, 0.95), day), mix(vec3(0.004, 0.008, 0.025), vec3(0.16, 0.38, 0.8), day), t);
+	vec3 c = mix(mix(vec3(0.09, 0.13, 0.24), vec3(0.72, 0.84, 0.95), day), mix(vec3(0.02, 0.035, 0.09), vec3(0.16, 0.38, 0.8), day), t);
 	float s = max(dot(d, sun_dir), 0.0);
 	float sh = 1.0 - smoothstep(0.0, 0.45, abs(sun_dir.y));
 	c += vec3(1.0, 0.42, 0.18) * pow(s, 5.0) * sh * 0.9 * (1.0 - t * 0.6);
@@ -172,6 +172,7 @@ var water_node: MeshInstance3D = null
 var _wt := 0.0
 var _env: Environment = null
 var _anime := false # estilo anime al montar el cielo (Toon.active())
+const MOON_BOOST := 3.2
 const BLOOM_STRENGTH := 0.45
 const BLOOM_RADIUS := 0.5
 const BLOOM_THRESHOLD := 0.88
@@ -331,7 +332,9 @@ func update(w, dt: float, cam_pos: Vector3) -> void:
 		i += 1
 	var sd: Vector3 = sk.sun_dir
 	moon.look_at_from_position(w.P.pos - sd * 110, w.P.pos, Vector3.UP if absf(sd.y) < 0.99 else Vector3.RIGHT)
-	moon.light_energy = float(sk.moon_intensity) / 3.1
+	# luna: más fuerte que en la referencia (de noche no se veía nada); bajo tierra no entra
+	var under: bool = w.cols.cave_at(w.P.pos.x, w.P.pos.z, w.P.pos.y) != null
+	moon.light_energy = 0.0 if under else float(sk.moon_intensity) / 3.1 * MOON_BOOST
 	var wet: float = float(w.get_meta("wx").w) if w.has_meta("wx") else 0.0 # read only: never creates weather state
 	if _env != null:
 		set_wet(wet)

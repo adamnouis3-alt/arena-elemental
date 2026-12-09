@@ -42,6 +42,25 @@ static func pet_damage(kind: String, lvl: int, pb: int) -> float:
 	return float(Ref.tame(kind).dmg) * (1 + ((lvl if lvl else 1) - 1) * 0.05) * (1 + 0.5 * (pb if pb else 0))
 
 
+## La doma depende de la dificultad, el nivel relativo y la habilidad «Doma».
+static func tame_chance(P, o: Dictionary) -> float:
+	var T: Dictionary = Ref.tame(String(o.kind))
+	var delta := int(P.lvl) - int(o.get("lvl", 1))
+	var skill: float = float(P.skv("dom")) if P.has_method("skv") else 0.0
+	var class_bonus := 0.2 if P.cls == "domador" else 0.0
+	return clampf(0.76 - 0.08 * float(T.get("difficulty", 1)) + 0.035 * delta + 0.08 * skill + class_bonus, 0.08, 1.0)
+
+
+static func tame_roll(w, o: Dictionary, roll: float) -> bool:
+	if roll >= tame_chance(w.P, o):
+		o.angry = maxf(float(o.get("angry", 0.0)), 1.5)
+		w.msg("El %s se resiste. Probabilidad: %d %%" % [String(Ref.mob(o.kind).n).to_lower(), roundi(tame_chance(w.P, o) * 100)])
+		return false
+	tame_ent(w, o, Coop.my_net_id(w))
+	add_pet(w, o.id, o.kind)
+	return true
+
+
 static func _combat():
 	return load("res://scripts/sim/combat.gd")
 
@@ -64,6 +83,8 @@ static func find_tame_target(w):
 		# wild horses (horses.gd) are tamed by walking up to them calmly, at any hp
 		if String(o.get("rider", "")) != "": # an armoured boar still carrying its dwarf rider (boar_riders.gd)
 			continue
+		if String(o.get("wrider", "")) != "" or String(o.get("hrider", "")) != "" or String(o.get("hrides", "")) != "":
+			continue # caballería montada: primero debe caer o bajarse el jinete
 		if String(o.get("srider", "")) != "" or String(o.get("slead", "")) != "": # a shadow steed with its rider (shadow_riders.gd)
 			continue
 		# a riderless armoured boar (boar_riders.gd o.bfree) is tamed at any hp, like the horse
@@ -107,8 +128,7 @@ static func interact(w) -> void:
 		return
 	if Coop.auth(w):
 		P.inv[food] -= need
-		tame_ent(w, o, Coop.my_net_id(w))
-		add_pet(w, o.id, o.kind)
+		tame_roll(w, o, w.r())
 	else: # co-op client: pendingTame + send({t:'tame',id}); the host replies
 		Coop.of(w).request_tame(o, food, int(T.n))
 
@@ -158,7 +178,7 @@ static func add_pet(w, id: String, kind: String) -> void:
 	w.msg("¡Has domado un %s! Pulsa H para montarlo" % String(Ref.mob(kind).n).to_lower())
 
 
-static func pet_hurt(w, o: Dictionary, d: float) -> void:
+static func pet_hurt(w, o: Dictionary, d: float, by = null) -> void:
 	if not Coop.auth(w) or o.gone:
 		return
 	if o.has("rec"): # hill-town recruits: guard and armour (recruits.gd)
@@ -168,6 +188,7 @@ static func pet_hurt(w, o: Dictionary, d: float) -> void:
 	o.hp -= d
 	o.flash = 0.18
 	o.bar_t = 5.0
+	load("res://scripts/sim/retaliation.gd").mark(w, o, by if by != null else "me")
 	if o.hp <= 0:
 		pet_die(w, o)
 

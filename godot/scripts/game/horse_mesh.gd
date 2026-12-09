@@ -96,6 +96,7 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 			paint[i] = Color.WHITE
 			uvs[i] = (uvs[i] + at) / grid
 		var natural := coat_name != "sombra" # el corcel sombrío se queda como estaba
+		_sharpen_legs(arrays, tags)
 		if natural:
 			_shape(arrays, tags)
 		arrays[Mesh.ARRAY_COLOR] = paint
@@ -107,9 +108,70 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 			_add_eyes(mesh, coat_colour(FOREHEAD, Color(0, 0, 0, 1), colours).darkened(0.35))
 		if natural:
 			var shaped := base.surface_get_arrays(0)
+			_sharpen_legs(shaped, tags)
 			_shape(shaped, tags)
 			HAIR.dress(mesh, shaped, coat_name)
 		return mesh)
+
+
+## Patas rígidas (petición del usuario: la mano se doblaba entera como un plátano). bake() suaviza los pesos
+## SMOOTHING veces y eso reparte el giro de la rodilla y del menudillo por todo el antebrazo y la caña. Por debajo
+## del codo (manos) y de la babilla (patas), lo que la piel da a los huesos de la pata se reparte otra vez a lo largo
+## de la cadena, cada tramo rígido y la mezcla solo en una franja estrecha en cada articulación.
+const LEG_BLEND := {true: [0.13, 0.07, 0.05, 0.03, 0.025], false: [0.15, 0.08, 0.035, 0.025]}
+
+static func _sharpen_legs(arrays: Array, tags: PackedColorArray) -> void:
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var legs := _leg_chains()
+	for i in verts.size():
+		if tags[i].g < 0.05:
+			continue
+		var leg_i := clampi(roundi(tags[i].b * 4.0), 0, 3)
+		var L: Dictionary = legs[leg_i]
+		var joints: PackedVector3Array = L.line
+		var below: float = joints[2].y if L.front else joints[1].y # el codo / la babilla
+		var k := 1.0 - smoothstep(below - 0.04, below + 0.08, verts[i].y)
+		if k <= 0.0:
+			continue
+		var own := {}
+		var share := 0.0
+		for n in 4:
+			var b := bones[i * 4 + n]
+			var w := weights[i * 4 + n]
+			if w <= 0.0:
+				continue
+			own[b] = own.get(b, 0.0) + w
+			if b >= OH.LEG0:
+				share += w
+		if share <= 0.0:
+			continue
+		var fresh := {}
+		var fsum := 0.0
+		for p: Array in OK.SkinKit.chain_weights(verts[i], L.reach, L.chain, PackedFloat32Array(LEG_BLEND[L.front])):
+			if int(p[0]) >= OH.LEG0:
+				fresh[int(p[0])] = float(p[1])
+				fsum += float(p[1])
+		if fsum <= 0.0:
+			continue
+		var mixed := {}
+		for b in own:
+			mixed[b] = own[b] * (1.0 - k) if b >= OH.LEG0 else own[b]
+		for b in fresh:
+			mixed[b] = mixed.get(b, 0.0) + share * k * fresh[b] / fsum
+		var pairs := []
+		for b in mixed:
+			pairs.append([b, mixed[b]])
+		pairs = _top4(pairs)
+		var tot := 0.0
+		for p in pairs:
+			tot += float(p[1])
+		for n in 4:
+			bones[i * 4 + n] = int(pairs[n][0]) if n < pairs.size() else 0
+			weights[i * 4 + n] = float(pairs[n][1]) / tot if n < pairs.size() else 0.0
+	arrays[Mesh.ARRAY_BONES] = bones
+	arrays[Mesh.ARRAY_WEIGHTS] = weights
 
 
 ## Músculo sobre la malla (bultos y surcos suaves a lo largo de la normal) y, bajo los mechones, la crin y la cola
@@ -317,11 +379,14 @@ static func _ball(st: SurfaceTool, c: Vector3, r: Vector3, paint := Callable()) 
 				st.add_vertex(c + n * r)
 
 
-## oath_horse.gd's saddle, bridle and reins moved onto this horse: what hangs on the head, ears and neck
-## follows this horse's (lower) head and neck by those bones' weights; the saddle stays (the seat is SEAT).
+## oath_horse.gd's bridle and reins moved onto this horse: what hangs on the head, ears and neck follows this
+## horse's (lower) head and neck by those bones' weights. La silla ya no es la del caballo procedural (cajas a la
+## medida de otro barril): se corta de este pelaje (saddle_parts) y se añade como superficies propias.
 static func tack_mesh() -> ArrayMesh:
 	return OK.shared("horse/ai/tack", func() -> ArrayMesh:
-		var src := OH.tack_mesh()
+		var bridle := OK.SkinKit.new()
+		OH._bridle(bridle, false)
+		var src := bridle.commit()
 		var shift := {OH.HEAD: POLL - OH.POLL, OH.EAR_L: POLL - OH.POLL, OH.EAR_R: POLL - OH.POLL,
 				OH.NECK2: NECK_MID - OH.NECK_MID, OH.NECK1: NECK_BASE - OH.NECK_BASE,
 				OH.MANE2: NECK_MID - OH.NECK_MID, OH.MANE1: NECK_BASE - OH.NECK_BASE}
@@ -339,7 +404,133 @@ static func tack_mesh() -> ArrayMesh:
 			arrays[Mesh.ARRAY_VERTEX] = verts
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			mesh.surface_set_material(si, src.surface_get_material(si))
+		for part in saddle_parts():
+			var pm: ArrayMesh = part[0]
+			for si in pm.get_surface_count():
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pm.surface_get_arrays(si))
+				mesh.surface_set_material(mesh.get_surface_count() - 1, part[1] if part[1] != null else pm.surface_get_material(si))
 		return mesh)
+
+
+# --- Saddle --------------------------------------------------------------------
+## Silla de montar hecha del propio pelaje, como la barda (petición del usuario: las cajas de antes flotaban):
+## manta con el borde curvo y un ribete dorado, asiento acolchado con perilla y borrén, faldones con almohadilla
+## para la rodilla, cincha bajo el vientre, aciones y estribos a la anchura real del barril. Devuelve
+## [[ArrayMesh, Material], ...] (pieles sobre los huesos del caballo, el lomo manda).
+const SADDLE_CLOTH := Color(0.12, 0.3, 0.17)
+const SADDLE_TRIM := Color(0.78, 0.6, 0.26)
+const SADDLE_SEAT := Color(0.36, 0.2, 0.1)
+const SADDLE_FLAP := Color(0.28, 0.15, 0.08)
+const STIRRUP_Z := -0.04 # un poco por delante del centro del asiento, bajo los pies del jinete
+
+## La perilla de la silla (marco del caballo, morro hacia -Z): [base sobre el asiento, punta] de un pomo de cuero que
+## sube por delante del asiento; la mano de las riendas del jinete lo agarra (ride_motion.gd, rider_legs.gd).
+static func horn() -> Array:
+	return OK.shared("horse/ai/horn", func() -> Array:
+		var v: PackedVector3Array = (load(BODY) as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var top := 1.3
+		for p in v:
+			if absf(p.x) < 0.05 and absf(p.z - HORN_Z) < 0.05:
+				top = maxf(top, p.y)
+		var base := Vector3(0.0, top + 0.035 + 0.05, HORN_Z) # sobre la piel, el grosor del asiento y su subida delantera
+		return [base, base + Vector3(0.0, 0.11, -0.025)])
+
+const HORN_Z := -0.19
+
+static func saddle_parts() -> Array:
+	return OK.shared("horse/ai/saddle", func() -> Array:
+		var a := (load(BODY) as ArrayMesh).surface_get_arrays(0)
+		var hide := {"v": a[Mesh.ARRAY_VERTEX], "n": a[Mesh.ARRAY_NORMAL], "b": a[Mesh.ARRAY_BONES],
+				"w": a[Mesh.ARRAY_WEIGHTS], "tag": a[Mesh.ARRAY_COLOR]}
+		var weld := _weld(hide.v)
+		var tris := PackedInt32Array()
+		for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			tris.append(weld[i])
+		var hem := func(z: float) -> float: # borde de la manta: más bajo en el centro, esquinas redondeadas
+			return 1.02 + 0.16 * pow((z - 0.02) / 0.36, 2.0)
+		var fhem := func(z: float) -> float: # borde del faldón
+			return 1.07 + 0.13 * pow((z + 0.02) / 0.16, 2.0)
+		var picks := {}
+		for k in ["cloth", "trim", "seat", "flap", "knee", "girth"]:
+			var b := PackedByteArray()
+			b.resize(hide.v.size())
+			picks[k] = b
+		var xb := {} # mitad del ancho del barril a cada altura (para las aciones)
+		for i in hide.v.size():
+			if weld[i] != i:
+				continue
+			var p: Vector3 = hide.v[i]
+			var n: Vector3 = hide.n[i]
+			if (hide.tag[i] as Color).r > 0.5: # crin y cola
+				continue
+			var legs := 0.0
+			for k in 4:
+				if hide.b[i * 4 + k] >= OH.LEG0:
+					legs += hide.w[i * 4 + k]
+			if legs > 0.3:
+				continue
+			if absf(p.z - STIRRUP_Z) < 0.06:
+				var yk := snappedf(p.y, 0.05)
+				xb[yk] = maxf(float(xb.get(yk, 0.0)), absf(p.x))
+			var cloth: bool = p.z > -0.34 and p.z < 0.38 and n.y > -0.35 and p.y > hem.call(p.z)
+			picks.cloth[i] = int(cloth)
+			picks.trim[i] = int(cloth and (p.y < hem.call(p.z) + 0.035 or p.z < -0.31 or p.z > 0.35))
+			picks.seat[i] = int(p.z > -0.2 and p.z < 0.25 and absf(p.x) < 0.2 and n.y > 0.4 and p.y > 1.28)
+			var flap: bool = p.z > -0.18 and p.z < 0.14 and absf(p.x) > 0.12 and n.y < 0.6 and p.y < 1.38 and p.y > fhem.call(p.z)
+			picks.flap[i] = int(flap)
+			picks.knee[i] = int(flap and p.z < -0.13)
+			picks.girth[i] = int(absf(p.z + 0.24) < 0.03 and p.y < 1.12)
+		var near := _neighbours(hide.v.size(), tris)
+		for k in picks:
+			picks[k] = _close(picks[k], near, 2)
+		var seat_rise := func(p: Vector3) -> float: # perilla baja delante, borrén alto detrás
+			return 0.06 * smoothstep(-0.1, -0.2, p.z) + 0.12 * smoothstep(0.12, 0.25, p.z) * (1.0 - 0.5 * absf(p.x) / 0.2)
+		var parts := [
+			[_shell(hide, tris, picks.cloth, 0.012, 0.01, 1), OK.surface(SADDLE_CLOTH, 0.95, 0.0, "cloth", 6.0)],
+			[_shell(hide, tris, picks.trim, 0.017, 0.012, 1), OK.surface(SADDLE_TRIM, 0.45, 0.55)],
+			[_shell(hide, tris, picks.flap, 0.026, 0.012, 1), OK.surface(SADDLE_FLAP, 0.6, 0.0, "leather", 3.0)],
+			[_shell(hide, tris, picks.knee, 0.042, 0.02, 1), OK.surface(SADDLE_FLAP.darkened(0.15), 0.6, 0.0, "leather", 3.0)],
+			[_shell(hide, tris, picks.seat, 0.035, 0.03, 0, seat_rise), OK.surface(SADDLE_SEAT, 0.55, 0.0, "quilt", 4.0)],
+			[_shell(hide, tris, picks.girth, 0.012, 0.01, 1), OK.surface(SADDLE_FLAP.darkened(0.2), 0.65, 0.0, "leather", 3.0)],
+		]
+		# aciones y estribos, por fuera del faldón, a la anchura de este barril
+		var wx := func(y: float) -> float:
+			var best := 0.3
+			var bd := INF
+			for yk in xb:
+				if absf(float(yk) - y) < bd:
+					bd = absf(float(yk) - y)
+					best = float(xb[yk])
+			return best
+		var kit := OK.SkinKit.new()
+		kit.bones = OH.TRUNK
+		kit.color = Color.WHITE
+		kit.use(OK.surface(SADDLE_FLAP.darkened(0.25), 0.6, 0.0, "leather", 3.0))
+		for side: float in [-1.0, 1.0]:
+			kit.tube(PackedVector3Array([Vector3(side * (wx.call(1.32) + 0.03), 1.33, STIRRUP_Z), Vector3(side * (wx.call(1.15) + 0.045), 1.15, STIRRUP_Z),
+					Vector3(side * (wx.call(1.0) + 0.06), 0.99, STIRRUP_Z)]), PackedVector2Array([Vector2(0.018, 0.005), Vector2(0.018, 0.005),
+					Vector2(0.018, 0.005)]), 4, Vector3.FORWARD)
+		kit.paint()
+		kit.use(OH.metal_material())
+		for side: float in [-1.0, 1.0]:
+			var c := Vector3(side * (wx.call(1.0) + 0.06), 0.93, STIRRUP_Z)
+			var loop := PackedVector3Array()
+			var thick := PackedVector2Array()
+			for i in 11:
+				var t := TAU * i / 10.0
+				loop.append(c + Vector3(0.0, 0.06 * cos(t), 0.058 * sin(t)))
+				thick.append(Vector2(0.01, 0.018 if cos(t) < -0.7 else 0.01)) # la planta del estribo, más ancha
+			kit.tube(loop, thick, 5, Vector3.RIGHT)
+		# la perilla: un poste corto de cuero con un pomo arriba, donde agarra la mano
+		var hn: Array = horn()
+		var hb: Vector3 = hn[0]
+		var ht: Vector3 = hn[1]
+		kit.use(OK.surface(SADDLE_SEAT.darkened(0.1), 0.5, 0.0, "leather", 4.0))
+		kit.tube(PackedVector3Array([hb - Vector3(0, 0.05, 0), hb, hb.lerp(ht, 0.7), ht, ht + Vector3(0, 0.025, -0.006)]),
+				PackedVector2Array([Vector2(0.05, 0.035), Vector2(0.032, 0.026), Vector2(0.024, 0.02), Vector2(0.034, 0.03), Vector2(0.012, 0.01)]), 10, Vector3.FORWARD)
+		kit.paint()
+		parts.append([kit.commit(), null])
+		return parts)
 
 
 # --- Barding -----------------------------------------------------------------

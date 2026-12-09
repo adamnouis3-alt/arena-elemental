@@ -15,6 +15,7 @@ const LOOK := {"elfo": ["#f0d4b4", "#2e6a3a", "#f0d890"], "orco": ["#5d7a3a", "#
 var _mats := {}
 var _elves: Array = [] # mercaderes elfos: el modelo nuevo con esqueleto (elf_rig.gd), animados aquí
 var _elf_t := 0.0
+const OrcRig := preload("res://scripts/game/orc_rig.gd")
 const ElfRig := preload("res://scripts/game/elf_rig.gd")
 const ELF_ANIM_R := 90.0 # más lejos no se anima (se quedan en su pose)
 
@@ -30,7 +31,7 @@ static func build(w) -> Node3D:
 	return n
 
 
-## Los mercaderes elfos y elfos oscuros llevan el elfo guerrero y la hechicera (rol "mer": tranquilos, solo idle).
+## Los mercaderes orcos llevan el orco nuevo; los elfos y elfos oscuros, el elfo guerrero y la hechicera (rol "mer": tranquilos, solo idle).
 func _add_elves() -> void:
 	for e in _elves:
 		var v: Dictionary = e.v
@@ -49,11 +50,14 @@ func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	for e in _elves:
 		var cv: Node3D = e.cv
-		if cv == null or not cv.has_meta("elf_glb"):
+		if cv == null or not (cv.has_meta("elf_glb") or cv.has_meta("orc_glb")):
 			continue
 		if cam != null and cam.global_position.distance_squared_to(cv.global_position) > ELF_ANIM_R * ELF_ANIM_R:
 			continue
-		ElfRig.animate(cv, {"id": e.id, "hp": 1.0}, 0.0, dt)
+		if cv.has_meta("orc_glb"):
+			cv.anim({"kind": "orco_mer", "id": e.id, "hp": 1.0}, 0.0, 0.0, dt)
+		else:
+			ElfRig.animate(cv, {"id": e.id, "hp": 1.0}, 0.0, dt)
 
 
 ## kind: textura pintada de build_visual.gd ("madera", "tela"…; "ban" = estandarte bordado del color c).
@@ -207,7 +211,8 @@ func _awning(x: float, y: float, z: float, a: float, c1: String, c2: String) -> 
 
 ## Mercader: figura sencilla con los colores de su raza (barba para enanos). Los elfos, con su modelo (_add_elves).
 func _merchant(v: Dictionary) -> void:
-	if (v.race == "elfo" or v.race == "delfo") and ResourceLoader.exists(String(ElfRig.MODELS[ElfRig.which(v.race)].path)):
+	var elf: bool = (v.race == "elfo" or v.race == "delfo") and ResourceLoader.exists(String(ElfRig.MODELS[ElfRig.which(v.race)].path))
+	if elf or (v.race == "orco" and OrcRig.available()): # modelos con esqueleto: se añaden después de fundir
 		_elves.append({"v": v, "id": "mer_%s_%d_%d" % [v.race, int(v.x), int(v.z)], "cv": null})
 		return
 	var L: Array = LOOK.get(v.race, LOOK.elfo)

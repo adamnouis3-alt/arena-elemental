@@ -50,6 +50,7 @@ const ABS_T := 6.0
 const MAX_FAIL := 3
 # ---- movimiento
 const WALK := 2.4
+const ELF_STROLL := 0.9
 const STROLL := 1.7
 const STUCK_T := 7.0
 const GOAL_MAX := {"drink": 90.0, "eat": 60.0, "hunt": 110.0, "rest": 80.0, "patrol": 150.0, "chore": 60.0, "home": 90.0,
@@ -346,6 +347,8 @@ static func ctl(w, o: Dictionary, dt: float, t: float):
 
 ## Hacia (x, z): [mx, mz, velocidad, false] o null al llegar (a `arrive` m). Lleva la cuenta del progreso (atasco).
 static func _go(w, o: Dictionary, lf: Dictionary, x: float, z: float, spd: float, arrive: float, dt: float):
+	if spd <= WALK * 1.3 and String(o.get("kind", "")).begins_with("elfo_"):
+		spd = ELF_STROLL # el elfo de la luz pasea despacio y erguido (elf_walk.gd); huir o correr no cambia
 	var via := _via_gate(w, o, x, z)
 	if via != Vector2.INF:
 		if JS.hypot(x - o.pos.x, z - o.pos.z) < arrive:

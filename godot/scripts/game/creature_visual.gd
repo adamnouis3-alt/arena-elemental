@@ -30,6 +30,7 @@ const StormRig := preload("res://scripts/game/storm_wyvern_rig.gd")
 const Wyvern := preload("res://assets/wyvern/wyvern.gd")
 const WYVERN_SCENES := {"wyvern": "res://assets/wyvern/wyvern.tscn", "dragon_negro": "res://assets/dragon/dragon.tscn"}
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
+const HornPose := preload("res://scripts/game/war_horn_pose.gd")
 const SpiderRig := preload("res://scripts/game/spider_rig.gd")
 const WolfRig := preload("res://scripts/game/wolf_rig.gd")
 const CorruptWolfRig := preload("res://scripts/game/corrupted_wolf_rig.gd")
@@ -137,7 +138,7 @@ var _orc_last_sw := 0.0
 var hold_k := -1.0
 var skel_ref: Skeleton3D
 var limb_hider: Node
-var horn_prop: MeshInstance3D
+var horn_prop: Node3D
 var _parts_shown := 0
 const RIG_BONES := {1: ["UpperArm.L"], 2: ["UpperArm.R"], 4: ["Head"], 8: ["Thigh.L", "Thigh.R"]}
 
@@ -430,6 +431,13 @@ func _attach_ual(path: String) -> void:
 
 
 func _setup_civ() -> bool:
+	if civ_race == "orco" and OrcRig.available(): # todos los orcos con el cuerpo nuevo (orc_rig.gd), con su equipo
+		var om := OrcRig.build(self, "orco_jefe" if civ_role == "rey" else "orco")
+		if om != null:
+			add_child(om)
+			sword = get_meta("orc_glb").sword
+			_attach_civ_props()
+			return true
 	var path := civ_model_path(civ_race, civ_role)
 	if path == "":
 		return false
@@ -466,6 +474,11 @@ func _attach_civ_props() -> void:
 	var head_y := skel.get_bone_global_rest(hi).origin.y if hi >= 0 else top - 0.3
 	var hd := maxf(0.08, (top - head_y) / 2.16)
 	var which: Array = want.filter(func(x): return x != "hide")
+	if "bow" in which and has_meta("orc_glb"): # orco nuevo: arco propio, empuñado y tensado (orc_bow.gd)
+		which.erase("bow")
+		var bow: Node3D = load("res://scripts/game/orc_bow.gd").attach(self)
+		if bow != null:
+			props["bow"] = bow
 	if which.is_empty():
 		return
 	var MM = load("res://scripts/game/mob_models.gd")
@@ -878,7 +891,11 @@ func _build_placeholder(def: Dictionary) -> void:
 ## Per frame: the body animation, then the smarter-NPC overlay (guard, wind-up, dodge, horn, sleep, cut parts).
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	if has_meta("dragon_glb"):
+		if kind == "caballero_colina":
+			_horn(int(o.get("af", 0)), dt)
 		get_meta("dragon_glb").get("rig", DragonRig).animate(self, o, sp, dt)
+		if kind == "caballero_colina" and (int(o.get("af", 0)) & (1 << 21) or has_meta("calm_st")): # cabeceo del capitán (calm_pose.gd)
+			load("res://scripts/game/calm_pose.gd").apply(self, o, dt)
 		return
 	var af: int = int(o.get("af", 0))
 	hold_k = 0.32 if (af & 2) else (0.15 if (af & 1) else -1.0)
@@ -895,7 +912,11 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		_anim_body(o, sp, t, dt)
 	if has_meta("spider_glb") and get_meta("spider_glb").dead:
 		return
+	if int(o.get("af", 0)) & (1 << 20 | 1 << 21) or has_meta("calm_st"): # neutrales tranquilos: arma envainada y cabeceo (calm_pose.gd)
+		load("res://scripts/game/calm_pose.gd").apply(self, o, dt)
 	_npc_pose(o, af, dt)
+	if String(o.get("hrides", "")) != "": # piernas a horcajadas y cuerpo inclinado al montar
+		load("res://scripts/game/horse_rider_visual.gd").pose(self, o, dt)
 	if not has_meta("skin"): # pelaje del individuo (creature_profiles.gd)
 		WildLooks.apply_skin(self, o)
 	WildLooks.pose_fx(self, o, t, dt) # agazapado, enterrado, colgado, encima de su presa, despedido, salto
@@ -951,32 +972,23 @@ func _npc_pose(o: Dictionary, af: int, dt: float) -> void:
 			aR.rotation.z = JS.lerp_js(aR.rotation.z, 0.0, 0.3)
 		if aL and (af & 8): # horn to the mouth
 			aL.rotation.x = JS.lerp_js(aL.rotation.x, -2.3, 0.4)
-	_horn(af)
+	_horn(int(o.get("af", 0)), dt) # montado también (arriba af se anula)
 	_cut_parts(int(o.get("parts", 0)), ex)
 
 
-func _horn(af: int) -> void:
-	var on := (af & 8) != 0
-	if on and horn_prop == null:
-		horn_prop = MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.02
-		cm.bottom_radius = 0.09
-		cm.height = 0.45
-		cm.radial_segments = 8
-		horn_prop.mesh = cm
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#c89a4a")
-		m.metallic = 0.6
-		m.roughness = 0.35
-		horn_prop.material_override = m
-		var cy := float(Ref.mob(kind).get("cy", 0.8))
-		horn_prop.position = Vector3(0.12, cy * 1.75, 0.32)
-		horn_prop.rotation = Vector3(-1.3, 0.0, 0.4)
-		horn_prop.name = "WarHorn"
-		add_child(horn_prop)
-	if horn_prop:
-		horn_prop.visible = on
+## Cuerno de guerra de su raza en la boca mientras toca (war_horn.gd, war_horn_pose.gd).
+func _horn(af: int, dt: float) -> void:
+	var race: String = load("res://scripts/sim/npc_ai.gd").faction(kind) # los goblins visten el kit orco (civ_race)
+	horn_prop = HornPose.update(self, race, (af & 8) != 0, dt)
+	if horn_prop != null:
+		if not has_meta("horn_hides"): # la mano del escudo y del arco es la del cuerno (cada modelo los llama a su modo)
+			set_meta("horn_hides", find_children("*", "Node3D", true, false).filter(func(n):
+				var nm := String(n.name)
+				return nm == "Bow" or nm.containsn("shield")))
+		for n in get_meta("horn_hides"):
+			if is_instance_valid(n):
+				(n as Node3D).visible = (af & 8) == 0
+
 
 
 ## Severed parts (dismember.gd): procedural bodies hide the arm / head nodes, rigs collapse the bones.

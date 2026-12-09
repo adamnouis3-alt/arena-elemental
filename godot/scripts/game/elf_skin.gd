@@ -5,6 +5,7 @@
 ## rodar, nadar, montar y agacharse se componen aquí sobre esos clips.
 extends Node3D
 
+const MoveFeel := preload("res://scripts/game/move_feel.gd")
 const PATH := "res://assets/elf_hero/elfo.glb"
 const DIR := "res://assets/elf_hero/"
 const CFG := "user://aspecto.cfg"
@@ -12,15 +13,20 @@ const SKINS := ["", "negro", "oro", "plata"] # "" = el héroe de siempre
 const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · verde y oro", "plata": "Elfo · verde y plata"}
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
-const WALK := 1.25
-const JOG := 2.7
-const RUN := 4.3
+const WALK := 0.75 # andar noble (elf_walk.gd)
+const JOG := 4.5 # trote cazador y carrera de carga (elf_run.gd)
+const RUN := 8.0
+const WALK_TO := 1.8 # a partir de aquí trota; y de RUN_FROM, corre (a velocidad normal trota, corriendo carga)
+const RUN_FROM := 6.0
 const LOOPS := ["idle", "walk", "jog", "run", "guard", "turn_l", "turn_r"]
 const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips con la espada en la vaina
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
 const SWINGS := [["attack", 0.09, 0.28], ["attack2", 0.11, 0.28], ["attack3", 0.14, 0.34]]
 ## empuñadura en el espacio de Hand.R (v2/anim_report.json del elfo)
+const Run := preload("res://scripts/game/elf_run.gd")
+const Stance := preload("res://scripts/game/elf_stance.gd")
+const REST_AFTER := 4.0 # segundos quieto con la espada fuera antes de clavarla (elf_stance.gd)
 const GRIP_C := Vector3(0.030, 0.072, -0.0014)
 const GRIP_AXIS := Vector3(0.0512, 0.5634, -0.8246)
 const GRIP_KNUCKLE := Vector3(0.0028, 0.9990, -0.0449)
@@ -58,6 +64,10 @@ var model: Node3D
 var skel: Skeleton3D
 var ap: AnimationPlayer
 var cur := ""
+var _still := 0.0
+var _turnw := 1.0 # cuánto gira la muñeca para bajar la hoja (0 en trote y carrera)
+var _tilt := {} # inclinación al girar y acelerar (elf_run.gd)
+var _stw := 0.0 # cuánto lleva ya de la postura de guardián (0..1)
 var _helm := true
 var _fp := false
 var _fp_tilt := Vector3.ZERO
@@ -82,6 +92,7 @@ var _seen := false
 var _lids: Array[MeshInstance3D] = []
 var _rng := RandomNumberGenerator.new()
 var _clock := 0.0
+var _feel_hs := 0.0
 var _gaze := Vector2.ZERO
 var _gaze_to := Vector2.ZERO
 var _gaze_in := 1.0
@@ -89,6 +100,7 @@ var _blink := -1.0
 var _blink_in := 2.0
 var _skin_uv := Vector2(0.5, 0.5)
 var _nod := 0.0
+var _rider: SkeletonModifier3D # a caballo: asiento, vaivén con el paso y riendas (rider_legs.gd + ride_motion.gd)
 
 
 static func choice() -> String:
@@ -162,6 +174,8 @@ func build(want: String) -> void:
 	add_child(model)
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	ap = model.find_children("*", "AnimationPlayer", true, false)[0]
+	load("res://scripts/game/elf_walk.gd").noble(ap, model.find_children("*", "Skeleton3D", true, false)[0])
+	Run.apply(ap, model.find_children("*", "Skeleton3D", true, false)[0])
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for a in LOOPS:
 		ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
@@ -172,6 +186,12 @@ func build(want: String) -> void:
 		mi.set_meta("no_outline", true)
 		(mi as GeometryInstance3D).extra_cull_margin = 1.0
 	_set_helmet(helmet)
+	_rider = load("res://scripts/game/rider_legs.gd").new()
+	_rider.name = "Jinete"
+	_rider.body = model
+	_rider.thigh = Vector3(0.34, -0.6, 0.72) # muslo hacia delante y abajo, abierto lo justo para el barril del caballo
+	_rider.shin = Vector3(0.08, -0.97, -0.2) # caña colgando, el pie en el estribo bajo la cadera
+	skel.add_child(_rider)
 	# cómo va la espada en el puño y cómo se cierran los dedos: del primer instante de la guardia
 	ap.play("guard")
 	ap.seek(0.0, true)
@@ -182,6 +202,10 @@ func build(want: String) -> void:
 			var b := _bone("%s%d.R" % [f, i])
 			if b >= 0:
 				_fingers[b] = skel.get_bone_pose_rotation(b)
+				var bl := _bone("%s%d.L" % [f, i]) # la izquierda, en espejo: agarra la perilla a caballo (rider_legs.gd)
+				if bl >= 0:
+					var q: Quaternion = _fingers[b]
+					_rider.grip_l[bl] = Quaternion(q.x, -q.y, -q.z, q.w)
 	_play("idle", 0.0)
 	_rng.randomize()
 	_make_lids()
@@ -229,13 +253,13 @@ func _set_helmet(on: bool) -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var n := String(mi.name)
 		if n.begins_with("elf_body_helm"):
-			mi.visible = on
+			mi.visible = on and not _fp
 		elif n.begins_with("elf_helm"):
 			mi.visible = on and not _fp
 		elif n.begins_with("elf_hair") or n.begins_with("elf_scalp"):
 			mi.visible = not on and not _fp
 		elif n.begins_with("elf_body_armored"):
-			mi.visible = not on
+			mi.visible = not on and not _fp
 
 
 func set_first_person(on: bool) -> void:
@@ -395,6 +419,7 @@ func _make_swan() -> void:
 	var q0 := gc + rb.transposed() * Vector3(0, 0, 0.23) # el punto de la espada que queda en la boca de la vaina
 	_swan_rel = skel.get_bone_global_rest(_bone("Hips")).affine_inverse() * Transform3D(fb, Vector3(0.234, 1.013, 0.106) - fb * q0)
 	_swan.transform = _swan_hand
+	Stance.add(ap, skel, Stance.SWAN_CLIP, Stance.node_points(_swan))
 	var at := BoneAttachment3D.new()
 	at.bone_name = skel.get_bone_name(_bone("Sword"))
 	skel.add_child(at)
@@ -460,6 +485,8 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	if _helm != helmet:
 		_set_helmet(helmet)
 	var drawn := bool(st.get("drawn", false)) or st.get("atk") != null or bool(st.get("guard", false))
+	# el caballo se encabrita (R): la espada sale a la mano para alzarla (main.gd _rear_horse, rider_legs.gd)
+	drawn = drawn or float((hv.get_meta("ride_m", {}) as Dictionary).get("rear", 0.0)) > 0.05
 	var sword := _dress(hv, P, drawn)
 	var hs := float(st.get("hs", 0.0))
 	var A = st.get("atk")
@@ -481,15 +508,22 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	var lunge := false # clips con la cadera yendo hacia delante: se compensa para que el cuerpo no se aleje de su sitio
 	var xf := Transform3D().scaled(Vector3.ONE * SCALE)
 	var pose := "" # ajuste de huesos tras el clip
+	var calm := false # quieto, en paz y con la espada en la mano
 	if bool(st.get("dead", false)):
 		_drive("death", minf(float(st.get("dead_t", 99.0)), ap.get_animation("death").length - 0.01), dt, 0.12)
 	elif String(st.get("ride", "")) != "":
 		_play("guard" if A != null else "idle", 0.2)
 		ap.advance(dt)
-		pose = "ride"
+		_rider.motion = hv.get_meta("ride_m", {})
+		_rider.reins = 0 if A != null else (1 if drawn or float(_rider.motion.get("rear", 0.0)) > 0.0 else 2)
+		_rider.sword_rel = _sword_rel
+		_rider.grip_axis = GRIP_AXIS
+		_rider.grip_knuckle = GRIP_KNUCKLE
+		_rider.sword_follow = sword and A == null
+		_rider.drive(false, false, hs, dt)
 		# la cadera, donde la tiene sentada el héroe (así vale para cualquier montura)
 		var hip: float = hv.to_local(hv.model.body.global_position).y if hv.is_inside_tree() else HIP * SCALE
-		xf.origin.y = hip - HIP * SCALE - 0.10
+		xf.origin.y = hip - HIP * SCALE - 0.24 # sentado en la silla, no encima
 		if A != null:
 			_swing_to(A, dt)
 	elif st.has("roll"):
@@ -527,28 +561,46 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		var k := hs / SCALE
 		if hs <= 0.3:
 			var turn := float(st.get("turn", 0.0))
-			_play("turn_l" if turn > 1.4 else ("turn_r" if turn < -1.4 else "idle"), 0.2)
-		elif k < (WALK + JOG) * 0.5:
-			_play("walk", 0.2, clampf(k / WALK, 0.5, 1.7))
-		elif k < (JOG + RUN) * 0.5:
-			_play("jog", 0.2, clampf(k / JOG, 0.7, 1.4))
+			var rest := "turn_l" if turn > 1.4 else ("turn_r" if turn < -1.4 else "idle")
+			calm = rest == "idle" and sword and not _fp and A == null and not bool(st.get("sneak", false)) and ap.has_animation(Stance.SWAN_CLIP)
+			if calm and _still > REST_AFTER:
+				_play(Stance.SWAN_CLIP, 0.8)
+			else:
+				_play(rest, 0.2)
+		elif k < WALK_TO:
+			_play("walk", 0.2, clampf(k / WALK, 0.5, 2.3))
+		elif k < RUN_FROM:
+			_play("jog", 0.2, clampf(k / JOG, 0.6, 1.4))
 		else:
-			_play("run", 0.2, clampf(k / RUN, 0.85, 1.9))
+			_play("run", 0.2, clampf(k / RUN, 0.75, 1.7))
 		ap.advance(dt)
 		if bool(st.get("sneak", false)):
 			pose = "sneak"
+	_still = _still + dt if calm else 0.0
 	if lunge:
 		var h := skel.get_bone_global_pose(_bone("Hips")).origin
 		xf.origin -= Vector3(h.x - 0.01, 0.0, h.z + 0.07) * SCALE * 0.8
+	var on_foot: bool = not _fp and String(st.get("ride", "")) == "" and bool(st.get("ground", true)) and not bool(st.get("swim", false)) and not bool(st.get("dead", false)) and not st.has("roll") and A == null
+	var tilt := Run.lean(_tilt, float(st.get("hs", 0.0)), float(st.get("turn", 0.0)), dt, on_foot)
+	if on_foot:
+		xf = Transform3D(Basis.from_euler(Vector3(tilt.x, 0.0, tilt.y))) * xf
+	if st.has("land") and A == null and pose == "": # aterrizaje: el cuerpo se hunde y se encoge, más cuanto más alta la caída
+		xf.origin.y -= float(st.land) * 0.20 * SCALE
 	model.transform = xf
+	_run_feel(st, dt)
 	if A == null:
 		_last_atk = null
 	_pose(pose)
 	_life(dt, st, A)
 	if _fp and not bool(st.get("dead", false)) and not bool(st.get("swim", false)):
 		_fp_arms(P, Afp, dt)
-	if STOWED.has(cur) and (drawn or String(P.hand) == "baculo"):
-		_carry(String(P.hand) == "baculo")
+	var posed := cur == Stance.SWAN_CLIP
+	_stw = move_toward(_stw, 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
+	if (posed or STOWED.has(cur)) and (drawn or String(P.hand) == "baculo"):
+		var staff_hand := String(P.hand) == "baculo"
+		var ran := (cur == "jog" or cur == "run") and not staff_hand and not _fp
+		_turnw = move_toward(_turnw, 0.0 if ran else 1.0, dt / 0.22)
+		_carry(staff_hand, minf(_turnw, 1.0 - _stw))
 		if sword:
 			_sword_in_hand()
 	if _swan:
@@ -557,6 +609,25 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		if _swan_b:
 			_swan_b.visible = _own and sheathed
 			_swan_sc.visible = _own and not _fp
+
+
+## La inclinación del cuerpo entero y los escalones los pone hero_visual (move_feel.gd); aquí, el reparto en la columna
+## y la cabeza que se adelanta hacia donde se corre. Los brazos siguen el vaivén de los clips.
+func _run_feel(st: Dictionary, dt: float) -> void:
+	var lf := float(st.get("lean_f", 0.0))
+	_turn_bone("Spine", Vector3.RIGHT, lf * 0.45)
+	_turn_bone("Neck", Vector3.RIGHT, -lf * 0.30)
+	var hy := float(st.get("look_h", 0.0)) # la cabeza se adelanta a la curva (+ = izquierda)
+	_turn_bone("Neck", Vector3.UP, hy * 0.45)
+	_turn_bone("Head", Vector3.UP, hy * 0.55)
+	model.rotation.z = 0.0
+	var ld := float(st.get("land", 0.0))
+	if ld > 0.0:
+		_turn_bone("Spine", Vector3.RIGHT, ld * 0.40)
+		_turn_bone("Neck", Vector3.RIGHT, -ld * 0.25)
+		for s in ["L", "R"]:
+			_turn_bone("Thigh." + s, Vector3.RIGHT, -ld * 0.55)
+			_turn_bone("Shin." + s, Vector3.RIGHT, ld * 0.75)
 
 
 ## El tajo sigue el reloj del golpe del juego: preparación, golpe y recuperación.
@@ -896,7 +967,7 @@ func _close_hand() -> void:
 
 
 ## Cierra el puño y gira la muñeca: la hoja baja hacia delante (el báculo, casi derecho).
-func _carry(staff: bool) -> void:
+func _carry(staff: bool, turn_w := 1.0) -> void:
 	_close_hand()
 	var h := _bone("Hand.R")
 	var G := skel.get_bone_global_pose(h)
@@ -904,7 +975,7 @@ func _carry(staff: bool) -> void:
 	var want := Vector3(-0.10, 0.92, 0.38).normalized() if staff else Vector3(-0.18, -0.60, 0.78).normalized()
 	if _fp and _fpw > 0.5:
 		want = Vector3(0.18 + _fp_tilt.x * 1.2, 0.62 + _fp_tilt.y * 1.5, 0.76).normalized() if not staff else Vector3(0.05, 0.95, 0.3).normalized() # a la vista: la hoja arriba y al frente
-	var turn := Basis(Quaternion(now, want))
+	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(now, want), turn_w))
 	var local := skel.get_bone_global_pose(skel.get_bone_parent(h)).basis.inverse() * turn * G.basis
 	skel.set_bone_pose_rotation(h, local.get_rotation_quaternion())
 

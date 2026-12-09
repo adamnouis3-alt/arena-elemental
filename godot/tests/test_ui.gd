@@ -222,6 +222,7 @@ func run(h) -> void:
 	h.eq(w.ui_open, false, "w.ui_open false after close")
 	h.ok(not ui.inv.visible, "#inv hidden")
 	h.eq(ui.mouse_free, false, "mouse recaptured after close")
+	hud.set_style("clasico") # en el HUD nuevo Tab abre el anillo radial (test_hud_new.gd)
 	ui.handle_input(key(KEY_TAB))
 	h.eq(Interact.ui(w), "inv", "Tab opens inventory")
 	ui.handle_input(key(KEY_TAB, true))
