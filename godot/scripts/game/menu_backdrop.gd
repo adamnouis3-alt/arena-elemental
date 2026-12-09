@@ -1,14 +1,18 @@
 ## Fondo cinematográfico del menú principal (main_menu.gd): una sola pasada de shader a pantalla completa, sin texturas.
 ## De atrás adelante: cielo nocturno con estrellas, nebulosa violeta, el dragón escondido entre las nubes (solo se
 ## adivinan la cabeza oscura, las crestas y dos ojos violetas que laten y parpadean), cordillera lejana, castillo en
-## el risco de la derecha con cascada, acantilados a los lados, cristales elementales, niebla en dos capas, suelo con
-## plantas y flores que brillan, motas mágicas que suben y el círculo mágico bajo los botones del centro.
+## el risco de la derecha con cascada, acantilados a los lados, cristales elementales, niebla en dos capas y motas
+## mágicas. Encima, el suelo encantado en 3D (menu_stage.gd) con el altar y el círculo mágico bajo los botones.
 ## La «cámara» deriva despacio (paralaje por capa). La cinemática de Jugar (menu_cinematic.gd) mueve `zoom` hacia el
-## círculo, sube `eye_k` (ojos), `energy` (rayos de energía alrededor de la cámara) y `circle_k` (círculo).
+## círculo, sube `eye_k` (ojos), `energy` (rayos de energía alrededor de la cámara), `circle_k` (brillo del altar) y
+## `dive` (la cámara 3D baja al círculo).
 ## Coste: ~14 octavas de ruido de valor por píxel; `scale` < 1 lo dibuja en un SubViewport más pequeño (calidad Baja).
 extends Control
 
+const MenuStage := preload("res://scripts/game/menu_stage.gd")
+
 var mat: ShaderMaterial
+var stage # menu_stage.gd: suelo encantado en 3D (altar, runas, menhires, cristales) encima del cielo
 var rect: ColorRect
 ## Centro del círculo mágico en la pantalla (0..1); main_menu.gd lo pone bajo los botones.
 var circle_at := Vector2(0.5, 0.88):
@@ -16,6 +20,8 @@ var circle_at := Vector2(0.5, 0.88):
 		circle_at = v
 		if mat != null:
 			mat.set_shader_parameter("circle_at", v)
+		if stage != null:
+			stage.target_y = v.y
 
 const CODE := """
 shader_type canvas_item;
@@ -26,6 +32,7 @@ uniform float circle_k = 1.0;      // brillo del círculo mágico
 uniform vec2 circle_at = vec2(0.5, 0.88);
 uniform float aspect = 1.7778;
 uniform float t_off = 0.0;
+uniform vec2 look = vec2(0.0);     // hacia dónde miran las pupilas (-1..1), sigue al ratón
 
 const vec3 C_BG = vec3(0.035, 0.051, 0.110);   // #090D1C
 const vec3 C_NIGHT = vec3(0.125, 0.176, 0.314); // #202D50
@@ -124,37 +131,104 @@ void fragment() {
 	float dark = smoothstep(0.12, -0.12, head) * (0.6 + 0.4 * fbm(pd * 5.0 + vec2(0.0, t * 0.01), 3));
 	col = mix(col, vec3(0.025, 0.02, 0.06), clamp(dark, 0.0, 0.8));
 	col += C_VIO * 0.12 * smoothstep(0.03, 0.0, abs(head)) * smoothstep(-0.3, 0.2, hc.y);
-	// crestas sobre los ojos: líneas de luz violeta muy tenues
+	// ---- ojos del dragón (detalle alto): escamas alrededor iluminadas por el ojo, párpados con grosor, iris con
+	// fibras y energía que fluye, pupila rasgada que sigue al ratón (look) con borde ardiente, brillos húmedos.
+	float blink_c = fract(t / 9.3 + 0.37);                       // parpadeo cada ~9 s
+	float open = smoothstep(0.0, 0.05, abs(blink_c - 0.5) * 2.0);   // 0 = cerrado (medio segundo)
+	float pulse = 0.88 + 0.12 * sin(t * 0.9) + 0.05 * sin(t * 2.3 + 1.0);
+	float k = eye_k * pulse;
 	for (int s = -1; s <= 1; s += 2) {
-		vec2 e = hc - vec2(float(s) * 0.33, 0.06);
-		vec2 q = rot(float(s) * -0.32) * e;
-		float brow = abs(q.y - 0.055 + 0.35 * q.x * q.x) ;
-		float bm = smoothstep(0.012, 0.0, brow) * smoothstep(0.2, 0.0, abs(q.x));
-		col += C_VIO * bm * 0.18;
-		// escamas: arcos sutiles bajo el ojo
-		float sc = sin((q.x + q.y * 0.5) * 120.0) * sin(q.y * 140.0);
-		col += C_VIO * smoothstep(0.85, 1.0, sc) * smoothstep(0.16, 0.04, length(q - vec2(0.0, -0.06))) * 0.05;
-	}
-	// ojos
-	float blink = smoothstep(0.0, 0.08, abs(fract(t / 9.3 + 0.37) - 0.5) * 2.0);  // parpadeo cada ~9 s
-	blink = max(blink, 0.08);
-	float pulse = 0.85 + 0.15 * sin(t * 0.9) + 0.06 * sin(t * 2.3);
-	for (int s = -1; s <= 1; s += 2) {
-		vec2 e = hc - vec2(float(s) * 0.36, 0.0);
-		e = rot(float(s) * 0.33) * e;
-		e.y /= blink;
-		float d = max(length(e - vec2(0.0, -0.0867)), length(e - vec2(0.0, 0.0867))) - 0.1127; // almendra
-		d = max(d, abs(e.x) - 0.072);
-		float inside = smoothstep(0.004, -0.004, d);
-		float iris = smoothstep(0.06, 0.0, length(e * vec2(1.0, 1.4)));
-		float slit = smoothstep(0.009, 0.004, abs(e.x + 0.004 * sin(t * 0.3))) * smoothstep(0.03, 0.0, abs(e.y));
-		vec3 ec = mix(C_VIO, C_VIO_L * 1.4, iris);
-		ec = mix(ec, vec3(0.05, 0.0, 0.1), slit * 0.9);
-		float k = eye_k * pulse;
-		col = mix(col, ec * k, inside * min(1.0, blink * 3.0));
-		float gd = length(e * vec2(0.55, 1.0));
-		float glow = exp(-gd * 30.0) * 0.5 + exp(-gd * 9.0) * 0.16;
-		col += C_VIO_L * glow * k * (0.4 + 0.6 * blink);
+		float sf = float(s);
+		vec2 e = hc - vec2(sf * 0.36, 0.005);
+		e = rot(sf * 0.26) * e;
+		e.x *= sf;                                              // x > 0 hacia el rabillo exterior en los dos ojos
+		const float W = 0.1;                                    // medio ancho
+		const float H = 0.04;                                   // medio alto
+		vec2 q = e / vec2(W, H);
+		float px = fwidth(e.x) * 1.5 + 1e-5;
+		if (length(q * vec2(1.0, 0.55)) > 3.0) { continue; } // lejos del ojo: nada que dibujar (ahorra el Voronoi)
+		// párpados: el superior arqueado y más alto hacia fuera, el inferior más plano; lagrimal apuntado hacia abajo
+		float xx = clamp(q.x, -1.0, 1.0);
+		float top0 = H * pow(max(1.0 - xx * xx, 0.0), 0.75) * (1.0 + 0.22 * xx) - H * 0.18 * smoothstep(-0.55, -1.0, xx);
+		float bot = -H * 0.8 * pow(max(1.0 - xx * xx, 0.0), 1.05) - H * 0.18 * smoothstep(-0.55, -1.0, xx);
+		float top = mix(bot, top0, open);
+		float inX = smoothstep(1.0, 0.985, abs(q.x));
+		float dTop = top - e.y;
+		float dBot = e.y - bot;
+		float inside = clamp(min(dTop, dBot) / px, 0.0, 1.0) * inX;
+		// ---- escamas alrededor (fuera del ojo): celdas de Voronoi alargadas que siguen el contorno
+		vec2 sq = vec2(e.x * 0.85, e.y * 1.5) * 40.0;
+		vec2 sc = floor(sq);
+		vec2 sfr = fract(sq);
+		float f1 = 8.0, f2 = 8.0;
+		vec2 cid = vec2(0.0);
+		for (int jy = -1; jy <= 1; jy++) for (int jx = -1; jx <= 1; jx++) {
+			vec2 g = vec2(float(jx), float(jy));
+			vec2 o = vec2(h21(sc + g), h21(sc + g + 19.1)) * 0.8 + 0.1;
+			float d = length(g + o - sfr);
+			if (d < f1) { f2 = f1; f1 = d; cid = sc + g; } else if (d < f2) { f2 = d; }
+		}
+		float edge = f2 - f1;                                    // 0 en la junta entre escamas
+		float dome = smoothstep(0.0, 0.35, edge);
+		float er = length(q * vec2(1.0, 0.55));
+		float region = smoothstep(2.5, 1.15, er) * (1.0 - inside);
+		float spill = exp(-max(er - 1.0, 0.0) * 1.3);            // luz del ojo sobre las escamas
+		float cell_h = h21(cid);
+		vec3 scale_col = vec3(0.03, 0.022, 0.06) * (0.6 + 0.8 * cell_h) * (0.4 + 0.6 * dome);
+		// borde de cada escama iluminado por el ojo (canto superior hacia el ojo)
+		float rim = smoothstep(0.25, 0.05, edge) * smoothstep(0.2, 0.8, dome + 0.3);
+		scale_col += C_VIO * rim * spill * 0.16 * k;
+		scale_col += C_VIO_L * pow(dome, 4.0) * spill * 0.09 * k * (0.5 + cell_h);
+		col = mix(col, scale_col, region * 0.8);
+		// cuenca: sombra que hunde el ojo y grosor de los párpados
+		float lidT = smoothstep(px * 2.0, 0.0, abs(dTop - H * 0.09)) * smoothstep(-0.02, 0.0, dTop + 0.02);
+		float socket = smoothstep(H * 1.9, 0.0, max(-dTop, -dBot)) * (1.0 - inside) * inX;
+		col *= 1.0 - socket * 0.55;
+		// ---- iris
+		vec2 lk = clamp(look, vec2(-1.0), vec2(1.0)) * vec2(W * 0.28, H * 0.22);
+		vec2 c = e - lk;
+		float r = length(c / vec2(1.0, 1.0)) / (H * 1.75);
+		float ang = atan(c.y, c.x);
+		float fib = vnoise(vec2(ang * 13.0, r * 3.0)) * 0.6 + vnoise(vec2(ang * 37.0, r * 6.0 + 3.0)) * 0.4;
+		float flow = fbm(vec2(ang * 3.0 + 1.0, r * 4.0 - t * 0.35), 3);        // energía que sale de la pupila
+		float crypt = smoothstep(0.62, 0.78, vnoise(vec2(ang * 9.0 + 5.0, r * 9.0)));
+		vec3 deep = vec3(0.09, 0.03, 0.22);
+		vec3 mid = C_VIO * 1.05;
+		vec3 hot = mix(C_VIO_L * 1.5, vec3(1.0, 0.88, 0.95), 0.35);
+		vec3 ic = mix(hot, mid, smoothstep(0.08, 0.5, r));
+		ic = mix(ic, deep, smoothstep(0.55, 1.05, r));
+		ic *= 0.72 + 0.55 * fib;
+		ic += C_VIO_L * smoothstep(0.55, 0.85, flow) * (1.0 - smoothstep(0.2, 0.9, r)) * 0.55;
+		ic *= 1.0 - crypt * 0.35 * smoothstep(0.2, 0.6, r);
+		ic = mix(ic, vec3(0.02, 0.0, 0.05), smoothstep(0.82, 1.02, r) * 0.85);           // anillo limbal oscuro
+		ic += C_GOLD * smoothstep(0.32, 0.0, r) * 0.25;                               // calor dorado junto a la pupila
+		// pupila rasgada (más fina cuanto más se excita el dragón)
+		float pw = H * (0.16 - 0.06 * clamp(eye_k - 1.0, 0.0, 1.0)) * (1.0 + 0.12 * sin(t * 0.6));
+		float ph = H * 1.45;
+		float slit_w = pw * sqrt(max(1.0 - (c.y / ph) * (c.y / ph), 0.0));
+		float dp = abs(c.x) - slit_w;
+		float pupil = smoothstep(px, -px, dp);
+		float ruff = smoothstep(H * 0.09, 0.0, abs(dp - H * 0.03)) * (1.0 - pupil);   // borde ardiente de la pupila
+		ic = mix(ic, vec3(0.015, 0.0, 0.035) + C_VIO * 0.06 * smoothstep(pw, 0.0, abs(c.x)), pupil);
+		ic += mix(C_VIO_L, vec3(1.0, 0.9, 0.8), 0.5) * ruff * 0.7;
+		ic *= k;
+		// sombra del párpado superior sobre el ojo y algo del inferior
+		ic *= mix(0.35, 1.0, smoothstep(0.0, H * 0.55, dTop));
+		ic *= mix(0.7, 1.0, smoothstep(0.0, H * 0.25, dBot));
+		// brillos húmedos (fijos: reflejo del cielo) y línea húmeda del párpado inferior
+		vec2 hp = (e - vec2(-W * 0.28, H * 0.38)) / vec2(W * 0.16, H * 0.16);
+		float spec = smoothstep(1.0, 0.3, length(hp)) * 0.55;
+		spec += smoothstep(H * 0.13, H * 0.04, length(e - vec2(W * 0.2, H * 0.3))) * 0.6;
+		float wet = smoothstep(px * 2.5, 0.0, abs(dBot - H * 0.06)) * smoothstep(0.95, 0.3, abs(q.x)) * 0.35;
+		ic += vec3(0.95, 0.92, 1.0) * (spec * open + wet) ;
+		col = mix(col, ic, inside);
+		// canto de los párpados: oscuro con una línea de luz arriba
+		col = mix(col, vec3(0.02, 0.012, 0.04), smoothstep(px * 2.5, 0.0, abs(min(dTop, dBot))) * inX * 0.9);
+		col += C_VIO_L * lidT * 0.15 * k * inX;
+		// halo con la forma del ojo (sin sobresaturar)
+		float dOut = max(max(-dTop, -dBot), (abs(q.x) - 1.0) * W);
+		float halo = exp(-max(dOut, 0.0) * 32.0) * 0.32 + exp(-max(dOut, 0.0) * 9.0) * 0.12;
+		col += C_VIO_L * halo * k * (0.3 + 0.7 * open) * (1.0 - inside);
 	}
 
 	// ---- cordilleras: la lejana se funde con el resplandor, la cercana es más oscura
@@ -224,47 +298,7 @@ void fragment() {
 	float fog2 = fbm(vec2(pf2.x * 2.4 - t * 0.035, pf2.y * 4.0 + 3.0), 3);
 	col = mix(col, vec3(0.2, 0.18, 0.4), smoothstep(0.5, 0.9, fog2) * smoothstep(-0.15, -0.45, pf2.y) * 0.5);
 
-	// ---- suelo y plantas en primer plano
-	vec2 pg = cam(p, 1.0, f, t);
-	float gy = -0.36 + 0.05 * ridge(pg.x * 1.2 + 1.0, 2.0) - 0.06 * smoothstep(0.3, 0.9, abs(pg.x) / aspect * 2.0) * -1.0;
-	float blades = 0.0;
-	float bx = pg.x * 90.0;
-	float bh = h11(floor(bx)) * 0.06 * smoothstep(0.15, 0.9, abs(pg.x) / (aspect * 0.5));
-	blades = step(abs(fract(bx) - 0.5), 0.18 * (1.0 - clamp((pg.y - gy) / max(bh, 1e-3), 0.0, 1.0)));
-	float ground = max(smoothstep(0.003, -0.003, pg.y - gy), blades * step(pg.y, gy + bh) * step(gy, pg.y));
-	col = mix(col, vec3(0.025, 0.03, 0.06), ground);
-	// flores que brillan
-	vec2 fgv = pg * vec2(18.0, 18.0);
-	float fh = h21(floor(fgv));
-	float flower = step(0.93, fh) * smoothstep(0.25, 0.0, length(fract(fgv) - 0.5)) * step(pg.y, gy) * smoothstep(-0.5, -0.38, pg.y);
-	col += mix(C_VIO_L, vec3(0.6, 0.8, 1.0), step(0.97, fh)) * flower * (0.6 + 0.4 * sin(t * 2.0 + fh * 30.0)) * smoothstep(0.1, 0.5, abs(pg.x));
-
-	// ---- círculo mágico bajo los botones (en perspectiva)
-	vec2 cc = (p - f) * vec2(1.35, 4.4);
-	cc /= (1.0 + (zoom - 1.0) * 0.9);
-	float r = length(cc);
-	float a = atan(cc.y, cc.x);
-	float ring = 0.0;
-	ring += smoothstep(0.004, 0.0, abs(r - 0.42));
-	ring += smoothstep(0.003, 0.0, abs(r - 0.36)) * 0.8;
-	ring += smoothstep(0.003, 0.0, abs(r - 0.24)) * 0.7;
-	ring += smoothstep(0.0025, 0.0, abs(r - 0.12)) * 0.6;
-	float ticks = step(0.5, fract((a + t * 0.05) * 48.0 / 6.2832)) * step(0.36, r) * step(r, 0.42);
-	ring += ticks * 0.22;
-	float runes = step(0.7, h21(vec2(floor((a - t * 0.08) * 24.0 / 6.2832), 1.0))) * step(0.25, r) * step(r, 0.34) * step(0.3, fract((a - t * 0.08) * 24.0 / 6.2832));
-	ring += runes * 0.45 * smoothstep(0.01, 0.0, abs(r - 0.295) - 0.02);
-	// estrella de seis puntas
-	float star6 = 0.0;
-	for (int i = 0; i < 3; i++) {
-		vec2 q = rot(float(i) * 1.0472 + t * 0.03) * cc;
-		star6 += smoothstep(0.003, 0.0, abs(q.y - 0.12) ) * step(abs(q.x), 0.2);
-		star6 += smoothstep(0.003, 0.0, abs(q.y + 0.12) ) * step(abs(q.x), 0.2);
-	}
-	ring += star6 * 0.35 * step(r, 0.24);
-	float cfade = smoothstep(0.75, 0.3, r);
-	float ck = circle_k * (0.8 + 0.2 * sin(t * 1.4));
-	col += C_VIO_L * ring * cfade * 0.5 * ck;
-	col += C_VIO * exp(-r * 5.0) * 0.22 * ck;
+	// el suelo, el altar y el círculo mágico son 3D (menu_stage.gd, encima de este fondo)
 
 	// ---- motas mágicas que suben
 	for (int l = 0; l < 3; l++) {
@@ -315,7 +349,22 @@ func _init() -> void:
 	mat.set_shader_parameter("t_off", randf() * 40.0)
 	rect.material = mat
 	add_child(rect)
+	stage = MenuStage.new()
+	add_child(stage)
 	resized.connect(_fit)
+
+
+var _look := Vector2.ZERO
+
+
+## Las pupilas del dragón siguen al ratón con retraso (se mueven poco: es un vistazo, no un seguimiento exacto).
+func _process(dt: float) -> void:
+	if not is_visible_in_tree() or size.x <= 0.0:
+		return
+	var m := get_local_mouse_position()
+	var want := Vector2((m.x / size.x - 0.5) * 2.0, -(m.y / size.y - 0.15) * 1.4).clamp(Vector2(-1, -1), Vector2(1, 1))
+	_look = _look.lerp(want, 1.0 - exp(-dt * 2.5))
+	mat.set_shader_parameter("look", _look)
 
 
 func _fit() -> void:
@@ -325,14 +374,23 @@ func _fit() -> void:
 
 ## Parámetros de la cinemática (los tweens de menu_cinematic.gd los animan).
 func set_param(k: String, v: float) -> void:
+	match k:
+		"circle_k":
+			stage.set_param("glow", v)
+		"dive":
+			stage.set_param("dive", v)
 	mat.set_shader_parameter(k, v)
 
 
 ## Igual que set_param con el valor primero (Tween.tween_method con bind de la clave).
 func set_k(v: float, k: String) -> void:
-	mat.set_shader_parameter(k, v)
+	set_param(k, v)
 
 
 func get_param(k: String) -> float:
+	if k == "dive":
+		return stage.dive
+	if k == "circle_k":
+		return stage.glow
 	var v = mat.get_shader_parameter(k)
 	return float(v) if v != null else 0.0

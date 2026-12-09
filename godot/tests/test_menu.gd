@@ -135,6 +135,26 @@ func look_tests(h, ui) -> void:
 	var m = ui.menu
 	h.ok(m.get_child(0).name == "menu_backdrop", "animated backdrop behind the menu")
 	h.ok((m.backdrop.rect.material as ShaderMaterial).shader.code.contains("eye_k"), "backdrop shader with the dragon eyes")
+	# suelo encantado en 3D (menu_stage.gd): altar, menhires, cristales y hierba en su propio mundo 3D
+	var st = m.backdrop.stage
+	h.ok(st != null and st.vp.own_world_3d and st.vp.transparent_bg, "3D ground in its own transparent SubViewport")
+	h.ok(st.root3d.get_node_or_null("altar") != null and st.root3d.get_node_or_null("hierba") != null, "altar and grass in the 3D ground")
+	h.eq(st.root3d.find_children("menhir_*", "", false, false).size(), 8, "eight standing stones")
+	h.eq(st.crystals.size(), 6, "six floating crystals")
+	var nt := true
+	for gi in st.root3d.find_children("*", "GeometryInstance3D", true, false):
+		nt = nt and gi.has_meta("no_toon")
+	h.ok(nt, "the style converter leaves the menu ground alone (no_toon)")
+	m.backdrop.circle_at = Vector2(0.5, 0.9)
+	h.near(st.target_y, 0.9, 1e-6, "circle position reaches the 3D camera")
+	m.backdrop.set_param("dive", 0.5)
+	h.near(m.backdrop.get_param("dive"), 0.5, 1e-6, "dive goes to the 3D ground")
+	m.backdrop.set_param("circle_k", 2.0)
+	h.near(st.glow, 2.0, 1e-6, "circle_k drives the altar glow")
+	m.reset_after_cinematic()
+	h.near(st.dive, 0.0, 1e-6, "dive reset after the cinematic")
+	h.near(st.glow, 1.0, 1e-6, "glow reset after the cinematic")
+	h.ok((m.backdrop.rect.material as ShaderMaterial).shader.code.contains("uniform vec2 look"), "dragon pupils follow the mouse (look)")
 	h.ok(m.theme is Theme, "menu-wide Theme for fields, lists, sliders and toggles")
 	var keys = m.find_child("keys", true, false)
 	h.ok(keys != null and keys.get_child_count() == m.KEYS.size(), "controls table: one row per KEYS entry")

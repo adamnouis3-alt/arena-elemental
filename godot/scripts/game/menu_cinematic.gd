@@ -1,12 +1,15 @@
 ## Cinemática al pulsar Jugar (main_menu.gd play_pressed), de 5 a 8 s:
 ##  0.0 s  los paneles laterales, el perfil y la barra inferior se desvanecen; 0.2 s los botones; 0.9 s el logotipo
 ##  0.3 s  los ojos del dragón se encienden más (eye_k)
-##  1.0 s  la cámara avanza hacia el círculo mágico (zoom del fondo) y el círculo se ilumina (circle_k)
-##  2.2 s  energía elemental alrededor de la cámara (energy)
+##  0.8 s  la cámara 3D (menu_stage.gd, `dive`) avanza hacia el altar, se pone encima y baja en espiral hasta
+##         dentro del círculo; sube una columna de luz, tres anillos de runas se elevan y el altar se enciende
+##         (circle_k); el cielo pintado se acerca un poco (zoom)
+##  3.0 s  un poco de energía elemental en los bordes de la pantalla (energy)
 ##  4.6 s  destello: un velo violeta cubre la pantalla; debajo se ve el progreso REAL de la carga (main.gd
 ##         load_progress: terreno, mundo, decorado y modelos en segundo plano). Sin barra falsa: si ya ha cargado no
 ##         hay nada que esperar.
-##  ≥ MIN_TIME y carga terminada → ui_root.start_game() y el velo se funde (1 s) sobre el mundo.
+##  ≥ MIN_TIME y carga terminada → ui_root.start_game(), main.gd play_arrival() (la cámara del juego baja desde el
+##         cielo hasta el héroe y aparece un círculo de runas a sus pies) y el velo se funde (1 s) sobre el mundo.
 ## Una vez cargado, cualquier tecla o clic la salta (va directo al fundido final). El velo vive en ui_root (fuera de
 ## `start`) para seguir a la vista cuando el menú se oculta.
 extends Control
@@ -15,7 +18,7 @@ signal finished
 
 const St := preload("res://scripts/game/menu_style.gd")
 const MIN_TIME := 6.0
-const FLASH_AT := 4.6
+const FLASH_AT := 5.0
 const REVEAL := 1.0
 
 var menu # main_menu.gd
@@ -79,9 +82,10 @@ func _start_tweens() -> void:
 	tw.tween_property(nav, "position:y", nav.position.y + 24.0, 0.6).set_delay(0.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	tw.tween_property(menu.emblem, "modulate:a", 0.0, 0.9).set_delay(0.9)
 	tw.tween_method(bd.set_k.bind("eye_k"), 1.0, 1.9, 1.4).set_delay(0.3).set_trans(Tween.TRANS_SINE)
-	tw.tween_method(bd.set_k.bind("circle_k"), 1.0, 3.2, 3.0).set_delay(1.0)
-	tw.tween_method(bd.set_k.bind("zoom"), 1.0, 5.5, 4.4).set_delay(1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_method(bd.set_k.bind("energy"), 0.0, 1.0, 3.0).set_delay(2.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_method(bd.set_k.bind("circle_k"), 1.0, 2.6, 3.0).set_delay(0.8)
+	tw.tween_method(bd.set_k.bind("dive"), 0.0, 1.0, FLASH_AT - 0.6).set_delay(0.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_method(bd.set_k.bind("zoom"), 1.0, 1.6, 4.0).set_delay(0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_method(bd.set_k.bind("energy"), 0.0, 0.18, 2.0).set_delay(3.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 
 
 func _process(dt: float) -> void:
@@ -137,6 +141,8 @@ func _finish() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu._set_low3d(false) # el mundo vuelve a su resolución antes de verse
 	menu.ui.start_game()
+	if menu.ui.main != null and menu.ui.main.has_method("play_arrival"):
+		menu.ui.main.play_arrival()
 	menu.reset_after_cinematic()
 	var tw := create_tween()
 	tw.tween_property(veil, "color:a", 0.0, REVEAL).set_trans(Tween.TRANS_SINE)

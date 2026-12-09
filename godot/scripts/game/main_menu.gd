@@ -1064,7 +1064,7 @@ func play_pressed() -> void:
 func reset_after_cinematic() -> void:
 	for n in [center_col, news, mail, profile, quick, bottom, emblem]:
 		n.modulate.a = 1.0
-	for k in ["zoom", "energy"]:
+	for k in ["zoom", "energy", "dive"]:
 		backdrop.set_param(k, 1.0 if k == "zoom" else 0.0)
 	backdrop.set_param("eye_k", 1.0)
 	backdrop.set_param("circle_k", 1.0)
@@ -1542,7 +1542,7 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree():
 		_set_low3d(false)
 		return
-	_set_low3d(cine == null and DisplayServer.get_name() != "headless")
+	_set_low3d(DisplayServer.get_name() != "headless") # también en la cinemática: menu_cinematic.gd la quita al entrar
 	_tip_t += dt
 	if _tip_t >= TIP_EVERY:
 		_show_tip(_tip_i + 1)

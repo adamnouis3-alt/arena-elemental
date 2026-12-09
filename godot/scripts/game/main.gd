@@ -64,6 +64,9 @@ var terrain_node: MeshInstance3D
 var visuals := {} # ent id -> CreatureVisual
 var menu_t := 0.0 # start card: slow 3D orbit over the world behind the menu (menu_camera.gd)
 var menu_blend := 0.0
+## Llegada desde la cinemática del menú (play_arrival): la cámara baja desde el cielo hasta su sitio detrás del héroe.
+const ARRIVAL_T := 2.6
+var arrival_t := -1.0
 var menu_look := Vector3.ZERO
 var corpses: Array = [] # {n: CreatureVisual, t, side, z0, sc}: killed enemies fall over and lie a while (_sync_corpses)
 const CORPSE_LIE := 25.0 # s on the ground before sinking
@@ -1259,9 +1262,29 @@ func _update_cam(dt: float) -> void:
 	dist = _cam_dist
 	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
+	if arrival_t >= 0.0: # llegada: de muy arriba (mirando al héroe) a la posición normal, frenando al final
+		arrival_t += dt
+		var ak := clampf(arrival_t / ARRIVAL_T, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - ak, 3.0)
+		var high: Vector3 = piv + Vector3(0, 26.0, 0) - f * 9.0
+		cam_pos = high.lerp(cam_pos, e)
+		look = piv.lerp(look, smoothstep(0.35, 1.0, ak))
+		if ak >= 1.0:
+			arrival_t = -1.0
 	cam.position = cam_pos + Vector3(jx, jy, 0)
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
+
+
+## Tras la cinemática del menú (menu_cinematic.gd): la cámara baja del cielo y aparece el círculo de runas del altar
+## del menú a los pies del héroe (arrival_fx.gd).
+func play_arrival() -> void:
+	if world == null or world.P == null:
+		return
+	arrival_t = 0.0
+	var fx = load("res://scripts/game/arrival_fx.gd").new()
+	add_child(fx)
+	fx.global_position = world.P.pos
 
 
 ## La cámara choca con rocas, muros y edificios (colisionadores de collision.gd de radio >= cam_min_r y cajas),

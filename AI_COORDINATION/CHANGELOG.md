@@ -1,6 +1,16 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Menú principal en 3D: `menu_stage.gd` (SubViewport transparente con su propio World3D, encima del cielo de
+  `menu_backdrop.gd`): altar de losas con círculo de runas grabado que brilla, escalón, 8 menhires con runas,
+  6 cristales que flotan con su luz, ~5500 briznas de hierba con viento, flores luminosas, líneas de energía en el
+  suelo, motas y cámara que se mece. Sus nodos llevan `no_toon` (el conversor del estilo normal no los toca).
+  Cinemática de Jugar: la cámara 3D (`dive`) va hasta el altar, sube una columna de luz y anillos de runas y baja en
+  espiral dentro del círculo; tras el destello y la carga real, `main.play_arrival()` baja la cámara del juego desde
+  el cielo hasta el héroe (2,6 s) con el mismo círculo de runas a sus pies (`arrival_fx.gd`).
+- Ojos del dragón rehechos: párpados con grosor y parpadeo, iris con fibras y energía que fluye, pupila rasgada con
+  borde ardiente que sigue al ratón, brillos húmedos y escamas (Voronoi) iluminadas por el ojo. GPU del menú a
+  1080p: ~3 ms la vista principal + ~1,6 ms el suelo 3D (lo que limita los FPS es la CPU del mundo de detrás).
 - HUD sin lista de inventario: solo aparece «+N Nombre (total)» al conseguir un objeto, durante 2,6 s, y se
   desvanece en 0,8 s (máx. 5 a la vez; si se recoge más del mismo, el aviso suma). Lo que ya había al cargar o
   al volver del menú no se anuncia. El inventario completo sigue en el menú I.

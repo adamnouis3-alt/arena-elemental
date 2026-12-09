@@ -31,11 +31,15 @@ func _initialize() -> void:
 		["menu_crear", 30, "crear"],
 		["menu_guia", 30, "guia"],
 		["menu_hover", 30, "hover"],
+		["menu_fps", 300, ""],
 		["cine_1", 60, "jugar"],
-		["cine_2", 90, ""],
-		["cine_3", 90, ""],
-		["cine_4", 70, ""],
-		["cine_mundo", 180, ""],
+		["cine_2", 55, ""],
+		["cine_3", 55, ""],
+		["cine_4", 55, ""],
+		["cine_5", 50, ""],
+		["cine_llegada", 45, ""],
+		["cine_llegada2", 45, ""],
+		["cine_mundo", 120, ""],
 	]
 
 
@@ -51,6 +55,9 @@ func _process(_dt: float) -> bool:
 		return true
 	var s: Array = shots[cur]
 	if step == 0:
+		if String(s[0]) == "menu_fps":
+			RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+			RenderingServer.viewport_set_measure_render_time(m.backdrop.stage.vp.get_viewport_rid(), true)
 		wait = int(s[1])
 		_act(m, String(s[2]))
 		step = 1
@@ -60,6 +67,11 @@ func _process(_dt: float) -> bool:
 	wait -= 1
 	if wait > 0:
 		return false
+	if String(s[0]) == "menu_fps": # tiempos de GPU: vista principal (mundo + menú) y suelo 3D del menú
+		var st = m.backdrop.stage
+		print("GPU ms: principal=", snappedf(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()), 0.01),
+			" suelo3d=", snappedf(RenderingServer.viewport_get_measured_render_time_gpu(st.vp.get_viewport_rid()), 0.01),
+			" cpu_frame=", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01))
 	if solo.is_empty() or solo.has(String(s[0])):
 		root.get_texture().get_image().save_png(out.path_join(String(s[0]) + ".png"))
 		print("MENU: ", s[0], " progreso=", snappedf(main.load_progress(), 0.01), " seccion=", m.section, " panel=", m._margin.visible, " centro=", m.center_col.visible, " cine=", m.cine, " start=", main.ui.start.visible, " fps=", Engine.get_frames_per_second())
