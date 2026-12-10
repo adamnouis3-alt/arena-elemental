@@ -20,16 +20,18 @@ const FIRE_HIT := 1.97 # las llamas salen de las colas a 1.62 s y tardan 0.35 s 
 const FIRE_R := 3.6
 
 
-## Lo pone en el centro si todavía no está (al empezar la partida).
+## Lo pone junto a la fuente de la plaza si todavía no está (al empezar la partida). El centro es el monumento
+## (scripts/world/town.gd): antes vivía en (0, 0) y ahora quedaría dentro de la fuente.
+const SPOT := Vector2(7.5, -5.0)
 static func ensure(w) -> void:
 	if not load("res://scripts/net/coop.gd").auth(w):
 		return
 	for o in w.ents:
 		if o.kind == KIND and not o.gone:
 			return
-	var o: Dictionary = load("res://scripts/sim/mobs.gd").mk_mob(w, KIND, 0.0, 0.0)
-	o.rot_y = 0.0 # mira hacia donde apareces
-	o.face = 0.0
+	var o: Dictionary = load("res://scripts/sim/mobs.gd").mk_mob(w, KIND, SPOT.x, SPOT.y)
+	o.rot_y = atan2(-SPOT.x, 8.0 - SPOT.y) # mira hacia donde apareces (0, 8)
+	o.face = o.rot_y
 
 
 ## Quién le ha hecho daño hace poco; null = está tranquilo.

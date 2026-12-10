@@ -1,6 +1,10 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Plaza de inicio, fase 1 (2026-12-10): plaza circular de 34 m con pavimento de losas en anillos, anillos de bronce y
+  estrella, monumento con fuente, arcos dorados y cristal azul flotante, 4 caminos empedrados, farolas con luz de
+  noche, bancos, jardineras, robles y estandartes (`town.gd`, `town_plaza.gd`). El mundo generado no cambia; el zorro
+  pasa junto a la fuente. Capturas: `tools/shot_plaza.gd`. Siguiente: anillo de casas (40-56 m) sin tocar la aldea.
 - Mejora visual (2026-12-10), en tres commits: dash, césped y árboles/ambiente. Dash solo de presentación
   (mecánica igual): inclinación con entrada y salida suaves, asentamiento al terminar, polvo/hojas/nieve según el
   suelo con mezcla normal (`dash_fx.gd`), dos residuales tenues, desenfoque radial suave en los bordes (sin líneas de

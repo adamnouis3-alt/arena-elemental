@@ -374,5 +374,5 @@ static func anime_material() -> ShaderMaterial:
 		_anime_mat = ShaderMaterial.new()
 		_anime_mat.shader = sh
 		_anime_mat.set_shader_parameter("detail", detail_texture())
-		_anime_mat.set_shader_parameter("plaza_r", Terrain.PLAZA)
+		_anime_mat.set_shader_parameter("plaza_r", load("res://scripts/world/town.gd").R - 3.0) # empedrado hasta el bordillo de la plaza de inicio
 	return _anime_mat

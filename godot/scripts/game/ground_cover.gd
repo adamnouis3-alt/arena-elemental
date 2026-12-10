@@ -227,10 +227,32 @@ const LAYERS := [["Hierba", "grass", 40.0, 64000], ["HierbaCerca", "grass", 15.0
 	["Piedrecitas", "pebbles", 26.0, 2400], ["Plantas", "plants", 28.0, 4200]]
 
 
+## Sin hierba en la plaza de inicio ni en sus caminos (scripts/world/town.gd): 0 dentro, 1 fuera.
+static func town_clear() -> String:
+	var T = load("res://scripts/world/town.gd")
+	var dirs := []
+	for deg in T.PATHS:
+		var d: Vector2 = T.dir(deg)
+		dirs.append("vec2(%.5f, %.5f)" % [d.x, d.y])
+	return """
+float gc_town(vec2 w) {
+	float k = step(%PL%, length(w.xy));
+	vec2 pd[4] = vec2[4](""" + ", ".join(dirs) + """);
+	for (int i = 0; i < 4; i++) {
+		float t = dot(w, pd[i]);
+		float off = abs(w.x * pd[i].y - w.y * pd[i].x);
+		k *= 1.0 - step(off, %HW%) * step(t, %PLEN%);
+	}
+	return k;
+}
+""".replace("%HW%", "%.2f" % (T.PATH_W * 0.5 - 0.35)).replace("%PLEN%", "%.1f" % (T.PATH_LEN - 3.0))
+
+
 static func shader_code(kind: String, r: float, plaza: float) -> String:
 	var body: String = {"grass": GRASS, "flowers": FLOWERS, "pebbles": PEBBLES, "plants": PLANTS}[kind]
 	var seg := 256.0 # terrain_mesh.gd SEG
-	var code := body.replace("%UNI%", UNIFORMS).replace("%NOISE%", NOISE).replace("%HEAD%", _head(r))
+	var code := body.replace("%UNI%", UNIFORMS).replace("%NOISE%", NOISE + town_clear()).replace("%HEAD%", _head(r))
+	code = code.replace("step(%PL%, length(w))", "gc_town(w)")
 	code = code.replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)
 	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % plaza)
 	return code

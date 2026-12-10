@@ -241,6 +241,7 @@ func _build_world() -> void:
 	_gen_world.generate()
 	load("res://scripts/world/dragon_lair.gd").place_wyvern(_gen_world) # guarida del wyvern en la montaña más alta (sin tiradas)
 	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
+	load("res://scripts/world/town.gd").place(_gen_world) # plaza de inicio: suelo y choques (sin tiradas rnd)
 	load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
 	if OLD_BUILDINGS:
 		Landmarks.place(_gen_world) # Salón de la Colina (la montaña): suelos, ladera, muros, sin tiradas rnd

@@ -28,6 +28,8 @@ const Landmarks := preload("res://scripts/world/landmarks.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 const Toon := preload("res://scripts/game/toon_kit.gd")
 const GroundCover := preload("res://scripts/game/ground_cover.gd") # hierba, flores, piedrecitas y plantas
+const Town := preload("res://scripts/world/town.gd") # plaza de inicio: radio y caminos
+const TownPlaza := preload("res://scripts/game/town_plaza.gd") # plaza de inicio: lo que se ve
 
 ## Estilo anime: los ShaderMaterial propios (árboles con viento, hierba) no los toca el Converter de toon_kit,
 ## así que llevan su propia luz en bandas (sombra tintada azul-violeta, media luz, luz plena) y un borde de luz.
@@ -151,6 +153,7 @@ var bush_mat: ShaderMaterial = null # arbustos con el shader de hojas de los ár
 var _root_mat: StandardMaterial3D = null
 var _root_mesh: ArrayMesh = null
 var _forest_img: Image = null
+var town: Node3D = null # plaza de inicio (town_plaza.gd)
 var cover_mats: Array = [] # ground_cover.gd: hierba, flores, piedrecitas, plantas (uC y uTime cada fotograma)
 var forest_tex: ImageTexture = null # mapa de densidad de árboles (ground_cover.gd forest_image)
 var _pil_mat: StandardMaterial3D
@@ -265,6 +268,10 @@ func _plaza() -> void:
 	if Toon.active(): # anime: toon propio sin borde de luz (en un suelo enorme visto de lado el rim lo blanqueaba)
 		pl.material_override = Toon.mat(Color("#8f8376"), {"rim_k": 0.0, "spec_k": 0.0})
 	add_child(pl)
+	town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
+	town.name = "PlazaInicio"
+	add_child(town)
+	town.build(pl)
 	var keys: Array = Ref.t("KEYS")
 	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():
@@ -1039,6 +1046,8 @@ func _village(w) -> void:
 
 ## Per-frame animation of static props (updateSky crystals/rune, updateNpc, grass uniforms).
 func animate(w, dt: float, t: float) -> void:
+	if town != null:
+		town.animate(w, dt, t)
 	for i in crystals.size():
 		var c: Node3D = crystals[i]
 		c.rotation.y += dt
@@ -1211,14 +1220,14 @@ func _build_grass(img: Image) -> void:
 	var tv := Callable()
 	if Toon.active():
 		tv = func(c: String) -> Shader: return toon_variant(c, 0.0)
-	cover_mats = GroundCover.build(self, tex, forest_tex, tv, Terrain.PLAZA + 1.5)
+	cover_mats = GroundCover.build(self, tex, forest_tex, tv, Town.R + Town.RIM + 0.5)
 	if not cover_mats.is_empty():
 		grass_mat = cover_mats[0]
 		grass_mi = get_node("Hierba") as MultiMeshInstance3D
 		return
 	var seg := float(TerrainMesh.SEG)
 	var code := GRASS_SHADER.replace("%GR%", "%.1f" % GR).replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)
-	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Terrain.PLAZA + 1.5))
+	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Town.R + Town.RIM + 0.5))
 	var sh := Shader.new()
 	sh.code = code
 	grass_mat = ShaderMaterial.new()
