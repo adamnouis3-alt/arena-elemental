@@ -2,8 +2,10 @@
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
 - Sonido con ElevenLabs (estilo MMORPG de fantasía oscura): banda sonora original (menú «Beyond Reality» 3 min,
-  4 pistas de exploración «Chill Fantasy» de 3,5 min, 3 de combate de 2 min) y ~330 efectos (armas, magia por
-  elemento, pasos por superficie, supervivencia, criaturas, ambiente e interfaz rúnica). Generados con
+  4 pistas de exploración «Chill Fantasy» de 3,5 min, 3 de combate de 2 min) y ~230 efectos (armas, magia por
+  elemento, pasos por superficie, supervivencia, criaturas e interfaz rúnica). PENDIENTE: 102 sonidos de la lista
+  (bucles de ambiente, parte de la interfaz, voces v_*, goblins, arañas, wyvern, golem…) no se generaron por créditos
+  agotados; siguen sintetizados. Se completan relanzando `elevenlabs_gen.py` (salta lo ya hecho) y `process_audio.py`. Generados con
   `tools/audio/elevenlabs_gen.py` (clave en `ELEVENLABS_API_KEY`, lista en `manifest_full.py`) y normalizados con
   `process_audio.py` (efectos WAV al pico -1 dBFS, ambientes OGG -20 LUFS en bucle, música OGG -16 LUFS). Se
   registran en `scripts/audio/elevenlabs_files.gd` (generado) y `samples.gd` los antepone al sintético y a las
