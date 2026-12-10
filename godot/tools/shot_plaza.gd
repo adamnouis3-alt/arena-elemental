@@ -7,7 +7,7 @@ extends SceneTree
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Town := preload("res://scripts/world/town.gd")
 const Admin := preload("res://scripts/sim/admin.gd")
-const VIEWS := ["aparicion", "borde", "monumento", "aerea", "camino", "noche"]
+const VIEWS := ["aparicion", "borde", "monumento", "aerea", "camino", "calle", "tiendas", "aerea_casas", "noche", "calle_noche"]
 
 var out := "user://plaza"
 var main
@@ -51,6 +51,8 @@ func _process(_dt: float) -> bool:
 	for c in main.ui.get_children():
 		if c is CanvasItem:
 			c.visible = false
+	for c in root.find_children("*", "Window", true, false): # avisos (actualización…)
+		c.visible = false
 	for c in root.find_children("*", "CanvasLayer", true, false):
 		if c.get_parent() == main.ui or c.name.begins_with("HUD"):
 			c.visible = false
@@ -72,7 +74,7 @@ func _process(_dt: float) -> bool:
 func _view(v: String) -> void:
 	var w = main.world
 	var y := Terrain.PLAZA_Y
-	w.day_t = 0.36 if v != "noche" else 0.9
+	w.day_t = 0.9 if v.contains("noche") else 0.36
 	cam.make_current()
 	match v:
 		"aparicion":
@@ -99,6 +101,21 @@ func _view(v: String) -> void:
 			var d := Town.dir(Town.PATHS[1])
 			cam.global_position = Vector3(d.x * 50.0, Terrain.height(d.x * 50.0, d.y * 50.0) + 1.8, d.y * 50.0)
 			cam.look_at(Vector3(0, y + 3.0, 0))
+		"calle", "calle_noche": # la calle en anillo entre las dos filas de casas
+			var d := Town.dir(100.0)
+			var p := d * Town.LANE_R
+			cam.global_position = Vector3(p.x, Terrain.height(p.x, p.y) + 1.7, p.y)
+			var q := Town.dir(118.0) * Town.LANE_R
+			cam.look_at(Vector3(q.x, Terrain.height(q.x, q.y) + 2.5, q.y))
+		"tiendas": # desde la plaza hacia las tiendas y los puestos de un camino
+			var d := Town.dir(Town.PATHS[2] + 22.0)
+			cam.global_position = Vector3(d.x * 29.0, y + 1.7, d.y * 29.0)
+			var q := Town.dir(Town.PATHS[2]) * 42.0
+			cam.look_at(Vector3(q.x, y + 2.0, q.y))
+		"aerea_casas":
+			var d := Town.dir(200.0)
+			cam.global_position = Vector3(d.x * 80.0, y + 45.0, d.y * 80.0)
+			cam.look_at(Vector3(0, y, 0))
 		"noche":
 			var d := Town.dir(0.0)
 			cam.global_position = Vector3(d.x * 24.0, y + 3.0, d.y * 24.0)

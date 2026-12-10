@@ -160,6 +160,7 @@ void fragment() {
 }
 """
 
+var houses: Node3D = null # town_houses.gd (lo pone world_props.gd)
 var crystal: Node3D = null
 var shards: Array[Node3D] = []
 var lights: Array[OmniLight3D] = []
@@ -748,5 +749,7 @@ func animate(w, dt: float, t: float) -> void:
 			l.light_energy = 1.6 * _night
 		for g in glows:
 			g.visible = _night > 0.05
+		if houses != null:
+			houses.set_night(clampf((_night - 0.2) / 0.4, 0.0, 1.0))
 		if crystal_light != null:
 			crystal_light.light_energy = lerpf(0.5, 2.2, _night)

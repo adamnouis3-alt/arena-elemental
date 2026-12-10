@@ -243,9 +243,10 @@ float gc_town(vec2 w) {
 		float off = abs(w.x * pd[i].y - w.y * pd[i].x);
 		k *= 1.0 - step(off, %HW%) * step(t, %PLEN%);
 	}
+	k *= 1.0 - step(abs(length(w) - %LR%), %LW%); // calle en anillo entre las casas
 	return k;
 }
-""".replace("%HW%", "%.2f" % (T.PATH_W * 0.5 - 0.35)).replace("%PLEN%", "%.1f" % (T.PATH_LEN - 3.0))
+""".replace("%HW%", "%.2f" % (T.PATH_W * 0.5 - 0.35)).replace("%PLEN%", "%.1f" % (T.PATH_LEN - 3.0)).replace("%LR%", "%.2f" % T.LANE_R).replace("%LW%", "%.2f" % (T.LANE_W * 0.5 - 0.3))
 
 
 static func shader_code(kind: String, r: float, plaza: float) -> String:

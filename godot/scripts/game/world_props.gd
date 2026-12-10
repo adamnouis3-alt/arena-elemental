@@ -272,6 +272,10 @@ func _plaza() -> void:
 	town.name = "PlazaInicio"
 	add_child(town)
 	town.build(pl)
+	town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
+	town.houses.name = "Casas"
+	town.add_child(town.houses)
+	town.houses.build(_w)
 	var keys: Array = Ref.t("KEYS")
 	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():
