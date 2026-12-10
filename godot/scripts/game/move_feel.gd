@@ -19,6 +19,16 @@ var lean_f := 0.0 # + inclina hacia delante (rad)
 var bank := 0.0 # + inclina hacia la izquierda (curva a la izquierda, rad)
 var head_yaw := 0.0 # + mira a la izquierda (rad)
 var step_dy := 0.0 # desplazamiento vertical visual restante (m, negativo = el cuerpo va por debajo de su sitio)
+## Dash (solo presentación; la mecánica es de player_sim.gd): inclinación hacia donde se lanza, con entrada y salida
+## suaves, y al terminar un pequeño asentamiento (el cuerpo baja unos cm y se echa atrás un poco, y vuelve).
+const DASH_LEAN := 0.24 # rad en el suelo (en el aire DASH_LEAN_AIR)
+const DASH_LEAN_AIR := 0.16
+const SETTLE_T := 0.3 # s que dura el asentamiento
+var dash_lean := 0.0 # + adelante (rad)
+var settle := 0.0 # 1 → 0 tras el dash
+var settle_dy := 0.0 # m (negativo = baja)
+var settle_lean := 0.0 # rad (negativo = atrás)
+var _was_dash := false
 var _hs := 0.0
 var _acc := 0.0
 var _gy := INF
@@ -121,5 +131,20 @@ func update(y: float, st: Dictionary, dt: float) -> void:
 	_gy = y if ground else INF
 	_was_ground = ground
 	step_dy *= exp(-dt * STEP_DECAY)
+	# dash: la inclinación sigue el progreso (entra en el primer 30 %, se suelta en el último), filtrada para que ni
+	# el principio ni un dash cortado den un tirón
+	var dashing := st.has("adash")
+	var want_d := 0.0
+	if dashing:
+		var dk := clampf(float(st.adash), 0.0, 1.0)
+		want_d = (DASH_LEAN_AIR if bool(st.get("adash_air", false)) else DASH_LEAN) * smoothstep(0.0, 0.3, dk) * (1.0 - 0.6 * smoothstep(0.7, 1.0, dk))
+	dash_lean = lerpf(dash_lean, want_d, 1.0 - exp(-dt * (30.0 if want_d > dash_lean else 14.0)))
+	if _was_dash and not dashing and ground:
+		settle = 1.0
+	_was_dash = dashing
+	settle = maxf(0.0, settle - dt / SETTLE_T)
+	var sk := sin(PI * (1.0 - settle)) if settle > 0.0 else 0.0
+	settle_dy = -0.05 * sk * settle
+	settle_lean = -0.045 * sk
 	if absf(step_dy) < 0.001:
 		step_dy = 0.0

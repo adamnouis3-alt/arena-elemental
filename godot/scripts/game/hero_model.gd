@@ -1035,14 +1035,16 @@ func anim(s: Dictionary, t: float) -> void:
 			bz = -0.25 * sin(th)
 			head_r = Vector3(0.7 * tuck, 0, 0)
 		var adk: float = float(s.get("adash", -1.0)) if s.get("adash") != null else -1.0
-		if adk >= 0.0 and ride == "" and roll_k < 0.0: # Anime Dash (player_sim.gd): cuerpo lanzado, brazos atrás
-			var e := JS.smooth(0.0, 0.16, adk) * (1.0 - JS.smooth(0.72, 1.0, adk)) # anticipación corta, suelta al final
+		if adk >= 0.0 and ride == "" and roll_k < 0.0: # dash (player_sim.gd): cuerpo lanzado hacia delante, sobrio
+			# 2026-12-10: menos «anime» (inclinación y brazos atrás moderados); hero_visual.gd suma algo de inclinación
+			# al nodo y el asentamiento al terminar
+			var e := JS.smooth(0.0, 0.22, adk) * (1.0 - JS.smooth(0.7, 1.0, adk)) # entra y se suelta sin saltos
 			var air_d: bool = s.get("adash_air", false)
-			lean = lerpf(lean, 0.95 if air_d else 0.5, e)
-			aL = lerpf(aL, 1.05, e)
-			aR = lerpf(aR, 1.2, e)
-			aLz = lerpf(aLz, 0.3, e)
-			aRz = lerpf(aRz, -0.3, e)
+			lean = lerpf(lean, 0.7 if air_d else 0.32, e)
+			aL = lerpf(aL, 0.6, e)
+			aR = lerpf(aR, 0.75, e)
+			aLz = lerpf(aLz, 0.18, e)
+			aRz = lerpf(aRz, -0.18, e)
 			lL = lerpf(lL, -0.35 if air_d else -0.75, e) # zancada larga y baja, no una patada
 			lR = lerpf(lR, 0.55 if air_d else 0.45, e)
 			by = lerpf(by, 0.5 if air_d else 0.43, e)

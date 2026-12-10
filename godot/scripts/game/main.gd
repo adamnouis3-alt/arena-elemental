@@ -47,7 +47,7 @@ var move_fx # anime_move_fx.gd: residuales y estela del dash, líneas de velocid
 @export var cam_follow_y := 9.0 ## vertical: saltos y aterrizajes sin sacudir la imagen
 @export var cam_dash_lag := 0.9 ## metros que el héroe se adelanta a la cámara en el dash (sensación de aceleración)
 @export var cam_sprint_fov := 7.0 ## grados extra a velocidad máxima de esprint
-@export var cam_dash_fov := 9.0 ## grados extra en el pico del dash
+@export var cam_dash_fov := 4.0 ## grados extra en el pico del dash
 @export var cam_land_dip := 0.14 ## metros que baja la cámara en el aterrizaje más fuerte
 @export var cam_min_r := 0.8 ## los colisionadores más finos (troncos, postes) no acercan la cámara
 var _cam_body := Vector3.INF # posición del héroe suavizada (la rotación con el ratón no se suaviza: es directa)
