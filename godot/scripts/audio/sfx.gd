@@ -522,10 +522,14 @@ func _hook_button(b: BaseButton) -> void:
 		b.mouse_entered.connect(_on_hover.bind(b))
 
 
-## Pasar el ratón por un botón: un toque rúnico muy suave (solo con audio grabado; sin él, nada).
+## Pasar el ratón por un botón: un toque rúnico suave. Sin archivo ui_hover, el clic más agudo y algo más bajo.
 func _on_hover(b: BaseButton) -> void:
-	if banks.has("ui_hover") and is_instance_valid(b) and not b.disabled and b.is_visible_in_tree():
+	if not is_instance_valid(b) or b.disabled or not b.is_visible_in_tree():
+		return
+	if banks.has("ui_hover"):
 		emit("ui_hover")
+	else:
+		emit("ui_click", null, {"pitch": 1.35, "db": -2.0, "exact": true})
 
 
 func _on_button() -> void:
