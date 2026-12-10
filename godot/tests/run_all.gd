@@ -15,6 +15,7 @@ const FILES := [
 	"res://tests/test_spider_rig.gd",
 	"res://tests/test_dragon_rig.gd",
 	"res://tests/test_elf_skin.gd",
+	"res://tests/test_shared_anim.gd",
 	"res://tests/test_player_gait.gd",
 	"res://tests/test_movimiento.gd",
 	"res://tests/test_wyvern_ride.gd",

@@ -26,6 +26,9 @@ const SWINGS := [["attack", 0.09, 0.28], ["attack2", 0.11, 0.28], ["attack3", 0.
 ## empuñadura en el espacio de Hand.R (v2/anim_report.json del elfo)
 const Run := preload("res://scripts/game/elf_run.gd")
 const Stance := preload("res://scripts/game/elf_stance.gd")
+const Shared := preload("res://scripts/game/shared_anim.gd") # clips del héroe llevados a este esqueleto
+const HClips := preload("res://scripts/game/hero_clips.gd")
+const SHARED_WARM := ["jump_start", "jump_loop", "jump_land", "roll"] # se convierten al construir (el primer salto no tira)
 const REST_AFTER := 4.0 # segundos quieto con la espada fuera antes de clavarla (elf_stance.gd)
 const GRIP_C := Vector3(0.030, 0.072, -0.0014)
 const GRIP_AXIS := Vector3(0.0512, 0.5634, -0.8246)
@@ -68,6 +71,10 @@ var _still := 0.0
 var _turnw := 1.0 # cuánto gira la muñeca para bajar la hoja (0 en trote y carrera)
 var _tilt := {} # inclinación al girar y acelerar (elf_run.gd)
 var _stw := 0.0 # cuánto lleva ya de la postura de guardián (0..1)
+var shared := true # salto, caída, aterrizaje, voltereta y vuelo con los clips compartidos (la vista de Personajes no los pide)
+var _land_t := -1.0 # s dentro de jump_land (-1 = sin aterrizaje), como hero_clips.gd _landing
+var _was_ground := true
+var _fly_tilt := Vector2.ZERO # cabeceo y alabeo en vuelo (como hero_clips.gd _fly_lean)
 var _helm := true
 var _fp := false
 var _fp_tilt := Vector3.ZERO
@@ -206,6 +213,9 @@ func build(want: String) -> void:
 				if bl >= 0:
 					var q: Quaternion = _fingers[b]
 					_rider.grip_l[bl] = Quaternion(q.x, -q.y, -q.z, q.w)
+	if shared:
+		for c in SHARED_WARM:
+			Shared.ensure(ap, skel, c)
 	_play("idle", 0.0)
 	_rng.randomize()
 	_make_lids()
@@ -344,6 +354,26 @@ func _fp_arms(P, A, dt: float) -> void:
 func _show(prefix: String, on: bool) -> void:
 	for mi in model.find_children(prefix + "*", "MeshInstance3D", true, false):
 		mi.visible = on
+
+
+## Reloj del aterrizaje (hero_clips.gd _landing): empieza al tocar suelo tras una caída que hunde el cuerpo y se corta
+## al moverse, al atacar o al volver al aire.
+func _landing(st: Dictionary, hs: float, A, dt: float) -> void:
+	var ground := bool(st.get("ground", true))
+	var lk := float(st.get("land", 0.0)) if st.get("land") != null else 0.0
+	if ground and not _was_ground and lk > 0.0 and shared and not _fp:
+		_land_t = HClips.LAND_FROM
+	_was_ground = ground
+	if _land_t < 0.0:
+		return
+	_land_t += dt * HClips.LAND_RATE * (1.0 - 0.2 * clampf(lk, 0.0, 1.0))
+	if not ground or _land_t >= HClips.LAND_END or hs > 0.3 or A != null:
+		_land_t = -1.0
+
+
+## Nombre del clip compartido en este AnimationPlayer ("" si no se usan o no está).
+func _sh(clip: String) -> String:
+	return Shared.ensure(ap, skel, clip) if shared and ap != null else ""
 
 
 func _play(n: String, blend := 0.18, speed := 1.0) -> void:
@@ -526,12 +556,31 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		xf.origin.y = hip - HIP * SCALE - 0.24 # sentado en la silla, no encima
 		if A != null:
 			_swing_to(A, dt)
+	elif st.has("roll") and _sh("roll") != "": # la voltereta del héroe (el giro va en la cadera del clip)
+		var rc := _sh("roll")
+		_drive(rc, clampf(float(st.roll), 0.0, 1.0) * (ap.get_animation(rc).length - 0.01), dt, 0.06)
 	elif st.has("roll"):
 		_play("jog", 0.05)
 		ap.advance(dt)
 		pose = "tuck"
 		var c := Vector3(0, 0.62, 0)
 		xf = Transform3D(Basis(), c) * Transform3D(Basis(Vector3.RIGHT, TAU * float(st.roll)), Vector3.ZERO) * Transform3D(Basis(), -c) * Transform3D(xf.basis, Vector3(0, -0.28, 0))
+	elif bool(st.get("fly", false)) and A == null and not bool(st.get("guard", false)) and not bool(st.get("cast", false)) and _sh("fly_hover") != "":
+		var fc := HClips.fly_clip(st) # el mismo reparto de clips de vuelo que el héroe
+		var fn := _sh(String(fc[0]))
+		if fn == "":
+			fn = _sh("fly_hover")
+		if float(fc[2]) >= 0.0:
+			_drive(fn, float(fc[2]) * (ap.get_animation(fn).length - 0.01), dt, HClips.FLY_FADE)
+		else:
+			_play(fn, HClips.FLY_FADE, float(fc[1]))
+			ap.advance(dt)
+		var tk := fn.ends_with("fly_takeoff") or fn.ends_with("fly_land")
+		var want := Vector2(0.0 if tk else clampf(-float(st.get("fvy", 0.0)) * HClips.PITCH_K, -HClips.PITCH_MAX, HClips.PITCH_MAX),
+			clampf(-float(st.get("turn", 0.0)) * HClips.BANK_K, -HClips.BANK_MAX, HClips.BANK_MAX))
+		_fly_tilt = _fly_tilt.lerp(want, 1.0 - exp(-dt * 5.0))
+		var c := Vector3(0, HIP * SCALE, 0)
+		xf = Transform3D(Basis(), c) * Transform3D(Basis.from_euler(Vector3(_fly_tilt.x, 0.0, _fly_tilt.y)), Vector3.ZERO) * Transform3D(Basis(), -c) * xf
 	elif A != null:
 		_swing_to(A, dt)
 		lunge = true
@@ -556,14 +605,25 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		_play("guard", 0.12)
 		ap.advance(dt)
 	elif not bool(st.get("ground", true)) and not bool(st.get("fly", false)) and not bool(st.get("climb", false)):
-		_drive("run", 0.16 if float(st.get("vy", 0.0)) > 0.0 else 0.30, dt, 0.12)
+		var vy := float(st.get("vy", 0.0)) if st.get("vy") != null else 0.0
+		var js := _sh("leap_air") if bool(st.get("leap", false)) else _sh("jump_start" if vy > 1.5 else "jump_loop")
+		if js.ends_with("jump_start"): # subiendo: el impulso, sostenido en su punto alto (como el héroe)
+			_drive(js, clampf(0.55 + 0.1 * vy / 8.0, 0.35, 0.65) * ap.get_animation(js).length, dt, 0.12)
+		elif js != "":
+			_play(js, 0.22)
+			ap.advance(dt)
+		else:
+			_drive("run", 0.16 if vy > 0.0 else 0.30, dt, 0.12)
 	else:
 		var k := hs / SCALE
 		if hs <= 0.3:
 			var turn := float(st.get("turn", 0.0))
 			var rest := "turn_l" if turn > 1.4 else ("turn_r" if turn < -1.4 else "idle")
 			calm = rest == "idle" and sword and not _fp and A == null and not bool(st.get("sneak", false)) and ap.has_animation(Stance.SWAN_CLIP)
-			if calm and _still > REST_AFTER:
+			if _land_t >= 0.0 and _sh("jump_land") != "": # recién caído y quieto: el aterrizaje del héroe
+				pose = "land"
+				_drive(_sh("jump_land"), _land_t, dt, 0.08)
+			elif calm and _still > REST_AFTER:
 				_play(Stance.SWAN_CLIP, 0.8)
 			else:
 				_play(rest, 0.2)
@@ -577,6 +637,7 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		if bool(st.get("sneak", false)):
 			pose = "sneak"
 	_still = _still + dt if calm else 0.0
+	_landing(st, hs, A, dt)
 	if lunge:
 		var h := skel.get_bone_global_pose(_bone("Hips")).origin
 		xf.origin -= Vector3(h.x - 0.01, 0.0, h.z + 0.07) * SCALE * 0.8
@@ -584,7 +645,9 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	var tilt := Run.lean(_tilt, float(st.get("hs", 0.0)), float(st.get("turn", 0.0)), dt, on_foot)
 	if on_foot:
 		xf = Transform3D(Basis.from_euler(Vector3(tilt.x, 0.0, tilt.y))) * xf
-	if st.has("land") and A == null and pose == "": # aterrizaje: el cuerpo se hunde y se encoge, más cuanto más alta la caída
+	if pose == "land": # el clip ya agacha el cuerpo
+		pose = ""
+	elif st.has("land") and A == null and pose == "": # aterrizaje: el cuerpo se hunde y se encoge, más cuanto más alta la caída
 		xf.origin.y -= float(st.land) * 0.20 * SCALE
 	model.transform = xf
 	_run_feel(st, dt)

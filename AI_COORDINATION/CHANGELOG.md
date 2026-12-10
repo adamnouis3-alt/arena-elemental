@@ -1,6 +1,10 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Animación compartida (`shared_anim.gd`): los clips del héroe se llevan por retargeting al esqueleto del elfo al
+  cargar, sin duplicarlos. El elfo del jugador ya salta, cae, aterriza, rueda y vuela con ellos (antes reutilizaba
+  correr y trotar); capa y pelo cuelgan durante esas poses, y codo, rodilla y antebrazo auxiliares
+  siguen a su hueso como en los clips del elfo (sin pellizcos al agacharse). Prueba `test_shared_anim.gd`, vídeo `tools/shot_elfo_aire.gd`.
 - Carrera ninja rehecha (`hero_moves.py`): dos ciclos con los mismos instantes de apoyo, trote rápido (5,5 m/s,
   zancada 1,7 m, 3,2 pasos/s, tronco a ~23°) y esprint (12,5 m/s, zancada 3,1 m, 4 pasos/s, tronco a ~44°, rodilla
   alta, talón al glúteo). Brazos atrás con codo suelto que se mecen contra las piernas con retraso, muñeca y dedos

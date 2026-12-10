@@ -235,6 +235,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - `tools/blender/hero_moves.py` hace dos ciclos con los mismos instantes de apoyo (`NJ_T`, `NJ_V`): `run_unarmed_ninja` (trote rápido, 5,5 m/s) y `run_unarmed_ninja_fast` (esprint, 12,5 m/s); `run_extra` acepta `T`, `V`, `st`, `head`, `push`, `reach` y `roll` por clip. Se hornean con `tools/bake_hero_clips.gd`.
 - `hero_clips.gd`: `ninja_mix(hs)` mezcla los dos en la misma fase y `ninja_rate(hs)` avanza la fase por distancia con `NINJA_D` (metros por ciclo medidos en el VRM con `tests/probe_stride.gd`; si cambias los clips, vuelve a medir). Por debajo de `RUN_FROM` se usa `jog`. Vídeo y resbalón en el juego: `tools/shot_ninja.gd`.
 
+### Animación compartida de los humanoides jugables (solo en Godot)
+
+- `scripts/game/shared_anim.gd`: un solo juego de clips (los del héroe, `assets/anim/hero_clips.res`, esqueleto humanoide del VRM) llevado por retargeting a otro esqueleto humanoide en tiempo de carga (`ensure(ap, skel, clip)` → `"sh/<clip>"`). Giro global respecto al reposo, reposos alineados hueso a hueso (`ELF`, `AIM`), cadera escalada por altura; capa y pelo, sin pareja en el héroe, cuelgan (`HANG`, `HANG_MAX`). Revisión del rig del elfo: sus clips giran `ElbowHelp`/`KneeHelp` la mitad que antebrazo y espinilla (sostienen el volumen de codo y rodilla) y `ForearmTwist` lleva parte del giro de la muñeca; el retargeting lo reproduce (`HELP`). Cada clip se convierte una vez (~60 ms) y queda en caché para todos los cuerpos del mismo esqueleto: no se copia nada en los GLB.
+- El elfo del jugador (`elf_skin.gd`, `_sh`) salta (`jump_start`/`jump_loop`/`leap_air`), aterriza quieto (`jump_land`, reloj `_landing` como el del héroe), rueda (`roll`) y vuela (`HeroClips.fly_clip`: despegue, flotar, crucero, rápido, frenada, aterrizaje y acrobacias, con alabeo y cabeceo) con esos clips; antes usaba `run`/`jog`. `SHARED_WARM` se convierte al construir; la vista de Personajes pone `shared = false`. Un rig humanoide nuevo = su tabla de huesos como `ELF`.
+- Prueba: `tests/test_shared_anim.gd`. Vídeo: `tools/shot_elfo_aire.gd`.
+
 ### Pantalla «Personajes» y datos del creador (solo en Godot)
 
 - Botón «Personajes» del menú (`main_menu.gd` `open_chars`) → `scripts/game/character_select.gd` (tarjetas, ficha, Seleccionar/Volver; teclas por `menu_key` desde `ui_root.gd handle_input`) con la vista 3D `character_preview.gd` (SubViewport propio, solo mientras está abierta; sus mallas llevan `no_toon`).

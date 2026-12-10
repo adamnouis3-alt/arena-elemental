@@ -304,6 +304,7 @@ func _body(k: String) -> Dictionary:
 	else:
 		var e = ElfSkin.new()
 		e.name = "elfo_" + k
+		e.shared = false # solo reposo: no hace falta convertir los clips compartidos
 		stand.add_child(e)
 		e.build(k)
 		b = {"n": e, "kind": "elf", "elf": e}
