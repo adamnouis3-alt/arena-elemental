@@ -557,6 +557,10 @@ LEG_L = {sd: (arm.data.bones["DEF-thigh." + sd].length + arm.data.bones["DEF-shi
 THIGH0 = {sd: arm.data.bones["DEF-thigh." + sd].head_local.copy() for sd in ("L", "R")}
 ANKLE_Z = arm.data.bones["DEF-shin.L"].tail_local.z
 RUN_DIAG = {"err": 0.0, "reach": 0.0}
+# carrera ninja: [trote rápido, esprint]: s por ciclo (fotogramas enteros a 30 fps) y m/s que cubren a velocidad 1.
+# Deben ser los de hero_clips.gd NINJA_D (m por ciclo = V · T).
+NJ_T = (19 / 30.0, 15 / 30.0)
+NJ_V = (5.5, 12.5)
 
 
 def _cr_path(pts, w):
@@ -570,45 +574,57 @@ def _cr_path(pts, w):
     return tuple(cr(a[k], b[k], c[k], d[k], u) for k in range(2))
 
 
-def run_extra(lean, bob, kick, knee, land_ahead, twist, sway=None):
+def run_extra(lean, bob, kick, knee, land_ahead, twist, sway=None, T=None, V=None, st=None, roll=0.025, head=0.0,
+              push=0.75, reach=0.0):
     """extra() de make(): piernas, rebote, giro de cadera y hombros de un ciclo de carrera. lean: cabeceo del cuerpo
     (rad); bob: m que baja la cadera al apoyar; kick: alto del talón detrás (m); knee: alto del pie al adelantar
     la rodilla (m); land_ahead: m por delante de la cadera donde apoya; twist: giro de cadera (rad). sway(P, u)
-    mueve la parte de arriba (brazos) con la fase."""
-    S = RUN_V * PH_ST * RUN_T # m que recorre el pie apoyado
+    mueve la parte de arriba (brazos) con la fase. T, V, st: duración del ciclo, m/s que cubre y fracción de apoyo
+    de cada pie (por defecto RUN_T, RUN_V, PH_ST). roll: alabeo de la cadera; head: cuánto deja la cabeza al frente
+    (0..1: el cuello y la cabeza deshacen el giro y el cabeceo del pecho); push: cuánto se estira el tobillo al
+    despegar (rad); reach: m que el pie se adelanta de más en el vuelo antes de bajar al apoyo (zancada amplia)."""
+    T = RUN_T if T is None else T
+    V = RUN_V if V is None else V
+    st = PH_ST if st is None else st
+    S = V * st * T # m que recorre el pie apoyado
 
     def ex(P, u, t):
-        # rebote: abajo a mitad de cada apoyo (u = PH_ST/2 y 0,5 + PH_ST/2), arriba en el vuelo
-        c2 = math.cos(4 * math.pi * (u - PH_ST / 2))
+        # rebote: abajo a mitad de cada apoyo (u = st/2 y 0,5 + st/2), arriba en el vuelo
+        c2 = math.cos(4 * math.pi * (u - st / 2))
         P["off"] = (P["off"][0], P["off"][1] - bob * (0.5 + 0.5 * c2) + 0.012, P["off"][2])
-        yaw = twist * math.sin(2 * math.pi * (u - PH_ST / 2) + math.pi / 2) # la cadera gira con la pierna que avanza
+        yaw = twist * math.sin(2 * math.pi * (u - st / 2) + math.pi / 2) # la cadera gira con la pierna que avanza
         b = P["body"]
-        P["body"] = (lean + b[0] + 0.03 * c2, b[1] + 0.025 * math.sin(2 * math.pi * u), b[2] + yaw)
-        P["spine2"] = (P["spine2"][0], P["spine2"][1], P["spine2"][2] - yaw * 0.9) # los hombros contra la cadera
-        P["spine3"] = (P["spine3"][0], P["spine3"][1], P["spine3"][2] - yaw * 0.6)
+        rl = roll * math.sin(2 * math.pi * u)
+        P["body"] = (lean + b[0] + 0.03 * c2, b[1] + rl, b[2] + yaw)
+        P["spine2"] = (P["spine2"][0], P["spine2"][1] - rl * 0.5, P["spine2"][2] - yaw * 0.9) # los hombros contra la cadera
+        P["spine3"] = (P["spine3"][0], P["spine3"][1] - rl * 0.4, P["spine3"][2] - yaw * 0.6)
+        if head > 0.0: # cabeza al frente: el pecho queda girado -0,5·yaw y cabecea 0,03·c2
+            P["neck"] = (P["neck"][0] - 0.015 * c2 * head, P["neck"][1] - rl * 0.05 * head, P["neck"][2] + yaw * 0.25 * head)
+            P["head"] = (P["head"][0] - 0.015 * c2 * head, P["head"][1], P["head"][2] + yaw * 0.25 * head)
         R = R3(P["body"])
         piv = HIP_REST + AX_UP * WAIST
         for sd, ph in (("L", 0.0), ("R", 0.5)):
             q = (u - ph) % 1.0 # 0 = el pie toca el suelo
             th = piv + R @ (THIGH0[sd] - piv) + A(P["off"])
             land = land_ahead # m por delante del origen del personaje
-            if q < PH_ST: # apoyo: quieto en el mundo
-                k = q / PH_ST
+            if q < st: # apoyo: quieto en el mundo
+                k = q / st
                 f, z = land - S * k, 0.0
-                a = 0.0 if k < 0.55 else 0.75 * ((k - 0.55) / 0.45) ** 1.5 # despega por la punta
+                a = 0.0 if k < 0.55 else push * ((k - 0.55) / 0.45) ** 1.5 # despega por la punta
                 if k > 0.55:
                     z = 0.06 * ((k - 0.55) / 0.45) # el talón se levanta
             else: # vuelo: talón atrás y arriba, rodilla alta, pierna estirada adelante
-                w = (q - PH_ST) / (1.0 - PH_ST)
+                w = (q - st) / (1.0 - st)
                 f, z = _cr_path([(0.0, (land - S, 0.0)), (0.14, (land - S - 0.02, kick * 0.55)), (0.32, (-0.3, kick)),
-                                 (0.55, (0.05, knee)), (0.8, (land + 0.14, knee * 0.5)), (1.0, (land, 0.0))], w)
-                a = 0.75 - 0.95 * min(1.0, w / 0.75) if w < 0.75 else -0.2 + 0.2 * (w - 0.75) / 0.25
+                                 (0.55, (0.05, knee)), (0.8, (land + 0.14 + reach, knee * 0.5)), (1.0, (land, 0.0))], w)
+                # tobillo: estirado tras despegar, se relaja con la rodilla arriba y la punta sube antes de apoyar
+                a = push - (push + 0.2) * min(1.0, w / 0.75) if w < 0.75 else -0.2 + 0.2 * (w - 0.75) / 0.25
             ank = Vector((THIGH0[sd].x * 0.92, -f, ANKLE_Z + z)) # bajo la cadera, algo hacia dentro
-            P["_ank" + sd] = (ank.copy(), q < PH_ST * 0.55) # para medir el resbalón (make)
+            P["_ank" + sd] = (ank.copy(), q < st * 0.55) # para medir el resbalón (make)
             v = R.inverted() @ (ank - th)
             tgt = Vector((v.x, v.z, -v.y)) / LEG_L[sd]
             RUN_DIAG["reach"] = max(RUN_DIAG["reach"], tgt.length)
-            if q < PH_ST:
+            if q < st:
                 RUN_DIAG.setdefault("st", []).append((round(q / PH_ST, 2), round(tgt.length, 3), round(th.z, 3), round(ank.z, 3), round(-th.y, 3), round(f, 3)))
             P["f" + sd] = tuple(tgt)
             P["k" + sd] = (0.15 if sd == "L" else -0.15, -0.1, 1.0)
@@ -632,6 +648,39 @@ def ninja_sway(P, u):
     hL = P["hL"]; hR = P["hR"]
     P["hL"] = (hL[0] + 0.03 * s, hL[1] + 0.04 * s, hL[2])
     P["hR"] = (hR[0] + 0.03 * s, hR[1] - 0.04 * s, hR[2])
+
+
+# Carrera ninja rehecha (2026-12-10): dos ciclos con los mismos instantes de apoyo, que el juego mezcla según la
+# velocidad (hero_clips.gd RUN_NINJA / RUN_NINJA_FAST): a paso de carrera (5,5 m/s) zancada de 1,7 m, cuerpo algo
+# inclinado y brazos atrás que todavía se balancean; al esprintar (12,5 m/s) zancada de 3,1 m, torso muy echado,
+# rodilla alta y talón al glúteo, y los brazos atrás, abiertos, que se mecen con retraso (no van rígidos).
+NINJA_SLOW = {"body": (0.0, 0.0, 0.0), "off": (0.0, 0.0, 0.0), "spine1": (0.07, 0, 0), "spine2": (0.08, 0, 0),
+              "spine3": (0.06, 0, 0), "neck": (-0.24, 0, 0), "head": (-0.28, 0, 0), "cL": (0.0, 0.0, 0.04), "cR": (0.0, 0.0, -0.04),
+              "hL": (0.3, -0.74, -0.38), "eL": (0.6, 0.0, -0.8), "pL": (0.45, 0.85, 0.1), "gL": 0.22,
+              "hR": (-0.3, -0.74, -0.38), "eR": (-0.6, 0.0, -0.8), "pR": (-0.45, 0.85, 0.1), "gR": 0.22}
+NINJA_FAST = {"body": (0.0, 0.0, 0.0), "off": (0.0, -0.02, 0.0), "spine1": (0.12, 0, 0), "spine2": (0.12, 0, 0),
+              "spine3": (0.09, 0, 0), "neck": (-0.36, 0, 0), "head": (-0.44, 0, 0), "cL": (0.0, 0.0, 0.06), "cR": (0.0, 0.0, -0.06),
+              "hL": (0.36, -0.6, -0.68), "eL": (0.5, 0.3, -0.8), "pL": (0.3, 1.0, 0.1), "gL": 0.12,
+              "hR": (-0.36, -0.6, -0.68), "eR": (-0.5, 0.3, -0.8), "pR": (-0.3, 1.0, 0.1), "gR": 0.12}
+
+
+def ninja_arms(amp, lift, lag=0.06):
+    """brazos atrás que se mecen contra las piernas (el izquierdo adelante con la pierna izquierda atrás), con algo
+    de retraso respecto a la cadera (lag, fracción del ciclo): al irse más atrás la mano sube, al volver baja y
+    se abre un poco; la muñeca y los dedos siguen sueltos y la clavícula acompaña al brazo"""
+    def f(P, u):
+        s = math.sin(2 * math.pi * (u - lag))
+        c = math.cos(2 * math.pi * (u - lag))
+        for sd, sg in (("L", 1.0), ("R", -1.0)):
+            k = s * sg # + = esta mano hacia delante
+            h = P["h" + sd]
+            P["h" + sd] = (h[0] + sg * 0.035 * (1.0 - abs(k)), h[1] - lift * k, h[2] + amp * k)
+            pv = P["p" + sd]
+            P["p" + sd] = (pv[0], pv[1], pv[2] + 0.35 * k) # la muñeca rota con el vaivén: no va bloqueada
+            P["g" + sd] = P["g" + sd] + 0.12 * (0.5 + 0.5 * c * sg)
+            cv = P["c" + sd]
+            P["c" + sd] = (cv[0] - 0.05 * k, cv[1], cv[2])
+    return f
 
 
 # Espadachín (SAO): algo menos inclinado; la katana en la derecha, el brazo estirado atrás y hacia fuera y la hoja
@@ -738,10 +787,17 @@ def build():
     make("Air_Combo3", 1.75, False, body_keys(c3, 2, b3))
     # ---- carreras (bucles de RUN_T s; el juego los reproduce a hs / RUN_V)
     RUN_DIAG["reach"] = 0.0
-    make("Run_Unarmed_Ninja_Loop", RUN_T, True, [(0.0, NINJA)], run_extra(0.52, 0.045, 0.62, 0.5, 0.16, 0.16, ninja_sway))
-    print("APOYO ninja (k, alcance, cadera z, tobillo z, cadera adelante, pie adelante):", RUN_DIAG.get("st"), "pierna", round(LEG_L["L"], 3), "tobillo reposo", round(ANKLE_Z, 3))
-    RUN_DIAG["st"] = []
-    print("RUN ninja alcance max", round(RUN_DIAG["reach"], 3), "error tobillo apoyado (m)", round(RUN_DIAG["err"], 4))
+    for nm, T, V, st, pose, ex in (
+            ("Run_Unarmed_Ninja_Loop", NJ_T[0], NJ_V[0], 0.2, NINJA_SLOW, dict(lean=0.3, bob=0.04, kick=0.42, knee=0.36,
+             land_ahead=0.12, twist=0.15, roll=0.035, push=0.8, reach=0.0, sway=ninja_arms(0.16, 0.07))),
+            ("Run_Unarmed_Ninja_Fast_Loop", NJ_T[1], NJ_V[1], 0.13, NINJA_FAST, dict(lean=0.5, bob=0.06, kick=0.72, knee=0.58,
+             land_ahead=0.16, twist=0.2, roll=0.04, push=1.05, reach=0.04, sway=ninja_arms(0.1, 0.05, 0.08)))):
+        RUN_DIAG["reach"] = 0.0; RUN_DIAG["err"] = 0.0; RUN_DIAG["st"] = []
+        make(nm, T, True, [(0.0, pose)], run_extra(T=T, V=V, st=st, head=1.0, **ex))
+        print("RUN", nm, "zancada", round(V * T / 2, 2), "m, pasos/s", round(2 / T, 2), "alcance max", round(RUN_DIAG["reach"], 3),
+              "error tobillo apoyado (m)", round(RUN_DIAG["err"], 4))
+    if os.environ.get("NINJA_OLD"): # la carrera ninja anterior, solo para comparar en los renders (no va al juego)
+        make("Run_Unarmed_Ninja_Old", RUN_T, True, [(0.0, NINJA)], run_extra(0.52, 0.045, 0.62, 0.5, 0.16, 0.16, ninja_sway))
     RUN_DIAG["reach"] = 0.0; RUN_DIAG["err"] = 0.0
     make("Run_Sword_Anime_Loop", RUN_T, True, [(0.0, SWORD)], run_extra(0.38, 0.045, 0.55, 0.48, 0.16, 0.13, sword_sway))
     print("RUN espada alcance max", round(RUN_DIAG["reach"], 3), "error tobillo apoyado (m)", round(RUN_DIAG["err"], 4))
@@ -810,7 +866,8 @@ def render(names):
 def _marks(w, r, e):
     c = w + 0.55 * (r - w)
     return [0, int(w * FPS), int(c * FPS), int(r * FPS), int((r + e) / 2 * FPS), int(e * FPS)]
-RFRAMES = {"Run_Unarmed_Ninja_Loop": [0, 3, 6, 10, 13, 16], "Run_Sword_Anime_Loop": [0, 3, 6, 10, 13, 16],
+RFRAMES = {"Run_Unarmed_Ninja_Loop": [0, 3, 6, 9, 12, 15], "Run_Unarmed_Ninja_Fast_Loop": [0, 2, 5, 7, 10, 12],
+           "Run_Unarmed_Ninja_Old": [0, 3, 6, 10, 13, 16], "Run_Sword_Anime_Loop": [0, 3, 6, 10, 13, 16],
            "Air_Slash_H": _marks(0.30, 0.52, 1.1), "Air_Slash_Up": _marks(0.28, 0.5, 1.05),
            "Air_Slash_Down": _marks(0.32, 0.52, 1.1), "Air_Spin360": [0, 6, 10, 14, 17, 20, 23, 30, 39],
            "Air_Lunge": _marks(0.3, 0.48, 1.0), "Air_Heavy_Flip": [0, 12, 14, 17, 19, 24, 33, 42],

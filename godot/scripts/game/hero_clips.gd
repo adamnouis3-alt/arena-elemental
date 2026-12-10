@@ -24,7 +24,17 @@ const JOG_MAX := 8.6
 ## velocidad 1 (pie apoyado quieto en el suelo); el clip se reproduce a hs / RUN_V.
 const RUN_NINJA := "run_unarmed_ninja"
 const RUN_SWORD := "run_sword_anime"
-const RUN_V := 7.4
+const RUN_V := 7.5 # hero_moves.py RUN_V (carrera de espadachín)
+## Carrera ninja (rehecha 2026-12-10): dos ciclos con los apoyos en los mismos instantes, run_unarmed_ninja (trote
+## rápido, NINJA_V.x m/s, zancada corta) y run_unarmed_ninja_fast (esprint, NINJA_V.y m/s, zancada larga y torso
+## echado). Se mezclan por la velocidad (ninja_mix) en la misma fase, y la fase avanza por la distancia recorrida
+## (hs / metros por ciclo de la mezcla): la zancada se alarga al correr más y el pie apoyado no resbala.
+const RUN_NINJA_FAST := "run_unarmed_ninja_fast"
+const NINJA_V := Vector2(5.5, 12.5) # hero_moves.py NJ_V
+## m por ciclo que recorre el pie apoyado ya en el VRM del héroe (medido con tests/probe_stride.gd: el retargeting
+## y la escala del VRM lo dejan un 2-3 % por debajo del diseño NJ_V · NJ_T de hero_moves.py)
+const NINJA_D := Vector2(3.42, 6.08)
+const RUN_FROM := 4.5 # por debajo, el trote del paquete (jog): la carrera a 2-4 m/s daría pasos de gigante lentos
 const RUN_RATE := Vector2(0.6, 2.2)
 const RUN_SWAP_FADE := 0.32
 ## procedural states that keep the layer off
@@ -136,6 +146,17 @@ static func lib() -> AnimationLibrary:
 	return _lib
 
 
+## hueso + "@p" (posición) o "@r" (giro) -> pista del clip nm (para mezclar dos clips sin buscar cada fotograma)
+static var _tmaps := {}
+static func _track_map(nm: String) -> Dictionary:
+	if not _tmaps.has(nm):
+		var d := {}
+		for tr in _tr(nm):
+			d[String(tr[1]) + ("@p" if tr[2] else "@r")] = tr[0]
+		_tmaps[nm] = d
+	return _tmaps[nm]
+
+
 static func _tr(nm: String) -> Array:
 	if not _tracks.has(nm):
 		var a: Animation = lib().get_animation(nm)
@@ -216,7 +237,9 @@ static func pick(s: Dictionary) -> Array:
 	if hs < WALK_MAX:
 		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
 	var rc := run_clip(s)
-	if rc != "":
+	if rc != "" and hs >= RUN_FROM:
+		if rc == RUN_NINJA:
+			return [rc, ninja_rate(hs), -1.0]
 		return [rc, clampf(hs / RUN_V, RUN_RATE.x, RUN_RATE.y), -1.0]
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
@@ -230,6 +253,19 @@ static func run_clip(s: Dictionary) -> String:
 	var blade: bool = _on(s.get("drawn")) and gw != null and _blades().has(String(gw))
 	var nm := RUN_SWORD if blade else RUN_NINJA
 	return nm if _has(nm) else ""
+
+
+## Peso del esprint en la carrera ninja (0 = trote rápido, 1 = esprint) para la velocidad hs.
+static func ninja_mix(hs: float) -> float:
+	if not _has(RUN_NINJA_FAST):
+		return 0.0
+	return smoothstep(NINJA_V.x, NINJA_V.y, hs)
+
+
+## Segundos del clip run_unarmed_ninja por segundo: un ciclo por cada «metros por ciclo» de la mezcla recorridos.
+static func ninja_rate(hs: float) -> float:
+	var d := lerpf(NINJA_D.x, NINJA_D.y, ninja_mix(hs))
+	return _len(RUN_NINJA) * clampf(hs, 0.0, 40.0) / d
 
 
 ## La postura de reposo con el arma (guardia baja) no se pone encima de la carrera de espadachín: el clip ya lleva
@@ -549,23 +585,40 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var b: Animation = lib().get_animation(prev) if prev != "" and fade < 1.0 and lib().has_animation(prev) else null
 	var ta := _time(a, cur_t)
 	var tb := _time(b, prev_t) if b != null else 0.0
+	var nm := ninja_mix(float(s.get("hs", 0.0))) # esprint ninja encima del trote, en la misma fase
+	var fa: Animation = lib().get_animation(RUN_NINJA_FAST) if nm > 0.001 and cur == RUN_NINJA else null
+	var fb: Animation = lib().get_animation(RUN_NINJA_FAST) if nm > 0.001 and b != null and prev == RUN_NINJA else null
+	var fta := ta / a.length * fa.length if fa != null else 0.0
+	var ftb := tb / b.length * fb.length if fb != null else 0.0
+	var fi := _track_map(RUN_NINJA_FAST) if fa != null or fb != null else {}
 	for tr in _tr(cur):
 		var bi: int = _bi.get(tr[1], -1)
 		if bi < 0:
 			continue
+		var fk: int = fi.get(String(tr[1]) + ("@p" if tr[2] else "@r"), -1)
 		if tr[2]:
 			var pa: Vector3 = a.position_track_interpolate(tr[0], ta)
+			if fa != null and fk >= 0:
+				pa = pa.lerp(fa.position_track_interpolate(fk, fta), nm)
 			if b != null:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_POSITION_3D)
 				if tb_i >= 0:
-					pa = b.position_track_interpolate(tb_i, tb).lerp(pa, fade)
+					var pb: Vector3 = b.position_track_interpolate(tb_i, tb)
+					if fb != null and fk >= 0:
+						pb = pb.lerp(fb.position_track_interpolate(fk, ftb), nm)
+					pa = pb.lerp(pa, fade)
 			sk.set_bone_pose_position(bi, sk.get_bone_pose_position(bi).lerp(pa, w))
 		else:
 			var qa: Quaternion = a.rotation_track_interpolate(tr[0], ta)
+			if fa != null and fk >= 0:
+				qa = qa.slerp(fa.rotation_track_interpolate(fk, fta), nm)
 			if b != null:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_ROTATION_3D)
 				if tb_i >= 0:
-					qa = b.rotation_track_interpolate(tb_i, tb).slerp(qa, fade)
+					var qb: Quaternion = b.rotation_track_interpolate(tb_i, tb)
+					if fb != null and fk >= 0:
+						qb = qb.slerp(fb.rotation_track_interpolate(fk, ftb), nm)
+					qa = qb.slerp(qa, fade)
 			sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(qa, w))
 	_apply_upper(sk)
 	_fly_lean(sk, s, dt)

@@ -1,6 +1,15 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Carrera ninja rehecha (`hero_moves.py`): dos ciclos con los mismos instantes de apoyo, trote rápido (5,5 m/s,
+  zancada 1,7 m, 3,2 pasos/s, tronco a ~23°) y esprint (12,5 m/s, zancada 3,1 m, 4 pasos/s, tronco a ~44°, rodilla
+  alta, talón al glúteo). Brazos atrás con codo suelto que se mecen contra las piernas con retraso, muñeca y dedos
+  sueltos, clavícula que acompaña; cadera que gira y se ladea, hombros en contra, cabeza al frente (cuello y cabeza
+  deshacen giro y cabeceo del pecho), rebote abajo en el apoyo y tobillo que se estira al despegar. `hero_clips.gd`
+  los mezcla por velocidad (`ninja_mix`) en la misma fase y avanza la fase por distancia (`ninja_rate`, metros por
+  ciclo medidos en el VRM con `tests/probe_stride.gd`): la zancada crece con la velocidad y el pie apoyado se mueve
+  0,05–0,12 m/s a ritmo normal (antes el clip iba a 0,73× y resbalaba). Por debajo de 4,5 m/s, el trote del paquete.
+  Vídeo y medida en el juego: `tools/shot_ninja.gd`.
 - Pantalla «Personajes» (botón nuevo del menú, entre Continuar y Crear sala): tarjetas con retrato, nombre, nivel
   y raza, rombo dorado en el personaje en uso, vista 3D girable (arrastrar o ←/→) sobre un pedestal con círculo de
   runas, idle de cada cuerpo y transición anime al cambiar; Seleccionar / Volver, ↑/↓, Intro y Esc. Guarda con

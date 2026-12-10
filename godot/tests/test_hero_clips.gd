@@ -112,10 +112,22 @@ func run(h) -> void:
 	h.eq(HC.pick({"hs": 5.4})[0], "run_unarmed_ninja", "sin arma: carrera ninja")
 	h.eq(HC.pick({"drawn": true, "gw": "baculo", "hs": 6.0})[0], "run_unarmed_ninja", "báculo en la mano: carrera ninja")
 	h.eq(HC.pick({"hs": 13.0})[0], "run_unarmed_ninja", "esprint: la misma carrera, más deprisa")
-	h.near(float(HC.pick({"hs": 5.4})[1]), 5.4 / HC.RUN_V, 1e-6, "la carrera va a hs / RUN_V (los pies no resbalan)")
-	h.near(float(HC.pick({"hs": 13.0})[1]), 13.0 / HC.RUN_V, 1e-6, "esprint: más zancadas por segundo")
+	# carrera ninja rehecha: dos ciclos mezclados por velocidad, la fase avanza por distancia (pies sin resbalar)
+	var L := HC._len("run_unarmed_ninja")
+	for hs in [5.4, 8.0, 13.0]:
+		var d := lerpf(HC.NINJA_D.x, HC.NINJA_D.y, HC.ninja_mix(hs))
+		h.near(float(HC.pick({"hs": hs})[1]) / L * d, hs, 1e-4, "ninja a %.1f m/s: un ciclo por cada %.2f m recorridos" % [hs, d])
+	h.near(HC.ninja_mix(5.5), 0.0, 1e-6, "a paso de carrera: el trote rápido")
+	h.near(HC.ninja_mix(12.5), 1.0, 1e-6, "al esprintar: el esprint")
+	h.ok(HC.lib().has_animation("run_unarmed_ninja_fast"), "esprint ninja horneado")
+	h.near(HC._len("run_unarmed_ninja_fast"), 0.5, 0.02, "esprint: 4 pasos por segundo a velocidad 1")
+	var c5 := float(HC.pick({"hs": 5.5})[1]) / L
+	var c13 := float(HC.pick({"hs": 13.0})[1]) / L
+	h.ok(c13 > c5 and c13 / c5 < 13.0 / 5.5, "más deprisa: más zancadas por segundo, pero sobre todo más largas")
+	h.eq(HC.pick({"hs": 3.5})[0], "jog", "a 3,5 m/s: el trote del paquete, no pasos de gigante")
+	h.near(float(HC.pick({"drawn": true, "gw": "katana", "hs": 6.0})[1]), 6.0 / HC.RUN_V, 1e-6, "espadachín: hs / RUN_V")
 	h.eq(HC.pick({"hs": 2.0})[0], "walk", "andando: el paso del paquete")
-	for nm in ["run_unarmed_ninja", "run_sword_anime"]:
+	for nm in ["run_unarmed_ninja", "run_unarmed_ninja_fast", "run_sword_anime"]:
 		var ra: Animation = HC.lib().get_animation(nm)
 		h.ok(ra != null and ra.loop_mode == Animation.LOOP_LINEAR, nm + ": bucle")
 	A.w = "espada"

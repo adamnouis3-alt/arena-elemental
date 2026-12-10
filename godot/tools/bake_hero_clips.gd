@@ -77,7 +77,8 @@ const CLIPS := [
 	["anime", "Air_Slash_Down", "air_slash_down"], ["anime", "Air_Spin360", "air_spin360"],
 	["anime", "Air_Lunge", "air_lunge"], ["anime", "Air_Heavy_Flip", "air_heavy_flip"], ["anime", "Air_Combo3", "air_combo3"],
 	# carreras: ninja sin espada (Naruto) y de espadachín con la katana en la mano (SAO), hero_moves.py
-	["anime", "Run_Unarmed_Ninja_Loop", "run_unarmed_ninja"], ["anime", "Run_Sword_Anime_Loop", "run_sword_anime"],
+	["anime", "Run_Unarmed_Ninja_Loop", "run_unarmed_ninja"], ["anime", "Run_Unarmed_Ninja_Fast_Loop", "run_unarmed_ninja_fast"],
+	["anime", "Run_Sword_Anime_Loop", "run_sword_anime"],
 ]
 
 var tgt: Skeleton3D

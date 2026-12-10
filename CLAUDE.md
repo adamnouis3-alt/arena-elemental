@@ -230,6 +230,11 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 - Elegir personaje: selector «Personaje» (Héroe / elfo y sus armaduras) en el inicio y en Opciones → Controles (`main_menu.gd` `sync_char`); usa `ElfSkin.set_choice`, así que F6 y el menú van a la par. Por red aún no se envía: los compañeros ven el héroe.
 
+### Carrera ninja del héroe (solo en Godot)
+
+- `tools/blender/hero_moves.py` hace dos ciclos con los mismos instantes de apoyo (`NJ_T`, `NJ_V`): `run_unarmed_ninja` (trote rápido, 5,5 m/s) y `run_unarmed_ninja_fast` (esprint, 12,5 m/s); `run_extra` acepta `T`, `V`, `st`, `head`, `push`, `reach` y `roll` por clip. Se hornean con `tools/bake_hero_clips.gd`.
+- `hero_clips.gd`: `ninja_mix(hs)` mezcla los dos en la misma fase y `ninja_rate(hs)` avanza la fase por distancia con `NINJA_D` (metros por ciclo medidos en el VRM con `tests/probe_stride.gd`; si cambias los clips, vuelve a medir). Por debajo de `RUN_FROM` se usa `jog`. Vídeo y resbalón en el juego: `tools/shot_ninja.gd`.
+
 ### Pantalla «Personajes» y datos del creador (solo en Godot)
 
 - Botón «Personajes» del menú (`main_menu.gd` `open_chars`) → `scripts/game/character_select.gd` (tarjetas, ficha, Seleccionar/Volver; teclas por `menu_key` desde `ui_root.gd handle_input`) con la vista 3D `character_preview.gd` (SubViewport propio, solo mientras está abierta; sus mallas llevan `no_toon`).
