@@ -47,7 +47,7 @@ const WATCH_R := 70.0
 ## Petición del usuario: solo suenan las grabaciones nuevas (cuernos, voces, espadas, arco, hechizos y rugidos).
 ## Sin sintetizador, música, ambiente ni clics; CUT son las grabaciones antiguas que también callan.
 ## false lo devuelve todo (las pruebas del sonido lo usan).
-static var only_recorded := true
+static var only_recorded := false # apagado (2026-12-10, decisión del responsable de audio): suenan la música, el ambiente y los efectos de ElevenLabs
 const CUT := ["step_grass", "coin", "chest_open", "door", "chop", "mine", "key", "splash"]
 
 ## Loudness of each sound in dB before its bus (default -6). Steel is loudest; feet and air quiet.

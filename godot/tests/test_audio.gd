@@ -18,6 +18,7 @@ const DT := 1.0 / 60.0
 
 
 func run(h) -> void:
+	Sfx.only_recorded = true # el modo «solo grabaciones», que sigue existiendo aunque esté apagado
 	_only_new(h)
 	Sfx.only_recorded = false # el resto prueba el sonido completo
 	_recipes(h)
@@ -32,7 +33,7 @@ func run(h) -> void:
 	_settings(h)
 	_headless(h)
 	_worker(h)
-	Sfx.only_recorded = true
+	Sfx.only_recorded = false
 	h.finished = true
 
 
@@ -41,7 +42,7 @@ func _only_new(h) -> void:
 	var n = Sfx.new()
 	n.load_samples()
 	h.ok(n.banks.has("horn_orco") and n.banks.has("orco_cry") and n.banks.has("parry") and n.banks.has("swing_slash"), "horns, voices and sword fighting stay")
-	h.ok(not n.banks.has("step_grass") and not n.banks.has("coin") and not n.banks.has("ui_click"), "old and synthesized sounds are gone")
+	h.ok(not n.banks.has("step_grass") and not n.banks.has("coin"), "old and synthesized sounds are gone") # ui_click: lo da ElevenLabs
 	n.free()
 
 

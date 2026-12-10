@@ -463,7 +463,7 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - `main.gd` `OLD_BUILDINGS := false`: no se colocan el Salón de la Colina ni las mazmorras (fallaban). Sin ciudad no hay aldeanos, guardias, reclutas ni huestes que salgan de ella.
 - `main.gd` `FLORA := false` (`clear_flora`): sin árboles, cactus ni rocas, de momento (rendimiento); no hay madera ni piedra que recoger.
 - `scripts/sim/wander_men.gd`: dos cuadrillas de hombres (caballero y cuatro soldados) vagan cerca del jugador y pelean con las razas enemigas.
-- `scripts/audio/sfx.gd` `only_recorded := true`: solo suenan las grabaciones nuevas (cuernos, voces, espadas, arco, hechizos, rugidos). Sin sintetizador, música, ambiente ni clics; `CUT` calla las grabaciones antiguas.
+- `scripts/audio/sfx.gd` `only_recorded`: ahora `false` (decisión del responsable de audio): suenan la banda sonora, el ambiente y los efectos de ElevenLabs, que sustituyen a los sintéticos del mismo nombre. Con `true`, solo grabaciones nuevas, sin música ni ambiente; `CUT` calla las grabaciones antiguas.
 - Luz y color: pase más cálido y con más contraste (`main.gd` `_anime_mood`, `fx_sky.gd`, `toon_kit.gd`).
 ### Repaso de luz y color (solo en Godot)
 
