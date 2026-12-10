@@ -20,7 +20,51 @@ const WALK_TO := 1.8 # a partir de aquí trota; y de RUN_FROM, corre (a velocida
 const RUN_FROM := 6.0
 const LOOPS := ["idle", "walk", "jog", "run", "guard", "turn_l", "turn_r"]
 ## Fase del paso de los ciclos del elfo tras elf_walk.gd y elf_run.gd: instante (0..1) con el pie izquierdo más adelantado.
-const STEP_PHASE := {"walk": 0.02, "jog": 0.885, "run": 0.875}
+const STEP_PHASE := {"walk": 0.02, "jog": 0.885, "run": 0.875, "sh/run_warrior": 0.842, "sh/run_sword": 0.846,
+	"sh/run_warrior_fast": 0.867, "sh/run_sword_fast": 0.867}
+## Carreras del héroe (hero_moves.py) llevadas al elfo por shared_anim: libre, o de espada con la hoja en la mano,
+## y su esprint mezclado por velocidad en la misma fase (_run_mix). SH_RUN_FROM: m/s desde los que se usan (por
+## debajo, andar y el trote propio). SH_RUN_K: metros por ciclo del elfo respecto a los del héroe (HClips.RUN_D),
+## medido en el juego con tools/shot_carrera.gd -- elfo (pie apoyado quieto).
+const SH_RUN_FROM := 4.5
+const SH_RUN_K := 1.1
+const RUN_BLADE := Vector3(-0.14, -0.32, -0.94) # hoja en la carrera de espada (hero_moves.py SWORD_ARM wR)
+
+
+## Carrera compartida para el elfo: de espada con la hoja en la mano, libre si no.
+static func _run_name(sword: bool) -> String:
+	return HClips.RUN_SWORD if sword else HClips.RUN_FREE
+
+
+## Mezcla el esprint (sh/<carrera>_fast) encima de la carrera que suena, en la misma fase, según la velocidad
+## (HClips.run_mix): la zancada se alarga sin cambiar de clip, como en el héroe. El peso sigue a la velocidad a
+## RUN_MIX_RATE por segundo, para que un cambio brusco de velocidad no dé un salto de pose.
+const RUN_MIX_RATE := 2.5
+var _rmix := 0.0
+
+
+func _run_mix(hs: float, dt: float) -> void:
+	if not cur.begins_with("sh/run_") or ap.current_animation != cur:
+		_rmix = 0.0
+		return
+	var rc := cur.trim_prefix("sh/")
+	_rmix = move_toward(_rmix, HClips.run_mix(hs, rc), dt * RUN_MIX_RATE)
+	var m := _rmix
+	var fn := _sh(String(HClips.RUN_PAIRS.get(rc, ""))) if m > 0.001 else ""
+	if fn == "":
+		return
+	var a := ap.get_animation(cur)
+	var fa := ap.get_animation(fn)
+	var ft := ap.current_animation_position / a.length * fa.length
+	for i in fa.get_track_count():
+		var bi := skel.find_bone(String(fa.track_get_path(i).get_subname(0)))
+		if bi < 0:
+			continue
+		match fa.track_get_type(i):
+			Animation.TYPE_POSITION_3D:
+				skel.set_bone_pose_position(bi, skel.get_bone_pose_position(bi).lerp(fa.position_track_interpolate(i, ft), m))
+			Animation.TYPE_ROTATION_3D:
+				skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(fa.rotation_track_interpolate(i, ft), m))
 const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips con la espada en la vaina
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
@@ -638,11 +682,16 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 				_play(rest, 0.2)
 		elif k < WALK_TO:
 			_play("walk", 0.2, clampf(k / WALK, 0.5, 2.3))
+		elif hs >= SH_RUN_FROM and _sh(_run_name(sword)) != "" and not bool(st.get("sneak", false)):
+			var rc := _run_name(sword)
+			var sp := HClips.run_rate(hs, rc, SH_RUN_K) / HClips._len(rc) * ap.get_animation(_sh(rc)).length
+			_play(_sh(rc), 0.22, sp)
 		elif k < RUN_FROM:
 			_play("jog", 0.2, clampf(k / JOG, 0.6, 1.4))
 		else:
 			_play("run", 0.2, clampf(k / RUN, 0.75, 1.7))
 		ap.advance(dt)
+		_run_mix(hs, dt)
 		if bool(st.get("sneak", false)):
 			pose = "sneak"
 	_still = _still + dt if calm else 0.0
@@ -668,15 +717,17 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		_fp_arms(P, Afp, dt)
 	var posed := cur == Stance.SWAN_CLIP
 	_stw = move_toward(_stw, 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
-	if (posed or STOWED.has(cur)) and (drawn or String(P.hand) == "baculo"):
+	var shrun := cur.begins_with("sh/run_")
+	if (posed or STOWED.has(cur) or shrun) and (drawn or String(P.hand) == "baculo"):
 		var staff_hand := String(P.hand) == "baculo"
 		var ran := (cur == "jog" or cur == "run") and not staff_hand and not _fp
 		_turnw = move_toward(_turnw, 0.0 if ran else 1.0, dt / 0.22)
-		_carry(staff_hand, minf(_turnw, 1.0 - _stw))
+		# en la carrera de espada compartida, la hoja baja hacia delante por fuera de la pierna (como el héroe)
+		_carry(staff_hand, minf(_turnw, 1.0 - _stw), RUN_BLADE if shrun and not staff_hand and not _fp else Vector3.ZERO)
 		if sword:
 			_sword_in_hand()
 	if _swan:
-		var sheathed: bool = STOWED.has(cur) and not sword
+		var sheathed: bool = (STOWED.has(cur) or shrun) and not sword
 		_swan.visible = _own and not sheathed
 		if _swan_b:
 			_swan_b.visible = _own and sheathed
@@ -1039,12 +1090,14 @@ func _close_hand() -> void:
 
 
 ## Cierra el puño y gira la muñeca: la hoja baja hacia delante (el báculo, casi derecho).
-func _carry(staff: bool, turn_w := 1.0) -> void:
+func _carry(staff: bool, turn_w := 1.0, axis := Vector3.ZERO) -> void:
 	_close_hand()
 	var h := _bone("Hand.R")
 	var G := skel.get_bone_global_pose(h)
 	var now := (G.basis * GRIP_AXIS).normalized()
 	var want := Vector3(-0.10, 0.92, 0.38).normalized() if staff else Vector3(-0.18, -0.60, 0.78).normalized()
+	if axis != Vector3.ZERO:
+		want = axis.normalized()
 	if _fp and _fpw > 0.5:
 		want = Vector3(0.18 + _fp_tilt.x * 1.2, 0.62 + _fp_tilt.y * 1.5, 0.76).normalized() if not staff else Vector3(0.05, 0.95, 0.3).normalized() # a la vista: la hoja arriba y al frente
 	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(now, want), turn_w))

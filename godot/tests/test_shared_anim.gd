@@ -102,9 +102,9 @@ func elf_tests(t) -> void:
 	var ph0: float = n.ap.current_animation_position / n.ap.current_animation_length
 	jg.hs = 9.0
 	ES.sync(hv, P, jg, 0.0)
-	t.eq(n.cur, "run", "pasa a correr")
+	t.ok(String(n.cur).begins_with("sh/run_"), "pasa a la carrera del héroe (shared_anim)")
 	var ph1: float = n.ap.current_animation_position / n.ap.current_animation_length
-	t.near(ph1, fposmod(ph0 - ES.STEP_PHASE.jog + ES.STEP_PHASE.run, 1.0), 0.02, "con el mismo pie delante (%.2f -> %.2f)" % [ph0, ph1])
+	t.near(ph1, fposmod(ph0 - ES.STEP_PHASE.jog + float(ES.STEP_PHASE.get(n.cur, 0.0)), 1.0), 0.02, "con el mismo pie delante (%.2f -> %.2f)" % [ph0, ph1])
 	# aterrizaje: cae, toca suelo quieto -> jump_land; al andar lo deja
 	var air: Dictionary = st.duplicate()
 	air.merge({"ground": false, "vy": -6.0}, true)

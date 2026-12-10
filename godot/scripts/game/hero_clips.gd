@@ -18,29 +18,28 @@ const JOG_V := 5.27
 const SPRINT_V := 8.0
 const WALK_MAX := 2.8
 const JOG_MAX := 8.6
-## Carreras anime (tools/blender/hero_moves.py): ninja sin espada en la mano (Naruto: torso muy adelantado y los
-## brazos atrás) y de espadachín con la hoja desenvainada (SAO: la katana atrás siguiendo el brazo). Mismo ciclo de
-## piernas en las dos: al desenvainar o guardar corriendo solo cambian los brazos. RUN_V: m/s que cubren a
-## velocidad 1 (pie apoyado quieto en el suelo); el clip se reproduce a hs / RUN_V.
-const RUN_NINJA := "run_unarmed_ninja"
-const RUN_SWORD := "run_sword_anime"
-const RUN_V := 7.5 # hero_moves.py RUN_V (carrera de espadachín)
-## Carrera ninja (rehecha 2026-12-10): dos ciclos con los apoyos en los mismos instantes, run_unarmed_ninja (trote
-## rápido, NINJA_V.x m/s, zancada corta) y run_unarmed_ninja_fast (esprint, NINJA_V.y m/s, zancada larga y torso
-## echado). Se mezclan por la velocidad (ninja_mix) en la misma fase, y la fase avanza por la distancia recorrida
-## (hs / metros por ciclo de la mezcla): la zancada se alarga al correr más y el pie apoyado no resbala.
-const RUN_NINJA_FAST := "run_unarmed_ninja_fast"
-const NINJA_V := Vector2(5.5, 12.5) # hero_moves.py NJ_V
-## m por ciclo que recorre el pie apoyado ya en el VRM del héroe (medido con tests/probe_stride.gd: el retargeting
-## y la escala del VRM lo dejan un 2-3 % por debajo del diseño NJ_V · NJ_T de hero_moves.py)
-const NINJA_D := Vector2(3.42, 6.08)
+## Carreras de guerrero (tools/blender/hero_moves.py, 2026-12-10; sustituyen a la ninja y a la de espadachín):
+## sin arma en la mano (RUN_FREE), con katana o daga desenvainada (RUN_KATANA: la hoja atrás y abajo, SAO) y con
+## cualquier otra hoja o arma de asta (RUN_SWORD: la hoja baja hacia delante, aventurero medieval). Cada estilo tiene
+## dos ciclos con los apoyos en los mismos instantes, carrera (RUN_PAIR_V.x m/s) y esprint (RUN_PAIR_V.y m/s, más
+## zancada y tronco más echado: RUN_PAIRS), que se mezclan por la velocidad (run_mix) en la misma fase; la fase avanza
+## por la distancia recorrida (hs / metros por ciclo de la mezcla), así la zancada se alarga y el pie apoyado no resbala.
+## Al desenvainar o guardar corriendo cambian los brazos y las piernas siguen en su fase (STEP_PHASE).
+const RUN_FREE := "run_warrior"
+const RUN_KATANA := "run_katana"
+const RUN_SWORD := "run_sword"
+const RUN_PAIRS := {"run_warrior": "run_warrior_fast", "run_katana": "run_katana_fast", "run_sword": "run_sword_fast"}
+const KATANA_STYLE := ["katana", "daga"] # hojas ligeras: carrera de katana; el resto de armas desenvainadas, de espada
+const RUN_PAIR_V := Vector2(5.5, 12.5) # hero_moves.py RUN_PAIR_V
+## m por ciclo que recorre el pie apoyado ya en el VRM del héroe, [carrera, esprint] (medido con tests/probe_stride.gd:
+## el retargeting y la escala del VRM lo dejan algo por debajo del diseño RUN_PAIR_V · RUN_PAIR_T de hero_moves.py)
+const RUN_D := {"run_warrior": Vector2(3.41, 6.02), "run_katana": Vector2(3.41, 6.02), "run_sword": Vector2(3.42, 5.96)}
 const RUN_FROM := 4.5 # por debajo, el trote del paquete (jog): la carrera a 2-4 m/s daría pasos de gigante lentos
-const RUN_RATE := Vector2(0.6, 2.2)
 const RUN_SWAP_FADE := 0.32
 ## Fase del paso de cada ciclo de marcha: instante (0..1) en que el pie izquierdo va más adelantado (tests/probe_stride.gd
 ## FASE). Al cambiar de ciclo se conserva el pie, no la fracción: sin esto, en el fundido las piernas se cruzan.
-const STEP_PHASE := {"walk": 0.0, "jog": 0.958, "sprint": 0.85, "crouch_walk": 0.0, "run_unarmed_ninja": 0.842,
-	"run_sword_anime": 0.85}
+const STEP_PHASE := {"walk": 0.0, "jog": 0.958, "sprint": 0.85, "crouch_walk": 0.0, "run_warrior": 0.842,
+	"run_katana": 0.842, "run_sword": 0.846}
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
 ## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
@@ -242,9 +241,7 @@ static func pick(s: Dictionary) -> Array:
 		return ["walk", clampf(hs / WALK_V, 0.5, 2.5), -1.0]
 	var rc := run_clip(s)
 	if rc != "" and hs >= RUN_FROM:
-		if rc == RUN_NINJA:
-			return [rc, ninja_rate(hs), -1.0]
-		return [rc, clampf(hs / RUN_V, RUN_RATE.x, RUN_RATE.y), -1.0]
+		return [rc, run_rate(hs, rc), -1.0]
 	if hs < JOG_MAX:
 		return ["jog", clampf(hs / JOG_V, 0.5, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
@@ -255,26 +252,29 @@ static func step_phase(from: String, ph: float, want: String) -> float:
 	return fposmod(ph - float(STEP_PHASE.get(from, 0.0)) + float(STEP_PHASE.get(want, 0.0)), 1.0)
 
 
-## La carrera anime para el estado: de espadachín con una hoja desenvainada en la mano, ninja si no (envainada a la
-## espalda, báculo, puños u otra arma); "" si la biblioteca no las tiene (se usan jog / sprint del paquete).
+## La carrera para el estado: de katana o de espada con una hoja (o arma de asta) desenvainada en la mano, libre si
+## no (envainada a la espalda, báculo, puños, arco); "" si la biblioteca no las tiene (se usan jog / sprint del paquete).
 static func run_clip(s: Dictionary) -> String:
 	var gw = s.get("gw")
-	var blade: bool = _on(s.get("drawn")) and gw != null and _blades().has(String(gw))
-	var nm := RUN_SWORD if blade else RUN_NINJA
+	var nm := RUN_FREE
+	if _on(s.get("drawn")) and gw != null and _blades().has(String(gw)):
+		nm = RUN_KATANA if KATANA_STYLE.has(String(gw)) else RUN_SWORD
 	return nm if _has(nm) else ""
 
 
-## Peso del esprint en la carrera ninja (0 = trote rápido, 1 = esprint) para la velocidad hs.
-static func ninja_mix(hs: float) -> float:
-	if not _has(RUN_NINJA_FAST):
+## Peso del esprint en la carrera `clip` (0 = carrera, 1 = esprint) para la velocidad hs.
+static func run_mix(hs: float, clip := RUN_FREE) -> float:
+	if not RUN_PAIRS.has(clip) or not _has(String(RUN_PAIRS[clip])):
 		return 0.0
-	return smoothstep(NINJA_V.x, NINJA_V.y, hs)
+	return smoothstep(RUN_PAIR_V.x, RUN_PAIR_V.y, hs)
 
 
-## Segundos del clip run_unarmed_ninja por segundo: un ciclo por cada «metros por ciclo» de la mezcla recorridos.
-static func ninja_rate(hs: float) -> float:
-	var d := lerpf(NINJA_D.x, NINJA_D.y, ninja_mix(hs))
-	return _len(RUN_NINJA) * clampf(hs, 0.0, 40.0) / d
+## Segundos del clip de carrera por segundo: un ciclo por cada «metros por ciclo» de la mezcla recorridos. k escala
+## esos metros para otro cuerpo (el elfo de shared_anim: elf_skin.gd SH_RUN_K).
+static func run_rate(hs: float, clip := RUN_FREE, k := 1.0) -> float:
+	var dd: Vector2 = RUN_D.get(clip, RUN_D[RUN_FREE])
+	var d := lerpf(dd.x, dd.y, run_mix(hs, clip)) * k
+	return _len(clip) * clampf(hs, 0.0, 40.0) / d
 
 
 ## La postura de reposo con el arma (guardia baja) no se pone encima de la carrera de espadachín: el clip ya lleva
@@ -522,7 +522,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var up := combat(s) if String(p[0]) != String(combat(s)[0]) and _overlay_ok(s) else ["", 1.0, -1.0]
 	if String(up[0]) == "armed_idle" and (not bool(s.get("ground", true)) or String(p[0]) == "jump_land"):
 		up = ["", 1.0, -1.0] # saltando y al caer los brazos siguen el salto (la guardia vuelve al estar de pie)
-	if String(p[0]) == RUN_SWORD and _rest_upper(String(up[0])) and not _on(s.get("guard")) and float(s.get("feint", -1.0)) < 0.0:
+	if (String(p[0]) == RUN_SWORD or String(p[0]) == RUN_KATANA) and _rest_upper(String(up[0])) and not _on(s.get("guard")) and float(s.get("feint", -1.0)) < 0.0:
 		up = ["", 1.0, -1.0] # corriendo con la hoja: los brazos del propio clip
 	if bool(hm.get("first_person")):
 		p = ["", 1.0, -1.0] # legs: hidden under the view
@@ -548,7 +548,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		fast = fast or (s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)))
 	w = move_toward(w, 1.0 if want != "" else 0.0, dt * (OFF_FAST if fast else LAYER_IN))
 	if want != "" and want != cur:
-		var loco := ["walk", "jog", "sprint", "crouch_walk", RUN_NINJA, RUN_SWORD]
+		var loco := ["walk", "jog", "sprint", "crouch_walk", RUN_FREE, RUN_KATANA, RUN_SWORD]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint
 		var ph := fmod(cur_t, _len(cur)) / _len(cur) if keep and cur != "" else 0.0
 		if keep and cur != "":
@@ -559,7 +559,7 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
 		_fade_len = FLY_FADE if (cur.begins_with("fly_") and (prev.begins_with("f") or prev.begins_with("air_"))) 			or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
-		if (cur == RUN_NINJA and prev == RUN_SWORD) or (cur == RUN_SWORD and prev == RUN_NINJA):
+		if RUN_PAIRS.has(cur) and RUN_PAIRS.has(prev):
 			_fade_len = RUN_SWAP_FADE # desenvainar / guardar corriendo: los brazos cambian despacio, las piernas siguen
 	_gw = String(s.get("gw", "")) if s.get("gw") != null else ""
 	var rh := 0.0 if _gw == "arco" or _gw == "" else 1.0 # melee weapons always sit in the right hand (the bow: left)
@@ -596,12 +596,13 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var b: Animation = lib().get_animation(prev) if prev != "" and fade < 1.0 and lib().has_animation(prev) else null
 	var ta := _time(a, cur_t)
 	var tb := _time(b, prev_t) if b != null else 0.0
-	var nm := ninja_mix(float(s.get("hs", 0.0))) # esprint ninja encima del trote, en la misma fase
-	var fa: Animation = lib().get_animation(RUN_NINJA_FAST) if nm > 0.001 and cur == RUN_NINJA else null
-	var fb: Animation = lib().get_animation(RUN_NINJA_FAST) if nm > 0.001 and b != null and prev == RUN_NINJA else null
+	var nm := run_mix(float(s.get("hs", 0.0))) # esprint encima de la carrera de su estilo, en la misma fase
+	var fa: Animation = lib().get_animation(RUN_PAIRS[cur]) if nm > 0.001 and RUN_PAIRS.has(cur) and _has(RUN_PAIRS[cur]) else null
+	var fb: Animation = lib().get_animation(RUN_PAIRS[prev]) if nm > 0.001 and b != null and RUN_PAIRS.has(prev) and _has(RUN_PAIRS[prev]) else null
 	var fta := ta / a.length * fa.length if fa != null else 0.0
 	var ftb := tb / b.length * fb.length if fb != null else 0.0
-	var fi := _track_map(RUN_NINJA_FAST) if fa != null or fb != null else {}
+	var fi := _track_map(RUN_PAIRS[cur]) if fa != null else {} # pistas del esprint de cada lado (mismos huesos)
+	var fib := _track_map(RUN_PAIRS[prev]) if fb != null else {}
 	for tr in _tr(cur):
 		var bi: int = _bi.get(tr[1], -1)
 		if bi < 0:
@@ -615,8 +616,9 @@ func update(hm, s: Dictionary, dt: float) -> void:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_POSITION_3D)
 				if tb_i >= 0:
 					var pb: Vector3 = b.position_track_interpolate(tb_i, tb)
-					if fb != null and fk >= 0:
-						pb = pb.lerp(fb.position_track_interpolate(fk, ftb), nm)
+					var fkb: int = fib.get(String(tr[1]) + "@p", -1)
+					if fb != null and fkb >= 0:
+						pb = pb.lerp(fb.position_track_interpolate(fkb, ftb), nm)
 					pa = pb.lerp(pa, fade)
 			sk.set_bone_pose_position(bi, sk.get_bone_pose_position(bi).lerp(pa, w))
 		else:
@@ -627,8 +629,9 @@ func update(hm, s: Dictionary, dt: float) -> void:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_ROTATION_3D)
 				if tb_i >= 0:
 					var qb: Quaternion = b.rotation_track_interpolate(tb_i, tb)
-					if fb != null and fk >= 0:
-						qb = qb.slerp(fb.rotation_track_interpolate(fk, ftb), nm)
+					var fkb: int = fib.get(String(tr[1]) + "@r", -1)
+					if fb != null and fkb >= 0:
+						qb = qb.slerp(fb.rotation_track_interpolate(fkb, ftb), nm)
 					qa = qb.slerp(qa, fade)
 			sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(qa, w))
 	_apply_upper(sk)
@@ -877,7 +880,7 @@ func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 
 var _gw := ""
 ## Clips en los que la mano izquierda va libre aunque el arma sea a dos manos.
-const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed", RUN_SWORD, RUN_NINJA]
+const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed", RUN_FREE, RUN_KATANA, RUN_SWORD]
 const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
 var _th := 0.0 # peso de la mano izquierda en el mango
 var _dt := 0.016

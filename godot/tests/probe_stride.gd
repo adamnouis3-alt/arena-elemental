@@ -1,6 +1,6 @@
 ## Medida (sin ventana): cuántos metros por segundo de clip recorre el pie apoyado de cada clip de locomoción del
 ## héroe, ya retargeteado al VRM y a su escala de juego (hero_vrm.gd HEIGHT / VRM_H). Con eso se calibran las
-## velocidades de hero_clips.gd (WALK_V, JOG_V, RUN_V, NINJA_D) para que el pie no resbale.
+## velocidades de hero_clips.gd (WALK_V, JOG_V, RUN_D, STEP_PHASE) para que el pie no resbale.
 ##   <godot> --headless --path . --script res://tests/probe_stride.gd
 extends SceneTree
 
@@ -13,7 +13,7 @@ func _initialize() -> void:
 	root.add_child(root3)
 	var sk: Skeleton3D = root3.find_child("GeneralSkeleton", true, false)
 	var sc := HV.HEIGHT / HV.VRM_H
-	for nm in ["walk", "jog", "sprint", "crouch_walk", HC.RUN_NINJA, HC.RUN_NINJA_FAST, HC.RUN_SWORD]:
+	for nm in ["walk", "jog", "sprint", "crouch_walk"] + HC.RUN_PAIRS.keys() + HC.RUN_PAIRS.values():
 		if not HC.lib().has_animation(nm):
 			continue
 		var a: Animation = HC.lib().get_animation(nm)
@@ -64,19 +64,20 @@ func _initialize() -> void:
 		vs.sort()
 		var med: float = vs[vs.size() / 2] if vs.size() > 0 else 0.0
 		print("ZANCADA %-24s %.2f m/s de clip con el pie apoyado (mediana de %d), %.2f m por ciclo, ciclo %.3f s" % [nm, med, vs.size(), med * a.length, a.length])
-	_blend_slip(sk, sc)
+	for rc in HC.RUN_PAIRS:
+		_blend_slip(sk, sc, rc)
 	quit(0)
 
 
-## Carrera ninja mezclada como en el juego (hero_clips.gd update) a varias velocidades: el pie en el mundo = pie en
+## Carrera (y su esprint) mezclada como en el juego (hero_clips.gd update) a varias velocidades: el pie en el mundo = pie en
 ## el clip + lo que avanza el cuerpo. Se mira la velocidad del pie en el punto más bajo de cada apoyo.
-func _blend_slip(sk: Skeleton3D, sc: float) -> void:
-	var a: Animation = HC.lib().get_animation(HC.RUN_NINJA)
-	var fa: Animation = HC.lib().get_animation(HC.RUN_NINJA_FAST)
-	var fi := HC._track_map(HC.RUN_NINJA_FAST)
+func _blend_slip(sk: Skeleton3D, sc: float, rc: String) -> void:
+	var a: Animation = HC.lib().get_animation(rc)
+	var fa: Animation = HC.lib().get_animation(HC.RUN_PAIRS[rc])
+	var fi := HC._track_map(HC.RUN_PAIRS[rc])
 	for hs in [4.5, 5.5, 7.0, 8.5, 10.0, 11.5, 12.5, 15.0]:
-		var nm := HC.ninja_mix(hs)
-		var rate := HC.ninja_rate(hs) # s de clip por s
+		var nm := HC.run_mix(hs, rc)
+		var rate := HC.run_rate(hs, rc) # s de clip por s
 		var n := 600
 		var cyc_s := a.length / rate # s por ciclo
 		var dt := cyc_s / n
@@ -85,7 +86,7 @@ func _blend_slip(sk: Skeleton3D, sc: float) -> void:
 		for i in n + 2:
 			var ta := fposmod(i * dt * rate, a.length)
 			var fta := ta / a.length * fa.length
-			for e in HC._tr(HC.RUN_NINJA):
+			for e in HC._tr(rc):
 				var bi := sk.find_bone(String(e[1]))
 				if bi < 0:
 					continue
@@ -119,7 +120,7 @@ func _blend_slip(sk: Skeleton3D, sc: float) -> void:
 			var v := Vector2(vx, vz + hs).length()
 			worst = maxf(worst, v)
 			s += " %s %.2f" % [f.left(4), v]
-		print("MEZCLA hs %5.1f  esprint %.2f  pie plantado:%s m/s" % [hs, nm, s])
+		print("MEZCLA %-11s hs %5.1f  esprint %.2f  pie plantado:%s m/s" % [rc, hs, nm, s])
 
 
 ## Pose global de un hueso multiplicando las poses locales hasta la raíz (sin esperar al proceso del esqueleto).

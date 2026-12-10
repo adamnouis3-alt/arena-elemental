@@ -230,10 +230,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 - Elegir personaje: selector «Personaje» (Héroe / elfo y sus armaduras) en el inicio y en Opciones → Controles (`main_menu.gd` `sync_char`); usa `ElfSkin.set_choice`, así que F6 y el menú van a la par. Por red aún no se envía: los compañeros ven el héroe.
 
-### Carrera ninja del héroe (solo en Godot)
+### Carreras de guerrero del héroe y del elfo (solo en Godot)
 
-- `tools/blender/hero_moves.py` hace dos ciclos con los mismos instantes de apoyo (`NJ_T`, `NJ_V`): `run_unarmed_ninja` (trote rápido, 5,5 m/s) y `run_unarmed_ninja_fast` (esprint, 12,5 m/s); `run_extra` acepta `T`, `V`, `st`, `head`, `push`, `reach` y `roll` por clip. Se hornean con `tools/bake_hero_clips.gd`.
-- `hero_clips.gd`: `ninja_mix(hs)` mezcla los dos en la misma fase y `ninja_rate(hs)` avanza la fase por distancia con `NINJA_D` (metros por ciclo medidos en el VRM con `tests/probe_stride.gd`; si cambias los clips, vuelve a medir). Por debajo de `RUN_FROM` se usa `jog`. Vídeo y resbalón en el juego: `tools/shot_ninja.gd`.
+- Sustituyen a la carrera ninja y a la de espadachín (estilo Skyrim + SAO: tronco algo adelantado, brazos doblados que van contra las piernas, cabeza al frente). `tools/blender/hero_moves.py` hace tres estilos, cada uno con carrera (5,5 m/s) y esprint (12,5 m/s) con los apoyos en los mismos instantes (`RUN_PAIR_T`, `RUN_PAIR_V`, `warrior_arms`): `run_warrior` (sin arma en la mano), `run_katana` (katana y daga: hoja atrás y abajo) y `run_sword` (resto de hojas y armas de asta: hoja baja hacia delante). Se hornean con `tools/bake_hero_clips.gd`.
+- `hero_clips.gd`: `run_clip` elige el estilo (`KATANA_STYLE`), `run_mix(hs)` mezcla carrera y esprint (`RUN_PAIRS`) en la misma fase y `run_rate(hs, clip, k)` avanza la fase por distancia con `RUN_D` (metros por ciclo medidos en el VRM con `tests/probe_stride.gd`; si cambias los clips, vuelve a medir RUN_D y `STEP_PHASE`). Por debajo de `RUN_FROM` se usa `jog`. No es un AnimationTree: el mezclador propio hace lo mismo que un BlendSpace 1D sincronizado, con las capas de combate encima.
+- El elfo del jugador (`elf_skin.gd`) usa las mismas carreras por `shared_anim` desde `SH_RUN_FROM` (4,5 m/s): `sh/run_warrior`, o `sh/run_sword` con la espada en la mano (`_carry` con `RUN_BLADE`); `_run_mix` mezcla el esprint (peso suavizado, `RUN_MIX_RATE`) y `SH_RUN_K` (1,1) escala los metros por ciclo a su cuerpo. Los elfos PNJ siguen con `elf_run.gd`.
+- Vídeo y resbalón en el juego: `tools/shot_carrera.gd` (`-- elfo` para el elfo); solo fiable con `--fixed-fps 60` y en terreno llano.
 
 ### Animación compartida de los humanoides jugables (solo en Godot)
 

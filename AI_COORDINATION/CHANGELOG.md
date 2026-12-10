@@ -1,6 +1,11 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Carreras de guerrero (Skyrim + SAO) en lugar de la ninja y la de espadachín: tronco poco adelantado, brazos
+  doblados alternando con las piernas, cabeza estable. Tres estilos con carrera y esprint mezclados por velocidad:
+  sin arma, katana/daga (hoja atrás) y espada y demás armas (hoja baja delante). Ritmo por distancia medida (pie
+  apoyado ≤0,15 m/s al correr en la sonda). El elfo del jugador corre con ellas por `shared_anim` (espada en la mano
+  hacia delante, vaina si va envainada). Vídeo y medida: `tools/shot_carrera.gd` (antes `shot_ninja.gd`).
 - Transiciones de marcha: al pasar de andar a trotar, a la carrera ninja o a la de espada (héroe) y de andar a
   trotar o cargar (elfo) se conserva el pie adelantado; antes el elfo reiniciaba el clip y en el fundido se cruzaban
   las piernas. Andar y trotar del héroe, a la velocidad medida de su zancada (resbalón 0,08 m/s en el juego).
