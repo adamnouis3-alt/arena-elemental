@@ -27,6 +27,7 @@ const MageModel := preload("res://scripts/game/mage_model.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 const Toon := preload("res://scripts/game/toon_kit.gd")
+const GroundCover := preload("res://scripts/game/ground_cover.gd") # hierba, flores, piedrecitas y plantas
 
 ## Estilo anime: los ShaderMaterial propios (árboles con viento, hierba) no los toca el Converter de toon_kit,
 ## así que llevan su propia luz en bandas (sombra tintada azul-violeta, media luz, luz plena) y un borde de luz.
@@ -136,6 +137,8 @@ var grass_mi: MultiMeshInstance3D = null
 var grass_mat: ShaderMaterial = null
 var _grass_task := -1
 var _grass_img: Image = null
+var cover_mats: Array = [] # ground_cover.gd: hierba, flores, piedrecitas, plantas (uC y uTime cada fotograma)
+var forest_tex: ImageTexture = null # mapa de densidad de árboles (ground_cover.gd forest_image)
 var _pil_mat: StandardMaterial3D
 var _seed := 20261204
 
@@ -1038,8 +1041,9 @@ func _grass_tick(w, t: float) -> void:
 	if not grass_enabled:
 		return
 	if grass_mi != null:
-		grass_mat.set_shader_parameter("uC", Vector2(w.P.pos.x, w.P.pos.z))
-		grass_mat.set_shader_parameter("uTime", t)
+		for m in cover_mats:
+			m.set_shader_parameter("uC", Vector2(w.P.pos.x, w.P.pos.z))
+			m.set_shader_parameter("uTime", t)
 		return
 	if _grass_task >= 0:
 		if WorkerThreadPool.is_task_completed(_grass_task):
@@ -1086,9 +1090,23 @@ func _grass_mountain(img: Image) -> void:
 					img.set_pixel(i, j, c)
 
 
+## 2026-12-10: la hierba y el resto de la cubierta del suelo son de ground_cover.gd (tonos naturales, matas, claros
+## de tierra, flores silvestres, piedrecitas, plantas y helechos, viento con rachas). GRASS_SHADER y la brizna
+## antigua quedan debajo como reserva (si ground_cover no pudiera construirse).
 func _build_grass(img: Image) -> void:
 	_grass_mountain(img)
 	var tex := ImageTexture.create_from_image(img)
+	if forest_tex == null:
+		forest_tex = ImageTexture.create_from_image(GroundCover.forest_image(_w.trees if _w != null else []))
+	_skin_forest()
+	var tv := Callable()
+	if Toon.active():
+		tv = func(c: String) -> Shader: return toon_variant(c, 0.0)
+	cover_mats = GroundCover.build(self, tex, forest_tex, tv, Terrain.PLAZA + 1.5)
+	if not cover_mats.is_empty():
+		grass_mat = cover_mats[0]
+		grass_mi = get_node("Hierba") as MultiMeshInstance3D
+		return
 	var seg := float(TerrainMesh.SEG)
 	var code := GRASS_SHADER.replace("%GR%", "%.1f" % GR).replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)
 	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Terrain.PLAZA + 1.5))
@@ -1128,6 +1146,13 @@ func _build_grass(img: Image) -> void:
 	grass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grass_mi.custom_aabb = AABB(Vector3(-Terrain.HALF - 60, -20, -Terrain.HALF - 60), Vector3(Terrain.S + 120, 120, Terrain.S + 120))
 	add_child(grass_mi)
+	cover_mats = [grass_mat]
+
+
+## El terreno pinta los claros de tierra y el suelo del bosque con el mismo ruido y el mismo mapa de bosque.
+func _skin_forest() -> void:
+	if forest_tex != null and Toon.active():
+		TerrainMesh.anime_material().set_shader_parameter("forest_map", forest_tex)
 
 
 func _exit_tree() -> void:

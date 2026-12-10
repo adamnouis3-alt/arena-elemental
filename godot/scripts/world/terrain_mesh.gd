@@ -21,8 +21,9 @@ static func _lin(r: float, g: float, b: float) -> Color:
 ## esmeralda, arena clara, roca gris lavanda, desierto dorado, nieve blanco azulado (no blanco puro: no quema).
 static func color_at(x: float, z: float, h: float, ny: float) -> Color:
 	var v := Terrain.fbm(x / 40.0, z / 40.0, 3)
-	var c := _lin(0.2 + v * 0.05, 0.5 + v * 0.07, 0.2 + v * 0.02) # esmeralda
-	c = c.lerp(_lin(0.46 + v * 0.04, 0.68 + v * 0.05, 0.2), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3))) # lima
+	# 2026-12-10: verdes naturales, menos saturados (prado de verdad, no lima de dibujo animado)
+	var c := _lin(0.33 + v * 0.05, 0.48 + v * 0.06, 0.24 + v * 0.02) # verde bosque
+	c = c.lerp(_lin(0.55 + v * 0.04, 0.63 + v * 0.05, 0.32), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3))) # pradera
 	c = c.lerp(_lin(0.84, 0.76, 0.54), 1 - JS.smooth(0.6, 1.8, h)) # arena de la orilla
 	c = c.lerp(_lin(0.5 + v * 0.05, 0.48 + v * 0.05, 0.52 + v * 0.04), 1 - JS.smooth(0.7, 0.84, ny)) # roca
 	var dw := Terrain.des_w(x, z)
@@ -314,7 +315,9 @@ render_mode cull_disabled, depth_draw_opaque;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
 uniform float plaza_r = 32.0;
+uniform sampler2D forest_map : hint_default_black, filter_linear, repeat_disable; // densidad de árboles (ground_cover.gd)
 varying vec3 wp;
+%NOISE%
 varying vec3 wn;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = NORMAL; }
 void fragment() {
@@ -330,7 +333,12 @@ void fragment() {
 	float sand = clamp((c.r - c.b) * 5.0, 0.0, 1.0) * (1.0 - grass) * (1.0 - snow);
 	float plaza = 1.0 - smoothstep(plaza_r, plaza_r + 7.0, length(wp.xz));
 	// hierba: pinceladas (las claras tiran a lima) + manchas grandes de tono
-	vec3 gc = c * mix(0.8, 1.15, d1.r) * mix(0.9, 1.07, d2.a) + vec3(0.025, 0.035, -0.01) * smoothstep(0.78, 0.95, d1.r);
+	// mismo tono y mismos claros de tierra que la hierba de cerca (ground_cover.gd); en el bosque, suelo de hojarasca
+	float fo = texture(forest_map, (wp.xz + 320.0) / 640.0).r;
+	vec3 gc = gc_grass_col(c, gc_tone(wp.xz), fo) * mix(0.82, 1.12, d1.r) * mix(0.9, 1.07, d2.a);
+	vec3 dirt = mix(vec3(0.21, 0.155, 0.095), vec3(0.34, 0.27, 0.17), d1.b) * mix(0.85, 1.1, d2.a);
+	gc = mix(dirt, gc, mix(0.3, 1.0, gc_cover(wp.xz, fo)));
+	gc = mix(gc, gc * vec3(0.82, 0.76, 0.64) + vec3(0.02, 0.012, 0.0), fo * 0.35);
 	vec3 rc = c * mix(0.7, 1.14, dr.g);
 	vec3 sc = c * mix(0.93, 1.04, d1.b) * mix(0.95, 1.04, d2.a);
 	vec3 nc = mix(c * vec3(0.74, 0.82, 1.0), c, smoothstep(0.35, 0.65, d1.a * 0.4 + d2.a * 0.6)); // nieve: sombras azules
@@ -362,7 +370,7 @@ void light() {
 static func anime_material() -> ShaderMaterial:
 	if _anime_mat == null:
 		var sh := Shader.new()
-		sh.code = ANIME_SHADER
+		sh.code = ANIME_SHADER.replace("%NOISE%", load("res://scripts/game/ground_cover.gd").NOISE)
 		_anime_mat = ShaderMaterial.new()
 		_anime_mat.shader = sh
 		_anime_mat.set_shader_parameter("detail", detail_texture())
