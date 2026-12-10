@@ -13,8 +13,8 @@ extends RefCounted
 const LIB := "res://assets/anim/hero_clips.res"
 const FADE := 0.16 # s crossfade between clips
 const LAYER_IN := 10.0 # layer weight rate (1/s)
-const WALK_V := 1.5 # m/s the clips cover at speed 1 (by eye: foot plant on the ground)
-const JOG_V := 4.2
+const WALK_V := 1.15 # m/s que recorre el pie apoyado a velocidad 1 (medido con tests/probe_stride.gd)
+const JOG_V := 5.27
 const SPRINT_V := 8.0
 const WALK_MAX := 2.8
 const JOG_MAX := 8.6
@@ -37,6 +37,10 @@ const NINJA_D := Vector2(3.42, 6.08)
 const RUN_FROM := 4.5 # por debajo, el trote del paquete (jog): la carrera a 2-4 m/s daría pasos de gigante lentos
 const RUN_RATE := Vector2(0.6, 2.2)
 const RUN_SWAP_FADE := 0.32
+## Fase del paso de cada ciclo de marcha: instante (0..1) en que el pie izquierdo va más adelantado (tests/probe_stride.gd
+## FASE). Al cambiar de ciclo se conserva el pie, no la fracción: sin esto, en el fundido las piernas se cruzan.
+const STEP_PHASE := {"walk": 0.0, "jog": 0.958, "sprint": 0.85, "crouch_walk": 0.0, "run_unarmed_ninja": 0.842,
+	"run_sword_anime": 0.85}
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
 ## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
@@ -235,15 +239,20 @@ static func pick(s: Dictionary) -> Array:
 	if hs < 0.3: # quieto sin arma desenvainada: el reposo relajado (hero_moves.py), si está horneado
 		return ["idle_relaxed" if _has("idle_relaxed") else "idle", 1.0, -1.0]
 	if hs < WALK_MAX:
-		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
+		return ["walk", clampf(hs / WALK_V, 0.5, 2.5), -1.0]
 	var rc := run_clip(s)
 	if rc != "" and hs >= RUN_FROM:
 		if rc == RUN_NINJA:
 			return [rc, ninja_rate(hs), -1.0]
 		return [rc, clampf(hs / RUN_V, RUN_RATE.x, RUN_RATE.y), -1.0]
 	if hs < JOG_MAX:
-		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
+		return ["jog", clampf(hs / JOG_V, 0.5, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## Fracción del ciclo `want` con el mismo pie delante que la fracción `ph` del ciclo `from` (STEP_PHASE).
+static func step_phase(from: String, ph: float, want: String) -> float:
+	return fposmod(ph - float(STEP_PHASE.get(from, 0.0)) + float(STEP_PHASE.get(want, 0.0)), 1.0)
 
 
 ## La carrera anime para el estado: de espadachín con una hoja desenvainada en la mano, ninja si no (envainada a la
@@ -542,6 +551,8 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		var loco := ["walk", "jog", "sprint", "crouch_walk", RUN_NINJA, RUN_SWORD]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint
 		var ph := fmod(cur_t, _len(cur)) / _len(cur) if keep and cur != "" else 0.0
+		if keep and cur != "":
+			ph = step_phase(cur, ph, want)
 		prev = cur
 		prev_t = cur_t
 		cur = want

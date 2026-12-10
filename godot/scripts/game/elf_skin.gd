@@ -19,6 +19,8 @@ const RUN := 8.0
 const WALK_TO := 1.8 # a partir de aquí trota; y de RUN_FROM, corre (a velocidad normal trota, corriendo carga)
 const RUN_FROM := 6.0
 const LOOPS := ["idle", "walk", "jog", "run", "guard", "turn_l", "turn_r"]
+## Fase del paso de los ciclos del elfo tras elf_walk.gd y elf_run.gd: instante (0..1) con el pie izquierdo más adelantado.
+const STEP_PHASE := {"walk": 0.02, "jog": 0.885, "run": 0.875}
 const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips con la espada en la vaina
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
@@ -378,8 +380,15 @@ func _sh(clip: String) -> String:
 
 func _play(n: String, blend := 0.18, speed := 1.0) -> void:
 	if cur != n:
+		# entre ciclos de marcha se conserva el pie adelantado (STEP_PHASE); si no, el clip nuevo empieza en 0 y en el
+		# fundido las piernas se cruzan
+		var ph := -1.0
+		if STEP_PHASE.has(cur) and STEP_PHASE.has(n) and ap.current_animation == cur and ap.current_animation_length > 0.0:
+			ph = fposmod(ap.current_animation_position / ap.current_animation_length - float(STEP_PHASE[cur]) + float(STEP_PHASE[n]), 1.0)
 		cur = n
 		ap.play(n, blend)
+		if ph >= 0.0:
+			ap.seek(ph * ap.current_animation_length, false)
 	ap.speed_scale = speed
 
 

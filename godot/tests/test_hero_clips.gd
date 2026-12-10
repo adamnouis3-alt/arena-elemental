@@ -10,6 +10,13 @@ func run(h) -> void:
 	for nm in ["climb_wall", "tk_sigilo", "tk_ejec", "sword_combo", "jab", "throw"]:
 		h.ok(HC.lib().has_animation(nm), "clip %s baked" % nm)
 	h.eq(HC.pick({"hs": 0.0})[0], "idle_relaxed", "standing unarmed: the relaxed idle (hero_moves.py)")
+	# transiciones de marcha: se conserva el pie adelantado, no la fracción del ciclo (STEP_PHASE)
+	h.near(HC.step_phase("jog", HC.STEP_PHASE.jog, HC.RUN_NINJA), HC.STEP_PHASE[HC.RUN_NINJA], 0.001, "trote -> ninja: mismo pie delante")
+	h.near(HC.step_phase(HC.RUN_NINJA, 0.5, HC.RUN_SWORD), fposmod(0.5 - 0.842 + 0.85, 1.0), 0.001, "ninja -> espada con su desfase")
+	h.near(HC.step_phase("walk", 0.3, "walk"), 0.3, 0.001, "mismo ciclo, misma fase")
+	# andar y trotar a la velocidad que recorre su pie (sin patinar)
+	h.near(float(HC.pick({"hs": 2.0})[1]), 2.0 / HC.WALK_V, 0.01, "andar: cadencia por la zancada medida")
+	h.near(float(HC.pick({"hs": 3.5})[1]), 3.5 / HC.JOG_V, 0.01, "trotar: cadencia por la zancada medida")
 	h.eq(HC.pick({"hs": 1.0, "climb": true})[0], "climb_wall", "steep slope: hand over hand")
 	h.eq(HC.pick({"fr": "climb", "mantle": 0.3})[0], "climb_wall", "tall climb: hand over hand first")
 	h.eq(HC.pick({"fr": "climb", "mantle": 0.9})[0], "climb_up", "tall climb: over the top at the end")

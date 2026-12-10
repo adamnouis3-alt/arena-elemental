@@ -13,13 +13,14 @@ func _initialize() -> void:
 	root.add_child(root3)
 	var sk: Skeleton3D = root3.find_child("GeneralSkeleton", true, false)
 	var sc := HV.HEIGHT / HV.VRM_H
-	for nm in ["walk", "jog", "sprint", HC.RUN_NINJA, HC.RUN_NINJA_FAST, HC.RUN_SWORD]:
+	for nm in ["walk", "jog", "sprint", "crouch_walk", HC.RUN_NINJA, HC.RUN_NINJA_FAST, HC.RUN_SWORD]:
 		if not HC.lib().has_animation(nm):
 			continue
 		var a: Animation = HC.lib().get_animation(nm)
 		var tr := HC._tr(nm)
 		var n := 240
 		var hist := {"LeftFoot": [], "RightFoot": []}
+		var hips := []
 		for i in n + 1:
 			var t := a.length * i / n
 			for e in tr:
@@ -33,6 +34,7 @@ func _initialize() -> void:
 			sk.force_update_all_bone_transforms()
 			for f in hist:
 				hist[f].append(_glob(sk, sk.find_bone(f)).origin * sc)
+			hips.append(_glob(sk, sk.find_bone("Hips")).origin * sc)
 		# pie apoyado: el 12 % de muestras más bajas de cada pie; velocidad hacia atrás (eje z del VRM) en m/s de clip
 		var vs := []
 		for f in hist:
@@ -50,6 +52,15 @@ func _initialize() -> void:
 		print("  ", nm, " inclinación del tronco (cadera→cabeza) al final: %.0f°" % rad_to_deg(Vector2(hh.z, hh.y).angle_to(Vector2(0, 1))))
 		var lf: Array = hist["LeftFoot"]
 		print("  ", nm, " pie izq. t0=", lf[0], " t/2=", lf[n / 2], " pistas=", tr.size())
+		# fase del paso: instante (0..1 del ciclo) en que el pie izquierdo va más adelantado respecto a la cadera
+		var best := -INF
+		var bi_ := 0
+		for i in n:
+			var dz: float = hist["LeftFoot"][i].z - hips[i].z
+			if dz > best:
+				best = dz
+				bi_ = i
+		print("FASE %-24s pie izq. adelantado en %.3f" % [nm, float(bi_) / n])
 		vs.sort()
 		var med: float = vs[vs.size() / 2] if vs.size() > 0 else 0.0
 		print("ZANCADA %-24s %.2f m/s de clip con el pie apoyado (mediana de %d), %.2f m por ciclo, ciclo %.3f s" % [nm, med, vs.size(), med * a.length, a.length])
@@ -70,6 +81,7 @@ func _blend_slip(sk: Skeleton3D, sc: float) -> void:
 		var cyc_s := a.length / rate # s por ciclo
 		var dt := cyc_s / n
 		var hist := {"LeftFoot": [], "RightFoot": []}
+		var hips := []
 		for i in n + 2:
 			var ta := fposmod(i * dt * rate, a.length)
 			var fta := ta / a.length * fa.length
@@ -90,6 +102,7 @@ func _blend_slip(sk: Skeleton3D, sc: float) -> void:
 					sk.set_bone_pose_rotation(bi, q)
 			for f in hist:
 				hist[f].append(_glob(sk, sk.find_bone(f)).origin * sc)
+			hips.append(_glob(sk, sk.find_bone("Hips")).origin * sc)
 		var worst := 0.0
 		var s := ""
 		for f in hist:

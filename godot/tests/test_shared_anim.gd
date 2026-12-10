@@ -94,6 +94,17 @@ func elf_tests(t) -> void:
 		for i in 3:
 			ES.sync(hv, P, s, 0.03)
 		t.eq(n.cur, c[1], "estado " + str(c[0]))
+	# trote -> carrera: la carrera empieza con el mismo pie delante, no desde 0
+	var jg: Dictionary = st.duplicate()
+	jg.hs = 4.0
+	for i in 10:
+		ES.sync(hv, P, jg, 0.03)
+	var ph0: float = n.ap.current_animation_position / n.ap.current_animation_length
+	jg.hs = 9.0
+	ES.sync(hv, P, jg, 0.0)
+	t.eq(n.cur, "run", "pasa a correr")
+	var ph1: float = n.ap.current_animation_position / n.ap.current_animation_length
+	t.near(ph1, fposmod(ph0 - ES.STEP_PHASE.jog + ES.STEP_PHASE.run, 1.0), 0.02, "con el mismo pie delante (%.2f -> %.2f)" % [ph0, ph1])
 	# aterrizaje: cae, toca suelo quieto -> jump_land; al andar lo deja
 	var air: Dictionary = st.duplicate()
 	air.merge({"ground": false, "vy": -6.0}, true)

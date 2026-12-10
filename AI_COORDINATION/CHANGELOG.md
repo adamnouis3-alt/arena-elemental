@@ -1,6 +1,9 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Transiciones de marcha: al pasar de andar a trotar, a la carrera ninja o a la de espada (héroe) y de andar a
+  trotar o cargar (elfo) se conserva el pie adelantado; antes el elfo reiniciaba el clip y en el fundido se cruzaban
+  las piernas. Andar y trotar del héroe, a la velocidad medida de su zancada (resbalón 0,08 m/s en el juego).
 - Animación compartida (`shared_anim.gd`): los clips del héroe se llevan por retargeting al esqueleto del elfo al
   cargar, sin duplicarlos. El elfo del jugador ya salta, cae, aterriza, rueda y vuela con ellos (antes reutilizaba
   correr y trotar); capa y pelo cuelgan durante esas poses, y codo, rodilla y antebrazo auxiliares
