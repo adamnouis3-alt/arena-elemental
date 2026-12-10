@@ -1,6 +1,20 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Sonido con ElevenLabs (estilo MMORPG de fantasía oscura): banda sonora original (menú «Beyond Reality» 3 min,
+  4 pistas de exploración «Chill Fantasy» de 3,5 min, 3 de combate de 2 min) y ~330 efectos (armas, magia por
+  elemento, pasos por superficie, supervivencia, criaturas, ambiente e interfaz rúnica). Generados con
+  `tools/audio/elevenlabs_gen.py` (clave en `ELEVENLABS_API_KEY`, lista en `manifest_full.py`) y normalizados con
+  `process_audio.py` (efectos WAV al pico -1 dBFS, ambientes OGG -20 LUFS en bucle, música OGG -16 LUFS). Se
+  registran en `scripts/audio/elevenlabs_files.gd` (generado) y `samples.gd` los antepone al sintético y a las
+  grabaciones antiguas del mismo nombre; el sintético ya no se mezcla con una grabación (`sfx.gd _sampled`).
+  `music.gd`: deck de dos reproductores con fundido cruzado: tema del menú en bucle (`sfx.menu`, lo pone main.gd),
+  exploración rotando sin repetir con silencios de 25–70 s, combate solo tras 1,5 s de peligro seguido, mínimo 14 s
+  y salida 8 s después; streaming y pistas soltadas al apagarse; sin archivos vuelve al colchón sintetizado.
+  Sonidos nuevos enganchados: `world_enter` (entrar al mundo), `portal` (cinemática), `ui_confirm` (Jugar),
+  `ui_hover` (pasar por botones), `mail` (sección Correo), `radial_open` (Tab), `equip` (equiparse), `draw_weapon`
+  / `sheath_weapon` (M), `skill_unlock`, `quest_complete` (entregar misión) y `crit` (golpe de gracia). Créditos y
+  licencia en `CREDITS_AUDIO.md` (uso comercial solo con plan de pago de ElevenLabs). Prueba: `test_audio_files.gd`.
 - Menú principal en 3D: `menu_stage.gd` (SubViewport transparente con su propio World3D, encima del cielo de
   `menu_backdrop.gd`): altar de losas con círculo de runas grabado que brilla, escalón, 8 menhires con runas,
   6 cristales que flotan con su luz, ~5500 briznas de hierba con viento, flores luminosas, líneas de energía en el

@@ -85,7 +85,7 @@ func _recipes(h) -> void:
 func _catalogue(h) -> void:
 	var missing := []
 	for k in Sfx.LEVELS:
-		if not Recipes.SOUNDS.has(k):
+		if not Recipes.SOUNDS.has(k) and not Sfx.FILE_ONLY.has(k): # FILE_ONLY: solo como archivo (ElevenLabs)
 			missing.append("LEVELS " + k)
 	for kind in Sfx.VOICE:
 		for what in Sfx.VOICE[kind]:

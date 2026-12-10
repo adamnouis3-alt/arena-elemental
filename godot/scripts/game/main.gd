@@ -408,6 +408,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					var sh := not bool(world.P.get_meta("sheathed", false))
 					world.P.set_meta("sheathed", sh)
 					world.msg("Envainas el arma" if sh else "Desenvainas el arma")
+					load("res://scripts/audio/sfx.gd").play(world, "sheath_weapon" if sh else "draw_weapon", world.P.pos + Vector3(0, 1.1, 0))
 			KEY_R: # a caballo: se encabrita y relincha, y el jinete alza la espada; si no, ulti (necesita el báculo)
 				if not _rear_horse():
 					_spells().cast(world, 2)
@@ -560,6 +561,8 @@ func _read_keys() -> void:
 func _process(delta: float) -> void:
 	frames += 1
 	var dt := minf(0.05, delta)
+	if sfx != null and ui != null:
+		sfx.menu = not ui.started # tema del menú hasta entrar en el mundo (music.gd)
 	finish_terrain(false)
 	finish_world(false)
 	if not world.generated:

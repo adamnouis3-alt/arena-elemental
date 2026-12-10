@@ -72,3 +72,22 @@ and some distortion. No real person's voice was recorded or imitated.
 
 Licences: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ ·
 CC0 https://creativecommons.org/publicdomain/zero/1.0/
+
+## Soundtrack and effects generated for this game with ElevenLabs (2026-12-10)
+
+Original audio generated for *Beyond Reality: No Return* with the ElevenLabs API (https://elevenlabs.io) from
+written prompts made for this game (dark fantasy MMORPG style). No existing melody, game or anime theme was
+referenced or imitated: the prompts describe only mood, instruments and tempo. Commercial use (Steam) is allowed
+only under the ElevenLabs terms of a **paid** plan that includes a commercial licence: the generating account must be
+on such a plan when the audio is generated. Generated with the `ELEVENLABS_API_KEY` of the project owner's account.
+
+| Game files | ElevenLabs product / model | Processing |
+|---|---|---|
+| `assets/audio/music/menu/menu_beyond_reality.ogg` (3 min), `assets/audio/music/exploration/explore_0[1-4]_*.ogg` (3.5 min each), `assets/audio/music/combat/combat_0[1-3]_*.ogg` (2 min each) | Eleven Music, model `music_v1`, instrumental | -16 LUFS, limiter at -1.5 dBTP, Ogg Vorbis q6 |
+| `assets/audio/sfx/{weapons,magic,movement,creatures,survival,ui}/*.wav` | Sound Effects, model `eleven_text_to_sound_v2` | leading silence trimmed, mono (stereo for `ui`), peak -1 dBFS, 16-bit WAV |
+| `assets/audio/ambience/amb_*.ogg` (seamless loops) and `assets/audio/ambience/*.wav` (birds, owl, drip, thunder) | Sound Effects, model `eleven_text_to_sound_v2` (`loop` on for the `amb_*` beds) | loops -20 LUFS Ogg Vorbis q5; one-shots as above |
+
+The prompt, model, date and credit cost of every file are logged by `tools/audio/elevenlabs_gen.py` (the full list is
+`tools/audio/manifest_full.py`; processing in `tools/audio/process_audio.py`). These files replace the synthesized
+clip and any older recording of the same name (`scripts/audio/elevenlabs_files.gd`, read by `samples.gd`). The older
+CC0 / CC BY files above stay in the repository but are no longer played where an ElevenLabs file exists.

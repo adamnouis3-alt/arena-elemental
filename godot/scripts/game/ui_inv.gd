@@ -1011,7 +1011,8 @@ func _skills_tab() -> void:
 
 
 func _sk_up(k: String) -> void:
-	Skills.up(w, k)
+	if Skills.up(w, k):
+		load("res://scripts/audio/sfx.gd").ui("skill_unlock")
 	refresh_inv(w)
 
 

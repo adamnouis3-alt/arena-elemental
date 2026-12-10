@@ -583,6 +583,7 @@ static func turn_in(w) -> void:
 		P.inv[k] += int(Q.rew[k])
 	gain_xp(w, int(Q.xp))
 	w.msg("Recompensa: %d XP" % int(Q.xp))
+	load("res://scripts/audio/sfx.gd").play(w, "quest_complete") # misión completada (interfaz)
 	if P.q.i < Ref.t("QUESTS").size():
 		P.q.i += 1
 	else:

@@ -843,6 +843,8 @@ func show_section(s: String) -> void:
 	sync_char()
 	var old := section
 	section = s
+	if s == "correo" and old != s:
+		load("res://scripts/audio/sfx.gd").ui("mail")
 	if _sec_tween != null and _sec_tween.is_valid():
 		_sec_tween.kill()
 	for k in SECTIONS:
@@ -1055,6 +1057,7 @@ func play_pressed() -> void:
 		return
 	if section != "inicio":
 		show_section("inicio")
+	load("res://scripts/audio/sfx.gd").ui("ui_confirm")
 	cine = MenuCinematic.new()
 	cine.finished.connect(func(): cine = null)
 	cine.run(self)

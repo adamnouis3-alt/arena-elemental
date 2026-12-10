@@ -79,17 +79,33 @@ static func base(sound: String) -> String:
 	return sound
 
 
+## Bucles de ambiente que llegan como archivo (ambience.gd los cruza).
+const LOOPS := ["amb_wind", "amb_wind_cold", "amb_wind_desert", "amb_crickets", "amb_water", "amb_sea",
+	"amb_fire", "amb_cave", "amb_rain"]
+const GEN_PATH := "res://scripts/audio/elevenlabs_files.gd"
+
+
+## Lista generada por tools/audio/process_audio.py (vacía si aún no existe).
+static func generated() -> Dictionary:
+	if not ResourceLoader.exists(GEN_PATH):
+		return {}
+	return (load(GEN_PATH).FILES as Dictionary).duplicate()
+
+
 ## sound -> Array of loaded streams (missing files are skipped).
 static func load_all() -> Dictionary:
 	var out := {}
 	var all: Dictionary = FILES.duplicate()
 	all.merge(load("res://scripts/data/voice_lines.gd").files())
+	all.merge(generated(), true) # audio de ElevenLabs: sustituye a la grabación antigua del mismo nombre
 	for name in all:
 		var a := []
 		for path in all[name]:
 			if ResourceLoader.exists(path):
 				var st = load(path)
 				if st != null:
+					if LOOPS.has(name):
+						st.loop = true # ambientes en bucle (OGG sin costura)
 					a.append(st)
 		if not a.is_empty():
 			out[name] = a

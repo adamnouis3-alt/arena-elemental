@@ -423,6 +423,7 @@ func open_radial() -> void:
 	w.set_meta("ui", "radial")
 	radial.player_name = my_name()
 	radial.open()
+	load("res://scripts/audio/sfx.gd").ui("radial_open")
 	_sync_panels()
 
 
@@ -741,6 +742,8 @@ func start_game() -> void:
 	if w != null:
 		w.playing = true
 	var first := not started
+	if first:
+		load("res://scripts/audio/sfx.gd").ui("world_enter") # inicio de sesión en el mundo
 	started = true
 	if w != null and first:
 		w.msg(hud.place_name(w))

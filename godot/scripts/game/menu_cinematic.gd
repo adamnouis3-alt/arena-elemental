@@ -69,7 +69,8 @@ func run(m) -> void:
 	hint.modulate.a = 0.0
 	add_child(hint)
 	_start_tweens()
-	load("res://scripts/audio/sfx.gd").ui("ui_open")
+	var S = load("res://scripts/audio/sfx.gd")
+	S.ui("portal" if S.has_clip("portal") else "ui_open") # el círculo de runas se abre
 
 
 func _start_tweens() -> void:
