@@ -20,7 +20,7 @@ const TRACKS := {
 		"res://assets/audio/music/combat/combat_03_ambush.ogg"],
 }
 ## Ganancia de cada modo (las pistas están a -16 LUFS; el bus «Música» y settings.gd vol_music van encima).
-const GAIN := {"menu": 0.62, "explore": 0.42, "combat": 0.5}
+const GAIN := {"menu": 0.56, "explore": 0.42, "combat": 0.5}
 ## Fundidos (s): entrar en combate es rápido, volver a la calma lento.
 const XF_TO_COMBAT := 2.5
 const XF_FROM_COMBAT := 6.0

@@ -72,13 +72,13 @@ const LEVELS := {
 	"orc_grunt": -10.0, "orc_cry": -7.0, "orc_hurt": -9.0, "orc_death": -8.0,
 	"horn": -3.0, "spectral_wail": -7.0, "golem_rumble": -8.0, "eat": -12.0,
 	"chest_open": -7.0, "door": -5.0, "key": -8.0, "coin": -10.0, "pickup": -12.0, "craft": -7.0, "build": -7.0,
-	"unbuild": -6.0, "level_up": -6.0, "ui_click": -14.0, "ui_open": -14.0, "ui_close": -15.0,
+	"unbuild": -6.0, "level_up": -6.0, "ui_click": -9.0, "ui_open": -14.0, "ui_close": -15.0,
 	"pounce": -4.0, "struggle": -6.0, "mash": -11.0, "bleed": -14.0, "conquest": -8.0, "tame": -8.0,
 	"chop": -6.0, "mine": -6.0, "gather": -10.0, "drink": -10.0,
 	"rock_fall": -4.0, "spikes": -5.0, "trap_click": -8.0, "boom": -2.0, "fire_burst": -4.0,
 	"bird_chirp": -20.0, "bird_trill": -21.0, "owl": -18.0, "drip": -18.0, "thunder": -4.0,
 	# sonidos nuevos (solo como archivo, ElevenLabs)
-	"crit": -4.0, "draw_weapon": -11.0, "sheath_weapon": -12.0, "portal": -7.0, "ui_hover": -20.0,
+	"crit": -4.0, "draw_weapon": -11.0, "sheath_weapon": -12.0, "portal": -7.0, "ui_hover": -14.0,
 	"ui_confirm": -12.0, "radial_open": -12.0, "equip": -11.0, "mail": -10.0, "quest_complete": -6.0,
 	"skill_unlock": -7.0, "world_enter": -6.0,
 }
