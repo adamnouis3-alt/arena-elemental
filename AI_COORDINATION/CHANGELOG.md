@@ -1,6 +1,15 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Mejora visual (2026-12-10), en tres commits: dash, césped y árboles/ambiente. Dash solo de presentación
+  (mecánica igual): inclinación con entrada y salida suaves, asentamiento al terminar, polvo/hojas/nieve según el
+  suelo con mezcla normal (`dash_fx.gd`), dos residuales tenues, desenfoque radial suave en los bordes (sin líneas de
+  velocidad, onda ni chispas) y FOV del pico 9° → 4°. Césped (`ground_cover.gd`): hierba con tonos naturales, matas
+  altas, claros de tierra, flores silvestres, piedrecitas, plantas y helechos de bosque, viento con rachas; el terreno
+  usa el mismo ruido y una paleta menos saturada. Árboles: copas con tamaño y forma propios y contorno irregular,
+  temblor de hojas, abedules entre los de hoja ancha, contraluz, raíces cercanas, arbustos con hojas y viento, niebla
+  ligera en el bosque y ambiente de día casi neutro. FPS igual (`tools/bench_fps.gd`); capturas y vídeos antes/después
+  en `review/paisaje/` (`tools/shot_paisaje.gd`). La generación del mundo no cambia (RNG propio y ruido en shader).
 - Carreras de guerrero (Skyrim + SAO) en lugar de la ninja y la de espadachín: tronco poco adelantado, brazos
   doblados alternando con las piernas, cabeza estable. Tres estilos con carrera y esprint mezclados por velocidad:
   sin arma, katana/daga (hoja atrás) y espada y demás armas (hoja baja delante). Ritmo por distancia medida (pie

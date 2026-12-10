@@ -1115,6 +1115,7 @@ func _update_sky() -> void:
 		rain.gravity = Vector3(0, -30, 0)
 		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
 
+var _forest_k := 0.0 # densidad de bosque alrededor de la cámara, suavizada (niebla del bosque)
 const NIGHT_FILL := 0.95 # luz de ambiente extra de noche: se ve el suelo y a quién tienes delante
 const NIGHT_EXPOSURE := 0.9 # exposición de noche (de día, la de fx_sky.gd)
 
@@ -1129,7 +1130,7 @@ func _anime_mood() -> void:
 	# ambiente: de día mitad cielo, mitad lavanda fijo (sombras tintadas sin azul saturado); de noche casi todo el
 	# azul claro fijo (el cielo nocturno es muy oscuro y dejaba el suelo negro)
 	env.ambient_light_sky_contribution = lerpf(0.1, 0.5, day)
-	env.ambient_light_color = Color("#8c9ce6").lerp(Color("#c4c6e6"), day)
+	env.ambient_light_color = Color("#8c9ce6").lerp(Color("#c8ccd4"), day) # de día, casi neutro (2026-12-10)
 	# menos relleno de día (más contraste luz/sombra); de noche un azul-violeta que deja leer el paisaje
 	env.ambient_light_energy = env.ambient_light_energy * 0.72 + 0.06 + NIGHT_FILL * (1.0 - day)
 	sun.light_energy *= 1.12
@@ -1137,6 +1138,13 @@ func _anime_mood() -> void:
 	env.fog_depth_begin *= 1.25
 	env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 0.72, day) # 0.72 = fx_sky.ANIME_EXPOSURE
 	env.fog_depth_end *= 1.35 # perspectiva aérea suave: montañas lejanas azuladas pero visibles
+	# entre árboles, niebla ligera: empieza más cerca y tira a verde grisáceo (mapa de bosque de world_props.gd)
+	var fo: float = props.forest_at(cam.global_position) if props != null and cam != null else 0.0
+	_forest_k = lerpf(_forest_k, fo, 0.03)
+	var fk := smoothstep(0.15, 0.8, _forest_k) * day
+	env.fog_depth_begin *= lerpf(1.0, 0.4, fk)
+	env.fog_depth_end *= lerpf(1.0, 0.8, fk)
+	env.fog_light_color = env.fog_light_color.lerp(Color("#b9c6b4"), 0.5 * fk)
 
 
 ## Behind the menu the camera circles a different place each time the game opens (user request): a random camp,

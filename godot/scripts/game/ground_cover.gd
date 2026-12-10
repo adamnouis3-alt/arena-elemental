@@ -22,7 +22,7 @@ float gc_n(vec2 p) {
 // 0 = tierra a la vista, 1 = hierba cerrada (menos bajo los árboles)
 float gc_cover(vec2 w, float forest) {
 	float n = gc_n(w * 0.045) * 0.6 + gc_n(w * 0.13 + 7.3) * 0.3 + gc_n(w * 0.5 + 2.1) * 0.1;
-	return smoothstep(0.38, 0.53, n - forest * 0.15);
+	return smoothstep(0.38, 0.53, n - forest * 0.08);
 }
 // matas altas (0..1)
 float gc_tall(vec2 w) { return smoothstep(0.42, 0.78, gc_n(w * 0.055 + 31.0) * 0.7 + gc_n(w * 0.23) * 0.3); }

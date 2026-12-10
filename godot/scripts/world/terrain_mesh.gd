@@ -338,7 +338,7 @@ void fragment() {
 	vec3 gc = gc_grass_col(c, gc_tone(wp.xz), fo) * mix(0.82, 1.12, d1.r) * mix(0.9, 1.07, d2.a);
 	vec3 dirt = mix(vec3(0.21, 0.155, 0.095), vec3(0.34, 0.27, 0.17), d1.b) * mix(0.85, 1.1, d2.a);
 	gc = mix(dirt, gc, mix(0.3, 1.0, gc_cover(wp.xz, fo)));
-	gc = mix(gc, gc * vec3(0.82, 0.76, 0.64) + vec3(0.02, 0.012, 0.0), fo * 0.35);
+	gc = mix(gc, gc * vec3(0.82, 0.76, 0.64) + vec3(0.02, 0.012, 0.0), fo * 0.25);
 	vec3 rc = c * mix(0.7, 1.14, dr.g);
 	vec3 sc = c * mix(0.93, 1.04, d1.b) * mix(0.95, 1.04, d2.a);
 	vec3 nc = mix(c * vec3(0.74, 0.82, 1.0), c, smoothstep(0.35, 0.65, d1.a * 0.4 + d2.a * 0.6)); // nieve: sombras azules
