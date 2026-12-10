@@ -45,6 +45,7 @@ const FILES := [
 	"res://tests/test_player_horn.gd",
 	"res://tests/test_duel.gd",
 	"res://tests/test_menu.gd",
+	"res://tests/test_characters.gd",
 	"res://tests/test_skills.gd",
 	"res://tests/test_attributes.gd",
 	"res://tests/test_toon.gd",

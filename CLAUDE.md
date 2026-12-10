@@ -230,6 +230,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 - Elegir personaje: selector «Personaje» (Héroe / elfo y sus armaduras) en el inicio y en Opciones → Controles (`main_menu.gd` `sync_char`); usa `ElfSkin.set_choice`, así que F6 y el menú van a la par. Por red aún no se envía: los compañeros ven el héroe.
 
+### Pantalla «Personajes» y datos del creador (solo en Godot)
+
+- Botón «Personajes» del menú (`main_menu.gd` `open_chars`) → `scripts/game/character_select.gd` (tarjetas, ficha, Seleccionar/Volver; teclas por `menu_key` desde `ui_root.gd handle_input`) con la vista 3D `character_preview.gd` (SubViewport propio, solo mientras está abierta; sus mallas llevan `no_toon`).
+- Datos en `scripts/data/character_data.gd`: `roster()` sale de `ElfSkin.SKINS`/`NAMES` (+ `PRESETS`: raza, título, texto, color, rig) y `select` llama a `ElfSkin.set_choice`: no hay otra elección que guardar. Para el creador futuro: `RACES`, `OPTIONS`, `blank`, `validate` y ranuras `load_slots`/`save_slot` (user://personajes.cfg). Un personaje nuevo del plantel = una clave más en `ElfSkin.SKINS` (o su equivalente) y su entrada en `PRESETS`.
+- Retratos: `assets/ui/menu/avatar_<aspecto>.png` (el héroe es `avatar_.png`), generados con `tools/shot_personajes.gd -- retratos`. Prueba: `tests/test_characters.gd`.
+
 ### Andar noble del elfo (solo en Godot)
 
 - `godot/scripts/game/elf_walk.gd` rehace el clip `walk` del guerrero elfo (NPC y jugador) al cargarlo: brazos y zancada más cortos, tronco erguido. Avanza sin patinar a `SPEED` 0,75 m/s (`walk` en `ElfRig.MODELS` y `WALK` en `elf_skin.gd`).

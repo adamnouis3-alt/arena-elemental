@@ -114,6 +114,8 @@ const MenuBackdrop := preload("res://scripts/game/menu_backdrop.gd")
 const MenuNews := preload("res://scripts/game/menu_news.gd")
 const MenuMail := preload("res://scripts/game/menu_mail.gd")
 const MenuCinematic := preload("res://scripts/game/menu_cinematic.gd")
+const CharSelect := preload("res://scripts/game/character_select.gd") # pantalla «Personajes»
+var chars # character_select.gd
 const SaveGame := preload("res://scripts/sim/save_game.gd")
 const TIPS := ["Explora el mundo para descubrir recursos, secretos y guaridas.",
 	"Mantén Espacio para esprintar; tócalo tres veces para volar.",
@@ -232,6 +234,10 @@ func build(ui_root, how_to: Array) -> void:
 	_build_options()
 	_build_news_page()
 	_build_mail_page()
+	chars = CharSelect.new()
+	chars.closed.connect(_chars_closed)
+	chars.chosen.connect(func(_s): sync_char(); profile.get_node("avatar").queue_redraw())
+	add_child(chars)
 	sync_char()
 	for s in SECTIONS:
 		var on: bool = s == section
@@ -259,6 +265,9 @@ func _build_nav(parent: VBoxContainer) -> void:
 	nav.guardar.pressed.connect(_save_pressed)
 	nav.guardar.visible = false
 	nv.add_child(nav.guardar)
+	nav.personajes = _nav_button("Personajes", "nav_personajes", "personaje") # character_select.gd
+	nav.personajes.pressed.connect(open_chars)
+	nv.add_child(nav.personajes)
 	coop_row = VBoxContainer.new()
 	coop_row.add_theme_constant_override("separation", 10)
 	nav.crear = _nav_button("Crear sala", "nav_crear", "persona_mas")
@@ -274,7 +283,7 @@ func _build_nav(parent: VBoxContainer) -> void:
 	nav.salir = _nav_button("Salir", "nav_salir", "encendido")
 	nav.salir.pressed.connect(func(): ui.quit_game())
 	nv.add_child(nav.salir)
-	for b in [play_btn, nav.continuar, nav.guardar, nav.crear, nav.unirse, nav.opciones, nav.salir]:
+	for b in [play_btn, nav.continuar, nav.guardar, nav.personajes, nav.crear, nav.unirse, nav.opciones, nav.salir]:
 		b.add_theme_font_override("font", _serif if _serif != null else St.serif())
 
 
@@ -522,7 +531,7 @@ func _relayout() -> void:
 	# columna central
 	var cw := clampf(w * 0.26, 360.0, 470.0)
 	emblem.set_compact(Vector2(minf(cw * 1.45, w * 0.42), (150.0 if short else 190.0) * k), int((44 if short else 54) * k))
-	for b in [play_btn, nav.continuar, nav.guardar, nav.crear, nav.unirse, nav.opciones, nav.salir]:
+	for b in [play_btn, nav.continuar, nav.guardar, nav.personajes, nav.crear, nav.unirse, nav.opciones, nav.salir]:
 		b.custom_minimum_size.y = (60.0 if b == play_btn else 46.0) * (0.86 if short else 1.0) * clampf(k, 0.9, 1.2)
 		b.add_theme_font_size_override("font_size", int((28 if b == play_btn else 20) * clampf(k, 0.85, 1.2)))
 	(center_col.get_node("nav") as VBoxContainer).add_theme_constant_override("separation", int((8 if short else 11) * k))
@@ -870,14 +879,57 @@ func show_section(s: String) -> void:
 
 ## Esc: back to «inicio». Returns false when already there.
 func back() -> bool:
+	if chars != null and chars.visible:
+		chars.close()
+		return true
 	if section == "inicio":
 		return false
 	show_section("inicio")
 	return true
 
 
+## Pantalla «Personajes» (character_select.gd): tapa la portada mientras está abierta.
+func open_chars() -> void:
+	if section != "inicio":
+		show_section("inicio")
+	for n in [center_col, news, mail, profile, quick, bottom]:
+		n.visible = false
+	chars.open(_level())
+	load("res://scripts/audio/sfx.gd").ui("ui_confirm")
+
+
+func _chars_closed() -> void:
+	sync_char()
+	for n in [profile, quick, bottom]:
+		n.visible = true
+	profile.get_node("avatar").queue_redraw()
+	_show_home(section == "inicio")
+	_relayout()
+
+
+## Teclas del menú que no son Esc (ui_root.handle_input): hoy solo las usa la pantalla «Personajes».
+func menu_key(k: int, echo: bool) -> bool:
+	return chars != null and chars.visible and chars.key(k, echo)
+
+
+## Nivel que muestran las tarjetas: el de la partida cargada; antes de cargarla, el de la partida guardada.
+func _level() -> int:
+	var w = ui.w if ui != null else null
+	if w != null and bool(w.generated) and int(w.P.lvl) > 1:
+		return int(w.P.lvl)
+	if FileAccess.file_exists(SaveGame.PATH):
+		var f := FileAccess.open(SaveGame.PATH, FileAccess.READ)
+		if f != null and f.get_length() < 16 * 1024 * 1024:
+			var j = JSON.parse_string(f.get_as_text())
+			if j is Dictionary and (j.get("lvl") is float or j.get("lvl") is int):
+				return clampi(int(j.lvl), 1, 200)
+	return 1
+
+
 ## Pause menu: «Continuar»; co-op buttons only while hosting («Tu sala» shows the code).
 func set_paused(on: bool, is_host: bool) -> void:
+	if chars != null and chars.visible:
+		chars.close()
 	sync_char()
 	paused = on
 	play_btn.text = "Continuar" if on else "Jugar"

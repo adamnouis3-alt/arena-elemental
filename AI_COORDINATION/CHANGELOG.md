@@ -1,6 +1,15 @@
 # Historial de cambios
 
 ## Rama `mi-version` (local, sin subir) · sobre `be64d28`
+- Pantalla «Personajes» (botón nuevo del menú, entre Continuar y Crear sala): tarjetas con retrato, nombre, nivel
+  y raza, rombo dorado en el personaje en uso, vista 3D girable (arrastrar o ←/→) sobre un pedestal con círculo de
+  runas, idle de cada cuerpo y transición anime al cambiar; Seleccionar / Volver, ↑/↓, Intro y Esc. Guarda con
+  `ElfSkin.set_choice` (user://aspecto.cfg), así que F6, el selector del perfil y Opciones siguen a la par y la partida
+  arranca con la elección. Retratos en `assets/ui/menu/avatar_*.png` (`tools/shot_personajes.gd retratos`), que
+  también usa el avatar del perfil. La vista 3D solo existe con la pantalla abierta.
+  `character_data.gd`: plantel, opciones del futuro creador (razas, género, rostro, peinado y color, ojos, piel,
+  complexión, ropa inicial), validación y 4 ranuras en user://personajes.cfg; tarjeta «Crear personaje —
+  Próximamente». Sin cambios de estadísticas, red ni partidas guardadas. Prueba: `test_characters.gd`.
 - Sonido con ElevenLabs (estilo MMORPG de fantasía oscura): banda sonora original (menú «Beyond Reality» 3 min,
   4 pistas de exploración «Chill Fantasy» de 3,5 min, 3 de combate de 2 min) y ~230 efectos (armas, magia por
   elemento, pasos por superficie, supervivencia, criaturas e interfaz rúnica). PENDIENTE: 102 sonidos de la lista

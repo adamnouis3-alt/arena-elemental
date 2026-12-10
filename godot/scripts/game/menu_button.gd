@@ -164,6 +164,11 @@ static func draw_icon(ci: CanvasItem, k: String, c: Vector2, s: float, col: Colo
 				for sx in [-1.0, 1.0]:
 					ci.draw_circle(c + Vector2(sx * s * 0.55, -s * 0.2), s * 0.17, Color(col, 0.8))
 					ci.draw_colored_polygon(_arc_poly(c + Vector2(sx * s * 0.6, s * 0.55), s * 0.34, s * 0.4), Color(col, 0.8))
+		"personaje": # busto con un rombo encima (pantalla «Personajes»)
+			ci.draw_circle(c + Vector2(0, -s * 0.18), s * 0.26, col)
+			ci.draw_colored_polygon(_arc_poly(c + Vector2(0, s * 0.72), s * 0.55, s * 0.58), col)
+			var d := c + Vector2(0, -s * 0.72)
+			ci.draw_colored_polygon(PackedVector2Array([d + Vector2(0, -s * 0.16), d + Vector2(s * 0.16, 0), d + Vector2(0, s * 0.16), d + Vector2(-s * 0.16, 0)]), col)
 		"engranaje":
 			for i in 8:
 				var a := TAU * i / 8.0

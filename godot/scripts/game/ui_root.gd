@@ -827,6 +827,8 @@ func handle_input(e: InputEvent) -> bool:
 				le.release_focus()
 				return true
 			return false
+		if menu.menu_key(k, e.echo): # pantalla «Personajes» (character_select.gd): flechas, Intro y Esc
+			return true
 		if k == KEY_ESCAPE and not e.echo:
 			if not menu.back() and started:
 				start_game()
