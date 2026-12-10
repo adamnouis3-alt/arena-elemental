@@ -220,10 +220,12 @@ func sim(dt: float) -> void:
 		load("res://scripts/sim/wolf_riders.gd").tick(self, dt) # orcos y goblins sobre lobos corruptos (wolf_riders.gd)
 		load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
 		load("res://scripts/sim/horse_riders.gd").tick(self, dt) # patrullas humanas y élficas a caballo
+		load("res://scripts/sim/wyvern_scream.gd").tick(self, dt) # el chillido del wyvern asusta y debilita
 		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
 		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
 		if armies:
 			load("res://scripts/sim/human_army.gd").tick(self, dt) # la hueste humana contra las razas
+			load("res://scripts/sim/wander_men.gd").tick(self, dt) # los hombres sin hogar, que vagan en cuadrillas
 		load("res://scripts/sim/siege.gd").safe_tick(self, dt) # muros, arietes y la guarnición que se queda (siege.gd)
 		load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
 		load("res://scripts/sim/npc_life.gd").safe_tick(self, dt) # vida de los PNJ: necesidades, monturas, veteranos, espías (npc_life.gd)

@@ -156,6 +156,30 @@ static func build(cv: Node3D) -> Node3D:
 	return model
 
 
+## El mayal del Heraldo (flail_chain.gd) en la mano de la espada, para que los tajos del rig lo balanceen.
+static func add_flail(cv: Node3D) -> void:
+	var sword: Node3D = cv.get_meta("wraith_glb").sword
+	if sword == null:
+		return
+	sword.visible = false
+	var W := Node3D.new()
+	W.name = "Flail"
+	W.transform = Transform3D(sword.transform.basis.orthonormalized(), sword.transform.origin)
+	sword.get_parent().add_child(W)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color("#2a1c14")
+	var haft := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.025
+	cyl.bottom_radius = 0.03
+	cyl.height = 0.55
+	haft.mesh = cyl
+	haft.material_override = wood
+	haft.position.y = 0.12
+	W.add_child(haft)
+	load("res://scripts/game/flail_chain.gd").build(W, Vector3(0, 0.41, 0), {"links": 5, "len": 0.16, "head": 0.14, "glow": Color(0.9, 0.06, 0.08)})
+
+
 static func _attach_sword(skel: Skeleton3D) -> Node3D:
 	var b := bone(skel, "Hand.R")
 	if b < 0 or not ResourceLoader.exists(SWORD):
@@ -383,6 +407,10 @@ static func _ride(s: Dictionary, o: Dictionary, af: int, pose: int, new_pose: bo
 			_play(s, "ride_screech", 0.15, 1.0, 0.0)
 			s.action = ap.get_animation("ride_screech").length
 		s.hold = -1.0
+	elif new_pose and pose in [SR.POSE_FLAIL, SR.POSE_SWEEP, SR.POSE_SLAM]: # el mayal del Heraldo
+		_play(s, "ride_slash", 0.1, 0.8, 0.0)
+		s.action = ap.get_animation("ride_slash").length / 0.8
+		s.hold = -1.0
 	elif pose == SR.POSE_SWORD and (af & 2): # hoja en alto mientras carga
 		_play(s, "ride_slash", 0.12, 0.0, RIDE_WINDUP_AT if s.cur != "ride_slash" else -1.0)
 		if absf(ap.current_animation_position - RIDE_WINDUP_AT) > 0.01:
@@ -403,6 +431,11 @@ static func _foot(cv: Node3D, s: Dictionary, o: Dictionary, sp: float, af: int, 
 	if pose == SR.POSE_SHRIEK and new_pose:
 		_play(s, "screech", 0.15, 1.0, 0.45)
 		s.action = ap.get_animation("screech").length - 0.45
+		s.hold = -1.0
+	elif new_pose and pose in [SR.POSE_FLAIL, SR.POSE_SWEEP, SR.POSE_SLAM]: # el mayal del Heraldo: molinete, barrido y golpe
+		var clip: String = {SR.POSE_FLAIL: "attack3", SR.POSE_SWEEP: "attack2"}.get(pose, "attack")
+		_play(s, clip, 0.12, 0.7, 0.0)
+		s.action = ap.get_animation(clip).length / 0.7
 		s.hold = -1.0
 	elif swing:
 		var charged: bool = float(s.hold) >= WINDUP_AT - 0.01
@@ -449,7 +482,12 @@ static func _foot(cv: Node3D, s: Dictionary, o: Dictionary, sp: float, af: int, 
 static func after_anim(v: Node3D, o: Dictionary, dt: float) -> void:
 	var s: Dictionary = v.get_meta("wraith_glb")
 	if String(o.get("srd", "")) == "" or s.dead:
+		if s.get("saddled", false): # se bajó o cayó del wyvern: fuera la inclinación que le dio la silla
+			s.saddled = false
+			v.rotation.x = 0.0
+			v.rotation.z = 0.0
 		return
+	s.saddled = true
 	var par := v.get_parent()
 	var vis = par.get("visuals") if par != null else null
 	var sv = (vis as Dictionary).get(String(o.srd)) if vis is Dictionary else null

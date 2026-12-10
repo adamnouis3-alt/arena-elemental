@@ -52,6 +52,7 @@ var move_fx # anime_move_fx.gd: residuales y estela del dash, líneas de velocid
 @export var cam_min_r := 0.8 ## los colisionadores más finos (troncos, postes) no acercan la cámara
 var _cam_body := Vector3.INF # posición del héroe suavizada (la rotación con el ratón no se suaviza: es directa)
 var _cam_dist := -1.0
+var _radial_cam := 0.0 # 0 cámara normal … 1 menú radial: sin hombro, el héroe queda centrado en el anillo
 var _dip_a := 0.0
 var _dip_t := 1.0
 var sun: DirectionalLight3D
@@ -230,14 +231,39 @@ func finish_world(wait: bool) -> void:
 		add_child(rwv.new(self))
 
 
+## Petición del usuario: sin la montaña del Salón de la Colina ni mazmorras (fallaban). true las devuelve.
+const OLD_BUILDINGS := false
+## Petición del usuario, «de momento»: sin árboles, cactus ni rocas (costaban la mitad del dibujo). true los devuelve.
+const FLORA := false
+
+
 func _build_world() -> void:
 	_gen_world.generate()
 	load("res://scripts/world/dragon_lair.gd").place_wyvern(_gen_world) # guarida del wyvern en la montaña más alta (sin tiradas)
 	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
 	load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
-	Landmarks.place(_gen_world) # Salón de la Colina (la montaña): suelos, ladera, muros, sin tiradas rnd
+	if OLD_BUILDINGS:
+		Landmarks.place(_gen_world) # Salón de la Colina (la montaña): suelos, ladera, muros, sin tiradas rnd
 	load("res://scripts/world/dragon_lair.gd").place(_gen_world) # guarida del Dragón Negro, lejos del wyvern
-	load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+	if OLD_BUILDINGS:
+		load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+	if not FLORA:
+		clear_flora(_gen_world) # al final: la generación coloca todo igual que antes
+
+
+## Quita árboles, cactus y rocas del mundo ya generado, con sus choques.
+static func clear_flora(w) -> void:
+	for i in w.cacti.size():
+		for q in w.cols.near_cols(w.cacti[i].x, w.cacti[i].z):
+			if q.t == "cactus" and int(q.i) == i:
+				q.off = true
+	for arr in [w.trees, w.rocks]:
+		for o in arr:
+			if o.get("col") != null:
+				o.col.off = true
+	w.trees.clear()
+	w.rocks.clear()
+	w.cacti.clear()
 
 
 func _build_terrain() -> void:
@@ -678,7 +704,7 @@ const OFF_LOD := 4
 
 
 func _anim_lod(o: Dictionary, cam_p: Vector3, fr: Array = [], rad: float = 0.0) -> int:
-	if o.tame or o.ridden or o.has("wrides") or o.has("wrider") or o.has("hrides") or o.has("hrider") or o.has("swr"): # monturas y jinetes siempre animados
+	if o.tame or o.ridden or o.has("wrides") or o.has("wrider") or o.has("hrides") or o.has("hrider") or o.has("swr") or o.has("swrider"): # monturas y jinetes siempre animados
 		return 1
 	var off := false
 	for pl in fr: # planos del encuadre (normales hacia fuera): fuera si la esfera queda entera al otro lado de uno
@@ -722,6 +748,7 @@ func _sync_creatures(dt: float) -> void:
 		var v = visuals.get(o.id)
 		if v == null:
 			v = CreatureVisual.new()
+			v.set_meta("coat_id", String(o.id)) # color del wyvern gris (storm_wyvern_rig.gd)
 			v.setup(o.kind)
 			add_child(v)
 			visuals[o.id] = v
@@ -1049,6 +1076,7 @@ func _sync_hero(dt: float) -> void:
 			if mount_vis:
 				mount_vis.queue_free()
 			mount_vis = CreatureVisual.new()
+			mount_vis.set_meta("coat_id", String(P.mount.id))
 			mount_vis.setup(P.mount.kind)
 			add_child(mount_vis)
 			mount_vis_kind = P.mount.kind
@@ -1099,7 +1127,7 @@ func _update_sky() -> void:
 	env.fog_depth_end = float(wx.fog_far) * vd
 	if toon == null: # estilo clásico
 		env.ambient_light_energy += 0.45 * (1.0 - float(sk.day))
-	_anime_mood()
+	_anime_mood(sk)
 	if props != null:
 		props.set_tree_far(env.fog_depth_end + 40.0) # tree tiles past the fog are not drawn (world_props.gd)
 	var dvn = get_node_or_null("DungeonVisual")
@@ -1116,27 +1144,36 @@ func _update_sky() -> void:
 		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
 
 var _forest_k := 0.0 # densidad de bosque alrededor de la cámara, suavizada (niebla del bosque)
-const NIGHT_FILL := 0.95 # luz de ambiente extra de noche: se ve el suelo y a quién tienes delante
-const NIGHT_EXPOSURE := 0.9 # exposición de noche (de día, la de fx_sky.gd)
+const NIGHT_FILL := 1.1 # luz de ambiente extra de noche: se ve el suelo y a quién tienes delante
+const NIGHT_EXPOSURE := 1.0 # exposición de noche (de día, la de fx_sky.gd)
+const FOG_DESERT := Color("#e2cba2") # bruma cálida de arena
+const FOG_SNOW := Color("#d2e0f0") # bruma fría y clara de nieve
 
 
-## Estilo anime (toon_kit.gd): más luz de ambiente (sombras claras y tintadas, no negras), sol algo más cálido y
-## niebla de distancia azul cielo (perspectiva aérea de ilustración). Solo con el ajuste «Estilo gráfico: Anime».
-func _anime_mood() -> void:
+## Estilo anime (toon_kit.gd): sol cálido contra ambiente azul (volumen sin gris sucio), ocaso con relleno malva
+## cálido, noche azul con luz de luna plateada y niebla por bioma (arena cálida, nieve fría, pradera verdeazul).
+## Solo con el ajuste «Estilo gráfico: Anime». sk = Weather.sky (de _update_sky).
+func _anime_mood(sk: Dictionary) -> void:
 	if toon == null:
 		return
 	var day: float = clampf(sun.light_energy * 1.2, 0.0, 1.0)
-	sun.light_color = sun.light_color.lerp(Color("#fff1dc"), 0.35 * day)
-	# ambiente: de día mitad cielo, mitad lavanda fijo (sombras tintadas sin azul saturado); de noche casi todo el
-	# azul claro fijo (el cielo nocturno es muy oscuro y dejaba el suelo negro)
-	env.ambient_light_sky_contribution = lerpf(0.1, 0.5, day)
-	env.ambient_light_color = Color("#8c9ce6").lerp(Color("#c8ccd4"), day) # de día, casi neutro (2026-12-10)
-	# menos relleno de día (más contraste luz/sombra); de noche un azul-violeta que deja leer el paisaje
-	env.ambient_light_energy = env.ambient_light_energy * 0.72 + 0.06 + NIGHT_FILL * (1.0 - day)
-	sun.light_energy *= 1.12
-	env.fog_light_color = env.fog_light_color.lerp(Color("#a6d2ff"), 0.5 * day).lerp(Color("#46589c"), 0.6 * (1.0 - day))
+	var dusk: float = 4.0 * day * (1.0 - day) # 0..1, máximo en plena transición (ocaso/amanecer)
+	sun.light_color = sun.light_color.lerp(Color("#ffd9a4"), 0.32 * day)
+	sun.shadow_blur = 1.6 # sombras más suaves (pincelada, no recorte)
+	sun.shadow_opacity = 0.88 # la sombra conserva algo de color de la escena
+	# ambiente: cielo real de día, azul profundo de noche y malva cálido en el ocaso
+	env.ambient_light_sky_contribution = lerpf(0.12, 0.62, day)
+	var amb := Color("#7d92d4").lerp(Color("#b4c2d6"), day)
+	env.ambient_light_color = amb.lerp(Color("#d4a4b8"), dusk * 0.6)
+	env.ambient_light_energy = env.ambient_light_energy * (0.66 + 0.1 * dusk) + 0.05 + NIGHT_FILL * (1.0 - day) + 0.8 * dusk
+	sun.light_energy *= 1.3
+	# niebla por bioma (des_w / sno_w son suaves: no hay saltos al cruzar la frontera)
+	var pp: Vector3 = world.P.pos
+	var fc: Color = env.fog_light_color.lerp(Color("#b3c3d1"), 0.4 * day)
+	fc = fc.lerp(FOG_DESERT, Terrain.des_w(pp.x, pp.z) * 0.55 * day).lerp(FOG_SNOW, Terrain.sno_w(pp.x, pp.z) * 0.6 * day)
+	env.fog_light_color = fc.lerp(Color("#3a4a78"), 0.6 * (1.0 - day))
 	env.fog_depth_begin *= 1.25
-	env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 0.72, day) # 0.72 = fx_sky.ANIME_EXPOSURE
+	env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 0.74, day) # 0.74 = fx_sky.ANIME_EXPOSURE
 	env.fog_depth_end *= 1.35 # perspectiva aérea suave: montañas lejanas azuladas pero visibles
 	# entre árboles, niebla ligera: empieza más cerca y tira a verde grisáceo (mapa de bosque de world_props.gd)
 	var fo: float = props.forest_at(cam.global_position) if props != null and cam != null else 0.0
@@ -1199,6 +1236,8 @@ func _update_cam(dt: float) -> void:
 			cam.look_at(menu_look, Vector3.UP)
 		return
 	menu_blend = 0.0
+	# menú radial abierto: la cámara suelta el hombro para encuadrar al héroe en el centro del anillo
+	_radial_cam = move_toward(_radial_cam, 1.0 if ui != null and ui.radial != null and ui.radial.is_open else 0.0, dt * 6.0)
 	var P = world.P
 	var f := Vector3(sin(P.yaw), 0, cos(P.yaw))
 	var r := Vector3(-f.z, 0, f.x)
@@ -1251,7 +1290,7 @@ func _update_cam(dt: float) -> void:
 		_cam_body.y = clampf(_cam_body.y, body.y - 1.2, body.y + 1.2)
 	_dip_t = minf(1.0, _dip_t + dt / 0.28)
 	var dip := _dip_a * sin(_dip_t * PI) if _dip_t < 1.0 else 0.0 # baja y sube una vez al aterrizar
-	var piv: Vector3 = _cam_body - r * 0.55 - Vector3(0, dip, 0)
+	var piv: Vector3 = _cam_body - r * 0.55 * (1.0 - _radial_cam) - Vector3(0, dip, 0)
 	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3 + 0.45 * smoothstep(8.0, 12.5, float(P.hs))) # al esprintar la cámara se aleja un poco (por velocidad, no por suelo: no da tirones al saltar)
 	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
 	var want := dist

@@ -42,6 +42,7 @@ func run(h) -> void:
 	w.spawning = false
 	HA.end(w, true)
 	h.ok(w.ents.all(func(o): return o.gone or not o.has("rwp") or not String(o.rwp).begins_with("hu")), "ending it removes the soldiers")
+	w.set_meta("flyers_off", true) # el chillido del wyvern salvaje espantaría a los soldados
 	for race in HA.FOES:
 		var b: Dictionary = HA.start(w, race, at.x, at.y, 0.0)
 		var men: Array = RW.members(w, String(b.men))

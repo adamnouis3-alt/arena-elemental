@@ -22,6 +22,8 @@ static func pose(v: Node3D, o: Dictionary, dt: float) -> void:
 		var mod := RiderLegs.new()
 		mod.body = v
 		mod.blade = Vector3.ZERO
+		if v.has_meta("dwarf_glb") or String(v.get("kind")).ends_with("_colina"):
+			mod.reins = 1 # la derecha lleva el arma
 		sk.add_child(mod)
 		d = {"mod": mod}
 		v.set_meta("horse_rider", d)

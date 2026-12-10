@@ -120,7 +120,7 @@ func run(h) -> void:
 	h.eq(ot.rain_visible, false, "no rain lines in tundra")
 	h.near(ot.snow_opacity, wxt.w * 0.9, 1e-9, "snow opacity w*.9")
 	h.near(ot.fall_speed, 2.6, 1e-9, "snow falls at 2.6")
-	h.eq(ot.fog_tint, Color("#c8d0dc"), "snow fog tint")
+	h.eq(ot.fog_tint, Color("#c9ced3"), "snow fog tint")
 
 	# admin force
 	Wx.force(w, "storm")

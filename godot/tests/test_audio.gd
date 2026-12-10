@@ -18,6 +18,8 @@ const DT := 1.0 / 60.0
 
 
 func run(h) -> void:
+	_only_new(h)
+	Sfx.only_recorded = false # el resto prueba el sonido completo
 	_recipes(h)
 	_catalogue(h)
 	_buses(h)
@@ -30,7 +32,17 @@ func run(h) -> void:
 	_settings(h)
 	_headless(h)
 	_worker(h)
+	Sfx.only_recorded = true
 	h.finished = true
+
+
+# ---------------------------------------------------------------- solo grabaciones nuevas
+func _only_new(h) -> void:
+	var n = Sfx.new()
+	n.load_samples()
+	h.ok(n.banks.has("horn_orco") and n.banks.has("orco_cry") and n.banks.has("parry") and n.banks.has("swing_slash"), "horns, voices and sword fighting stay")
+	h.ok(not n.banks.has("step_grass") and not n.banks.has("coin") and not n.banks.has("ui_click"), "old and synthesized sounds are gone")
+	n.free()
 
 
 # ---------------------------------------------------------------- recipes

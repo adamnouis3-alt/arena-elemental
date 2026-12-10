@@ -14,11 +14,13 @@ const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · 
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
 const WALK := 0.75 # andar noble (elf_walk.gd)
-const JOG := 4.5 # trote cazador y carrera de carga (elf_run.gd)
+const JOG := 5.4 # trote cazador, carrera de carga y a tope (elf_run.gd)
 const RUN := 8.0
+const SPRINT := 12.5
+const SPRINT_FROM := 10.5
 const WALK_TO := 1.8 # a partir de aquí trota; y de RUN_FROM, corre (a velocidad normal trota, corriendo carga)
 const RUN_FROM := 6.0
-const LOOPS := ["idle", "walk", "jog", "run", "guard", "turn_l", "turn_r"]
+const LOOPS := ["idle", "walk", "jog", "run", "sprint", "guard", "turn_l", "turn_r"]
 ## Fase del paso de los ciclos del elfo tras elf_walk.gd y elf_run.gd: instante (0..1) con el pie izquierdo más adelantado.
 const STEP_PHASE := {"walk": 0.02, "jog": 0.885, "run": 0.875, "sh/run_warrior": 0.842, "sh/run_sword": 0.846,
 	"sh/run_warrior_fast": 0.867, "sh/run_sword_fast": 0.867}
@@ -65,7 +67,7 @@ func _run_mix(hs: float, dt: float) -> void:
 				skel.set_bone_pose_position(bi, skel.get_bone_pose_position(bi).lerp(fa.position_track_interpolate(i, ft), m))
 			Animation.TYPE_ROTATION_3D:
 				skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(fa.rotation_track_interpolate(i, ft), m))
-const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips con la espada en la vaina
+const STOWED := ["idle", "walk", "jog", "run", "sprint", "turn_l", "turn_r"] # clips con la espada en la vaina
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
 const SWINGS := [["attack", 0.09, 0.28], ["attack2", 0.11, 0.28], ["attack3", 0.14, 0.34]]
@@ -80,7 +82,7 @@ const GRIP_C := Vector3(0.030, 0.072, -0.0014)
 const GRIP_AXIS := Vector3(0.0512, 0.5634, -0.8246)
 const GRIP_KNUCKLE := Vector3(0.0028, 0.9990, -0.0449)
 ## el cielo del juego es azul y el acero lo refleja entero: algo menos metálico y templado
-const STEEL := ["elf_armor", "elf_gorget", "elf_trim", "elf_gold", "scab_gold", "Material_1"]
+const STEEL := ["elf_armor", "elf_helmsteel", "elf_gorget", "elf_trim", "elf_gold", "scab_gold", "Material_1"]
 const SWAN_S := 0.6 # escala de la espada de cisne (1,65 m de modelo)
 const WARM := Color(1.0, 0.94, 0.85)
 ## sacar y envainar: el clip "draw" (3,4 s, la hoja sube ante el rostro y baja a la guardia) va más deprisa
@@ -89,9 +91,6 @@ const SHEATH_SPD := 3.6
 ## ojos: centro del ojo izquierdo en el espacio del esqueleto y tamaño del párpado
 const EYE := Vector3(0.0335, 1.770, 0.086)
 const LID_TONE := 0.80 # los párpados se ven más claros que la cara con la misma luz
-## escarcelas del muslo: entre las placas de la cadera (hasta y 0,80) y la rodillera (desde y 0,65) el modelo trae solo tela.
-## dos láminas que se solapan: [y alta, y baja, radio x, radio z] en la pose de reposo, con el color y el brillo de su armadura
-const CUISSE := [[0.805, 0.722, 0.104, 0.112], [0.748, 0.655, 0.094, 0.104]]
 ## primera persona: el brazo de la espada se alarga y se lleva delante del ojo (el ojo, en coordenadas del esqueleto, según main.gd
 ## FP_RAISE / FP_BACK; la mano, respecto al ojo, con x negativa = derecha); al golpear manda el clip
 const FP_EYE := Vector3(0.0, 1.46, 0.26)
@@ -103,6 +102,7 @@ const TINTS := {
 	"oro": {"elf_cloth": Color(0.0144, 0.0545, 0.0252), "elf_trim": Color(0.745, 0.445, 0.093), "elf_gold": Color(0.745, 0.445, 0.093),
 		"scab_leather": Color(0.0116, 0.0273, 0.0144), "scab_gold": Color(0.745, 0.445, 0.093), "Material_1": Color(0.745, 0.445, 0.093)},
 	"plata": {"elf_cloth": Color(0.0423, 0.0976, 0.0612), "scab_leather": Color(0.0212, 0.0452, 0.0296)},
+	"negro": {"elf_armor": Color(0.045, 0.048, 0.056), "elf_helmsteel": Color(0.045, 0.048, 0.056), "elf_gorget": Color(0.045, 0.048, 0.056)},
 }
 
 static var _choice := "-" # sin leer todavía
@@ -265,7 +265,6 @@ func build(want: String) -> void:
 	_play("idle", 0.0)
 	_rng.randomize()
 	_make_lids()
-	_make_cuisses()
 	_fix_knees()
 	_make_swan()
 
@@ -688,8 +687,10 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 			_play(_sh(rc), 0.22, sp)
 		elif k < RUN_FROM:
 			_play("jog", 0.2, clampf(k / JOG, 0.6, 1.4))
+		elif k < SPRINT_FROM:
+			_play("run", 0.2, clampf(k / RUN, 0.75, 1.4))
 		else:
-			_play("run", 0.2, clampf(k / RUN, 0.75, 1.7))
+			_play("sprint", 0.2, clampf(k / SPRINT, 0.85, 1.3))
 		ap.advance(dt)
 		_run_mix(hs, dt)
 		if bool(st.get("sneak", false)):
@@ -720,12 +721,15 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	var shrun := cur.begins_with("sh/run_")
 	if (posed or STOWED.has(cur) or shrun) and (drawn or String(P.hand) == "baculo"):
 		var staff_hand := String(P.hand) == "baculo"
-		var ran := (cur == "jog" or cur == "run") and not staff_hand and not _fp
+		var ran := (cur == "jog" or cur == "run" or cur == "sprint") and not staff_hand and not _fp
 		_turnw = move_toward(_turnw, 0.0 if ran else 1.0, dt / 0.22)
 		# en la carrera de espada compartida, la hoja baja hacia delante por fuera de la pierna (como el héroe)
 		_carry(staff_hand, minf(_turnw, 1.0 - _stw), RUN_BLADE if shrun and not staff_hand and not _fp else Vector3.ZERO)
 		if sword:
-			_sword_in_hand()
+			_sword_in_hand(0.0 if staff_hand else 1.0 - _turnw)
+			Stance.plant(skel, ap, Stance.SWAN_CLIP, _stw)
+	else:
+		_turnw = 1.0 # un tajo la devuelve a la empuñadura normal
 	if _swan:
 		var sheathed: bool = (STOWED.has(cur) or shrun) and not sword
 		_swan.visible = _own and not sheathed
@@ -862,105 +866,6 @@ func _fix_knees() -> void:
 	mi.mesh = am
 
 
-func _patch(mesh_name: String, near: Vector3) -> Array:
-	var mi := model.find_child(mesh_name, true, false) as MeshInstance3D
-	if mi == null:
-		return []
-	var src := mi.get_surface_override_material(0) as BaseMaterial3D
-	if src == null:
-		src = mi.mesh.surface_get_material(0) as BaseMaterial3D
-	if src == null:
-		return []
-	var ar := mi.mesh.surface_get_arrays(0)
-	var v: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
-	var uv = ar[Mesh.ARRAY_TEX_UV] # el ribete es de color liso y no trae UV
-	# los 48 vértices más cercanos; de ellos, el de color más habitual (la mediana), para no caer sobre una vena pintada
-	var cand: Array = []
-	for i in v.size():
-		var d := v[i].distance_squared_to(near)
-		if cand.size() < 48 or d < cand[cand.size() - 1][0]:
-			cand.append([d, i])
-			cand.sort_custom(func(a, b): return a[0] < b[0])
-			if cand.size() > 48:
-				cand.pop_back()
-	var best: int = cand[0][1]
-	var tex := src.albedo_texture
-	if uv != null and tex != null and cand.size() > 3:
-		var img := tex.get_image()
-		if img != null:
-			if img.is_compressed():
-				img.decompress()
-			var cols: Array = []
-			for c in cand:
-				var q: Vector2 = uv[c[1]]
-				cols.append(img.get_pixelv(Vector2i(clampi(int(q.x * img.get_width()), 0, img.get_width() - 1), clampi(int(q.y * img.get_height()), 0, img.get_height() - 1))))
-			var med := Color(0, 0, 0)
-			for ch in 3:
-				var vals: Array = cols.map(func(c): return c[ch])
-				vals.sort()
-				med[ch] = vals[vals.size() / 2]
-			var bdist := 1e9
-			for j in cand.size():
-				var dd := Vector3((cols[j] as Color).r - med.r, (cols[j] as Color).g - med.g, (cols[j] as Color).b - med.b).length_squared()
-				if dd < bdist:
-					bdist = dd
-					best = cand[j][1]
-	var mat := src.duplicate() as BaseMaterial3D
-	mat.normal_enabled = false
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return [mat, uv[best] if uv != null else Vector2.ZERO]
-
-
-func _make_cuisses() -> void:
-	# color, metal y brillo de la placa de la espinillera; el borde, el del ribete de la rodillera
-	var plate := _patch("elf_armor", Vector3(0.13, 0.30, 0.07))
-	var trim := _patch("elf_gorgettrim", Vector3(0.0, 1.45, 0.10))
-	if plate.is_empty():
-		return
-	var th0 := skel.get_bone_global_rest(_bone("Thigh.L")).origin
-	var kn0 := skel.get_bone_global_rest(_bone("Shin.L")).origin
-	for side in ["L", "R"]:
-		var tb := _bone("Thigh." + side)
-		if tb < 0:
-			return
-		var sx := 1.0 if side == "L" else -1.0
-		for part in [plate, trim]:
-			if part.is_empty():
-				continue
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			for L in CUISSE:
-				var ys: Array = [L[0], L[1]] if part == plate else [L[1] + 0.012, L[1] - 0.002]
-				var grow := 0.0 if part == plate else 0.004
-				var rings := []
-				for yy in ys:
-					var t := (th0.y - float(yy)) / (th0.y - kn0.y)
-					var c := th0.lerp(kn0, t)
-					var flare := 1.0 + 0.07 * clampf((float(L[0]) - float(yy)) / (float(L[0]) - float(L[1])), 0.0, 1.2) # el borde de abajo se abre un poco
-					var ring := []
-					for j in 21:
-						var a := lerpf(-2.45, 2.45, j / 20.0) # de frente, abierta por detrás
-						ring.append(Vector3(sx * c.x + sin(a) * (float(L[2]) * flare + grow), float(yy), c.z + cos(a) * (float(L[3]) * flare + grow)))
-					rings.append(ring)
-				for j in 20:
-					var q := [rings[0][j], rings[0][j + 1], rings[1][j + 1], rings[1][j]]
-					for k in [0, 1, 2, 0, 2, 3]:
-						st.set_uv(part[1])
-						st.add_vertex(q[k])
-			st.generate_normals()
-			var mi := MeshInstance3D.new()
-			mi.mesh = st.commit()
-			mi.material_override = part[0]
-			mi.set_meta("no_toon", true)
-			mi.set_meta("no_outline", true)
-			var at := BoneAttachment3D.new()
-			at.bone_name = skel.get_bone_name(tb)
-			skel.add_child(at)
-			at.add_child(mi)
-			mi.transform = skel.get_bone_global_rest(tb).affine_inverse()
-
-
-## Dos párpados de piel sobre los ojos pintados: bajan para parpadear.
 func _make_lids() -> void:
 	var hb := _bone("Head")
 	if hb < 0:
@@ -1106,10 +1011,10 @@ func _carry(staff: bool, turn_w := 1.0, axis := Vector3.ZERO) -> void:
 
 
 ## En los clips de paseo la espada va envainada: si la llevas desenvainada, se la pone en el puño.
-func _sword_in_hand() -> void:
+func _sword_in_hand(reverse := 0.0) -> void:
 	_close_hand()
 	var sw := _bone("Sword")
-	var want := skel.get_bone_global_pose(_bone("Hand.R")) * _sword_rel
+	var want := skel.get_bone_global_pose(_bone("Hand.R")) * Stance.flip(_sword_rel, reverse)
 	var par := skel.get_bone_parent(sw)
 	var local := want if par < 0 else skel.get_bone_global_pose(par).affine_inverse() * want
 	skel.set_bone_pose_position(sw, local.origin)

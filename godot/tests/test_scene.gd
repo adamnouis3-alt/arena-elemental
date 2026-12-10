@@ -36,24 +36,27 @@ func run(h) -> void:
 	main.finish_terrain(true)
 	main.finish_world(true)
 	h.ok(main.world.generated, "generated world swapped in")
-	h.eq(main.world.trees.size(), 1500, "scene world has the reference's 1500 trees")
-	h.ok(main.props != null and main.props.trees_mm.size() >= 3, "tree multimeshes built")
-	if main.props != null and main.props.trees_mm.size() >= 3:
-		h.eq(main.props.trees_mm[0].instance_count, 1500, "one trunk instance per tree")
-		var tot := 0
-		for k in range(1, main.props.trees_mm.size()):
-			tot += main.props.trees_mm[k].instance_count
-		h.eq(tot, 1500, "tree variants = trees")
-		h.eq(main.props.trees_mm.size(), 5, "glTF trees: pino, roble, cipres, olivo")
-		h.ok(main.props.trees_mm[1].mesh is ArrayMesh and main.props.trees_mm[1].mesh.get_faces().size() > 900, "pino comes from arboles.glb")
-		var t0: Dictionary = main.world.trees[0]
-		h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "tree 0 at (x, h-.2, z)")
-		t0.removed = true
-		main.props.sync_removed(main.world)
-		h.ok(main.props.tree_shown[0].basis.determinant() == 0.0, "felled tree hidden (headless: checks the transform handed to the MultiMesh)")
-		t0.removed = false
-		main.props.sync_removed(main.world)
-		h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "regrown tree shown again")
+	if not main.FLORA: # petición del usuario, «de momento»: sin árboles, cactus ni rocas (main.gd FLORA)
+		h.eq(main.world.trees.size() + main.world.rocks.size() + main.world.cacti.size(), 0, "FLORA off: no trees, rocks or cacti")
+	else:
+		h.eq(main.world.trees.size(), 1500, "scene world has the reference's 1500 trees")
+		h.ok(main.props != null and main.props.trees_mm.size() >= 3, "tree multimeshes built")
+		if main.props != null and main.props.trees_mm.size() >= 3:
+			h.eq(main.props.trees_mm[0].instance_count, 1500, "one trunk instance per tree")
+			var tot := 0
+			for k in range(1, main.props.trees_mm.size()):
+				tot += main.props.trees_mm[k].instance_count
+			h.eq(tot, 1500, "tree variants = trees")
+			h.eq(main.props.trees_mm.size(), 5, "glTF trees: pino, roble, cipres, olivo")
+			h.ok(main.props.trees_mm[1].mesh is ArrayMesh and main.props.trees_mm[1].mesh.get_faces().size() > 900, "pino comes from arboles.glb")
+			var t0: Dictionary = main.world.trees[0]
+			h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "tree 0 at (x, h-.2, z)")
+			t0.removed = true
+			main.props.sync_removed(main.world)
+			h.ok(main.props.tree_shown[0].basis.determinant() == 0.0, "felled tree hidden (headless: checks the transform handed to the MultiMesh)")
+			t0.removed = false
+			main.props.sync_removed(main.world)
+			h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "regrown tree shown again")
 	h.ok(main.terrain_node != null, "terrain mesh built and added")
 	if main.terrain_node:
 		var arr: Array = main.terrain_node.mesh.surface_get_arrays(0)

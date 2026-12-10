@@ -126,6 +126,12 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 - `corruption.gd` hace que la Torre intente tratos con humanos y elfos; los grupos convertidos llevan tinte oscuro, ojos rojos y una marca, y pueden ser purificados.
 - `shadow_wyverns.gd` monta jinetes espectrales en wyverns grises, los hace patrullar y asaltar con aviso y enfriamiento; los jinetes caen si la montura muere o queda muy herida. Pruebas específicas: `run_diplomacy_only.gd`.
 
+## Repaso de luz y color (2026-12-10)
+
+- Sobre el parche gráfico de DeepSeek: noche azul legible (ambiente, luna, niebla), ocaso con relleno malva, niebla por bioma, sombras suaves, gradación suave y agua con fresnel/espuma/apagado nocturno.
+- Follaje y hierba con color en sombra, tono por árbol y manchas de pradera (`world_props.gd`); `toon_kit.gd` no se toca (su `light()` está copiada también en `wolf_look`, `world_props` y `terrain_mesh`: propuesta de unificarla).
+- Prueba: `test_gfx_pass.gd`. Capturas: `tools/shot_gfx.gd` → `review/{antes,deepseek,final}_*.png`, `review/comparacion.png`.
+
 ## Decisions
 
 - **Determinism / RNG**: one `World.rnd` stream (seed 20261204), as in the reference. World generation replays
@@ -353,3 +359,5 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 - Reputación por jugador: el local usa `Diplomacy.rel("jugador", raza)`; los compañeros, `s.prep[id][raza]` (se guarda en `Diplomacy.save_data` → `neut`). El anfitrión manda a cada invitado solo lo suyo (`nrep`, 3 enteros, cada 2 s si cambia) y el invitado envía `nthf` (x, z) al abrir un cofre; ambos se validan (`neutrals.gd on_msg`). El snapshot de diplomacia ya no lleva las claves «jugador». Pruebas: `test_neutrals2.gd`.
 - 2026-12-09 Claude (movimiento): capa visual y de entrada en `scripts/game/move_feel.gd`, sin tocar los archivos del jugador. Medido con `tests/probe_movimiento.gd`: la velocidad se pega con lerp (0 → 0,9 m/s en el primer fotograma al andar, 12,5 → 0,7 m/s en 0,25 s al soltar el esprint), el salto es simétrico (22 m/s² arriba y abajo) y el clip del elfo patinaba en el esprint. Hecho: clip y cadencia del elfo por velocidad con histéresis; inclinación adelante/atrás/ladeo, cabeza hacia la curva y escalones suavizados para héroe y elfo (`hero_visual.gd`); hundimiento al aterrizar en el elfo; salto con memoria, empujón de FOV y cámara que se aleja al esprintar (`main.gd`). Ya existían (y se probaron): coyote 0,12 s, escalón hasta 0,6 m, trepar hasta 1,6 m saltando, giro con inercia. Pendiente en `PROPUESTA_movimiento.patch` (archivo de otro desarrollador): frenada con patinazo, arranque sin tirón, caída más rápida. Prueba: `test_movimiento.gd`.
 - 2026-12-09 Claude (HUD nuevo): opción «Estilo de HUD» (Nuevo por defecto / Clásico). `hud_skin.gd` dibuja minimapa, barras, armas 1-3, barra de habilidades, brújula, lugar y tarjeta de misión; `radial_menu.gd` (Tab) abre los paneles existentes y el mapa grande; `hud_theme.gd` trae paleta e iconos. Prueba `test_hud_new.gd`; no cambia red ni guardado de partida (solo `hud_style` en ajustes).
+
+- Wyvern gris: el jinete espectral va sentado en la silla y sigue el cuerpo (antes flotaba detrás); tres colores (original, negro, blanco) y chillido nuevo al atacar, al ser herido y en vuelo. `test_wyvern_looks.gd`.

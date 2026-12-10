@@ -947,6 +947,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 				net_label.text = c.net_msg
 	var cr = _coop()
 	room_label.text = (cr.room_hud() + cr.quality_hud()) if cr != null else "" # quality: ping / conexión inestable
+	room_label.visible = not (hud != null and hud.new_style) # en el estilo nuevo no hay texto suelto de la sala
 	_sync_panels()
 	if _tip_t > 0:
 		_tip_t -= dt
@@ -959,6 +960,8 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 			w.msg("Espada con ratón: clic = tajo · rueda arriba = golpe descendente · rueda abajo = estocada · Q = finta · mantener clic = golpe potente · clic derecho = guardia · botón central = patada")
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
+	if radial != null and w != null and w.P != null:
+		radial.focus = w.P.pos # el anillo se centra en el héroe (radial_menu.gd)
 	hud.refresh(w, prompt, dt)
 	var want_free: bool = w.ui_open or start.visible or pin_free
 	if want_free != mouse_free:

@@ -12,8 +12,9 @@ const Ref := preload("res://scripts/data/ref_data.gd")
 
 const CELL := 4.0 # metros por casilla del mapa
 const N := 160 # 640 m / 4 m
-const MM_R := 86.0 # radio del minimapa (px virtuales)
+const MM_R := 112.0 # radio del minimapa (px virtuales; 30 % más grande que antes)
 const MM_VIEW := 230.0 # metros que abarca el diámetro del minimapa
+const BAR_S := 1.4 # barras de vida/maná/EXP: 40 % más grandes, con números legibles
 const CP := ["N", "NE", "E", "SE", "S", "SO", "O", "NO"]
 const SHADER := "shader_type canvas_item;
 uniform vec2 ctr = vec2(0.5);
@@ -166,6 +167,7 @@ func _draw() -> void:
 	_compass()
 	_place()
 	_quest()
+	_boss_al()
 
 
 # ---------------- minimapa ----------------
@@ -202,31 +204,31 @@ func _mm_over(ci: CanvasItem) -> void:
 	for p in _poi_list():
 		var d := Vector2(p[0] - P.pos.x, p[1] - P.pos.z) * sc
 		var dl := d.length()
-		if dl > MM_R - 7: # fuera del mapa: marca pegada al borde
-			d = d / dl * (MM_R - 7)
-			T.diamond(ci, c + d, 3.0, Color(p[2], 0.7))
+		if dl > MM_R - 8: # fuera del mapa: marca pegada al borde
+			d = d / dl * (MM_R - 8)
+			T.diamond(ci, c + d, 3.6, Color(p[2], 0.7))
 		elif p[3] == "s":
-			ci.draw_rect(Rect2(c + d - Vector2(3.5, 3.5), Vector2(7, 7)), p[2])
-			ci.draw_rect(Rect2(c + d - Vector2(3.5, 3.5), Vector2(7, 7)), Color(0, 0, 0, 0.6), false, 1.0)
+			ci.draw_rect(Rect2(c + d - Vector2(4.5, 4.5), Vector2(9, 9)), p[2])
+			ci.draw_rect(Rect2(c + d - Vector2(4.5, 4.5), Vector2(9, 9)), Color(0, 0, 0, 0.6), false, 1.0)
 		else:
-			T.diamond(ci, c + d, 4.5, Color(0, 0, 0, 0.6))
-			T.diamond(ci, c + d, 3.4, p[2])
+			T.diamond(ci, c + d, 5.4, Color(0, 0, 0, 0.6))
+			T.diamond(ci, c + d, 4.1, p[2])
 	# flecha del jugador (apunta hacia donde miras)
 	var f := Vector2(sin(hd), -cos(hd))
 	var s := Vector2(-f.y, f.x)
-	var ar := PackedVector2Array([c + f * 14, c - f * 10 + s * 9, c - f * 4.5, c - f * 10 - s * 9])
-	var ao := PackedVector2Array([c + f * 17, c - f * 13 + s * 11.5, c - f * 4.5, c - f * 13 - s * 11.5])
+	var ar := PackedVector2Array([c + f * 17, c - f * 12 + s * 11, c - f * 5.5, c - f * 12 - s * 11])
+	var ao := PackedVector2Array([c + f * 21, c - f * 16 + s * 14, c - f * 5.5, c - f * 16 - s * 14])
 	ci.draw_colored_polygon(ao, Color(0.05, 0.02, 0.13, 0.75)) # contorno oscuro: se lee sobre cualquier terreno
 	ci.draw_colored_polygon(ar, Color(1, 1, 1, 0.98))
 	ar.append(ar[0])
-	ci.draw_polyline(ar, Color(T.VIO, 0.95), 1.4, true)
+	ci.draw_polyline(ar, Color(T.VIO, 0.95), 1.6, true)
 	# N E S O sobre el aro (el norte siempre arriba)
 	for i in 4:
 		var a := -PI / 2.0 + i * PI / 2.0
 		var q := c + Vector2(cos(a), sin(a)) * (MM_R + 1)
-		ci.draw_circle(q, 8, Color(0.05, 0.02, 0.13, 0.92))
-		T.glow_arc(ci, q, 8, 0, TAU, Color(T.VIO, 0.8), 1.0, 0.0)
-		T.text(ci, ["N", "E", "S", "O"][i], q + Vector2(0, 4), 11, T.TXT if i > 0 else T.GOLD, 1)
+		ci.draw_circle(q, 10, Color(0.05, 0.02, 0.13, 0.92))
+		T.glow_arc(ci, q, 10, 0, TAU, Color(T.VIO, 0.8), 1.2, 0.0)
+		T.text(ci, ["N", "E", "S", "O"][i], q + Vector2(0, 5), 13, T.TXT if i > 0 else T.GOLD, 1)
 	for i in 12: # marcas finas cada 30°
 		if i % 3 == 0:
 			continue
@@ -236,11 +238,11 @@ func _mm_over(ci: CanvasItem) -> void:
 
 
 # ---------------- barras ----------------
-func _heart(p: Vector2, col: Color) -> void:
+func _heart(p: Vector2, col: Color, s: float = 1.0) -> void:
 	var pts := PackedVector2Array()
 	for i in 20:
 		var t := i * TAU / 20.0
-		pts.append(p + Vector2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * 0.42)
+		pts.append(p + Vector2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * 0.42 * s)
 	draw_colored_polygon(pts, col)
 
 
@@ -248,32 +250,35 @@ func _bars() -> void:
 	var P = w.P
 	var x := 26.0
 	var y := 24 + MM_R * 2 + 14
-	var bw := 232.0
+	var bw := 232.0 * BAR_S
+	var bh := 15.0 * BAR_S
+	var fs := int(11.0 * BAR_S)
 	var hp := float(P.hp)
 	var mh: float = P.mhp()
-	_heart(Vector2(x + 7, y + 8), T.RED)
-	T.bar(self, Rect2(x + 22, y, bw, 15), hp / mh, Color("#d93a4e"))
-	T.text(self, "%d / %d" % [int(ceil(hp)), int(mh)], Vector2(x + 22 + bw * 0.5, y + 12), 11, T.TXT, 1)
-	y += 21
-	draw_colored_polygon(PackedVector2Array([Vector2(x + 7, y + 0), Vector2(x + 13, y + 9), Vector2(x + 7, y + 15), Vector2(x + 1, y + 9)]), T.BLUE)
-	T.bar(self, Rect2(x + 22, y, bw, 15), float(P.mp) / P.mmp(), Color("#2f86ee"))
-	T.text(self, "%d / %d" % [int(P.mp), int(P.mmp())], Vector2(x + 22 + bw * 0.5, y + 12), 11, T.TXT, 1)
-	y += 21
+	_heart(Vector2(x + 7 * BAR_S, y + 8 * BAR_S), T.RED, BAR_S)
+	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, bh), hp / mh, Color("#d93a4e"))
+	T.text(self, "%d / %d" % [int(ceil(hp)), int(mh)], Vector2(x + 22 * BAR_S + bw * 0.5, y + bh * 0.8), fs, T.TXT, 1)
+	y += 21.0 * BAR_S
+	var ix := x + 7 * BAR_S
+	draw_colored_polygon(PackedVector2Array([Vector2(ix, y), Vector2(ix + 6 * BAR_S, y + 9 * BAR_S), Vector2(ix, y + 15 * BAR_S), Vector2(ix - 6 * BAR_S, y + 9 * BAR_S)]), T.BLUE)
+	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, bh), float(P.mp) / P.mmp(), Color("#2f86ee"))
+	T.text(self, "%d / %d" % [int(P.mp), int(P.mmp())], Vector2(x + 22 * BAR_S + bw * 0.5, y + bh * 0.8), fs, T.TXT, 1)
+	y += 21.0 * BAR_S
 	var xf: float = float(P.xp) / P.xp_need(P.lvl)
-	T.text(self, "EXP", Vector2(x - 2, y + 12), 11, T.VIO_L)
-	T.bar(self, Rect2(x + 22, y, bw, 15), xf, Color("#9a5af0"))
-	T.text(self, "Lv. %d" % P.lvl, Vector2(x + 22 + bw * 0.5, y + 12), 11, T.TXT, 1)
-	T.text(self, "(%d%%)" % int(xf * 100.0), Vector2(x + 22 + bw + 6, y + 12), 11, T.VIO_L)
-	y += 22
+	T.text(self, "EXP", Vector2(x - 2, y + bh * 0.8), fs, T.VIO_L)
+	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, bh), xf, Color("#9a5af0"))
+	T.text(self, "Lv. %d" % P.lvl, Vector2(x + 22 * BAR_S + bw * 0.5, y + bh * 0.8), fs, T.TXT, 1)
+	T.text(self, "(%d%%)" % int(xf * 100.0), Vector2(x + 22 * BAR_S + bw + 8, y + bh * 0.8), fs, T.VIO_L)
+	y += bh + 7.0
 	# aguante, comida y agua: líneas finas
 	var sc := Color("#ffd23a") if P.grd else (Color("#ff6a4a") if P.stun > 0 else Color("#6fd65a"))
-	T.bar(self, Rect2(x + 22, y, bw, 6), P.st / P.mst(), sc)
-	T.bar(self, Rect2(x + 22, y + 10, bw * 0.48, 5), P.food / 100.0, Color("#ff9a3a"))
-	T.bar(self, Rect2(x + 22 + bw * 0.52, y + 10, bw * 0.48, 5), P.water / 100.0, Color("#36c6e8"))
+	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, 6.0 * BAR_S), P.st / P.mst(), sc)
+	T.bar(self, Rect2(x + 22 * BAR_S, y + 10.0 * BAR_S, bw * 0.48, 5.0 * BAR_S), P.food / 100.0, Color("#ff9a3a"))
+	T.bar(self, Rect2(x + 22 * BAR_S + bw * 0.52, y + 10.0 * BAR_S, bw * 0.48, 5.0 * BAR_S), P.water / 100.0, Color("#36c6e8"))
 
 
 func bars_bottom() -> float: # y virtual donde acaba el bloque de barras (el hud.gd coloca debajo la lista de recursos)
-	return 24 + MM_R * 2 + 14 + 21 * 3 + 22 + 18
+	return 24 + MM_R * 2 + 14 + 21.0 * BAR_S * 2 + 15.0 * BAR_S + 7.0 + 10.0 * BAR_S + 5.0 * BAR_S
 
 
 # ---------------- armas 1-3 ----------------
@@ -328,9 +333,12 @@ func _skillbar() -> void:
 			f = 1.0 - charge
 		if f > 0.01:
 			_sweep(r, f)
-		var tb := Rect2(r.position.x + sw * 0.5 - 11, r.end.y - 6, 22, 16)
-		T.card(self, tb, Color(0.05, 0.03, 0.12, 0.95 * a), Color(T.GOLD, a) if on else Color(T.VIO_L, 0.7 * a), 4, 1.0)
-		T.text(self, str(i + 1), Vector2(tb.get_center().x, tb.position.y + 12.5), 11, Color(T.TXT, a), 1)
+		# pestaña bajo el icono con la tecla del elemento (como en la referencia)
+		var tb := Rect2(r.position.x + sw * 0.5 - 12, r.end.y - 1, 24, 19)
+		var tc := Color(T.GOLD, a) if on else Color(T.VIO_L, 0.75 * a)
+		T.card(self, tb, Color(0.05, 0.03, 0.12, 0.95 * a), tc, 6, 1.2)
+		T.diamond(self, Vector2(tb.get_center().x, tb.position.y + 1), 4.0, tc) # muesca que la une a la casilla
+		T.text(self, str(i + 1), Vector2(tb.get_center().x, tb.position.y + 14), 12, Color(T.TXT, a), 1)
 	# adornos a los lados: línea fina con rombos
 	for s in [-1.0, 1.0]:
 		var ex: float = vs.x * 0.5 + s * (tw * 0.5 + 18)
@@ -387,6 +395,28 @@ func _compass() -> void:
 	draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, 3), Vector2(cx + 5, 3), Vector2(cx, 11)]), Color(T.GOLD, 0.95))
 	T.diamond(self, Vector2(cx - half - 10, 30), 3.0, T.VIO)
 	T.diamond(self, Vector2(cx + half + 10, 30), 3.0, T.VIO)
+
+
+# ---------------- jefe y alarma (sustituto de las cajas clásicas) ----------------
+func _boss_al() -> void:
+	var w = self.w
+	if w == null or not w.playing:
+		return
+	var HudC = load("res://scripts/game/hud.gd")
+	var x = vs.x * 0.5 - 170.0
+	var y = 44.0
+	var bo = HudC.boss_info(w)
+	if bo != null:
+		T.card(self, Rect2(x, y, 340.0, 32.0), Color(0.05, 0.03, 0.12, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
+		T.text(self, bo.text, Vector2(x + 12, y + 15), 16, T.TXT, 1)
+		T.bar(self, Rect2(x + 12, y + 26, 316.0, 5.0), bo.pct / 100.0, Color("#ff3b4e"))
+	var al = HudC.alarm_info(w)
+	if al != null:
+		var x2 = x
+		var y2 = y + 52.0
+		T.card(self, Rect2(x2, y2, 340.0, 32.0), Color(0.05, 0.03, 0.12, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
+		T.text(self, al.text, Vector2(x2 + 12, y2 + 15), 16, Color("#ff4a2a") if al.hot else Color("#ffb070"), 1)
+		T.bar(self, Rect2(x2 + 12, y2 + 26, 316.0, 5.0), al.pct / 100.0, Color("#ff4a2a") if al.hot else Color("#ff7a1d"))
 
 
 # ---------------- lugar y reloj ----------------

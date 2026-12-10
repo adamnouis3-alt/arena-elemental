@@ -18,7 +18,7 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 
-const KINDS := ["aldeano_colina", "aldeana_colina", "herrero_colina", "aldeano_colina", "aldeana_colina"]
+const KINDS := ["aldeano_colina", "aldeano_colina", "herrero_colina", "aldeano_colina", "aldeano_colina"] # sin aldeana: no hay cuerpo nuevo de mujer
 ## Guards of the town (guardia_colina): GUARD_POSTS model x,z (two at the gate, two at the great hall), each
 ## snapped to the nearest walkable cell. They stand watch facing out, are NOT folk (they can be hurt) and
 ## fight back only when attacked: their MOB kind has no aggro range in mobs.gd's generic path, so they only

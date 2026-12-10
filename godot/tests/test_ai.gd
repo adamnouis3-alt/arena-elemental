@@ -547,7 +547,7 @@ func _spawn_tick(h) -> void:
 					h.ok(false, "spawn kind %s x%d allowed in %s at %s" % [kind, n, bi, "night" if night else "day"])
 	h.eq(bad, 0, "all %d spawn ticks followed the reference rules" % ticks)
 	h.ok(gob_squads > 0 and seen.has("gob_day") and not seen.has("gob_night"), "goblin squads spawn by day only (%d)" % gob_squads)
-	for k in ["lobo", "jabali", "ciervo", "oso", "escorpion", "espectro", "arana"]:
+	for k in ["lobo", "jabali", "ciervo", "oso", "espectro", "arana"]: # el escorpión ya no aparece
 		h.ok(seen.has(k), "spawnTick produced %s" % k)
 	# nearFire(x,z,25): no spawn point within 25 m of a fire
 	w = fresh()

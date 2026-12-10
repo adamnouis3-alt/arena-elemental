@@ -1,6 +1,7 @@
 ## Caballero humano (~/models/pipeline/night1/items/human_knight, outfit/knight_armored.glb): armadura, sobreveste,
 ## capa con muelles, pelo y barba nobles, espada, escudo y 14 clips (los mismos nombres que el enano y el elfo).
-## Es el `caballero_colina` (knight_kinds.gd), el capitán de la guardia del Salón de la Colina.
+## Es el cuerpo de todos los hombres de la colina (kinds *_colina): el `caballero_colina` es el capitán, de rojo y a
+## cara descubierta; guardias, soldados y arqueros visten de verde; los vecinos van sin armadura.
 ## Pelo, barba y capa: assets/caballero/knight_hair.gd (copia del de la cadena; muelles SpringBoneSimulator3D).
 ## Mismo meta que el dragón ("dragon_glb" con "rig"): destello, muerte y cadáver como los demás rigs.
 extends RefCounted
@@ -21,6 +22,16 @@ const FIGHT_T := 4.0
 const LOOPS := ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard"]
 const SPRING_FAR := 30.0 # más lejos la capa y el pelo van quietos (la física cuesta)
 const CLIPS := ["idle", "walk", "jog", "run", "attack", "attack2", "attack3", "guard", "block", "hit", "death"]
+const SOLDIERS := ["guardia_colina", "soldado_colina", "arquero_colina"]
+## lo que no lleva un vecino (aldeano, herrero)
+const ARMOUR := ["knight_armor", "knight_cloak", "knight_collar", "knight_helm", "knight_shield",
+	"knight_shield_studs", "knight_sword", "knight_scabbard", "knight_dagger", "cuff_", "fan_", "knight_rivet", "knight_jewel",
+	"knight_gear", "knight_kit", "knight_bead"]
+const CLOTH := {"aldeano_colina": Color(0.62, 0.46, 0.3), "aldeana_colina": Color(0.62, 0.46, 0.3), "herrero_colina": Color(0.34, 0.27, 0.24)}
+## pelo y barba (multiplican el atlas)
+const HAIRS := [Color(0.48, 0.50, 0.50), Color(0.82, 0.55, 0.36), Color(1.15, 0.98, 0.66), Color(0.2, 0.18, 0.18), Color(0.8, 0.8, 0.84)]
+
+static var _green := {} # textura roja -> la misma en verde
 
 static var _scene: PackedScene
 static var off := false
@@ -52,7 +63,7 @@ static func build(cv: Node3D) -> Node3D:
 	# a cara descubierta: el yelmo cerrado tapa el pelo, la barba y la cara pintada (v2/notes.md C5b)
 	var helm := rig.find_child("knight_helm", true, false) as MeshInstance3D
 	if helm != null:
-		helm.visible = false
+		helm.visible = false # guardias y soldados se lo ponen en style(), según su id
 	load(HAIR).setup(rig, load(HAIR_SHADER))
 	var sims := rig.find_children("*", "SpringBoneSimulator3D", true, false)
 	var meshes := rig.find_children("*", "MeshInstance3D", true, false)
@@ -73,6 +84,35 @@ static func build(cv: Node3D) -> Node3D:
 			m.set_meta("toon", {"rim_k": 0.14 if metal else 0.06, "spec_k": 0.4 if metal else 0.05})
 			mi.set_surface_override_material(surface, m)
 			mats.append(m)
+	var kind := String(cv.get("kind"))
+	var civ := CLOTH.has(kind)
+	for node in meshes:
+		var mi := node as MeshInstance3D
+		var nm := String(mi.name)
+		if civ and ARMOUR.any(func(p): return nm.begins_with(p)):
+			mi.visible = false
+		elif (kind == "arquero_colina" and (nm == "knight_sword" or nm.begins_with("knight_shield"))) or (kind == "soldado_colina" and nm == "knight_cloak"):
+			mi.visible = false
+		if civ and (nm == "knight_suit" or nm == "knight_gauntlets"): # de paisano: calzas y guantes de cuero
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_surface_override_material(i) as StandardMaterial3D
+				if m != null:
+					m.albedo_texture = null
+					m.albedo_color = Color(0.36, 0.25, 0.16) if nm == "knight_gauntlets" else Color(0.2, 0.19, 0.2)
+					m.metallic = 0.0
+					m.roughness = 0.9
+					m.metallic_texture = null
+					m.roughness_texture = null
+		if nm in ["knight_surcoat", "knight_cloak", "knight_shield"]:
+			for i in mi.mesh.get_surface_count():
+				var m := mi.get_surface_override_material(i) as StandardMaterial3D
+				if m == null or m.albedo_texture == null:
+					continue
+				if civ:
+					m.albedo_texture = null
+					m.albedo_color = CLOTH[kind]
+				elif kind in SOLDIERS:
+					m.albedo_texture = green(m.albedo_texture)
 	ap.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	ap.play("idle")
 	ap.seek(randf() * ap.get_animation("idle").length, true)
@@ -81,6 +121,56 @@ static func build(cv: Node3D) -> Node3D:
 		"flashing": false, "classic_flash": null, "cur": "idle", "dead": false, "action": 0.0, "hold": -1.0,
 		"atk": INF, "hp": INF, "flash": 0.0, "yaw": INF, "turn": 0.0, "fight": 0.0, "tr": {}, "nswing": 0, "sims": sims})
 	return model
+
+
+## El arco del arquero (creature_visual.gd, ya con el modelo colgado de cv).
+static func arm_archer(cv: Node3D) -> void:
+	var bow: Node3D = load("res://scripts/game/orc_bow.gd").attach(cv, "dragon_glb")
+	if bow != null:
+		cv.props["bow"] = bow
+
+
+## La tela roja del capitán, en el verde de la colina (se cambian el rojo y el verde solo donde manda el rojo).
+static func green(tex: Texture2D) -> Texture2D:
+	if not _green.has(tex):
+		var img := tex.get_image()
+		if img == null:
+			return tex
+		img = img.duplicate()
+		if img.is_compressed():
+			img.decompress()
+		img.clear_mipmaps()
+		img.resize(mini(512, img.get_width()), mini(512, img.get_height()))
+		img.convert(Image.FORMAT_RGBA8)
+		var d := img.get_data()
+		for i in range(0, d.size(), 4):
+			var r := d[i]
+			var g := d[i + 1]
+			if r * 2 > g * 3 and r * 2 > d[i + 2] * 3:
+				d[i] = g
+				d[i + 1] = int(r * 0.8)
+		var out := Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, d)
+		out.generate_mipmaps()
+		_green[tex] = ImageTexture.create_from_image(out)
+	return _green[tex]
+
+
+## Casco y color de pelo según el id; el capitán se queda como está.
+static func style(cv: Node3D, s: Dictionary, id) -> void:
+	var kind := String(cv.get("kind"))
+	if kind == "caballero_colina":
+		return
+	var h := String(id).md5_text().left(6).hex_to_int()
+	var helmed := kind == "guardia_colina" or (kind in SOLDIERS and h % 3 != 0)
+	for node in s.meshes:
+		var mi := node as MeshInstance3D
+		var nm := String(mi.name)
+		if nm == "knight_helm":
+			mi.visible = helmed
+		elif nm == "knight_hair":
+			mi.visible = not helmed # bajo el yelmo no se ve (y son muchos triángulos)
+		if mi.material_override is ShaderMaterial and (nm == "knight_hair" or nm == "knight_beard"):
+			(mi.material_override as ShaderMaterial).set_shader_parameter("tint", HAIRS[(h >> 4) % HAIRS.size()])
 
 
 static func gait_for(sp: float, sc: float) -> String:
@@ -107,6 +197,9 @@ static func _play(s: Dictionary, clip: String, blend: float, speed: float, from 
 static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float) -> void:
 	var s: Dictionary = cv.get_meta("dragon_glb")
 	var ap: AnimationPlayer = s.ap
+	if not s.has("styled") and o.has("id"):
+		s.styled = true
+		style(cv, s, o.id)
 	if cv.is_inside_tree():
 		var cam := cv.get_viewport().get_camera_3d()
 		if cam != null:
@@ -180,3 +273,5 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float) -> void:
 	s.flash = flash
 	s.yaw = yaw
 	ap.advance(dt)
+	if s.has("bow"):
+		load("res://scripts/game/orc_bow.gd").pose(cv, o, dt)

@@ -34,7 +34,20 @@ func run(t) -> void:
 		ES.sync(hv, P, run_st, 0.03)
 		t.ok(String(n.cur).begins_with("sh/run_") if n.shared else n.cur == "run", "corriendo: la carrera de guerrero del héroe (%s)" % n.cur)
 		t.eq(n._lids.size(), 2, "dos párpados")
-		t.eq(n.skel.get_children().filter(func(c): return c is BoneAttachment3D and String(c.bone_name).begins_with("Thigh")).size(), 4, "láminas del muslo (placa y ribete en cada pierna)")
+		var arm := n.model.find_child("elf_armor", true, false) as MeshInstance3D
+		var legs := {}
+		for k in arm.skin.get_bind_count():
+			var bn := String(arm.skin.get_bind_name(k))
+			if bn == "":
+				bn = n.skel.get_bone_name(arm.skin.get_bind_bone(k))
+			if bn.begins_with("Thigh"):
+				legs[k] = true
+		var on_leg := 0
+		var ar := arm.mesh.surface_get_arrays(0)
+		for k in (ar[Mesh.ARRAY_BONES] as PackedInt32Array).size():
+			if (ar[Mesh.ARRAY_WEIGHTS] as PackedFloat32Array)[k] > 0.9 and legs.has((ar[Mesh.ARRAY_BONES] as PackedInt32Array)[k]):
+				on_leg += 1
+		t.ok(on_leg > 500, "los quijotes de la armadura van con el muslo")
 		# envainar y sacar la espada: el clip entero, quieto, y el golpe lo corta
 		var sh: Dictionary = st.duplicate()
 		sh.drawn = false
@@ -64,7 +77,7 @@ func run(t) -> void:
 		ES.sync(hv, P, st, 0.03)
 		t.ok(n.visible and not hv.model.g.visible, "en primera persona, los brazos del elfo")
 		var prev_pose: Quaternion = n.skel.get_bone_pose_rotation(n._bone("Hips"))
-		for speed in [1.5, 2.4, 4.0, 6.0, 10.0]:
+		for speed in [1.5, 2.4, 4.0, 6.0, 10.0, 12.5]:
 			var gait: Dictionary = st.duplicate()
 			gait.hs = speed
 			ES.sync(hv, P, gait, 1.0 / 60.0)
@@ -75,7 +88,7 @@ func run(t) -> void:
 				t.near(n.ap.speed_scale, HC.run_rate(speed, rc, ES.SH_RUN_K) / HC._len(rc) * n.ap.current_animation_length, 1e-3, "carrera compartida a %.1f m/s: ritmo por distancia" % speed)
 				prev_pose = gait_pose
 				continue
-			var stride_speed: float = {"walk": ES.WALK, "jog": ES.JOG, "run": ES.RUN}[n.cur] * n.ap.speed_scale * ES.SCALE
+			var stride_speed: float = {"walk": ES.WALK, "jog": ES.JOG, "run": ES.RUN, "sprint": ES.SPRINT}[n.cur] * n.ap.speed_scale * ES.SCALE
 			if speed != 2.4: # 2,4 m/s cae en el tramo bajo del trote cazador (elf_run.gd), que no baja de 0,6×: algo de deslizamiento aceptado
 				t.near(stride_speed, speed, 0.05, "cadencia del elfo acompasa %.1f m/s sin limitar la carrera" % speed)
 			prev_pose = gait_pose

@@ -26,6 +26,16 @@ const CLIPS := LOOPS + ["takeoff", "land"] + ACTIONS + ["death"]
 static var _scene: PackedScene
 static var _air_actions: AnimationLibrary
 static var off := false # Permite comprobar la alternativa anterior.
+## Colores (tools/wyvern_coats.py): cada wyvern gris saca el suyo de su identificador, así no cambia al guardar la
+## partida y todos los jugadores ven el mismo. "" = el gris azulado original.
+const COATS := ["", "negro", "blanco"]
+const COAT_DIR := "res://assets/wyvern_gris/capas/"
+## Asiento de la silla en el espacio del modelo (hueso "chest"): ahí se sienta el jinete (shadow_rig.gd).
+const SEAT := Vector3(0.0, 0.785, 0.485)
+
+
+static func coat_of(id: String) -> String:
+	return "" if id == "" else COATS[absi(id.hash()) % COATS.size()]
 
 
 static func build(cv: Node3D) -> Node3D:
@@ -49,6 +59,8 @@ static func build(cv: Node3D) -> Node3D:
 	# El GLB y la simulación miran hacia +Z.
 	rig.position.y = GROUND_Y
 	var meshes := rig.find_children("*", "MeshInstance3D", true, false)
+	var coat := coat_of(String(cv.get_meta("coat_id", "")))
+	var coat_tex: Texture2D = load(COAT_DIR + coat + ".jpg") if coat != "" else null
 	for node in meshes:
 		var mi := node as MeshInstance3D
 		for surface in mi.mesh.get_surface_count():
@@ -56,6 +68,8 @@ static func build(cv: Node3D) -> Node3D:
 			if source == null:
 				continue
 			var scales := source.duplicate() as StandardMaterial3D
+			if coat_tex != null and scales.albedo_texture != null and scales.albedo_texture.resource_path.ends_with("_wyvern_albedo.jpg"):
+				scales.albedo_texture = coat_tex # la silla y la boca no cambian
 			var toon := {"rim_k": 0.19, "spec_k": 0.15,
 				"use_ao_tex": scales.ao_enabled, "ao_tex": scales.ao_texture}
 			if scales.roughness_texture != null: # ORM: brillo duro por zonas (cuernos y garras brillan, escamas satinadas)
@@ -69,6 +83,16 @@ static func build(cv: Node3D) -> Node3D:
 				toon.merge({"rim_k": 0.1, "spec_k": 0.45}, true)
 			scales.set_meta("toon", toon)
 			mi.set_surface_override_material(surface, scales)
+	var chest := sk.find_bone("chest")
+	if chest >= 0:
+		var back := BoneAttachment3D.new()
+		back.bone_name = "chest"
+		sk.add_child(back)
+		var seat := Node3D.new()
+		seat.name = "Seat"
+		seat.transform = sk.get_bone_global_rest(chest).affine_inverse() * Transform3D(Basis(), SEAT)
+		back.add_child(seat)
+		cv.set_meta("mm_extra", {"seat": seat})
 	var head := sk.find_bone("head")
 	var mouth := BoneAttachment3D.new()
 	mouth.name = "Hocico"

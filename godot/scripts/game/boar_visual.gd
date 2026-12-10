@@ -19,6 +19,8 @@
 ## cornada hacia arriba con la mandíbula abierta (o.pose 1), hozar parado.
 extends RefCounted
 
+const BoarArmor := preload("res://scripts/game/boar_armor.gd")
+const DWARF_HIP := 0.57 # el enano con esqueleto (dwarf_rig.gd)
 const RIDER_HIP := 0.5 # civBody de los enanos: la cadera a 0,5 sobre los pies
 
 const GLB_SC := 1.4
@@ -34,7 +36,7 @@ const TROT_DUTY := 0.55
 const GALLOP_DUTY := 0.27
 const STRETCH := Vector2(0.62, 1.24) # cuánto puede encoger / estirar una pata
 
-const STEEL := Color("#70747c")
+const STEEL := Color("#666a74")
 const GOLD := Color("#c89a3a")
 const LEATHER := Color("#5a3420")
 const CLOTH := Color("#22397a")
@@ -147,32 +149,8 @@ static func build_into(b, _opt: Dictionary) -> bool:
 	var cloth := _mat(b, CLOTH, 0.9)
 	# barda (Body: y 0 = 0,78 del GLB)
 	var bard := _node("Barding", Vector3.ZERO, body)
-	for k in 3: # crinera sobre la cruz
-		_mi(_sph(0.3, true), steel, Vector3(0, 0.44 - k * 0.07, 0.12 + k * 0.15), bard, Vector3(0.2 + k * 0.25, 0, 0), Vector3(1.15, 0.42, 0.6), "Crinet%d" % k)
-	_mi(_box(0.6, 0.36, 0.06), steel, Vector3(0, -0.04, 0.62), bard, Vector3(0.28, 0, 0), Vector3.ONE, "Peytral")
-	_mi(_box(0.62, 0.035, 0.07), gold, Vector3(0, 0.14, 0.67), bard, Vector3(0.28, 0, 0))
-	_mi(_sph(0.4, true), steel, Vector3(0, 0.2, -0.5), bard, Vector3(-0.15, 0, 0), Vector3(0.9, 0.5, 0.62), "Crupper")
-	for s in [-1.0, 1.0]:
-		var fl := _mi(_box(0.04, 0.32, 0.62), steel, Vector3(s * 0.355, 0.0, -0.14), bard, Vector3(0, 0, s * 0.14), Vector3.ONE, "Flank")
-		_mi(_box(0.05, 0.035, 0.64), gold, Vector3(0, 0.17, 0), fl)
-		for k in 3:
-			_mi(_sph(0.02), gold, Vector3(s * 0.025, 0.04, -0.2 + k * 0.2), fl)
-		_mi(_box(0.025, 0.13, 0.6), cloth, Vector3(s * 0.39, -0.22, -0.14), bard, Vector3(0, 0, s * 0.1), Vector3.ONE, "Caparison")
-	# silla, gualdrapa, perilla contra la cruz, borrén, estribos
-	_mi(_box(0.56, 0.03, 0.5), cloth, Vector3(0, 0.355, -0.2), bard, Vector3.ZERO, Vector3.ONE, "Blanket")
-	_mi(_box(0.38, 0.07, 0.42), leather, Vector3(0, 0.39, -0.2), bard, Vector3.ZERO, Vector3.ONE, "Saddle")
-	_mi(_box(0.34, 0.13, 0.06), leather, Vector3(0, 0.46, -0.42), bard, Vector3(-0.2, 0, 0), Vector3.ONE, "Cantle")
-	_mi(_box(0.2, 0.1, 0.06), leather, Vector3(0, 0.46, 0.01), bard, Vector3(0.25, 0, 0), Vector3.ONE, "Pommel")
-	for s in [-1.0, 1.0]:
-		_mi(_box(0.02, 0.34, 0.035), leather, Vector3(s * 0.4, 0.2, -0.2), bard, Vector3(0, 0, s * 0.22))
-		_mi(_box(0.11, 0.025, 0.08), steel, Vector3(s * 0.45, 0.03, -0.2), bard, Vector3.ZERO, Vector3.ONE, "Stirrup")
+	BoarArmor.build(body, bard, head, jaw, SEAT.y, steel, gold, leather, cloth) # láminas ajustadas al cuerpo (boar_armor.gd)
 	var seat := _node("Seat", SEAT, body)
-	# cabeza del GLB (origen en la nuca: hocico hacia +z, colmillos en la mandíbula)
-	_mi(_box(0.3, 0.045, 0.42), steel, Vector3(0, 0.3, 0.26), head, Vector3(0.38, 0, 0), Vector3.ONE, "Chanfron")
-	_mi(_box(0.32, 0.03, 0.05), gold, Vector3(0, 0.33, 0.06), head, Vector3(0.38, 0, 0))
-	_mi(_cyl(0.0, 0.04, 0.16, 6), gold, Vector3(0, 0.38, 0.2), head, Vector3(0.7, 0, 0), Vector3.ONE, "Spike")
-	for s in [-1.0, 1.0]:
-		_mi(_box(0.03, 0.15, 0.24), steel, Vector3(s * 0.3, 0.08, 0.12), head, Vector3(0.1, s * 0.15, 0), Vector3.ONE, "Cheek")
 	b.extra.boar = {"wb": wb, "src": src, "body": body, "head": head, "jaw": jaw, "tail": tail, "seat": seat,
 		"legs": legs, "ph": 0.0, "gore": 0.0, "last_pose": 0, "jaw0": jaw.rotation.x if jaw else 0.0}
 	b.extra.head = head
@@ -288,9 +266,12 @@ static func seat_rider(v: Node3D, o: Dictionary, dt: float) -> void:
 		if seat is Node3D:
 			var ob: Basis = (seat as Node3D).global_transform.basis.orthonormalized()
 			var sc := v.scale
-			v.global_transform = Transform3D(ob * Basis.from_scale(sc), (seat as Node3D).global_position - ob.y * RIDER_HIP * sc.y)
+			v.global_transform = Transform3D(ob * Basis.from_scale(sc), (seat as Node3D).global_position - ob.y * (DWARF_HIP if v.has_meta("dwarf_glb") else RIDER_HIP) * sc.y)
 	var bsp := float((bv as Node3D).get_meta("boar_sp", 0.0)) if bv is Node3D else 0.0
 	var gal := clampf((bsp - 7.0) / 6.0, 0.0, 1.0)
+	if v.has_meta("dwarf_glb"): # enano con esqueleto: piernas y riendas como en la silla de un caballo
+		load("res://scripts/game/horse_rider_visual.gd").pose(v, o, dt)
+		return
 	var legs = v.get("legs")
 	if legs is Array:
 		for i in (legs as Array).size():

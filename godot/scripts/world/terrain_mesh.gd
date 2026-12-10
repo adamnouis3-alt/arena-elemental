@@ -313,7 +313,7 @@ const ANIME_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
-uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
+uniform vec3 shade_tint : source_color = vec3(0.52, 0.60, 0.74);
 uniform float plaza_r = 32.0;
 uniform sampler2D forest_map : hint_default_black, filter_linear, repeat_disable; // densidad de árboles (ground_cover.gd)
 varying vec3 wp;
@@ -355,12 +355,12 @@ void fragment() {
 }
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	float b1 = smoothstep(0.0, 0.05, ndl);
-	float b2 = smoothstep(0.42, 0.47, ndl);
+	float b1 = smoothstep(-0.08, 0.22, ndl);
+	float b2 = smoothstep(0.28, 0.58, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade_tint * 0.3, vec3(mix(0.42, 0.68, b2)), lit) * fall;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade_tint * 0.38, vec3(mix(0.34, 0.72, b2)), lit) * fall;
 }
 """
 

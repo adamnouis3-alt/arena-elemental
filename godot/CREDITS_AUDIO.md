@@ -91,3 +91,8 @@ The prompt, model, date and credit cost of every file are logged by `tools/audio
 `tools/audio/manifest_full.py`; processing in `tools/audio/process_audio.py`). These files replace the synthesized
 clip and any older recording of the same name (`scripts/audio/elevenlabs_files.gd`, read by `samples.gd`). The older
 CC0 / CC BY files above stay in the repository but are no longer played where an ElevenLabs file exists.
+
+## Wyvern scream (`assets/audio/sfx/rec/wyvern_screech_0.ogg`)
+
+Computer-generated with ElevenLabs Sound Effects (model `eleven_text_to_sound_v3`; prompt: a woman's scream distorted into a monster
+screech) on the project owner's account; trimmed, mono, normalised. Not under a free licence.
