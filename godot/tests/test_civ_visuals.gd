@@ -52,8 +52,14 @@ func _kinds(h) -> void:
 			h.tree.root.add_child(v)
 			v.setup(k)
 			var want := CreatureVisual.civ_model_path(race, role)
-			if k == "enano_gue": # enano guerrero nuevo (dwarf_rig.gd)
+			if race == "enano": # todos los enanos con el cuerpo nuevo (dwarf_rig.gd)
 				h.ok(v.has_meta("dwarf_glb") and v.sword != null, "%s: modelo con esqueleto y hacha" % k)
+				if role == "esc":
+					h.ok(v.props.has("shield"), "%s: shield" % k)
+				if role == "arq":
+					h.ok(v.props.has("bow") and not v.sword.visible, "%s: bow" % k)
+				if role == "cha":
+					h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff" % k)
 				if v.has_meta("dwarf_glb"):
 					var ap: AnimationPlayer = v.get_meta("dwarf_glb").ap
 					for clip in ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard", "attack", "attack2", "attack3", "hit", "death", "stealth_victim", "exec_victim"]:
@@ -64,7 +70,7 @@ func _kinds(h) -> void:
 					for id in ["m1", "m2"]:
 						v.get_meta("dwarf_glb").helmed = false
 						DR.animate(v, {"id": id, "hp": 10.0}, 0.0, 0.016)
-						h.eq((v.get_meta("dwarf_glb").helm as Node3D).visible, DR.helm_for(id), "%s: casco de %s" % [k, id])
+						h.eq((v.get_meta("dwarf_glb").helm as Node3D).visible, false if role in ["rey", "cha", "mer"] else (role == "esc" or DR.helm_for(id)), "%s: casco de %s" % [k, id])
 				v.free()
 				continue
 			if race == "elfo" or race == "delfo": # todos los roles en el modelo nuevo (elf_rig.gd)
@@ -85,20 +91,13 @@ func _kinds(h) -> void:
 					h.ok(v.props.has("bow") and not v.sword.visible, "%s: bow" % k)
 				v.free()
 				continue
-			if race == "enano":
-				h.ok(not v.rig and v.has_meta("mm_model"), "%s: procedural civBody" % k)
-				var ex: Dictionary = v.get_meta("mm_extra")
-				h.eq(str(ex.get("race", "")), "enano", "%s: civBody race" % k)
-				h.ok(ex.has("aL") and ex.has("aR") and ex.has("torso") and ex.has("head"), "%s: pivots" % k)
-				h.eq(v.legs.size(), 2, "%s: two legs" % k)
-			else:
-				h.ok(v.rig, "%s: glTF rig" % k)
-				h.eq(v.model_path, want, "%s: model %s" % [k, want.get_file()])
-				h.ok(v.anim_player != null and v.anim_player.has_animation("Attack"), "%s: Idle/March/Attack clips" % k)
+			h.ok(v.rig, "%s: glTF rig" % k)
+			h.eq(v.model_path, want, "%s: model %s" % [k, want.get_file()])
+			h.ok(v.anim_player != null and v.anim_player.has_animation("Attack"), "%s: Idle/March/Attack clips" % k)
 			h.ok(_hand_item(v), "%s: holds a hand item" % k)
-			if role == "cha" and race != "enano":
+			if role == "cha":
 				h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff instead of the blade" % k)
-			if role == "esc" and race != "enano":
+			if role == "esc":
 				h.ok(v.props.has("shield"), "%s: shield" % k)
 			if role == "arq" and race == "orco":
 				h.ok(v.props.has("bow"), "%s: bow" % k)
@@ -179,17 +178,13 @@ func _anims(h) -> void:
 	var dw = CreatureVisual.new()
 	h.tree.root.add_child(dw)
 	dw.setup("enano_esc")
-	var o2 := {"wob": 0.0, "pose": 0, "sw": 0.0, "lvl": 48}
+	h.ok(dw.has_meta("dwarf_glb"), "dwarf: new body")
+	var o2 := {"id": "d1", "hp": 10.0, "af": 0}
 	dw.anim(o2, 0.0, 0.0, 0.016)
-	h.eq(dw.civ_anim, "Idle", "dwarf: Idle")
-	var leg0: Node3D = dw.legs[0]
+	h.eq(String(dw.get_meta("dwarf_glb").cur), "idle", "dwarf: idle clip")
 	for i in 10:
-		dw.anim(o2, 4.0, 0.1 + i * 0.03, 0.016)
-	h.eq(dw.civ_anim, "March", "dwarf: March")
-	h.ok(absf(leg0.rotation.x) > 0.01, "dwarf legs swing")
-	o2.sw = 1.0
-	dw.anim(o2, 0.0, 1.0, 0.016)
-	h.eq(dw.civ_anim, "Attack", "dwarf: Attack")
+		dw.anim(o2, 3.0, 0.1 + i * 0.03, 0.016)
+	h.ok(String(dw.get_meta("dwarf_glb").cur) in ["walk", "jog", "run"], "dwarf: walks")
 	dw.free()
 
 
@@ -201,7 +196,7 @@ func _merchants(h) -> void:
 		h.ok(v.merchant, "%s merchant flag" % race)
 		if v.has_meta("elf_glb"): # elfos: el modelo nuevo, en rol de mercader
 			h.eq(String(v.get_meta("elf_glb").role), "mer", "%s merchant: rol mer en el rig" % race)
-		elif v.rig or v.has_meta("orc_glb"):
+		elif v.rig or v.has_meta("orc_glb") or v.has_meta("dwarf_glb"):
 			h.ok(v.props.has("hat") and v.props.has("pack") and not v.sword.visible, "%s merchant: hat + pack, no weapon" % race)
 		else:
 			var m: Node3D = v.get_meta("mm_model")

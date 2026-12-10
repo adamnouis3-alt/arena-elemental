@@ -761,6 +761,8 @@ static func board(w) -> Dictionary:
 	if w.has_meta("dng_board"):
 		return w.get_meta("dng_board")
 	var B := {}
+	if Dg.list(w).is_empty(): # sin mazmorras no hay tablón de encargos
+		return B
 	var M := Landmarks.town(w)
 	if not M.is_empty():
 		var mp := Landmarks.TOWN_FOOT_M + Vector2(6.5, 2.5) / float(M.s) # junto a la puerta

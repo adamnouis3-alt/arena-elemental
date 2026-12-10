@@ -44,6 +44,11 @@ const MAX_QUEUE := 96
 const STREAMS_PER_FRAME := 8
 ## Entities farther than this from the listener are not watched (m).
 const WATCH_R := 70.0
+## Petición del usuario: solo suenan las grabaciones nuevas (cuernos, voces, espadas, arco, hechizos y rugidos).
+## Sin sintetizador, música, ambiente ni clics; CUT son las grabaciones antiguas que también callan.
+## false lo devuelve todo (las pruebas del sonido lo usan).
+static var only_recorded := true
+const CUT := ["step_grass", "coin", "chest_open", "door", "chop", "mine", "key", "splash"]
 
 ## Loudness of each sound in dB before its bus (default -6). Steel is loudest; feet and air quiet.
 const LEVELS := {
@@ -113,7 +118,8 @@ const VOICE := {
 	"caballo": {"attack": ["snort", 1.0], "hurt": ["neigh", 1.1], "death": ["neigh", 0.75]},
 	"arana": {"attack": ["spider_hiss", 1.0], "hurt": ["spider_chitter", 1.0], "death": ["spider_hiss", 0.75]},
 	"escorpion": {"attack": ["spider_chitter", 0.8], "hurt": ["spider_hiss", 1.2], "death": ["spider_hiss", 0.7]},
-	"wyvern": {"attack": ["wyvern_screech", 1.0], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6]},
+	"wyvern": {"attack": ["wyvern_screech", 1.0], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6], "cry": ["wyvern_screech", 0.92]},
+	"wyvern_gris": {"attack": ["wyvern_screech", 1.05], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6], "cry": ["wyvern_screech", 0.92]},
 	"dragon_negro": {"attack": ["dragon_growl", 1.0], "hurt": ["dragon_hit", 1.0], "death": ["dragon_death", 1.0], "bite": ["bite", 1.0]},
 	"espectro": {"attack": ["spectral_wail", 1.25], "hurt": ["hit_ghost", 1.0], "death": ["spectral_wail", 0.8]},
 	"caballero_espectral": {"attack": ["spectral_wail", 1.0], "hurt": ["hit_ghost", 0.8], "death": ["spectral_wail", 0.65]},
@@ -253,12 +259,14 @@ func _ready() -> void:
 		p.bus = "Interfaz"
 		add_child(p)
 		_pool2.append(p)
-	amb = Ambience.new(self)
-	music = Music.new(self)
+	if not only_recorded:
+		amb = Ambience.new(self)
+		music = Music.new(self)
 	live = self
 	if enabled:
 		load_samples()
-		start_building()
+		if not only_recorded:
+			start_building()
 	if is_inside_tree():
 		get_tree().node_added.connect(_on_node_added)
 		_hook_buttons(get_tree().root)
@@ -309,7 +317,8 @@ func _work() -> void:
 func load_samples() -> void:
 	var got: Dictionary = load("res://scripts/audio/samples.gd").load_all()
 	for name in got:
-		banks[name] = got[name]
+		if not (only_recorded and name in CUT):
+			banks[name] = got[name]
 
 
 ## Builds every clip now, on this thread (tests and tools).
@@ -744,6 +753,8 @@ func on_event(w, ev: Dictionary) -> void:
 			emit("level_up", null, {"pitch": 0.8})
 		"roar":
 			_boss_roar(String(ev.get("n", "")), Vector3(float(ev.get("x", 0)), w.P.pos.y, float(ev.get("z", 0))))
+		"wyvern_scream":
+			creature(String(ev.get("kind", "wyvern")), "cry", _v3(ev.get("p")))
 		"howl":
 			emit("wolf_howl", _xz(w, ev, 2.0), {"pitch": 0.8})
 		"aullido":

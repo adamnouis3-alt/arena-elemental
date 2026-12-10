@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://n3rt7kham8sk"
-path="res://.godot/imported/elfo_gorget_normal.png-e2f381dfc3d775f6bde3fbd4584e7dd2.ctex"
+uid="uid://bbayriyu3hesl"
+path="res://.godot/imported/negro.jpg-2600782ca1732dd5fb259dfb7ec1aa23.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "d5e08088dcb68ec414f439fded281ff2"
 }
 
 [deps]
 
-source_file="res://assets/elf_hero/elfo_gorget_normal.png"
-dest_files=["res://.godot/imported/elfo_gorget_normal.png-e2f381dfc3d775f6bde3fbd4584e7dd2.ctex"]
+source_file="res://assets/wyvern_gris/capas/negro.jpg"
+dest_files=["res://.godot/imported/negro.jpg-2600782ca1732dd5fb259dfb7ec1aa23.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

@@ -34,7 +34,8 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 		return
 	# habilidad Ejecutor (skills.gd): +10 % por rango a enemigos con menos del 35 % de vida
 	var eje: float = 1.0 + w.P.skv("eje") * 0.1 if float(o.hp) < float(o.max) * 0.35 else 1.0
-	dmg = JS.js_round(dmg * float(w.P.adm.dm) * eje)
+	var weak: float = load("res://scripts/sim/wyvern_scream.gd").dmg_k(w, by if by != null else w.get_meta("damage_source", "me")) # chillido del wyvern
+	dmg = JS.js_round(dmg * float(w.P.adm.dm) * eje * weak)
 	if o.boss:
 		kx *= 0.1
 		kz *= 0.1

@@ -182,18 +182,9 @@ func _humans(h) -> void:
 		if k == "guardia_colina":
 			h.ok(m.find_child("Shield", true, false) != null and has_spear, "guard: spear and round shield")
 		m.free()
-		var v = CV.new()
+		var v = CV.new() # en el juego todos van con el cuerpo del caballero (knight_rig.gd)
 		v.setup(k)
-		var o := {"id": "t1", "kind": k, "lvl": 30, "wob": 0.0, "pose": 0, "sw": 0.0, "pos": Vector3.ZERO}
-		var aR: Node3D = (v.get_meta("mm_extra") as Dictionary).aR
-		var r0 := aR.rotation.x
-		for i in 20:
-			v.anim(o, 2.0, i * 0.1, 0.1)
-		h.ok(v.legs.size() == 2 and absf(v.legs[0].rotation.x) > 0.01, "%s: legs swing when walking" % k)
-		o.sw = 0.5
-		for i in 10:
-			v.anim(o, 0.0, 3.0 + i * 0.1, 0.1)
-		h.ok(aR.rotation.x < r0 - 1.0, "%s: the arm swings up to strike" % k)
+		h.ok(v.has_meta("dragon_glb"), "%s: new human body" % k)
 		v.free()
 
 

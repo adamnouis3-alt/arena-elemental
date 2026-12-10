@@ -453,7 +453,8 @@ func set_style(st: String) -> void:
 ## Cada fotograma en estilo nuevo: apaga lo clásico que ya dibuja el skin y le pasa los datos.
 func _apply_new(w, hi: Dictionary, cdp: float) -> void:
 	var Sp = load("res://scripts/sim/spells.gd")
-	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, pname.get_parent()]:
+	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, pname.get_parent(),
+			res_box, spell_box, msg_label, ko_label, sneak_label, boss_box, alarm_box, cross]:
 		n.visible = false
 	for pb in bars:
 		bars[pb].visible = false
@@ -597,6 +598,7 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 		dt = get_process_delta_time()
 	var P = w.P
 	var playing: bool = w.playing
+	var radial_open: bool = String(w.get_meta("ui", "")) == "radial" # anillo abierto: se tapan los textos de detrás
 	bars.hp.value = P.hp / P.mhp()
 	bars.mp.value = P.mp / P.mmp()
 	bars.st.value = P.st / P.mst()
@@ -617,13 +619,13 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	quest_label.visible = playing and not ui_open
 	# #boss
 	var bo = boss_info(w)
-	boss_box.visible = bo != null and playing
+	boss_box.visible = bo != null and playing and not new_style # en el nuevo va el jefe dibujado en hud_skin
 	if bo != null:
 		boss_name.text = bo.text
 		boss_bar.value = bo.pct / 100.0
 	# #alarm
 	var al = alarm_info(w)
-	alarm_box.visible = al != null and playing
+	alarm_box.visible = al != null and playing and not new_style # en el nuevo va la alarma dibujada en hud_skin
 	if al != null:
 		alarm_name.text = al.text
 		alarm_bar.value = al.pct / 100.0
@@ -652,12 +654,16 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	hurt.modulate.a = hurt_alpha(P, Time.get_ticks_msec())
 	var ko: bool = String(P.cap) == "ko" or String(P.cap) == "drag"
 	ko_dim.color.a = JS.lerp_js(ko_dim.color.a, 0.72 if ko else 0.0, minf(1.0, dt * 3.0))
-	ko_label.visible = ko and playing
+	ko_label.visible = ko and playing and not new_style
 	if ko:
 		ko_label.text = "Inconsciente…" + ("\nte arrastran a su prisión" if String(P.cap) == "drag" else "")
-	sneak_label.visible = bool(P.sneak) and playing and not ko
+	sneak_label.visible = bool(P.sneak) and playing and not ko and not radial_open and not new_style
 	prompt_label.text = prompt
-	prompt_panel.visible = prompt != "" and playing
+	prompt_panel.visible = prompt != "" and playing and not radial_open
+	spell_box.visible = not radial_open and not new_style # la línea del arma estorba dentro del anillo
+	msg_label.visible = not radial_open and not new_style # «Elige tu clase: pulsa L» y demás avisos del centro
+	cross.visible = not radial_open and not new_style # la mira tampoco pinta nada en el menú
+	res_box.visible = not new_style # la línea de recursos va en el inventario
 	_render_res(P)
 	_render_build(w)
 	_msg(w, dt)

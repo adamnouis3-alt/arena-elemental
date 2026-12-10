@@ -2,16 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bng1xmfw7xljq"
-path="res://.godot/imported/oro_elf_armor.jpg-e012fbb84718818ea66353d28dde2943.ctex"
+uid="uid://bvt05paamdeqd"
+path="res://.godot/imported/elfo_armor_albedo.png-31bab5c61d17b4533534510767ae10a3.ctex"
 metadata={
 "vram_texture": false
+}
+generator_parameters={
+"md5": "0e101b0a50210872c1dcd4322e73352f"
 }
 
 [deps]
 
-source_file="res://assets/elf_hero/oro_elf_armor.jpg"
-dest_files=["res://.godot/imported/oro_elf_armor.jpg-e012fbb84718818ea66353d28dde2943.ctex"]
+source_file="res://assets/elf_hero/elfo_armor_albedo.png"
+dest_files=["res://.godot/imported/elfo_armor_albedo.png-31bab5c61d17b4533534510767ae10a3.ctex"]
 
 [params]
 
@@ -23,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

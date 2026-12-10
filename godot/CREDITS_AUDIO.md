@@ -72,3 +72,8 @@ and some distortion. No real person's voice was recorded or imitated.
 
 Licences: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ ·
 CC0 https://creativecommons.org/publicdomain/zero/1.0/
+
+## Wyvern scream (`assets/audio/sfx/rec/wyvern_screech_0.ogg`)
+
+Computer-generated with ElevenLabs Sound Effects (model `eleven_text_to_sound_v3`; prompt: a woman's scream distorted into a monster
+screech) on the project owner's account; trimmed, mono, normalised. Not under a free licence.

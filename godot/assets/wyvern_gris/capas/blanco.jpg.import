@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfxyn1w1ot8xv"
-path="res://.godot/imported/negro_elf_armor.jpg-3de8f81bf1340756451f02d0cae64d3e.ctex"
+uid="uid://b73hdgfsg3wjc"
+path="res://.godot/imported/blanco.jpg-a18066a039b831f8d83a3d11b7679303.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/elf_hero/negro_elf_armor.jpg"
-dest_files=["res://.godot/imported/negro_elf_armor.jpg-3de8f81bf1340756451f02d0cae64d3e.ctex"]
+source_file="res://assets/wyvern_gris/capas/blanco.jpg"
+dest_files=["res://.godot/imported/blanco.jpg-a18066a039b831f8d83a3d11b7679303.ctex"]
 
 [params]
 

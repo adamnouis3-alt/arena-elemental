@@ -22,6 +22,7 @@ const FILES := {
 	"hit_pierce": ["res://assets/audio/sfx/rec/hit_pierce_0.ogg", "res://assets/audio/sfx/rec/hit_pierce_1.ogg"],
 	"key": ["res://assets/audio/sfx/rec/key_0.ogg", "res://assets/audio/sfx/rec/key_1.ogg"],
 	"mine": ["res://assets/audio/sfx/rec/mine_0.ogg", "res://assets/audio/sfx/rec/mine_1.ogg"],
+	"wyvern_screech": ["res://assets/audio/sfx/rec/wyvern_screech_0.ogg"], # chillido (ElevenLabs)
 	"orc_cry": ["res://assets/audio/sfx/rec/orc_cry_0.ogg", "res://assets/audio/sfx/rec/orc_cry_1.ogg"],
 	"orc_grunt": ["res://assets/audio/sfx/rec/orc_grunt_0.ogg", "res://assets/audio/sfx/rec/orc_grunt_1.ogg", "res://assets/audio/sfx/rec/orc_grunt_2.ogg", "res://assets/audio/sfx/rec/orc_grunt_3.ogg", "res://assets/audio/sfx/rec/orc_grunt_4.ogg"],
 	"orc_hurt": ["res://assets/audio/sfx/rec/orc_hurt_0.ogg", "res://assets/audio/sfx/rec/orc_hurt_1.ogg", "res://assets/audio/sfx/rec/orc_hurt_2.ogg"],

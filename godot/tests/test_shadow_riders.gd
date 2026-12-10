@@ -640,7 +640,7 @@ func _visual(h) -> void:
 	# seat matches the sim's SEAT_Y at scale 1 (standing)
 	var sy: float = seat.global_position.y - cv.global_position.y
 	h.near(sy, SR.SEAT_Y, 0.08, "seat height = shadow_riders.SEAT_Y")
-	# the Heraldo: helm, flail with chain, aura
+	# the Heraldo: new body, flail with chain
 	var lv = CreatureVisual.new()
 	root.add_child(lv)
 	lv.setup(SR.LEADER)
@@ -648,13 +648,15 @@ func _visual(h) -> void:
 	var tips: Array = []
 	for i in 40:
 		lv.anim(lo, 0.0, i * DT, DT)
+		var sk: Skeleton3D = lv.get_meta("wraith_glb").skel
+		sk.force_update_all_bone_transforms() # sin pintar, el hueso de la mano no avisa a lo que cuelga
+		sk.skeleton_updated.emit()
 		var ch = lv.find_child("FlailChain", true, false)
 		if ch != null:
 			ch._process(DT)
 			tips.append(ch.tip())
-	h.ok(lv.find_child("Helm", true, false) != null and lv.find_child("Point2", true, false) != null, "tall pointed helm")
+	h.ok(lv.has_meta("wraith_glb"), "the Heraldo wears the new shadow body")
 	h.ok(lv.find_child("Flail", true, false) != null and lv.find_child("FlailChain", true, false) != null, "flail in hand")
-	h.ok(lv.find_child("DarkAura", true, false) != null, "aura")
 	var moved := tips.size() > 2 and (tips[-1] as Vector3).distance_to(tips[0]) > 0.1
 	h.ok(moved, "the swing moves the flail head")
 	# el jinete: modelo propio (shadow_rig.gd)

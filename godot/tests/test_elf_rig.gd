@@ -89,5 +89,19 @@ func _stance(h) -> void:
 		h.eq(s.cur, "stance_guard" if post else "idle", "reposo del elfo (guardián: %s)" % post)
 		v.anim(o, 0.9, 4.1, 1.0 / 30.0)
 		h.eq(s.cur, "walk", "al andar deja la postura")
+		for k in 90:
+			v.anim(o, 4.5, 4.2 + k / 30.0, 1.0 / 30.0)
+		var ST = load("res://scripts/game/elf_stance.gd")
+		var sk: Skeleton3D = s.skel
+		var hand := sk.get_bone_global_pose(ST._b(sk, "Hand.R"))
+		var rest := sk.get_bone_rest(ST._b(sk, "Hand.R")).basis.get_rotation_quaternion()
+		var d := rest.inverse() * sk.get_bone_pose_rotation(ST._b(sk, "Hand.R"))
+		var tw := Quaternion(0, d.y, 0, d.w).normalized()
+		var twist := absf(wrapf(2.0 * atan2(tw.y, tw.w), -PI, PI))
+		var bent := (d * tw.inverse()).normalized().get_angle()
+		h.ok(twist < 0.1 and bent < 0.6, "al trotar la muñeca de la espada no se retuerce (giro %.0f°, doblez %.0f°)" % [rad_to_deg(twist), rad_to_deg(bent)])
+		var sword := hand.affine_inverse() * sk.get_bone_global_pose(ST._b(sk, "Sword"))
+		var grip: Transform3D = (s.rel as Transform3D).affine_inverse() * sword
+		h.ok(sword.origin.is_finite() and grip.basis.get_rotation_quaternion().get_angle() > 3.0, "y la espada va invertida en el puño")
 		h.tree.root.remove_child(v)
 		v.free()

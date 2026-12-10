@@ -20,7 +20,7 @@ const LOOPS := ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard"]
 const HAIR_FAR := 42.0 # más lejos el pelo va quieto (la física cuesta)
 const CARDS_FAR := 75.0 # y más lejos aún se ocultan las tiras (queda la capa de raíces)
 const MODELS := {
-	"warrior": {"path": "res://assets/elf_hero/elfo.glb", "scale": 0.97, "walk": 0.75, "jog": 4.5, "run": 8.0, "walk_to": 1.8, "run_from": 6.0,
+	"warrior": {"path": "res://assets/elf_hero/elfo.glb", "scale": 0.97, "walk": 0.75, "jog": 5.4, "run": 8.0, "walk_to": 1.8, "run_from": 6.0,
 		"hair": "res://assets/elf_hero/elf_hair.gd", "cards": "elf_hair"},
 	"sorc": {"path": "res://assets/elf_sorc/sorceress.glb", "scale": 0.93, "walk": 1.21, "jog": 2.64, "run": 4.22,
 		"hair": "res://assets/elf_sorc/sorc_hair.gd", "cards": "sorc_hair",
@@ -202,7 +202,7 @@ static func _prepare_sword(st: Dictionary, model: Node3D) -> Node3D:
 	return blade
 
 
-static func _sword_in_hand(st: Dictionary, turn_w := 1.0) -> void:
+static func _sword_in_hand(st: Dictionary, turn_w := 1.0, reverse := 0.0) -> void:
 	var skel: Skeleton3D = st.skel
 	if not st.has("rel"):
 		return
@@ -214,7 +214,7 @@ static func _sword_in_hand(st: Dictionary, turn_w := 1.0) -> void:
 	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(now, Vector3(-0.18, -0.60, 0.78).normalized()), turn_w))
 	var loc := skel.get_bone_global_pose(skel.get_bone_parent(st.hand)).basis.inverse() * turn * G.basis
 	skel.set_bone_pose_rotation(st.hand, loc.get_rotation_quaternion())
-	var want: Transform3D = skel.get_bone_global_pose(st.hand) * (st.rel as Transform3D)
+	var want: Transform3D = skel.get_bone_global_pose(st.hand) * Stance.flip(st.rel, reverse)
 	var par := skel.get_bone_parent(st.sw)
 	var local: Transform3D = want if par < 0 else skel.get_bone_global_pose(par).affine_inverse() * want
 	skel.set_bone_pose_position(st.sw, local.origin)
@@ -389,9 +389,12 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	var posed := String(s.cur) == Stance.NPC_CLIP
 	s.stw = move_toward(float(s.stw), 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
 	if k == "warrior" and (posed or STOWED.has(String(s.cur))) and s.role != "mer" and not bool(s.get("calm", false)): # el mercader y el neutral tranquilo (neutrals.gd) la dejan en la vaina
-		var ran := String(s.cur) == "jog" or String(s.cur) == "run" # esos clips ya traen la muñeca puesta
+		var ran := String(s.cur) == "jog" or String(s.cur) == "run" # esos clips ya traen la muñeca puesta, y la espada va invertida
 		s.turnw = move_toward(float(s.turnw), 0.0 if ran else 1.0, dt / 0.22)
-		_sword_in_hand(s, minf(float(s.turnw), 1.0 - float(s.stw)))
+		_sword_in_hand(s, minf(float(s.turnw), 1.0 - float(s.stw)), 1.0 - float(s.turnw))
+		Stance.plant(s.skel, ap, Stance.NPC_CLIP, float(s.stw))
+	else:
+		s.turnw = 1.0 # un tajo la devuelve a la empuñadura normal
 
 
 ## Más lejos que HAIR_FAR el pelo no tiene física; más lejos que CARDS_FAR se ocultan las tiras.

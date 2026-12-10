@@ -37,7 +37,7 @@ const DJ := [0, 0, 1, -1]
 const OPP := [1, 0, 3, 2]
 
 const SPIDER_THEME := {"k": "arana", "n": "Guarida de la Araña", "lvl": 14, "d0": 100.0, "d1": 245.0, "ent": "telarana", "rooms": 8,
-	"mobs": [["arana", 5], ["escorpion", 1]], "boss": "arana", "bn": "Reina Araña", "brar": 6, "drop": "colmillo_reina"}
+	"mobs": [["arana", 6]], "boss": "arana", "bn": "Reina Araña", "brar": 6, "drop": "colmillo_reina"}
 
 ## Temas, en orden de colocación (índice = id de la mazmorra). mobs: [kind, peso]; boss: kind existente
 ## (sin flag boss del MOB: lo mueve dungeon_sim.gd); drop: objeto único (dungeon_data.gd).
@@ -50,7 +50,7 @@ const THEMES := [
 	{"k": "cripta", "n": "Cripta de los Olvidados", "lvl": 18, "d0": 115.0, "d1": 275.0, "ent": "cripta", "rooms": 9,
 		"mobs": [["espectro", 4], ["caballero_espectral", 1]], "boss": "caballero_espectral", "bn": "El Rey Olvidado", "brar": 5, "drop": "hoja_olvido"},
 	{"k": "ceniza", "n": "Catacumbas de Ceniza", "lvl": 24, "d0": 130.0, "d1": 290.0, "ent": "catacumbas", "rooms": 9,
-		"mobs": [["espectro", 2], ["escorpion", 3], ["orco", 1]], "boss": "escorpion", "bn": "Escorpión de Ceniza", "brar": 6, "drop": "coraza_ceniza"},
+		"mobs": [["espectro", 3], ["arana", 2], ["orco", 1]], "boss": "arana", "bn": "Araña de Ceniza", "brar": 6, "drop": "coraza_ceniza"},
 ]
 const ENT_CLEAR := 26.0 # distancia libre de la entrada a cualquier punto de interés (+ su radio)
 const ENT_APART := 95.0 # entre entradas

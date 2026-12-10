@@ -18,6 +18,7 @@ var hover := -1
 var t := 0.0 # 0 cerrado … 1 abierto
 var hf := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] # brillo suavizado de cada segmento
 var player_name := ""
+var focus := Vector3.INF # posición del héroe: el anillo se centra en él (ui_root la pasa cada fotograma)
 var pin := -2 # solo capturas y pruebas: fuerza el segmento activo (-2 = usar el ratón)
 
 
@@ -53,8 +54,19 @@ static func index_at(rel: Vector2, r_in: float, r_out: float) -> int:
 
 
 func _g() -> Dictionary: # geometría según el tamaño de la pantalla (escala con la resolución)
-	var rr := clampf(size.y * 0.37, 150.0, 520.0)
-	return {"c": size * 0.5 + Vector2(0, size.y * 0.01), "ro": rr, "ri": rr * 0.55}
+	var rr := clampf(size.y * 0.28, 130.0, 440.0)
+	var c := size * 0.5 + Vector2(0, size.y * 0.01)
+	if size.y > 0.0 and focus != Vector3.INF and is_inside_tree(): # el héroe queda en el centro del anillo
+		var vp := get_viewport()
+		var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+		if cam != null:
+			var wp := focus + Vector3(0, 1.05, 0) # el pecho, no los pies
+			if not cam.is_position_behind(wp):
+				c = cam.unproject_position(wp) # el héroe (algo a la derecha por la cámara) queda en el centro
+	# aunque el héroe quede abajo, el anillo entero cabe en pantalla
+	c.x = clampf(c.x, rr + 20.0, maxf(rr + 20.0, size.x - rr - 20.0))
+	c.y = clampf(c.y, rr + 34.0, maxf(rr + 34.0, size.y - rr - 26.0))
+	return {"c": c, "ro": rr, "ri": rr * 0.55}
 
 
 func _process(dt: float) -> void:
@@ -109,14 +121,16 @@ func _draw() -> void:
 	for i in 5: # viñeta: más oscuro hacia los bordes
 		draw_circle(c, ro * (2.4 - i * 0.28), Color(0.06, 0.02, 0.16, 0.05 * e))
 	# aro exterior fino con rombos en los puntos cardinales
-	T.glow_arc(self, c, ro + 22 * k, 0, TAU, Color(T.VIO, 0.85 * e), 1.4, e)
+	T.halo(self, c, ro + 22 * k, T.VIO, 46 * k, e) # halo violeta suave alrededor de todo el anillo
+	T.glow_arc(self, c, ro + 22 * k, 0, TAU, Color(T.VIO_L, 0.9 * e), 1.6, 1.4 * e)
 	for i in 4:
 		var a := i * PI / 2.0
 		T.diamond(self, c + Vector2(cos(a), sin(a)) * (ro + 22 * k), 7 * k, Color(T.VIO_L, e))
 	# disco interior: oscuro y translúcido, deja ver al personaje del centro
-	draw_circle(c, ri, Color(0.03, 0.01, 0.09, 0.30 * e))
-	T.glow_arc(self, c, ri, 0, TAU, Color(T.VIO, 0.7 * e), 1.3, 0.8 * e)
-	T.glow_arc(self, c, ri * 0.94, 0, TAU, Color(T.VIO_L, 0.18 * e), 1.0, 0.0)
+	draw_circle(c, ri, Color(0.03, 0.01, 0.09, 0.20 * e))
+	T.halo(self, c, ri, T.VIO_L, 20 * k, 0.7 * e) # el aro interior también brilla
+	T.glow_arc(self, c, ri, 0, TAU, Color(T.VIO, 0.95 * e), 1.8, 1.6 * e)
+	T.glow_arc(self, c, ri * 0.94, 0, TAU, Color(T.VIO_L, 0.38 * e), 1.2, 0.5 * e)
 	# segmentos
 	var gap := 0.018
 	for i in 8:
@@ -126,14 +140,18 @@ func _draw() -> void:
 		var h: float = hf[i]
 		var poly := sector(c, ri + 3, ro, a0, a1)
 		if h > 0.02: # brillo exterior del segmento activo
-			for j in 3:
-				draw_colored_polygon(sector(c, ri + 3 - (3 - j) * 2, ro + (3 - j) * 5, a0, a1), Color(T.VIO, 0.06 * h * e))
+			for j in 4:
+				draw_colored_polygon(sector(c, ri + 3 - (4 - j) * 2, ro + (4 - j) * 7, a0, a1), Color(T.VIO, 0.055 * h * e))
 		var base := Color(0.07, 0.04, 0.17, 0.62 * e)
-		var hot := Color(0.62, 0.34, 1.0, 0.93 * e)
+		var hot := Color(0.68, 0.40, 1.0, 0.97 * e)
 		draw_colored_polygon(poly, base.lerp(hot, h))
 		var edge := poly.duplicate()
 		edge.append(poly[0])
-		draw_polyline(edge, Color(T.VIO_L, (0.4 + 0.5 * h) * e), 1.2 + h * 0.8, true)
+		draw_polyline(edge, Color(T.VIO_L, (0.42 + 0.5 * h) * e), 1.2 + h * 0.8, true)
+		if h > 0.02: # borde claro del segmento elegido
+			var lit := poly.duplicate()
+			lit.append(poly[0])
+			draw_polyline(lit, Color(1.0, 0.97, 1.0, 0.9 * h * e), 2.4, true)
 		# icono y texto
 		var rm := (ri + ro) * 0.5
 		var dir := Vector2(cos(am), sin(am))

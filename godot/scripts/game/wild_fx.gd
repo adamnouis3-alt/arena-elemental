@@ -12,6 +12,7 @@ const K := preload("res://scripts/game/fx_kit.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Fire := preload("res://scripts/sim/dragon_fire.gd")
+const Settings := preload("res://scripts/game/settings.gd")
 
 const FLAME_SHADER := """
 shader_type spatial;
@@ -554,7 +555,7 @@ func _hud(w, dt: float) -> void:
 	_hud_t += dt
 	var Aff = load("res://scripts/sim/afflictions.gd")
 	var pin = Aff.my_pin(w)
-	hud_box.visible = pin != null
+	hud_box.visible = pin != null and Settings.hud_style != "nuevo" # en el nuevo no hay texto suelto de la atrapación
 	var vig := 0.0
 	if pin != null:
 		var kind := String(pin.kind)
@@ -578,6 +579,6 @@ func _hud(w, dt: float) -> void:
 			parts.append("☠ Envenenado %d s" % ceili(float(a.poison.t)))
 	hud_status.text = "   ".join(parts)
 	hud_status.add_theme_color_override("font_color", Color("#ff5a4a") if a != null and a.has("bleed") else Color("#8aff5a"))
-	hud_status.visible = not parts.is_empty()
+	hud_status.visible = not parts.is_empty() and Settings.hud_style != "nuevo"
 	hud_vig.color.a = JS.lerp_js(hud_vig.color.a, vig, minf(1.0, dt * 8.0))
 	hud_vig.color.g = 0.25 if a != null and a.has("poison") and not a.has("bleed") else 0.0

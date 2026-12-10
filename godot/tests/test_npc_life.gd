@@ -380,7 +380,12 @@ func _open_spot(x0: float, z0: float) -> Vector2:
 		var r := 10.0 + k * 3.0
 		var x := x0 + sin(a) * r
 		var z := z0 + cos(a) * r
-		if Terrain.ground(x, z) > 1.0 and Terrain.slope_at(x, z) < 0.4 and not w.cols.blocked(x, z, 3.0):
+		var gy := Terrain.ground(x, z)
+		# ni sobre una terraza del Salón de la Colina: la montura y el jinete se quedarían atascados (ledge_blocked)
+		if gy > 1.0 and Terrain.slope_at(x, z) < 0.4 and not w.cols.blocked(x, z, 3.0) \
+				and not w.cols.ledge_blocked(x, z, gy) and not w.cols.ledge_blocked(x + 1.5, z, gy) \
+				and not w.cols.ledge_blocked(x - 1.5, z, gy) and not w.cols.ledge_blocked(x, z + 1.5, gy) \
+				and not w.cols.ledge_blocked(x, z - 1.5, gy):
 			return Vector2(x, z)
 	return Vector2(x0, z0)
 

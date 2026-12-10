@@ -12,7 +12,7 @@ func run(h) -> void:
 
 ## Orcos y goblins: los mismos clips de combate (bake_elf_clips.gd -- models=...), tajos al atacar.
 func _foes(h) -> void:
-	for k in ["orco_gue", "orco_rey", "gob_gue", "gob_rey"]: # orco_jefe: orco con esqueleto (test_orc_rig.gd)
+	for k in ["gob_gue", "gob_rey"]: # los orcos van todos con esqueleto propio (test_orc_rig.gd)
 		var v = CreatureVisual.new()
 		h.tree.root.add_child(v)
 		v.setup(k)

@@ -594,6 +594,13 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				sp = ts[2]
 		elif npc:
 			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
+		var scr: Vector2 = load("res://scripts/sim/wyvern_scream.gd").flee_dir(o) # huye del chillido del wyvern
+		if scr != Vector2.ZERO:
+			mx = scr.x
+			mz = scr.y
+			sp = float(def.spd)
+			o.face = atan2(mx, mz)
+			o.atk = maxf(float(o.atk), 0.5)
 		if o.slow > 0:
 			sp *= 0.45
 		if o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < WADE:
@@ -1001,7 +1008,7 @@ static func spawn_tick(w) -> void:
 		if night and r < 0.4:
 			kind = "espectro" if r < 0.25 else "arana"
 		elif bi == "desierto":
-			kind = "escorpion" if r < 0.75 else "jabali"
+			kind = "jabali" # sin escorpiones: no tienen cuerpo nuevo
 		elif bi == "tundra":
 			kind = "lobo" if r < 0.45 else ("oso" if r < 0.7 else "ciervo")
 		else:

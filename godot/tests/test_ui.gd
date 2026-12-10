@@ -58,6 +58,8 @@ func run(h) -> void:
 	ui.refresh(w, "", DT)
 	h.eq(hud.clock.text, "07:11 ☀", "#clock label")
 	h.eq(hud.clock_place.text, "Santuario de los Elementos", "#clock small = placeName at spawn")
+	h.ok(not hud.clock.visible, "#clock oculto en el estilo nuevo (el skin dibuja el reloj)")
+	h.ok(not hud.clock_place.visible, "#clock_place oculto en el estilo nuevo")
 
 	# ---- placeName
 	w.village = {"x": 300.0, "z": 300.0}
@@ -79,7 +81,7 @@ func run(h) -> void:
 	w.camps[0].alarm = 50.0
 	ui.refresh(w, "", DT)
 	h.eq(Hud.alarm_info(w).text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "alarm ≥40 text")
-	h.ok(hud.alarm_box.visible, "#alarm shown")
+	h.ok(not hud.alarm_box.visible, "#alarm box oculto en el estilo nuevo (va el jefe/alarma en hud_skin)")
 	h.eq(hud.alarm_name.text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "#alarmn label")
 	h.near(hud.alarm_bar.value, 0.5, 1e-9, "alarm bar width = alarm %")
 	w.camps[0].alarm = 100.0
@@ -99,7 +101,7 @@ func run(h) -> void:
 	var alfa = Mobs.mk_mob(w, "alfa", 0.0, 30.0)
 	ui.refresh(w, "", DT)
 	h.eq(Hud.boss_info(w).text, "Lobo Alfa", "boss within 34 m shows MOB name")
-	h.ok(hud.boss_box.visible, "#boss shown")
+	h.ok(not hud.boss_box.visible, "#boss box oculto en el estilo nuevo (va en hud_skin)")
 	alfa.hp = alfa.max / 2.0
 	ui.refresh(w, "", DT)
 	h.near(hud.boss_bar.value, 0.5, 1e-9, "boss bar = hp/max")
@@ -131,6 +133,8 @@ func run(h) -> void:
 	w.msg("Hola")
 	ui.refresh(w, "", DT)
 	h.eq(hud.msg_label.text, "Hola", "#msg text")
+	h.ok(not hud.msg_label.visible, "#msg oculto en el estilo nuevo")
+	h.ok(not hud.cross.visible, "#cross oculto en el estilo nuevo")
 	h.near(hud.msg_label.modulate.a, 1.0, 1e-9, "#msg opacity 1")
 	ui.refresh(w, "", 2.5)
 	ui.refresh(w, "", 0.7)
@@ -138,12 +142,14 @@ func run(h) -> void:
 	P.inv.madera = 3
 	P.inv.piedra = 2
 	h.eq(Hud.res_text(P), "Madera 3  Piedra 2", "renderRes: owned items with counts in ITEMS order")
+	h.ok(not hud.res_box.visible, "#res_box oculto en el estilo nuevo")
 	h.eq(Hud.qt_text(w), "Primeros pasos\nRecoge 10 de madera talando árboles.\n0/10", "#qt text")
 
 	# ---- hotbar / spell line
 	P.hand = "arma"
 	ui.refresh(w, "", DT)
 	h.eq(hud.spell_label.text, "⚔ Katana", "#spell weapon title")
+	h.ok(not hud.spell_box.visible, "#spell_box oculto en el estilo nuevo")
 	h.eq(hud.spell_small.text, "· Tajo horizontal veloz · potente: corte con embestida · X: báculo (magia)", "#spell weapon sub")
 	h.near(hud.hot_box.modulate.a, 0.4, 1e-6, "#hot opacity .4 without staff in hand")
 	P.hand = "baculo"

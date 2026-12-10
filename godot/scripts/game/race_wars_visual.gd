@@ -15,6 +15,7 @@ const Rec := preload("res://scripts/sim/recruits.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
+const Settings := preload("res://scripts/game/settings.gd")
 
 var main
 var bubbles := {} # ent id -> Label3D
@@ -390,5 +391,5 @@ func _ui(w, dt: float) -> void:
 			toast.add_theme_color_override("font_color", Color(String(last.c)).lerp(Color.WHITE, 0.35))
 			_toast_t = 6.0
 	_toast_t = maxf(0.0, _toast_t - dt)
-	toast.visible = _toast_t > 0 and playing
+	toast.visible = _toast_t > 0 and playing and Settings.hud_style != "nuevo" # en el nuevo no hay texto suelto de noticias
 	toast.modulate.a = clampf(_toast_t, 0.0, 1.0)

@@ -205,15 +205,17 @@ static func wildlife_source(k: String) -> Node3D:
 ## `noise_seed` varies the blood/scar noise between wolves (visual only). `as_merchant` gives a civ kind
 ## the merchant look (same as kind "<race>_mer").
 func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
-	var rider := k == "enano_jinete" # va sentado en el jabalí: se queda con el cuerpo de siempre
-	var wraith := k == "jinete_espectral" or k == "caballero_espectral" # jinete y guardianes de la torre: shadow_rig.gd; su `look` queda para la lógica
+	var wraith := k in ["jinete_espectral", "caballero_espectral", "heraldo_sombra", "espectro"] # sombras: shadow_rig.gd; su `look` queda para la lógica
+	var herald := k == "heraldo_sombra"
 	k = String(Ref.mob(k).get("look", k)) # a kind that wears another's body (boar_kinds.gd enano_jinete → enano_gue)
 	kind = k
 	var def: Dictionary = Ref.mob(k)
-	if k == "caballero_colina": # caballero humano (knight_rig.gd)
+	if k.ends_with("_colina"): # hombres de la colina: caballero, guardias, soldados y vecinos (knight_rig.gd)
 		var kn := KnightRig.build(self)
 		if kn != null:
 			add_child(kn)
+			if k == "arquero_colina":
+				KnightRig.arm_archer(self)
 			return
 	var cp := civ_parse(k)
 	if not cp.is_empty():
@@ -222,11 +224,12 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		merchant = civ_role == "mer"
 		var MM = load("res://scripts/game/mob_models.gd")
 		base_col = Color(def.get("col", MM.CIV_OC[civ_race] if civ_role == "cha" else MM.CIV_COL[civ_race]))
-		if k == "enano_gue" and not merchant and not rider: # enano guerrero nuevo: clips, barba con física (dwarf_rig.gd)
+		if civ_race == "enano": # todos los enanos: cuerpo con clips y barba con física (dwarf_rig.gd)
 			var dm := DwarfRig.build(self)
 			if dm != null:
 				add_child(dm)
 				sword = get_meta("dwarf_glb").sword
+				_attach_civ_props()
 				return
 		var er := ElfRig.which(civ_race, civ_role)
 		if er != "": # todos los elfos: elfo guerrero / hechicera elfa oscura (elf_rig.gd), mercaderes y arqueros incluidos
@@ -247,6 +250,8 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		if sm != null:
 			add_child(sm)
 			sword = get_meta("wraith_glb").sword
+			if herald: # el Heraldo lleva además su mayal en la izquierda
+				ShadowRig.add_flail(self)
 			return
 	if k == "zorro_nueve_colas": # guardián del santuario (fox_rig.gd)
 		var zorro: Node3D = load("res://scripts/game/fox_rig.gd").build(self)
@@ -466,6 +471,9 @@ func _attach_civ_props() -> void:
 			hide_mi = mi
 	var top := 1.9
 	var back := -0.15
+	if has_meta("dwarf_glb"):
+		top = 1.38
+		back = -0.22
 	if hide_mi != null and hide_mi.mesh != null:
 		var bb := hide_mi.mesh.get_aabb()
 		top = bb.end.y
@@ -474,9 +482,10 @@ func _attach_civ_props() -> void:
 	var head_y := skel.get_bone_global_rest(hi).origin.y if hi >= 0 else top - 0.3
 	var hd := maxf(0.08, (top - head_y) / 2.16)
 	var which: Array = want.filter(func(x): return x != "hide")
-	if "bow" in which and has_meta("orc_glb"): # orco nuevo: arco propio, empuñado y tensado (orc_bow.gd)
+	var bow_rig := "orc_glb" if has_meta("orc_glb") else ("dwarf_glb" if has_meta("dwarf_glb") else "")
+	if "bow" in which and bow_rig != "": # arco propio, empuñado y tensado (orc_bow.gd)
 		which.erase("bow")
-		var bow: Node3D = load("res://scripts/game/orc_bow.gd").attach(self)
+		var bow: Node3D = load("res://scripts/game/orc_bow.gd").attach(self, bow_rig)
 		if bow != null:
 			props["bow"] = bow
 	if which.is_empty():
@@ -891,10 +900,12 @@ func _build_placeholder(def: Dictionary) -> void:
 ## Per frame: the body animation, then the smarter-NPC overlay (guard, wind-up, dodge, horn, sleep, cut parts).
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 	if has_meta("dragon_glb"):
-		if kind == "caballero_colina":
+		if kind.ends_with("_colina"):
 			_horn(int(o.get("af", 0)), dt)
 		get_meta("dragon_glb").get("rig", DragonRig).animate(self, o, sp, dt)
-		if kind == "caballero_colina" and (int(o.get("af", 0)) & (1 << 21) or has_meta("calm_st")): # cabeceo del capitán (calm_pose.gd)
+		if String(o.get("hrides", "")) != "": # a caballo
+			load("res://scripts/game/horse_rider_visual.gd").pose(self, o, dt)
+		if kind.ends_with("_colina") and (int(o.get("af", 0)) & (1 << 21) or has_meta("calm_st")): # cabeceo del capitán (calm_pose.gd)
 			load("res://scripts/game/calm_pose.gd").apply(self, o, dt)
 		return
 	var af: int = int(o.get("af", 0))

@@ -178,8 +178,8 @@ func _test_post(h) -> void:
 	h.near(env.glow_hdr_threshold, 0.88, 1e-6, "bloom threshold .88")
 	h.eq(env.glow_blend_mode, Environment.GLOW_BLEND_MODE_ADDITIVE, "bloom adds")
 	h.ok(env.adjustment_enabled, "grade pass → adjustments")
-	h.near(env.adjustment_saturation, 1.12, 1e-6, "grade saturation 1.12 (dry)")
-	h.near(env.adjustment_contrast, 1.05, 1e-6, "grade contrast 1.05")
+	h.near(env.adjustment_saturation, 1.06, 1e-6, "grade saturation 1.06 (dry)")
+	h.near(env.adjustment_contrast, 1.1, 1e-6, "grade contrast 1.1")
 	h.ok(env.adjustment_color_correction != null, "grade tint ramp")
 	# main-like owner: setup() applies it to main.env, update() follows uWet
 	var sky = FxSky.new()
@@ -188,7 +188,7 @@ func _test_post(h) -> void:
 	sky.setup(main_like)
 	h.eq(main_like.env.tonemap_mode, Environment.TONE_MAPPER_ACES, "setup applies the post chain to main.env")
 	sky.set_wet(1.0)
-	h.near(main_like.env.adjustment_saturation, 1.12 - 0.35, 1e-6, "uWet 1 → saturation .77")
+	h.near(main_like.env.adjustment_saturation, 1.06 - 0.35, 1e-6, "uWet 1 → saturation .71")
 	sky.free()
 	main_like.free()
 

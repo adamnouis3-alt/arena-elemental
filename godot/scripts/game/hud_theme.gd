@@ -47,6 +47,14 @@ static func glow_arc(c: CanvasItem, p: Vector2, r: float, a0: float, a1: float, 
 	c.draw_arc(p, r, a0, a1, n, col, w, true)
 
 
+## Halo suave alrededor de un aro entero: bandas anchas cada vez más tenues (el brillo del menú radial).
+static func halo(c: CanvasItem, p: Vector2, r: float, col: Color, spread: float = 30.0, glow: float = 1.0) -> void:
+	var n := maxi(24, int(r * 0.6))
+	for i in 6:
+		var k := float(i) / 6.0
+		c.draw_arc(p, r + spread * k * 0.45, 0, TAU, n, Color(col, 0.05 * glow * (1.0 - k)), spread * (1.0 - k * 0.8), true)
+
+
 ## Cuadro redondeado relleno con borde fino (para casillas y paneles pequeños).
 static func card(c: CanvasItem, r: Rect2, bg: Color, border: Color, radius: float = 8.0, bw: float = 1.2, glow: Color = Color(0, 0, 0, 0)) -> void:
 	var sb := StyleBoxFlat.new()

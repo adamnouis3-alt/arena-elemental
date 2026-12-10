@@ -1,14 +1,15 @@
 ## Enano guerrero con esqueleto, 14 clips en el sitio, barba con física (dwarf_beard.gd) y el hacha del juego en la mano
 ## (assets/dwarf_rig/dwarf.glb, ~/models/pipeline/night1/items/dwarf_warrior). El juego conserva el movimiento y las
 ## colisiones. Misma lógica de clips que orc_rig.gd, sin acarreo de cautivos (anda con su paso normal).
-## Sin el GLB, creature_visual.gd usa el enano de siempre.
+## Lo llevan todos los enanos (guerrero, explorador, arquero, chamán, escudero, rey, mercader y jinete). Sin el GLB,
+## creature_visual.gd usa el enano de siempre.
 extends RefCounted
 
 const Beard := preload("res://scripts/game/dwarf_beard.gd")
 const PATH := "res://assets/dwarf_rig/dwarf.glb"
 const SHADER := "res://assets/dwarf_rig/dwarf_beard.gdshader"
 const AXE := "res://assets/armas/hacha.glb"
-const MODEL_SCALE := 1.08 # el modelo mide 1.35 m
+const MODEL_SCALE := 1.28 # el modelo mide 1.35 m
 # Velocidades a 1× en unidades del modelo (anim/clips.json).
 const WALK_SPEED := 0.683
 const JOG_SPEED := 1.71
@@ -90,6 +91,34 @@ static func build(cv: Node3D) -> Node3D:
 	return model
 
 
+## Barbas (multiplican la textura) y ropa según el oficio: cada enano conserva la suya por su id.
+const BEARDS := [Color(1, 1, 1), Color(1.18, 0.68, 0.44), Color(0.42, 0.38, 0.36), Color(1.28, 1.28, 1.3), Color(1.4, 1.2, 0.82)]
+const OUTFIT := {"exp": Color(0.8, 1.05, 0.7), "arq": Color(0.72, 1.0, 0.66), "cha": Color(0.8, 0.66, 1.25),
+	"rey": Color(1.35, 1.1, 0.62), "mer": Color(0.72, 0.86, 1.3)}
+
+
+## Casco, barba y color de la ropa, una vez conocido el id.
+static func style(cv: Node3D, s: Dictionary, id) -> void:
+	var role := String(cv.get("civ_role"))
+	var h := String(id).md5_text().left(6).hex_to_int()
+	if s.helm != null: # el rey lleva corona y el chamán y el mercader van descubiertos; el escudero siempre con casco
+		s.helm.visible = false if role in ["rey", "cha", "mer"] else (role == "esc" or String(cv.get("kind")) == "enano_jinete" or helm_for(id))
+	var beard: Color = BEARDS[(h >> 3) % BEARDS.size()]
+	if role == "rey" or role == "cha":
+		beard = Color(1.5, 1.5, 1.52) # barba blanca
+	var model: Node = s.skel.get_parent()
+	for hair in cv.find_children("dwarf_beard_*", "MeshInstance3D", true, false):
+		var hm := (hair as MeshInstance3D).get_surface_override_material(0) as ShaderMaterial
+		if hm != null:
+			hm.set_shader_parameter("tint", (BROW_TINT if String(hair.name).contains("brows") else BEARD_TINT) * beard)
+	var outfit := cv.find_child("dwarf_outfit", true, false) as MeshInstance3D
+	if outfit != null and OUTFIT.has(role):
+		for i in outfit.mesh.get_surface_count():
+			var m := outfit.get_surface_override_material(i) as StandardMaterial3D
+			if m != null:
+				m.albedo_color = OUTFIT[role]
+
+
 ## Mitad con el casco de cuernos y mitad sin él, según su id (puro: igual en el anfitrión y en los invitados).
 static func helm_for(id) -> bool:
 	return absi(str(id).hash()) % 2 == 0
@@ -145,8 +174,7 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	var ap: AnimationPlayer = s.ap
 	if not s.helmed and o.has("id"):
 		s.helmed = true
-		if s.helm != null:
-			(s.helm as MeshInstance3D).visible = helm_for(o.id)
+		style(cv, s, o.id)
 	if cv.is_inside_tree():
 		var cam := cv.get_viewport().get_camera_3d()
 		if cam != null:
@@ -239,6 +267,8 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 	s.flash = flash
 	s.yaw = yaw
 	ap.advance(dt)
+	if s.has("bow"):
+		load("res://scripts/game/orc_bow.gd").pose(cv, o, dt)
 	_mouth(s, dt)
 
 

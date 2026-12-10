@@ -56,15 +56,15 @@ const LOOKS_ANIME := {
 const TOON_LIGHT := """
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	float b1 = smoothstep(0.0, 0.05, ndl);
-	float b2 = smoothstep(0.42, 0.47, ndl);
+	float b1 = smoothstep(-0.08, 0.22, ndl);
+	float b2 = smoothstep(0.28, 0.58, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
-	float level = mix(0.42, 0.68, b2);
+	float level = mix(0.34, 0.72, b2);
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.58, 0.62, 0.95) * 0.3, vec3(level), lit) * fall;
-	float rim = smoothstep(0.62, 0.68, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
-	SPECULAR_LIGHT += LIGHT_COLOR / PI * rim * 0.35 * fall;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.52, 0.60, 0.74) * 0.26, vec3(level), lit) * fall;
+	float rim = smoothstep(0.58, 0.86, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * rim * 0.24 * fall;
 }
 """
 ## Ojo anime en la piel: iris más claro abajo, pupila oscura y punto de brillo (eye_c = centro del ojo +x).
@@ -280,7 +280,7 @@ static func apply(src: Node3D, look: String, noise_seed: float) -> Array[ShaderM
 	var K = load("res://scripts/game/toon_kit.gd")
 	if K.active():
 		# contorno de dibujo animado en la piel y el centro del ojo para el brillo anime
-		mats[0].next_pass = K.outline(Color(0.1, 0.12, 0.24))
+		mats[0].next_pass = K.outline(Color(0.11, 0.12, 0.17))
 		var hd := src.find_child("loboHead", true, false) as Node3D
 		if hd != null:
 			mats[0].set_shader_parameter("eye_c", rest_xf(hd, src) * Vector3(0.164, 0.075, 0.405))

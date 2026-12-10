@@ -100,7 +100,7 @@ func _detail(h) -> void:
 	var main = load("res://scripts/game/main.gd").new()
 	var v = CreatureVisual.new()
 	h.tree.root.add_child(v)
-	v.setup("enano_esc")
+	v.setup("jabali_acorazado")
 	h.ok(v.has_meta("retrim"), "a procedural model asks main.gd to trim its parts")
 	v.remove_meta("retrim")
 	main._trim_shadows(v, 1.0)

@@ -37,13 +37,18 @@ void light() {
 #ifdef TOON_LEAFY
 	ndl += (leafn - 0.5) * 0.55; // borde luz/sombra a racimos de hojas, no una línea recta
 #endif
-	float b1 = smoothstep(-0.08, -0.02, ndl); // copas: la sombra envuelve un poco menos (formas más redondas)
-	float b2 = smoothstep(0.38, 0.44, ndl);
+	float b1 = smoothstep(-0.12, 0.16, ndl); // copas: la sombra envuelve un poco menos (formas más redondas)
+	float b2 = smoothstep(0.26, 0.56, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.58, 0.62, 0.95) * 0.3, vec3(mix(0.44, 0.68, b2)), lit) * fall;
-	float rim = smoothstep(0.62, 0.7, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit * TOON_RIM;
+#ifdef TOON_LEAFY
+	float dk = 0.62; // follaje: la sombra conserva color (verde profundo), no negro
+#else
+	float dk = TOON_RIM < 0.01 ? 0.52 : 0.26; // hierba (rim 0) algo más abierta que el resto
+#endif
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.50, 0.62, 0.76) * dk, vec3(mix(0.34, 0.72, b2)), lit) * fall;
+	float rim = smoothstep(0.58, 0.86, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit * TOON_RIM;
 	SPECULAR_LIGHT += LIGHT_COLOR / PI * vec3(rim) * fall;
 }
 """
@@ -51,7 +56,7 @@ static var _toon_shaders := {}
 
 
 ## Shader con luz toon a partir del código normal (cacheado por código).
-static func toon_variant(code: String, rim: float = 0.22) -> Shader:
+static func toon_variant(code: String, rim: float = 0.18) -> Shader:
 	var key := "%d:%s" % [code.hash(), rim]
 	if not _toon_shaders.has(key):
 		var s := Shader.new()
@@ -336,6 +341,7 @@ uniform float from_y = 2.0;
 uniform float rough = 0.8;
 varying float shade;
 varying float leaf;
+varying float tv; // variación de tono por árbol (0-1)
 #ifdef TOON
 #define TOON_LEAFY
 uniform sampler2D leaf_tex : filter_linear_mipmap, repeat_enable;
@@ -347,6 +353,7 @@ varying float leafn;
 void vertex() {
 	vec2 ip = vec2(MODEL_MATRIX[3].x, MODEL_MATRIX[3].z);
 	float wh = max(VERTEX.y - from_y, 0.0);
+	tv = fract(sin(dot(ip, vec2(12.9898, 78.233))) * 43758.5453);
 #ifdef TOON
 	lp = VERTEX;
 	ln = NORMAL;
@@ -372,6 +379,7 @@ void fragment() {
 	bw /= (bw.x + bw.y + bw.z + 1e-4);
 	float lt = texture(leaf_tex, lp.zy * 0.42).r * bw.x + texture(leaf_tex, lp.xz * 0.42).r * bw.y + texture(leaf_tex, lp.xy * 0.42).r * bw.z;
 	leafc *= mix(0.72, 1.15, lt) * mix(0.84, 1.08, smoothstep(1.8, 6.5, lp.y));
+	leafc *= mix(vec3(1.08, 1.02, 0.86), vec3(0.92, 1.02, 1.07), tv) * 1.22; // cada árbol, su tono: lima cálido o verde azulado
 	vec3 bark = vec3(0.24, 0.15, 0.1) * mix(0.75, 1.1, step(0.5, shade)) * mix(0.85, 1.1, lt);
 	float isleaf = step(0.5, leaf);
 	leafn = mix(0.5, lt, isleaf);
@@ -979,6 +987,7 @@ uniform sampler2D uTerr : filter_linear, repeat_disable;
 uniform float uTime;
 varying vec3 vGC;
 varying float vGY;
+varying float vGV;
 void vertex() {
 	vec4 off = INSTANCE_CUSTOM;
 	vec2 o = (off.xy * 2.0 - 1.0) * %GR%;
@@ -998,6 +1007,7 @@ void vertex() {
 	tp.z += wv * VERTEX.y * VERTEX.y * 0.12 * hgt;
 	vGC = tr.rgb;
 	vGY = VERTEX.y;
+	vGV = smoothstep(-0.5, 0.5, sin(w.x * 0.045 + sin(w.y * 0.031) * 2.0) * sin(w.y * 0.05 + 1.3)); // parches grandes
 	VERTEX = vec3(w.x, tr.a - 0.05, w.y) + tp;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
@@ -1005,6 +1015,7 @@ void fragment() {
 #ifdef TOON
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); // las dos caras de la brizna, luz del suelo
 	vec3 g = vGC * vec3(0.95, 1.08, 0.85);
+	g *= mix(vec3(0.92, 1.0, 1.06), vec3(1.10, 1.02, 0.80), vGV) * 1.12; // manchas de pradera: verde fresco ↔ lima seco
 	ALBEDO = mix(g * 0.88, g * 1.22 + vec3(0.02, 0.035, 0.0), smoothstep(0.5, 0.62, vGY)); // punta lima en 2 tonos
 #else
 	ALBEDO = vGC * mix(0.75, 1.3, vGY) * vec3(0.95, 1.08, 0.85);

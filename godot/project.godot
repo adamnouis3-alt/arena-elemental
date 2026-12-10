@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Arena Elemental Open World"
 config/description="Migración nativa de Arena Elemental (mundo abierto) a Godot 4.7"
-config/version="0.1.10"
+config/version="0.1.11"
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

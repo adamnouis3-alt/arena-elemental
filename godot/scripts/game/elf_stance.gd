@@ -1,5 +1,5 @@
 ## Postura de guardián del guerrero elfo (elegida por el usuario junto a la de siempre): erguido, pies juntos y las dos
-## manos sobre la espada, clavada de punta delante. Se calcula una vez sobre el esqueleto (brazos y piernas con IK) y
+## manos planas sobre el pomo de la espada, clavada de punta delante. Se calcula una vez sobre el esqueleto (brazos y piernas con IK) y
 ## se guarda como un clip más del GLB, así la AnimationPlayer funde la entrada y la salida.
 extends RefCounted
 
@@ -9,6 +9,19 @@ const GC := Vector3(0.030, 0.072, -0.0014) # empuñadura en Hand.R: centro, eje 
 const GA := Vector3(0.0512, 0.5634, -0.8246)
 const GK := Vector3(0.0028, 0.9990, -0.0449)
 const LEN := 4.0 # un ciclo de respiración
+const PAULDRON := 0.65 # cuánto gira la hombrera con el brazo (1 = soldada a él)
+const PAULDRON_SLIDE := 0.07
+const PAULDRON_SIDE := 0.25 # de lo que el brazo se abre o cruza, lo que sigue (entero, se ponía de ala) # y cuánto se corre hacia donde apunta (m)
+
+
+## Empuñadura invertida (trote y carrera): la espada gira media vuelta dentro del puño, sobre el centro del mango, y la
+## hoja sale por el lado del meñique. `w` de 0 a 1 la voltea poco a poco, pasando por abajo.
+static func flip(rel: Transform3D, w: float) -> Transform3D:
+	if w <= 0.0:
+		return rel
+	var axis := GA.normalized()
+	var n := (Vector3.RIGHT - axis * axis.x).normalized()
+	return Transform3D(Basis(), GC) * Transform3D(Basis(n, PI * w), Vector3.ZERO) * Transform3D(Basis(), -GC) * rel
 
 
 ## Puntos de la malla de la espada, en el espacio del hueso Sword (malla con piel).
@@ -67,8 +80,10 @@ static func add(ap: AnimationPlayer, skel: Skeleton3D, clip: String, blade: Pack
 	var grip := rel.affine_inverse() * GC
 	var axis := (rel.basis.inverse() * GA).normalized()
 	var tip := 0.0 # de la empuñadura a la punta
+	var top := 0.0 # de la empuñadura al pomo
 	for v in blade:
 		tip = maxf(tip, (v - grip).dot(axis))
+		top = maxf(top, (grip - v).dot(axis))
 
 	var out := Animation.new()
 	out.length = LEN
@@ -85,19 +100,33 @@ static func add(ap: AnimationPlayer, skel: Skeleton3D, clip: String, blade: Pack
 		var nt := out.add_track(type)
 		out.track_set_path(nt, path)
 		tracks.append([nt, bone, type])
+	for side in ["L", "R"]: # la hombrera cambia de sitio: necesita pista de posición aunque el reposo no la traiga
+		var p := _b(skel, "Pauldron." + side)
+		if p >= 0 and not tracks.any(func(tr): return int(tr[1]) == p and int(tr[2]) == Animation.TYPE_POSITION_3D):
+			var nt := out.add_track(Animation.TYPE_POSITION_3D)
+			var base := String(idle.track_get_path(0).get_concatenated_names())
+			out.track_set_path(nt, NodePath(base + ":" + skel.get_bone_name(p)))
+			tracks.append([nt, p, Animation.TYPE_POSITION_3D])
 	for k in 9:
 		var time := LEN * k / 8.0
-		_solve(skel, rel, fingers, tip, sin(TAU * time / LEN))
+		_solve(skel, rel, fingers, tip, top, sin(TAU * time / LEN))
 		for tr in tracks:
 			if int(tr[2]) == Animation.TYPE_ROTATION_3D:
 				out.rotation_track_insert_key(tr[0], time, skel.get_bone_pose_rotation(tr[1]))
 			else:
 				out.position_track_insert_key(tr[0], time, skel.get_bone_pose_position(tr[1]))
+	_solve(skel, rel, fingers, tip, top, 0.0) # quien coloca la espada cada fotograma la lleva aquí (plant)
+	var sw := _b(skel, "Sword")
+	out.set_meta("sword", Transform3D(Basis(skel.get_bone_pose_rotation(sw)), skel.get_bone_pose_position(sw)))
+	var open := {}
+	for r in fingers:
+		open[r] = skel.get_bone_pose_rotation(r)
+	out.set_meta("fingers", open)
 	skel.reset_bone_poses()
 	ap.get_animation_library(ap.get_animation_library_list()[0]).add_animation(clip, out)
 
 
-static func _solve(skel: Skeleton3D, rel: Transform3D, fingers: Dictionary, tip: float, breath: float) -> void:
+static func _solve(skel: Skeleton3D, rel: Transform3D, fingers: Dictionary, tip: float, top: float, breath: float) -> void:
 	skel.reset_bone_poses()
 	# piernas: pies juntos y planos, algo abiertos hacia fuera
 	var hips := _b(skel, "Hips")
@@ -113,29 +142,125 @@ static func _solve(skel: Skeleton3D, rel: Transform3D, fingers: Dictionary, tip:
 	# respiración: el pecho sube un poco y la cabeza lo compensa; las manos no se mueven de la espada
 	_set_basis(skel, "Chest", Basis(Vector3.RIGHT, -0.016 * breath) * _g(skel, "Chest").basis)
 	_set_basis(skel, "Head", Basis(Vector3.RIGHT, 0.012 * breath) * _g(skel, "Head").basis)
-	var HR := _rest(skel, "Hand.R")
-	var HL := _rest(skel, "Hand.L")
-	var inv := HL.basis.inverse() # la misma empuñadura reflejada en la mano izquierda
-	var left := [HL.affine_inverse() * _mirror(HR * GC), (inv * _mirror(HR.basis * GA)).normalized(), (inv * _mirror(HR.basis * GK)).normalized()]
+	# la espada clavada, sola: donde la llevaría una mano derecha con la hoja hacia abajo
 	var y := tip + 0.015
-	var down := Vector3(0, -1, 0)
-	_hand(skel, "R", [GC, GA, GK], Vector3(-0.004, y, 0.30), down, Vector3(0.75, 0, 0.66), Vector3(-1, -0.2, -0.5))
+	var hb := _frame(Vector3.DOWN, Vector3(0.75, 0, 0.66)) * _frame(GA, GK).transposed()
+	var held := Transform3D(hb, Vector3(0.0, y, 0.30) - hb * GC) * rel
 	var sw := _b(skel, "Sword")
-	var want := _g(skel, "Hand.R") * rel
 	var sp := skel.get_bone_parent(sw)
-	var local := want if sp < 0 else _global(skel, sp).affine_inverse() * want
+	var local := held if sp < 0 else _global(skel, sp).affine_inverse() * held
 	skel.set_bone_pose_position(sw, local.origin)
 	skel.set_bone_pose_rotation(sw, local.basis.get_rotation_quaternion())
-	_hand(skel, "L", left, Vector3(0.006, y + 0.085, 0.30), down, Vector3(-0.75, 0, 0.66), Vector3(1, -0.2, -0.5))
-	for r in fingers:
-		var q: Quaternion = fingers[r][0]
-		skel.set_bone_pose_rotation(r, q)
+	# las manos, planas sobre el pomo (la izquierda encima) y con la muñeca recta
+	_lay_hand(skel, "R", Vector3(0.0, y + top + 0.004, 0.30))
+	_lay_hand(skel, "L", Vector3(0.0, y + top + 0.034, 0.30))
+	for r in fingers: # dedos medio sueltos, cayendo por el pomo
+		var rest := skel.get_bone_rest(r).basis.get_rotation_quaternion()
+		skel.set_bone_pose_rotation(r, rest.slerp(fingers[r][0], 0.35 if skel.get_bone_name(r).begins_with("Thumb") else 0.62))
+	_mirror_fingers(skel, fingers)
+	for side in ["L", "R"]:
+		_pauldron(skel, side)
+
+
+## Apoya la palma en `at`. La mano sigue al antebrazo y el giro lo da el antebrazo entero, nunca la muñeca sola.
+static func _lay_hand(skel: Skeleton3D, side: String, at: Vector3) -> void:
+	var up := "UpperArm." + side; var low := "Forearm." + side; var hand := "Hand." + side
+	var sg := 1.0 if side == "L" else -1.0
+	var HR := _rest(skel, "Hand.R")
+	var H := _rest(skel, hand)
+	var palm := HR.basis * Vector3.RIGHT # la palma de la derecha es +X de su hueso
+	var along := HR.basis * Vector3.UP
+	var mid := HR * Vector3(0.022, 0.07, 0.0)
+	if side == "L":
+		palm = _mirror(palm); along = _mirror(along); mid = _mirror(mid)
+	var inv := H.basis.inverse()
+	var lp := (inv * palm).normalized()
+	var lf := (inv * along).normalized()
+	var lc := H.affine_inverse() * mid
+	var dir := Vector3(-sg * 0.75, 0, 0.66).normalized()
+	var want := Basis()
+	for i in 4:
+		want = _frame(dir, Vector3.DOWN) * _frame(lf, lp).transposed()
+		_ik(skel, up, low, hand, at - want * lc, Vector3(sg, -0.35, -0.45))
+		var f := (_g(skel, hand).origin - _g(skel, low).origin).normalized()
+		dir = dir.slerp(Vector3(f.x, f.y * 0.5, f.z).normalized(), 0.7)
+	_turn_arm(skel, side, want)
+
+
+## Con el brazo ya apuntado, deja la mano en `want` girando el brazo entero (medio hombro, antebrazo completo y la
+## placa por fuera), nunca la muñeca sola.
+static func _turn_arm(skel: Skeleton3D, side: String, want: Basis) -> void:
+	var up := "UpperArm." + side; var low := "Forearm." + side; var hand := "Hand." + side
+	var lp := _rest(skel, hand).basis.inverse() * (_rest(skel, "Hand.R").basis * Vector3.RIGHT)
+	if side == "L":
+		lp = _rest(skel, hand).basis.inverse() * _mirror(_rest(skel, "Hand.R").basis * Vector3.RIGHT)
+	var B := _g(skel, low).origin
+	var u := (B - _g(skel, up).origin).normalized()
+	var f := (_g(skel, hand).origin - B).normalized()
+	var now := _g(skel, hand).basis * lp.normalized()
+	var goal := want * lp.normalized()
+	var turn := (now - f * now.dot(f)).signed_angle_to(goal - f * goal.dot(f), f)
+	var F0 := _g(skel, low).basis
+	var brace := "Bracer." + side
+	var B0 := _g(skel, brace).basis if _b(skel, brace) >= 0 else Basis()
+	_set_basis(skel, up, Basis(u, turn * 0.5) * _g(skel, up).basis)
+	_set_basis(skel, low, Basis(f, turn) * F0)
+	if _b(skel, brace) >= 0:
+		_set_basis(skel, brace, Basis(f, turn * 0.35) * B0)
+	_set_basis(skel, hand, want)
+
+
+## La hombrera va con el brazo: gira alrededor de la articulación del hombro hacia donde apunte el brazo, como una
+## placa sujeta a él. Hace falta guardar su giro y su sitio (los dos).
+static func _pauldron(skel: Skeleton3D, side: String) -> void:
+	var p := _b(skel, "Pauldron." + side)
+	var up := _b(skel, "UpperArm." + side)
+	if p < 0 or up < 0 or skel.get_bone_parent(p) != skel.get_bone_parent(up):
+		return
+	var sh := _global(skel, skel.get_bone_parent(p))
+	var stay := sh * skel.get_bone_rest(p) # donde queda con el brazo en reposo
+	var arm := _global(skel, up)
+	var rest := (sh * skel.get_bone_rest(up)).basis
+	var from := rest.y.normalized()
+	var to := arm.basis.y.normalized() # solo hacia dónde apunta: con el giro del brazo se salía
+	to = Vector3(lerpf(from.x, to.x, PAULDRON_SIDE), to.y, to.z).normalized()
+	var q := Quaternion(from, to)
+	var swing := Basis(Quaternion.IDENTITY.slerp(q, PAULDRON))
+	var local := sh.affine_inverse() * Transform3D(swing * stay.basis, arm.origin + swing * (stay.origin - arm.origin) + (to - from) * PAULDRON_SLIDE)
+	skel.set_bone_pose_position(p, local.origin)
+	skel.set_bone_pose_rotation(p, local.basis.orthonormalized().get_rotation_quaternion())
+
+
+## Dedos izquierdos: cada falange apunta como la de la derecha, reflejada. Los ejes de los dos juegos de huesos no son
+## espejo uno de otro, así que se reflejan las direcciones y no los giros. `fingers`: {derecha: [giro, izquierda]}.
+static func _mirror_fingers(skel: Skeleton3D, fingers: Dictionary) -> void:
+	var rr := _rest(skel, "Hand.R").basis
+	var rl := _rest(skel, "Hand.L").basis
+	var hr := _g(skel, "Hand.R").basis.inverse()
+	var hl := _g(skel, "Hand.L").basis
+	for r in fingers: # de la primera falange a la tercera
 		var l: int = fingers[r][1]
-		if l >= 0:
-			var rq := skel.get_bone_rest(r).basis.get_rotation_quaternion()
-			var lq := skel.get_bone_rest(l).basis.get_rotation_quaternion()
-			var d := rq.inverse() * q
-			skel.set_bone_pose_rotation(l, lq.slerp((lq * Quaternion(d.x, -d.y, -d.z, d.w)).normalized(), 0.85))
+		if l < 0: continue
+		var d: Vector3 = _mirror(rr * (hr * _global(skel, r).basis.y))
+		var want := (hl * (rl.inverse() * d)).normalized()
+		skel.set_bone_pose_rotation(l, skel.get_bone_rest(l).basis.get_rotation_quaternion())
+		var cur := _global(skel, l).basis
+		_set_basis(skel, skel.get_bone_name(l), Basis(Quaternion(cur.y.normalized(), want)) * cur)
+
+
+## Con la postura puesta (peso `w`), la espada se queda clavada y los dedos sueltos: se llama después de colocar la
+## espada en el puño.
+static func plant(skel: Skeleton3D, ap: AnimationPlayer, clip: String, w: float) -> void:
+	if w <= 0.0 or not ap.has_animation(clip) or not ap.get_animation(clip).has_meta("sword"):
+		return
+	var a := ap.get_animation(clip)
+	var sw := _b(skel, "Sword")
+	var t: Transform3D = a.get_meta("sword")
+	skel.set_bone_pose_position(sw, skel.get_bone_pose_position(sw).lerp(t.origin, w))
+	skel.set_bone_pose_rotation(sw, skel.get_bone_pose_rotation(sw).slerp(t.basis.get_rotation_quaternion(), w))
+	var open: Dictionary = a.get_meta("fingers")
+	for b in open:
+		skel.set_bone_pose_rotation(b, skel.get_bone_pose_rotation(b).slerp(open[b], w))
 
 
 static func _mirror(v: Vector3) -> Vector3:
@@ -147,7 +272,7 @@ static func _b(skel: Skeleton3D, n: String) -> int:
 	return b if b >= 0 else skel.find_bone(n.replace(".", "_"))
 
 
-static func _apply(skel: Skeleton3D, anim: Animation) -> void:
+static func _apply(skel: Skeleton3D, anim: Animation, at := 0.0) -> void:
 	for t in anim.get_track_count():
 		var path := anim.track_get_path(t)
 		if path.get_subname_count() == 0:
@@ -156,9 +281,9 @@ static func _apply(skel: Skeleton3D, anim: Animation) -> void:
 		if b < 0:
 			continue
 		if anim.track_get_type(t) == Animation.TYPE_ROTATION_3D:
-			skel.set_bone_pose_rotation(b, anim.rotation_track_interpolate(t, 0.0))
+			skel.set_bone_pose_rotation(b, anim.rotation_track_interpolate(t, at))
 		elif anim.track_get_type(t) == Animation.TYPE_POSITION_3D:
-			skel.set_bone_pose_position(b, anim.position_track_interpolate(t, 0.0))
+			skel.set_bone_pose_position(b, anim.position_track_interpolate(t, at))
 
 
 ## Pose y reposo globales, sumando la cadena de padres: el modelo de un PNJ aún no está en el árbol al crear el clip.
@@ -216,10 +341,3 @@ static func _frame(blade: Vector3, knuckle: Vector3) -> Basis:
 	var b := blade.normalized()
 	var k := (knuckle - b * knuckle.dot(b)).normalized()
 	return Basis(k, b.cross(k), b)
-
-
-## Coloca la mano con su empuñadura en `at`, la hoja hacia `blade` y los nudillos hacia `knuckle`.
-static func _hand(skel: Skeleton3D, side: String, grip: Array, at: Vector3, blade: Vector3, knuckle: Vector3, pole: Vector3) -> void:
-	var hb := _frame(blade, knuckle) * _frame(grip[1], grip[2]).transposed()
-	_ik(skel, "UpperArm." + side, "Forearm." + side, "Hand." + side, at - hb * (grip[0] as Vector3), pole)
-	_set_basis(skel, "Hand." + side, hb)
