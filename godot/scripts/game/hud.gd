@@ -712,6 +712,12 @@ static func place_name(w) -> String:
 	var z: float = P.pos.z
 	var d := JS.hypot(x, z)
 	var h := Terrain.ground(x, z)
+	if Terrain.valley:
+		if h<.30: return "Vado del Pinar"
+		if z< -460.: return "Cresta norte · Planta 1"
+		if x< -225.: return "Risco oeste · Planta 1"
+		if x>300.: return "Pradera oriental · Planta 1"
+		return "El Valle de la Puerta · Planta 1"
 	if d < Terrain.PLAZA + 4:
 		return "Santuario de los Elementos"
 	var dn: String = load("res://scripts/sim/dungeon_sim.gd").place_name(w, P.pos) # mazmorras (dungeon_sim.gd)

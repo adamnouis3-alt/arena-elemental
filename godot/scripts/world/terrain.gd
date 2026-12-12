@@ -11,6 +11,18 @@ const HALF := S / 2.0
 const PLAZA := 26.0
 const PLAZA_Y := 2.35
 
+const Valley:=preload("res://landscape/valley_data.gd")
+static var valley:=false
+
+static func half_x() -> float:
+	return Valley.HALF_X if valley else HALF
+
+static func half_z() -> float:
+	return Valley.HALF_Z if valley else HALF
+
+static func map_side() -> float:
+	return Valley.SIZE.x if valley else S
+
 
 ## function hash(i,j){let h=(imul(i,374761393)+imul(j,668265263))|0;h=imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296}
 ## Same bits as the JS (only the low 32 bits matter): unsigned 32-bit values times constants below 2^31 fit in a
@@ -82,15 +94,18 @@ static func temp(x: float, z: float) -> float:
 
 
 static func des_w(x: float, z: float) -> float:
+	if valley: return 0.0
 	return JS.smooth(0.16, 0.36, temp(x, z)) * JS.smooth(85.0, 140.0, JS.hypot(x, z))
 
 
 static func sno_w(x: float, z: float) -> float:
+	if valley: return 0.0
 	return JS.smooth(-0.16, -0.36, temp(x, z)) * JS.smooth(85.0, 140.0, JS.hypot(x, z))
 
 
 ## 'pradera' | 'desierto' | 'tundra'
 static func biome(x: float, z: float) -> String:
+	if valley: return "pradera"
 	var t := temp(x, z)
 	var d := JS.hypot(x, z)
 	if d < 100.0:
@@ -104,6 +119,7 @@ static func biome(x: float, z: float) -> String:
 
 ## Terrain height H(x,z).
 static func height(x: float, z: float) -> float:
+	if valley: return Valley.ground(x,z)
 	var d := JS.hypot(x, z)
 	var dw := des_w(x, z)
 	var h := fbm(x / 160.0, z / 160.0) * 16.0 + 6.0
@@ -119,6 +135,7 @@ static func height(x: float, z: float) -> float:
 
 ## const ground=(x,z)=>Math.hypot(x,z)<PLAZA?PLAZA_Y:H(x,z)
 static func ground(x: float, z: float) -> float:
+	if valley: return Valley.ground(x,z)
 	return PLAZA_Y if JS.hypot(x, z) < PLAZA else height(x, z)
 
 

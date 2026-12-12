@@ -10,7 +10,7 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 
-const CELL := 4.0 # metros por casilla del mapa
+var cell := 4.0 # metros por casilla del mapa
 const N := 160 # 640 m / 4 m
 const MM_R := 112.0 # radio del minimapa (px virtuales; 30 % más grande que antes)
 const MM_VIEW := 230.0 # metros que abarca el diámetro del minimapa
@@ -53,6 +53,7 @@ func _init() -> void:
 	name = "hud_skin"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell=Terrain.map_side()/float(N)
 	img = Image.create(N, N, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.1, 0.06, 0.2, 0.0))
 	known.resize(N * N)
@@ -78,9 +79,11 @@ func _init() -> void:
 # ---------------- mapa (casillas calculadas poco a poco) ----------------
 ## Color de una casilla del mundo: agua, bioma y altura, con un matiz violeta suave.
 static func cell_color(x: float, z: float) -> Color:
+	if Terrain.valley and (absf(x)>Terrain.half_x() or absf(z)>Terrain.half_z()):
+		return Color("#1c1729")
 	var h := Terrain.height(x, z)
 	var c: Color
-	if h < 0.5:
+	if h < (0.0 if Terrain.valley else 0.5):
 		c = Color(0.16, 0.3, 0.58)
 	else:
 		match Terrain.biome(x, z):
@@ -96,14 +99,17 @@ static func cell_color(x: float, z: float) -> Color:
 			c = c.lerp(Color(0.78, 0.8, 0.94), clampf((h - 40.0) / 20.0, 0.0, 1.0))
 		c = Color(c.r, c.g, c.b) * (0.78 + clampf(h / 50.0, 0.0, 0.3))
 		c.a = 1.0
+	if Terrain.valley:
+		var trail:=Terrain.Valley.raw(x,z,1)
+		c=c.lerp(Color("#a79569"),trail*.56)
 	return c.lerp(Color(0.2, 0.1, 0.42), 0.08)
 
 
 func _fill(px: float, pz: float, budget: int) -> void:
 	if _left <= 0:
 		return # mapa completo: nada que barrer (antes se recorrían ~200 000 casillas por fotograma)
-	var i0 := int((px + Terrain.HALF) / CELL)
-	var j0 := int((pz + Terrain.HALF) / CELL)
+	var i0 := int((px + (Terrain.map_side()*.5)) / cell)
+	var j0 := int((pz + (Terrain.map_side()*.5)) / cell)
 	var near_done := _near_ij == Vector2i(i0, j0)
 	for r in (0 if near_done else 36): # primero lo cercano al jugador, en anillos
 		for j in range(maxi(0, j0 - r), mini(N, j0 + r + 1)):
@@ -112,7 +118,7 @@ func _fill(px: float, pz: float, budget: int) -> void:
 					continue
 				known[j * N + i] = 1
 				_left -= 1
-				img.set_pixel(i, j, cell_color(i * CELL - Terrain.HALF + CELL * 0.5, j * CELL - Terrain.HALF + CELL * 0.5))
+				img.set_pixel(i, j, cell_color(i * cell - (Terrain.map_side()*.5) + cell * 0.5, j * cell - (Terrain.map_side()*.5) + cell * 0.5))
 				_dirty = true
 				budget -= 1
 				if budget <= 0:
@@ -127,7 +133,7 @@ func _fill(px: float, pz: float, budget: int) -> void:
 			_left -= 1
 			var i := _ptr % N
 			var j := _ptr / N
-			img.set_pixel(i, j, cell_color(i * CELL - Terrain.HALF + CELL * 0.5, j * CELL - Terrain.HALF + CELL * 0.5))
+			img.set_pixel(i, j, cell_color(i * cell - (Terrain.map_side()*.5) + cell * 0.5, j * cell - (Terrain.map_side()*.5) + cell * 0.5))
 			_dirty = true
 			budget -= 1
 
@@ -150,8 +156,8 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	mm.position = Vector2(20 + 0, 20) * k
 	mm.size = Vector2(MM_R * 2, MM_R * 2) * k
 	mm.position = Vector2(24, 24) * k
-	mm_mat.set_shader_parameter("ctr", Vector2((P.pos.x + Terrain.HALF) / Terrain.S, (P.pos.z + Terrain.HALF) / Terrain.S))
-	mm_mat.set_shader_parameter("zoom", MM_VIEW / Terrain.S)
+	mm_mat.set_shader_parameter("ctr", Vector2((P.pos.x + (Terrain.map_side()*.5)) / Terrain.map_side(), (P.pos.z + (Terrain.map_side()*.5)) / Terrain.map_side()))
+	mm_mat.set_shader_parameter("zoom", MM_VIEW / Terrain.map_side())
 	mm.visible = visible and not big
 	queue_redraw()
 	ov.queue_redraw()
@@ -482,8 +488,8 @@ func _big_map() -> void:
 	var r := Rect2(vs * 0.5 - Vector2(side, side) * 0.5, Vector2(side, side))
 	T.card(self, r.grow(10), Color(0.04, 0.02, 0.1, 0.85), Color(T.VIO, 0.9), 12, 1.6, Color(T.VIO, 0.25))
 	draw_texture_rect(tex, r, false)
-	var sc := side / Terrain.S
-	var o := r.position + Vector2(Terrain.HALF, Terrain.HALF) * sc
+	var sc := side / Terrain.map_side()
+	var o := r.position + Vector2((Terrain.map_side()*.5), (Terrain.map_side()*.5)) * sc
 	for p in _poi_list():
 		var q := o + Vector2(p[0], p[1]) * sc
 		if p[3] == "s":

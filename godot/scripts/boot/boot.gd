@@ -81,6 +81,10 @@ static func discard() -> void:
 
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("--valle"):
+		decision="valle-local"
+		get_tree().change_scene_to_file.call_deferred(MAIN)
+		return
 	decision = decide(FileAccess.file_exists(PACK), read_meta(), read_builtin_version(), FileAccess.file_exists(FLAG), engine_tag())
 	if decision == "load":
 		var f := FileAccess.open(FLAG, FileAccess.WRITE)

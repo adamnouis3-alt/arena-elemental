@@ -154,7 +154,7 @@ func setup(m, show_start: bool = DisplayServer.get_name() != "headless") -> void
 		Settings.apply_audio(settings)
 	menu.sync_options(settings)
 	fps_label.visible = bool(settings.show_fps)
-	if show_start and updater == null:
+	if show_start and updater == null and not OS.get_cmdline_user_args().has("--valle"):
 		updater = UpdateCheck.new()
 		add_child(updater)
 		updater.update_available.connect(show_update)

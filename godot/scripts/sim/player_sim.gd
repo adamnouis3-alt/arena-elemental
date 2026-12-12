@@ -270,8 +270,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 	# the hill town is free; the body is taller on a mount)
 	var p2: Vector2 = w.cols.push_out_xz(pos.x, pos.z, 0.38, pos.y, 1.8 if P.mount == null else 2.6)
 	p2 = w.cols.push_boxes_xz(p2.x, p2.y, 0.38, pos.y, 1.8)
-	pos.x = JS.clampf_js(p2.x, -Terrain.HALF + 10, Terrain.HALF - 10)
-	pos.z = JS.clampf_js(p2.y, -Terrain.HALF + 10, Terrain.HALF - 10)
+	pos.x = JS.clampf_js(p2.x, -Terrain.half_x() + 10, Terrain.half_x() - 10)
+	pos.z = JS.clampf_js(p2.y, -Terrain.half_z() + 10, Terrain.half_z() - 10)
 	pos.y = minf(pos.y, 190)
 	if not P.fly and w.cols.ledge_blocked(pos.x, pos.z, pos.y) and _try_mantle(w, dx, dz, pos):
 		return # jumping into a low ledge (<= MANTLE_MAX): pull up onto it (_mantle_tick)
@@ -685,8 +685,8 @@ static func respawn(w) -> void:
 			if JS.hypot(ff.x - P.spawn[0], ff.z - P.spawn[2]) < 0.6:
 				f = ff
 				break
-	var x: float = f.x + 1.6 if f else 0.0
-	var z: float = f.z + 1.2 if f else 8.0
+	var x: float = f.x + 1.6 if f else (Terrain.Valley.START.x if Terrain.valley else 0.0)
+	var z: float = f.z + 1.2 if f else (Terrain.Valley.START.y if Terrain.valley else 8.0)
 	P.pos = Vector3(x, w.ground_at(x, z, (f.y if f else Terrain.PLAZA_Y) + 1), z)
 	P.vel = Vector3.ZERO
 	P.hp = JS.js_round(P.mhp() * 0.7)
@@ -694,7 +694,7 @@ static func respawn(w) -> void:
 	P.food = maxf(P.food, 40)
 	P.water = maxf(P.water, 40)
 	P.dead = 0
-	w.msg("Despiertas junto a tu hoguera" if f else "Despiertas en el santuario")
+	w.msg("Despiertas junto a tu hoguera" if f else ("Despiertas en el valle" if Terrain.valley else "Despiertas en el santuario"))
 
 
 

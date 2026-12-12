@@ -129,7 +129,21 @@ var frames := 0
 ## the mouse keeps the reference's mapping (left attack, right heavy cast) and Q / the wheel pick the element.
 
 
+const Valley:=preload("res://landscape/valley_data.gd")
+const ValleySky:=preload("res://landscape/valley_sky.gd")
+const ValleyWorld:=preload("res://landscape/valley_world.gd")
+const ValleyLabels:=["Día con nubes","Hora dorada","Dorada con bruma","Cubierto"]
+var valley_enabled:=false
+var valley_renderer:Node3D
+var valley_sky:Dictionary
+var valley_mode:=1
+var _valley_enter_pending:=false
+var _valley_proof_frames:=0
+
 func _ready() -> void:
+	valley_enabled=Valley.requested() and Valley.init_grid()
+	Terrain.valley=valley_enabled
+	if Valley.requested() and not valley_enabled: push_error("Datos de Planta 1 no disponibles.")
 	world = World.new()
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
@@ -150,6 +164,16 @@ func _ready() -> void:
 	cam.far = 900
 	add_child(cam)
 	cam.make_current()
+	if valley_enabled:
+		valley_renderer=load("res://landscape/valley_render.gd").new()
+		add_child(valley_renderer)
+		valley_renderer.install(cam)
+		if DisplayServer.get_name()!="headless": get_viewport().use_taa=true
+		if OS.get_cmdline_user_args().has("--captura-valle"):
+			get_window().content_scale_size=Vector2i(1920,1080)
+			get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+		for geo in valley_renderer.find_children("*","GeometryInstance3D",true,false): geo.set_meta("no_toon",true)
+		_apply_valley_light(1)
 	fx = FxRoot.new()
 	add_child(fx)
 	fx.setup(self)
@@ -160,7 +184,7 @@ func _ready() -> void:
 	add_child(sfx)
 	add_child(load("res://scripts/game/projectile_visual.gd").new(self)) # thrown weapons / bow (projectiles.gd)
 	# terrain is ~6 s of GDScript math: build it off the main thread
-	_terrain_task = WorkerThreadPool.add_task(_build_terrain)
+	if not valley_enabled: _terrain_task = WorkerThreadPool.add_task(_build_terrain)
 	# seeded world generation (worldgen.gd, ~6 s) also runs off the main thread; the sim waits for it
 	# (scripts are loaded and the World object is created here on the main thread: a GDScript loaded
 	# from a worker thread leaked one object at exit in 4.7.2 headless runs)
@@ -198,15 +222,16 @@ func finish_world(wait: bool) -> void:
 	_world_task = -1
 	world = _gen_world
 	world.ai_lod = true # far creatures think less often (mobs.gd LOD_R)
-	world.armies = true # batallas de la hueste humana (human_army.gd)
+	world.armies = not valley_enabled # batallas de la hueste humana (human_army.gd)
 	_gen_world = null
+	if valley_enabled: valley_renderer.register_gatherables(world)
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
-	world.msg("Santuario de los Elementos")
-	for p in WARM_MODELS: # modelos de criaturas en segundo plano (ver WARM_MODELS)
+	world.msg("El Valle de la Puerta · Planta 1" if valley_enabled else "Santuario de los Elementos")
+	for p in ([] if valley_enabled else WARM_MODELS): # modelos de criaturas en segundo plano (ver WARM_MODELS)
 		if ResourceLoader.exists(p) and not ResourceLoader.has_cached(p) and ResourceLoader.load_threaded_request(p) == OK:
 			_warm_wait.append(p)
-	if DisplayServer.get_name() != "headless": # las pruebas no lo necesitan
+	if not valley_enabled and DisplayServer.get_name() != "headless": # las pruebas no lo necesitan
 		for k in WARM_BUILD:
 			var wv = CreatureVisual.new()
 			wv.setup(k)
@@ -215,12 +240,17 @@ func finish_world(wait: bool) -> void:
 		SaveGame.load_game(world)
 		Interact.refresh_chests(world)
 		Pets.spawn_my_pets(world)
-	load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
+	if not valley_enabled: load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
 	_load_cam()
 	coop = Coop.new(world)
 	add_child(coop.net) # net.gd polls itself while in the tree
 	props = WorldProps.new()
 	add_child(props)
+	if valley_enabled:
+		world.set_meta("elemental_valley",true)
+		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
+		print("ELEMENTAL_VALLEY_GAME_READY HUD=",hud.name," spawn=",world.P.pos," entities=",world.ents.size())
+		return
 	props.build(world)
 	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
 	var dv = load("res://scripts/game/dungeon_visual.gd").new() # dungeon entrances + interiors (dungeon_visual.gd)
@@ -238,6 +268,10 @@ const FLORA := false
 
 
 func _build_world() -> void:
+	if valley_enabled:
+		# This worker uses only sim state and the preloaded height samples.
+		ValleyWorld.populate(_gen_world)
+		return
 	_gen_world.generate()
 	load("res://scripts/world/dragon_lair.gd").place_wyvern(_gen_world) # guarida del wyvern en la montaña más alta (sin tiradas)
 	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
@@ -273,19 +307,24 @@ func _build_terrain() -> void:
 
 
 func _build_env() -> void:
-	var we := WorldEnvironment.new()
-	env = Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH # reference: linear THREE.Fog(near, far)
-	env.fog_depth_curve = 1.0
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	we.environment = env
-	add_child(we)
+	if valley_enabled:
+		valley_sky=ValleySky.create(self)
+		env=valley_sky.env
+		sun=valley_sky.sun
+	else:
+		var we := WorldEnvironment.new()
+		env = Environment.new()
+		env.background_mode = Environment.BG_SKY
+		var sky := Sky.new()
+		sky.sky_material = ProceduralSkyMaterial.new()
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH # reference: linear THREE.Fog(near, far)
+		env.fog_depth_curve = 1.0
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		we.environment = env
+		add_child(we)
 	rain = CPUParticles3D.new() # rain/snow box around the player (updateWeather drops)
 	rain.amount = 1500
 	rain.lifetime = 1.2
@@ -306,6 +345,7 @@ func _build_env() -> void:
 	rain.mesh = drop
 	rain.emitting = false
 	add_child(rain)
+	if valley_enabled: return
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -324,6 +364,11 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if valley_enabled and world != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_F9:
+		_apply_valley_light((valley_mode+1)%ValleyLabels.size())
+		world.msg("Cielo: "+ValleyLabels[valley_mode])
+		get_viewport().set_input_as_handled()
+		return
 	if ui != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F1:
 		ui.pin_free = not ui.pin_free # F1: free the cursor and keep it free until F1 again
 		if world != null:
@@ -592,6 +637,10 @@ func _process(delta: float) -> void:
 		sfx.menu = not ui.started # tema del menú hasta entrar en el mundo (music.gd)
 	finish_terrain(false)
 	finish_world(false)
+	if _valley_enter_pending:
+		_valley_enter_pending=false
+		ui.start_game()
+		world.msg("Planta 1 · El Valle de la Puerta | F9: cielo y luz")
 	if not world.generated:
 		_update_sky()
 		_update_cam(dt)
@@ -606,7 +655,8 @@ func _process(delta: float) -> void:
 	hit_stop = maxf(0.0, hit_stop - dt)
 	hs_clock += dt
 	if frames % 20 == 0:
-		props.sync_removed(world)
+		if valley_enabled: valley_renderer.sync_gatherables(world)
+		else: props.sync_removed(world)
 	if saves_enabled:
 		SaveGame.autosave_tick(world, dt, ui.started)
 	fx.update(world, dt, world.events)
@@ -637,13 +687,19 @@ func _process(delta: float) -> void:
 	_update_sky()
 	_update_cam(dt)
 	ui.refresh(world, _prompt(), dt)
+	if valley_enabled and ui.started and OS.get_cmdline_user_args().has("--captura-valle"):
+		_valley_proof_frames+=1
+		if _valley_proof_frames==150:
+			var shot:=ProjectSettings.globalize_path("user://Valle-HUD.png")
+			print("ELEMENTAL_HUD_CAPTURE ",get_viewport().get_texture().get_image().save_png(shot)," ",shot)
+			get_tree().quit()
 
 
 ## Progreso REAL de la carga para la cinemática del menú (menu_cinematic.gd), 0..1: terreno (0.3), mundo generado
 ## con la partida cargada (0.45), decorado (0.1) y modelos de WARM_MODELS en segundo plano (0.15).
 func load_progress() -> float:
 	var k := 0.0
-	if _terrain_task < 0 and terrain_node != null:
+	if _terrain_task < 0 and (terrain_node != null or valley_renderer != null):
 		k += 0.3
 	if world != null and world.generated:
 		k += 0.45
@@ -1116,7 +1172,16 @@ func _sync_hero(dt: float) -> void:
 
 
 ## updateSky + updateWeather's visual part (values from weather.gd sky()/info())
+func _apply_valley_light(index:int) -> void:
+	valley_mode=index
+	ValleySky.apply(valley_sky,index)
+	if valley_renderer!=null: valley_renderer.apply_atmosphere(index)
+	if ui!=null: sun.shadow_enabled=int(ui.settings.get("shadows",2))>0
+
 func _update_sky() -> void:
+	if valley_enabled:
+		cam.far=maxf(cam.far,1500.)
+		return
 	var sk: Dictionary = Weather.sky(world)
 	var wx: Dictionary = world.get_meta("wx_out") if world.has_meta("wx_out") else Weather.info(world)
 	var sd: Vector3 = sk.sun_dir
