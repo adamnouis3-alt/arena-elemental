@@ -40,6 +40,9 @@ func install(camera:Camera3D) -> void:
 	make_river_mist()
 	build_pinewater_dressing()
 	build_forest()
+	if Land.north_sculpted and ResourceLoader.exists("res://landscape/north_grove.gd"):
+		var kit: GDScript = load("res://landscape/north_grove.gd")
+		if kit!=null: print("ELEMENTAL_NORTH_GROVES ",kit.build(self,Callable(self,"height")))
 	add_mature_pine()
 	update_tree_lod()
 	print("ELEMENTAL_VALLEY_RENDER_READY span=",Land.SIZE," water_y=",river_mesh.global_position.y+Land.WATER_LEVEL)
@@ -69,6 +72,7 @@ func mesh_add(mesh:Mesh,basis:Transform3D,material:Material=null) -> MeshInstanc
 func build_ground() -> void:
 	var m:=ShaderMaterial.new()
 	m.shader=preload("res://landscape/terrain.gdshader")
+	m.set_shader_parameter("north_sculpted", Land.north_sculpted)
 	m.set_shader_parameter("ground_tex",preload("res://landscape/assets/forest_ground_04_albedo.jpg"))
 	m.set_shader_parameter("rock_tex",preload("res://landscape/assets/cliff.jpg"))
 	m.set_shader_parameter("path_tex",preload("res://landscape/assets/path.jpg"))
@@ -365,6 +369,7 @@ func build_forest() -> void:
 			var angle:=rr.randf()*TAU
 			var pt:=Vector2(a.x+cos(angle)*r,a.y+sin(angle)*r)
 			if height(pt)<7.2 or height(pt,1)>.05: continue
+			if Land.north_sculpted and ResourceLoader.exists("res://landscape/north_grove.gd") and pt.x > -440. and pt.x < 430. and pt.y > -545. and pt.y < -130.: continue
 			if pt.distance_to(spawn)<37 or pt.distance_to(Vector2(339,379))<46: continue
 			if height(pt,3)>.91: continue
 			# Leave recognizable crags and open gullies instead of a uniform scatter.

@@ -8,6 +8,7 @@ const HALF_Z:=700.
 static var x_axis:PackedFloat32Array
 static var z_axis:PackedFloat32Array
 static var samples:PackedFloat32Array
+static var north_sculpted:=false
 
 static func requested() -> bool:
 	return OS.get_cmdline_user_args().has("--valle")
@@ -18,7 +19,14 @@ static func init_grid() -> bool:
 	if not plan is Dictionary: return false
 	var xs:=PackedFloat32Array(plan.get("x",[]))
 	var zs:=PackedFloat32Array(plan.get("z",[]))
-	var raw_samples:=FileAccess.get_file_as_bytes("res://landscape/data/terrain.bin").to_float32_array()
+	var baseline_path:="res://landscape/data/terrain.bin"
+	var sculpt_path:="res://landscape/data/terrain-norte.bin"
+	north_sculpted=not OS.get_cmdline_user_args().has("--ladera-base") and FileAccess.file_exists(sculpt_path)
+	var raw_samples:=FileAccess.get_file_as_bytes(sculpt_path if north_sculpted else baseline_path).to_float32_array()
+	if raw_samples.size()!=xs.size()*zs.size()*4 and north_sculpted:
+		north_sculpted=false
+		raw_samples=FileAccess.get_file_as_bytes(baseline_path).to_float32_array()
+	print("ELEMENTAL_NORTH_PASS enabled=",north_sculpted)
 	if xs.size()<2 or zs.size()<2 or raw_samples.size()!=xs.size()*zs.size()*4: return false
 	x_axis=xs
 	z_axis=zs

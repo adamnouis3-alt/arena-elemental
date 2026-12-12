@@ -7,6 +7,7 @@ uniform sampler2D path_n : hint_normal, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D bank_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D bank_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D bank_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool north_sculpted = false;
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;wn=MODEL_NORMAL_MATRIX*NORMAL;}
@@ -27,7 +28,17 @@ void fragment(){
  vec3 grass=mix(vec3(.091,.123,.053),vec3(.183,.191,.083),patches);
  grass *= .80+.61*mix(.48,leaf.g*2.7,near_lod);
  float stone=clamp(smoothstep(.15,.55,1.-n.y)*.86+COLOR.b*.24+smoothstep(.59,.90,patches)*.30*COLOR.b,0.,.94);
- vec3 hillside=mix(grass,rock*vec3(.62,.67,.59),stone);
+ // Geology is restricted to the northern pass. The river and near trail keep their materials.
+ float north = north_sculpted ? (1.-smoothstep(-230.,-124.,wp.z))*smoothstep(27.,62.,wp.y) : 0.;
+ float strata_signal=cloud(vec2(uv.x*.034+wp.y*.009,uv.y*.041));
+ float exposed=north*smoothstep(.22,.74,COLOR.b+(.5-strata_signal)*.19);
+ float bandcoord=(wp.y+wp.x*.065+wp.z*.046 + (patches-.5)*1.6)*.116;
+ float layered=.91+.09*smoothstep(.17,.58,fract(bandcoord));
+ vec3 limestone=rock*mix(vec3(.91,.88,.78),vec3(1.37,1.31,1.14),strata_signal)*layered;
+ limestone+=vec3(.056,.050,.037)*exposed;
+ grass *= 1.-north*.21*smoothstep(.40,.81, COLOR.b);
+ vec3 hillside=mix(grass,mix(rock*vec3(.62,.67,.59),limestone,exposed),
+                   max(stone,smoothstep(.11,.76,exposed)*.88));
  vec2 p=mat2(vec2(.73,.68),vec2(-.68,.73))*uv*.37;
  float broken=.57*cloud(uv*1.41)+.43*cloud(uv*3.4);
  float wet=(1.-smoothstep(4.30,4.52+broken*.64,wp.y))*smoothstep(.32,.68,COLOR.g);

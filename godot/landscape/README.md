@@ -7,3 +7,6 @@ El paisaje y su altura de colisión proceden del mismo terreno aprobado. El úni
 Comprobación: ejecutar Godot con `--headless --path . --script res://tests/test_valle_integrado.gd -- --valle`. El test usa el mundo, el HUD y el movimiento de Elemental, no el controlador del prototipo.
 
 F9 alterna las tres variantes de Pinewater: Día HDR, Hora dorada HDR y Dorada HDR con bruma. Los panoramas y el shader de puesta de sol son los originales. Las nubes del pase experimental ya no se renderizan.
+
+## Ladera norte
+`python landscape/sculpt_north.py` reproduce la capa de relieve desde la cuadrícula base. El nuevo terreno conserva exactamente las alturas del lecho del río y el carril de cada senda, ensancha el talud de la ruta alta y añade barrancos y espolones. La simulación y la malla leen la misma cuadrícula. `north_grove.gd` distribuye pinos y frondosas geométricas por rodales y deja claros. `--ladera-base` vuelve al terreno y arbolado previos para una comparación de prueba; no cambia el HDR ni el resto de la partida. `tests/capture_valley_slope.gd` toma dos vistas de 1080p con cámaras fijas dentro de la escena nativa.
