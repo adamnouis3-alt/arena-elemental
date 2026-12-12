@@ -63,7 +63,7 @@ func run_test() -> void:
 		expect(game.valley_mode==desired and game.env.volumetric_fog_enabled==(desired==2),"sky preset "+str(desired))
 	expect(game.valley_sky.sky_day.sky_material is PanoramaSkyMaterial,"day uses the original HDR panorama material")
 	var gold: ShaderMaterial = game.valley_sky.sky_gold.sky_material
-	expect(gold.shader == preload("res://landscape/golden_sky.gdshader"),"golden uses Pinewater's shader without generated clouds")
+	expect(gold.shader == preload("res://landscape/golden_sky.gdshader") and game.env.sky == game.valley_sky.sky_gold and game.fx.sky == null,"golden uses Pinewater's shader without generated clouds")
 	game.queue_free()
 	await process_frame
 	quit(bad)

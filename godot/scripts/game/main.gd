@@ -176,7 +176,7 @@ func _ready() -> void:
 		_apply_valley_light(1)
 	fx = FxRoot.new()
 	add_child(fx)
-	fx.setup(self)
+	fx.setup(self, not valley_enabled)
 	move_fx = load("res://scripts/game/anime_move_fx.gd").new()
 	move_fx.name = "AnimeMoveFx"
 	add_child(move_fx)

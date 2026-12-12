@@ -86,9 +86,9 @@ func _init() -> void:
 
 
 ## main: the main scene node (may be null in tests). Sky/water hook into main.env / main's water mesh.
-func setup(m) -> void:
+func setup(m, use_legacy_sky: bool = true) -> void:
 	main = m
-	if sky == null:
+	if use_legacy_sky and sky == null:
 		sky = FxSky.new()
 		add_child(sky)
 		sky.setup(m)
