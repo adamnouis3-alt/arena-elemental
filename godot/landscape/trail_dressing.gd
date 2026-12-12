@@ -9,6 +9,7 @@ var fake_scree_count:=0
 var prop_counts:Dictionary={}
 var wood_resources:Array[Dictionary]=[]
 var cascade_reports:Dictionary={}
+var plunge_reports:Dictionary={}
 
 func make(sampler:Callable,kit:GDScript) -> void:
 	name="PasoDelPinar"
@@ -17,6 +18,10 @@ func make(sampler:Callable,kit:GDScript) -> void:
 	if kit!=null: _build_props(kit)
 	_build_understory()
 	_build_cascade()
+	if Land.plunge_pool:
+		var pool:=preload("res://landscape/plunge_pool.gd").new()
+		add_child(pool)
+		plunge_reports=pool.install(sample)
 	print("ELEMENTAL_TRAIL_PROPS ",prop_counts," wet_run=",cascade_reports)
 
 func level(p:Vector2,ch:int=0) -> float:
@@ -81,6 +86,7 @@ func _build_props(kit:GDScript) -> void:
 	var stone_mat:=ShaderMaterial.new()
 	stone_mat.shader=preload("res://landscape/trail_stone.gdshader")
 	stone_mat.set_shader_parameter("stone_tex",preload("res://landscape/assets/cliff.jpg"))
+	stone_mat.set_shader_parameter("plunge_wet",Land.plunge_pool)
 	var counts:=0
 	for v in range(3):
 		var small:=kit.shale(v) as Mesh
@@ -109,6 +115,13 @@ func _build_props(kit:GDScript) -> void:
 			var d:=rng.randf_range(3.55,5.75)
 			var b:=local_basis(p,.24*s)
 			slabs.append(Transform3D(b.scaled_local(Vector3(d,d*.47,d*.79)),pt(p,-.60)))
+	if Land.plunge_pool:
+		for i in range(13):
+			var phi:=float(i)*TAU/13.+.22
+			if phi>.69 and phi<1.35: continue # leave the downstream notch open
+			var q:=Vector2(-34.+cos(phi)*(8.8+1.1*cos(phi*3.)), -324.+sin(phi)*9.4)
+			var sc:=rng.randf_range(1.05,2.50)
+			slabs.append(Transform3D(Basis(Vector3.UP,phi+.6).scaled_local(Vector3(sc,sc*.54,sc*.86)),pt(q,-.13)))
 	scatter(kit.shale(2),slabs,stone_mat,350.,true)
 	prop_counts["chute_slabs"]=slabs.size()
 	prop_counts["stones"]=counts
@@ -211,6 +224,12 @@ func _build_cascade() -> void:
 	st.generate_normals()
 	var m:=ShaderMaterial.new()
 	m.shader=preload("res://landscape/cascade_water.gdshader")
+	if Land.plunge_pool:
+		var shape:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://landscape/data/poza.json"))
+		m.set_shader_parameter("pool_cut_y",float(shape.water_level)-Land.WATER_LEVEL-.025)
+		m.set_shader_parameter("fade_from",56.)
+		m.set_shader_parameter("fade_at",68.)
+		m.set_shader_parameter("polished",true)
 	var n:=MeshInstance3D.new()
 	n.name="CascadaBarranco"
 	n.mesh=st.commit()

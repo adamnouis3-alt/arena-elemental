@@ -37,6 +37,10 @@ func run_test() -> void:
 	var trail=game.valley_renderer.trail_dressing
 	expect(trail!=null and int(trail.prop_counts.get("logs",0))>0 and int(trail.prop_counts.get("stones",0))>0,"new game meshes installed")
 	expect(float(trail.cascade_reports.drop_m)>15.0 and float(trail.cascade_reports.gap_m)<.11,"cascade follows real terrain")
+	expect(Land.plunge_pool and int(trail.plunge_reports.faces)>=40,"clipped plunge pool is enabled")
+	expect(int(trail.plunge_reports.spray)==58 and int(trail.plunge_reports.mist)==28,"localized, bounded impact effect")
+	expect(Land.ground(-34.,-324.)+Land.WATER_LEVEL<float(trail.plunge_reports.level)-.8,"real depth below the plunge pool")
+
 	expect(Terrain.valley and Terrain.half_z()==700.0 and Terrain.half_x()==800.0,"map bounds")
 	expect(is_equal_approx(Terrain.ground(-16.,270.),Land.raw(-16.,270.)-4.35),"same ground as the mesh")
 	var W=game.world

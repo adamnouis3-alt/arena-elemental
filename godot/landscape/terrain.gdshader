@@ -8,6 +8,7 @@ uniform sampler2D bank_c : source_color, filter_linear_mipmap_anisotropic, repea
 uniform sampler2D bank_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D bank_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool north_sculpted = false;
+uniform bool plunge_wet = false;
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;wn=MODEL_NORMAL_MATRIX*NORMAL;}
@@ -55,4 +56,13 @@ void fragment(){
  AO_LIGHT_AFFECT=.19;
  ROUGHNESS=mix(.89,clamp(arm.g*.74+.15-wet*.37,.30,.94),shingle*(1.-road_alpha));
  SPECULAR=mix(.34,.50,wet);
+ if(plunge_wet) {
+   float center=mix(-43.,-34.,smoothstep(-396.,-329.,wp.z));
+   float fall=(1.-smoothstep(2.5,5.6,abs(wp.x-center)))*smoothstep(-399.,-389.,wp.z)*(1.-smoothstep(-332.,-324.,wp.z));
+   float rim=(1.-smoothstep(7.5,12.8,length((wp.xz-vec2(-34.,-324.))*vec2(1.,.95))))*(1.-smoothstep(94.6,98.8,wp.y));
+   float damp=max(fall*.86,rim*.92);
+   ALBEDO*=mix(vec3(1.),vec3(.52,.63,.58),damp);
+   ROUGHNESS=mix(ROUGHNESS,.35,damp);
+   SPECULAR=mix(SPECULAR,.54,damp);
+ }
 }

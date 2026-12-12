@@ -9,6 +9,7 @@ static var x_axis:PackedFloat32Array
 static var z_axis:PackedFloat32Array
 static var samples:PackedFloat32Array
 static var north_sculpted:=false
+static var plunge_pool:=false
 
 static func requested() -> bool:
 	return OS.get_cmdline_user_args().has("--valle")
@@ -22,7 +23,13 @@ static func init_grid() -> bool:
 	var baseline_path:="res://landscape/data/terrain.bin"
 	var sculpt_path:="res://landscape/data/terrain-norte.bin"
 	north_sculpted=not OS.get_cmdline_user_args().has("--ladera-base") and FileAccess.file_exists(sculpt_path)
-	var raw_samples:=FileAccess.get_file_as_bytes(sculpt_path if north_sculpted else baseline_path).to_float32_array()
+	var pool_path:="res://landscape/data/terrain-poza.bin"
+	plunge_pool=north_sculpted and not OS.get_cmdline_user_args().has("--cascada-base") and not OS.get_cmdline_user_args().has("--senda-base") and FileAccess.file_exists(pool_path) and FileAccess.file_exists("res://landscape/data/poza.bin")
+	var selected:=pool_path if plunge_pool else (sculpt_path if north_sculpted else baseline_path)
+	var raw_samples:=FileAccess.get_file_as_bytes(selected).to_float32_array()
+	if raw_samples.size()!=xs.size()*zs.size()*4 and plunge_pool:
+		plunge_pool=false
+		raw_samples=FileAccess.get_file_as_bytes(sculpt_path).to_float32_array()
 	if raw_samples.size()!=xs.size()*zs.size()*4 and north_sculpted:
 		north_sculpted=false
 		raw_samples=FileAccess.get_file_as_bytes(baseline_path).to_float32_array()

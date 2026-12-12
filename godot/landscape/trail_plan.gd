@@ -24,6 +24,7 @@ const DEADWOOD:=[Vector2(-26,217),Vector2(-47,163),Vector2(-94,157),Vector2(-124
 
 static func zone(p:Vector2) -> String:
 	if p.distance_to(OVERLOOK)<22.: return "Mirador del Pinar · Planta 1"
+	if p.distance_to(Vector2(-34.,-324.))<17.: return "Poza del Barranco · Planta 1"
 	if p.distance_to(CASCADE)<32.: return "Barranco del Agua · Planta 1"
 	if p.distance_to(BEAR)<34.: return "Ladera del oso · Planta 1"
 	if p.distance_to(PACK)<43.: return "Claro de la manada · Planta 1"

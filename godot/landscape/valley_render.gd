@@ -97,6 +97,7 @@ func build_ground() -> void:
 	var m:=ShaderMaterial.new()
 	m.shader=preload("res://landscape/terrain.gdshader")
 	m.set_shader_parameter("north_sculpted", Land.north_sculpted)
+	m.set_shader_parameter("plunge_wet", Land.plunge_pool)
 	m.set_shader_parameter("ground_tex",preload("res://landscape/assets/forest_ground_04_albedo.jpg"))
 	m.set_shader_parameter("rock_tex",preload("res://landscape/assets/cliff.jpg"))
 	m.set_shader_parameter("path_tex",preload("res://landscape/assets/path.jpg"))

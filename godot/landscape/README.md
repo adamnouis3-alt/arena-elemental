@@ -15,3 +15,6 @@ F9 alterna las tres variantes de Pinewater: Día HDR, Hora dorada HDR y Dorada H
 ## Senda del Pinar
 La subida sale del vado hacia el oeste. Troncos, tocones con vetas geométricas y tres formas de roca se generaron con el kit de Codex; hay pinos cercanos reutilizados de Pinewater, matorral 3D y rocas grandes con colisión fuera de la franja de paso. En el recorrido hay un primer lobo de nivel 1, una manada real de tres lobos de nivel 2 y un oso en el desvío oriental. El mirador es una repisa natural del collado, no una construcción. El agua del barranco desciende sobre las alturas reales, separada del río y sin simulación hidráulica.
 `--senda-base` permite una comparación de prueba sin el pase de decoración. `tests/capture_valley_trail.gd` toma las vistas a dos luces y el barranco a 1080p.
+
+## Poza del Barranco
+`python landscape/sculpt_pool.py` excava una poza local y protege la senda y el río. El agua se recorta contra las mismas caras del terreno que usa la simulación. Espuma y ondas nacen al pie de la caída, y el agua sigue por un pequeño rebosadero. Las gotas y el vapor se activan al acercarse. **No** se ha añadido una simulación hidráulica; es un efecto de entorno. `--cascada-base` permite comparar con la primera cascada sin poza. `tests/capture_valley_plunge.gd` genera las vistas.
