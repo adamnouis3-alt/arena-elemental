@@ -28,7 +28,7 @@ const Kit := preload("res://scripts/game/ui_kit.gd")
 
 const TXT := Color("#f1ece4")
 const START_LI := [
-	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Espacio[/b][/color] mantener: [b]esprintar[/b] (salta obstáculos, trepa paredes y salta huecos solo) · tocar: saltar, dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color]) · [color=#ffe08a][b]Mayús[/b][/color] agacharse · [color=#ffe08a][b]C[/b][/color] impulso",
+	"[color=#ffe08a][b]W[/b][/color][color=#ffe08a][b]A[/b][/color][color=#ffe08a][b]S[/b][/color][color=#ffe08a][b]D[/b][/color] moverse · [color=#ffe08a][b]Espacio[/b][/color] mantener: [b]esprintar[/b] (salta obstáculos, trepa paredes y salta huecos solo) · tocar: saltar, dos veces doble salto, tres veces [b]volar[/b] (o [color=#ffe08a][b]G[/b][/color]; con Botas de levitación o el Hechizo de vuelo) · [color=#ffe08a][b]Mayús[/b][/color] agacharse · [color=#ffe08a][b]C[/b][/color] impulso",
 	"Volando: mira hacia donde quieres ir · [color=#ffe08a][b]Espacio[/b][/color] subir (avanzando: turbo) · [color=#ffe08a][b]Mayús[/b][/color] o [color=#ffe08a][b]Z[/b][/color] bajar · doble [color=#ffe08a][b]Espacio[/b][/color] para soltarte. Volar gasta maná.",
 	"Clic izquierdo: atacar (con espada, [b]tajo[/b]; [b]mantén[/b] el clic para un golpe potente; rueda arriba [b]golpe descendente[/b], rueda abajo [b]estocada[/b]; otro golpe durante el anterior encadena un [b]combo[/b]; [color=#ffe08a][b]Q[/b][/color] [b]finta[/b]) · [color=#ffe08a][b]F[/b][/color]: golpe potente con espada, escudo con báculo · [color=#ffe08a][b]X[/b][/color]: cambiar entre [b]arma[/b] y [b]báculo[/b] · [color=#ffe08a][b]V[/b][/color]: cámara",
 	"[b]Duelo:[/b] mantén el [color=#ffe08a][b]clic derecho[/b][/color] (o [color=#ffe08a][b]Ctrl[/b][/color]) para la [b]guardia[/b]: subida justo antes del golpe es una [b]parada[/b] (sin daño; al instante, [b]parada perfecta[/b]) y abre un [b]contraataque[/b]; mantenida [b]bloquea[/b] (sin daño) gastando estamina, y sin estamina la guardia se rompe. [color=#ffe08a][b]Alt[/b][/color] o botón central: [b]patada[/b] (rompe la guardia y aturde). Un [color=#ff4a3a][b]![/b][/color] rojo avisa de que un enemigo va a golpear: los espadachines también fintan, paran y contraatacan.",
@@ -848,7 +848,7 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 	if _tip_t > 0:
 		_tip_t -= dt
 		if _tip_t <= 0:
-			w.msg("Salta tres veces (Espacio) para volar")
+			w.msg("Con Botas de levitación o el Hechizo de vuelo: salta tres veces (Espacio) para volar")
 			_duel_tip_t = 4.0
 	if _duel_tip_t > 0:
 		_duel_tip_t -= dt

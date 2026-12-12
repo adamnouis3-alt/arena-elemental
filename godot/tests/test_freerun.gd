@@ -182,6 +182,7 @@ func _keys(h) -> void:
 	h.eq(P.jumps, 1, "second press in the air: double jump at once")
 	Freerun.space_release(w, 1350)
 	h.eq(P.jumps, 1, "its release does not jump again")
+	P.eq.botas = "botas_lev" # volar necesita las botas o el hechizo (flight.gd)
 	Freerun.space_press(w, 1600)
 	h.ok(P.fly, "third press: fly")
 	Freerun.space_release(w, 1650)
@@ -554,6 +555,7 @@ func _mounted(h) -> void:
 func _fly_swim(h) -> void:
 	var w = fresh()
 	var P = w.P
+	P.eq.botas = "botas_lev" # volar necesita las botas o el hechizo (flight.gd)
 	PlayerSim.set_fly(w, true)
 	h.ok(P.fly, "flying")
 	h.eq(w.last_msg(), "¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja", "flight tip names the new keys")

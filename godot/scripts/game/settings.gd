@@ -17,6 +17,9 @@ const MSAA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X,
 const FPS_LIMITS := [0, 30, 60, 120, 144]
 const STYLES := ["anime", "clasico"]
 const STYLE_NAMES := ["Anime", "Clásico"]
+## Personaje del jugador (hero_vrm.gd CHARS, solo en estilo anime)
+const CHARACTERS := ["heroe", "catana"]
+const CHARACTER_NAMES := ["Héroe del abrigo", "Joven de la catana"]
 const BASE_FAR := 900.0 # main.gd cam.far
 ## Sound bus -> its volume key (Opciones → Sonido).
 const AUDIO_BUSES := {"Música": "vol_music", "Efectos": "vol_sfx", "Ambiente": "vol_ambient", "Interfaz": "vol_ui"}
@@ -44,6 +47,7 @@ const SCHEMA := {
 	"show_fps": ["graficos", false],
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
 	"estilo": ["graficos", "anime"], # estilo gráfico: "anime" (cel shading, toon_kit.gd) o "clasico"
+	"personaje": ["juego", "heroe"], # personaje del jugador (CHARACTERS)
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
 	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
@@ -123,6 +127,8 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 		s[AUDIO_BUSES[k]] = clampf(float(s[AUDIO_BUSES[k]]), 0.0, 1.0)
 	if not STYLES.has(s.estilo):
 		s.estilo = "anime"
+	if not CHARACTERS.has(s.personaje):
+		s.personaje = "heroe"
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):
 		s.quality = detect_quality(s)
 	return s

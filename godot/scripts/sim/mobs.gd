@@ -45,6 +45,9 @@ static func zone_lvl(w, x: float, z: float) -> int:
 	if Terrain.biome(x, z) != "pradera":
 		l += 3
 	l += maxf(0, Terrain.height(x, z) - 20) / 6.0
+	if Terrain.planta != 1: # plantas.gd: cada planta suma sus niveles (la 1 queda como la referencia)
+		var pl: int = int(load("res://scripts/world/plantas.gd").info().lvl)
+		return int(JS.clampf_js(JS.js_round(l + pl + (w.r() - 0.5) * 3), 1, 60 + pl))
 	return int(JS.clampf_js(JS.js_round(l + (w.r() - 0.5) * 3), 1, 60))
 
 

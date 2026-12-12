@@ -92,7 +92,7 @@ func _setup(v: String) -> void:
 		c.fov = 40
 		root.add_child(c)
 		c.make_current()
-	if v in ["pj_cara", "pj_cuerpo", "pj_espalda", "pj_maga"]: # vistas de personajes (retrato, cuerpo, espalda, Ilia)
+	if v in ["pj_cara", "pj_cuerpo", "pj_espalda", "pj_maga", "pj_frente", "pj_lado", "pj_cara_frente", "pj_cara_lado"]: # vistas de personajes (retrato, cuerpo, espalda, Ilia; frente/lado de cuerpo y cara como una hoja de referencia)
 		if root.has_node("ShotCam"): # la anterior se libera al final del fotograma: que no robe el nombre
 			root.get_node("ShotCam").name = "ShotCamVieja"
 		var c2 := Camera3D.new()
@@ -239,7 +239,7 @@ func _hold(v: String) -> void:
 				c.global_position = npc.global_position + nf * 3.2 + Vector3(0.8, 1.4, 0)
 				c.look_at(npc.global_position + Vector3(0, 1.0, 0))
 				w.P.pos = npc.global_position + Vector3(6, 0, 6)
-		"pj_cara", "pj_cuerpo", "pj_espalda": # vistas de personajes
+		"pj_cara", "pj_cuerpo", "pj_espalda", "pj_frente", "pj_lado", "pj_cara_frente", "pj_cara_lado": # vistas de personajes
 			var P = w.P
 			var f := Vector3(sin(P.face), 0, cos(P.face))
 			var sd := Vector3(f.z, 0, -f.x)
@@ -254,6 +254,18 @@ func _hold(v: String) -> void:
 				"pj_espalda":
 					c.global_position = P.pos - f * 4.0 + sd * 1.2 + Vector3(0, 1.5, 0)
 					c.look_at(P.pos + Vector3(0, 0.95, 0))
+				"pj_frente": # cuerpo entero de frente, recto
+					c.global_position = P.pos + f * 4.4 + Vector3(0, 0.95, 0)
+					c.look_at(P.pos + Vector3(0, 0.9, 0))
+				"pj_lado": # cuerpo entero de perfil
+					c.global_position = P.pos + sd * 4.4 + Vector3(0, 0.95, 0)
+					c.look_at(P.pos + Vector3(0, 0.9, 0))
+				"pj_cara_frente": # cabeza de frente, como la hoja de referencia
+					c.global_position = P.pos + f * 1.3 + Vector3(0, 1.5, 0)
+					c.look_at(P.pos + Vector3(0, 1.5, 0))
+				"pj_cara_lado": # cabeza de perfil
+					c.global_position = P.pos + sd * 1.3 + Vector3(0, 1.5, 0)
+					c.look_at(P.pos + Vector3(0, 1.5, 0))
 
 		"spell":
 			if _wait == 30:

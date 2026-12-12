@@ -223,6 +223,8 @@ func attack(big: bool, style: String = "") -> void:
 
 
 func interact() -> void:
+	if load("res://scripts/world/plantas.gd").use(self): # gólem del portal: cambiar de planta (plantas.gd)
+		return
 	if Projectiles.try_pickup(self): # a thrown weapon / arrow lying here (projectiles.gd)
 		return
 	Pets.interact(self)

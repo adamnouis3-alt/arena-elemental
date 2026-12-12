@@ -337,7 +337,7 @@ func hero(h) -> void:
 	for id in sf:
 		hm.set_gear(null, id, "baculo")
 		h.ok(hm.s_back != null and hm.s_hand != null and hm.w_back == null, "%s: staff on back + hand" % id)
-		h.eq(MM.part_count(hm.s_hand), 15 if (id == "astral" or id == "cetro") else 7, "%s: staff parts" % id)
+		h.eq(MM.part_count(hm.s_hand), {"astral": 15, "cetro": 15, "baculo_glicinia": 25, "baculo_abismo": 12}.get(id, 7), "%s: staff parts" % id) # flores / cuernos (grimoire.gd)
 		h.eq(_glows(hm.s_hand), 1, "%s: staff tip glow" % id)
 	# animHero
 	hm.set_gear("katana", "aprendiz", "arma")

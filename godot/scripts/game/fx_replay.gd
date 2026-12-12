@@ -21,6 +21,7 @@ static func get_layout(seed: int) -> Dictionary:
 	var g := JS.mulberry(seed)
 	var out := {}
 	var S := T.S
+	var K := T.map_k() # como worldgen.gd
 	# estrellas
 	var stars := PackedVector3Array()
 	for i in 1600:
@@ -44,12 +45,12 @@ static func get_layout(seed: int) -> Dictionary:
 	# flores
 	var fl := []
 	var t := 0
-	while fl.size() < 2600 and t < 40000:
+	while fl.size() < int(2600 * K * K) and t < int(40000 * K * K):
 		t += 1
 		var x := (g.next() - 0.5) * (S - 60)
 		var z := (g.next() - 0.5) * (S - 60)
 		var h := T.height(x, z)
-		if h < 1.4 or h > 30 or JS.hypot(x, z) < T.PLAZA + 3 or T.des_w(x, z) > 0.3 or T.sno_w(x, z) > 0.3 or T.slope_at(x, z) > 0.5:
+		if h < 1.4 or h > 30 or JS.hypot(x, z) < T.PLAZA + 3 or T.des_w(x, z) > 0.3 or T.sno_w(x, z) > 0.3 or T.slope_at(x, z) > 0.5 or T.reserved(x, z, 1):
 			continue
 		if T.fbm(x / 40 + 9, z / 40, 2) < 0.05:
 			continue
@@ -67,7 +68,7 @@ static func get_layout(seed: int) -> Dictionary:
 	while n < 7 and t < 400:
 		t += 1
 		var a := g.next() * 6.283
-		var d := 90 + g.next() * 150
+		var d := (90 + g.next() * 150) * K
 		var x := sin(a) * d
 		var z := cos(a) * d
 		var h := T.height(x, z)
@@ -75,7 +76,7 @@ static func get_layout(seed: int) -> Dictionary:
 		for q in ruins:
 			if JS.hypot(q.x - x, q.z - z) < 60:
 				near = true
-		if h < 1.5 or h > 30 or T.slope_at(x, z) > 0.35 or near:
+		if h < 1.5 or h > 30 or T.slope_at(x, z) > 0.35 or near or T.reserved(x, z, 18):
 			continue
 		n += 1
 		var ru := {"x": x, "z": z, "pillars": [], "blocks": []}

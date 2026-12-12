@@ -52,7 +52,13 @@ var combo := 0
 var q := {"i": 0, "n": 0, "done": false, "c": null}
 var chest := {}
 var fus := {}
-var adm := {"god": false, "dm": 1.0, "ml": 0, "rar": -1, "free": false, "noai": false}
+## Grimorio (grimoire.gd): hechizos sabidos {elemento: [tipos]} y núcleos engarzados {báculo: [elementos]}
+var spl := {"fuego": [0]}
+var nuc := {"aprendiz": ["fuego"]}
+## Envainar (Z, sheath.gd): armed = el arma cuerpo a cuerpo sigue en la mano; sheath = el báculo a la espalda
+var armed := false
+var sheath := false
+var adm :={"god": false, "dm": 1.0, "ml": 0, "rar": -1, "free": false, "noai": false}
 var fly_tip := false
 var vis_rot := PI # hero.g.rotation.y (smoothed facing)
 ## Oathless-style duel state (duel.gd; not in the reference)

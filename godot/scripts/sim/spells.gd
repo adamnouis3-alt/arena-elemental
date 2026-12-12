@@ -29,6 +29,18 @@ static func active(w) -> Array:
 static func set_el(w, i: int) -> void:
 	w.P.el = posmod(i, Magic.ELEMS.size())
 	w.fx({"k": "set_el", "e": Magic.elem(w.P.el)})
+	var G = load("res://scripts/sim/grimoire.gd")
+	if w.P.eq.baculo != null and not G.staff_has(w.P, Magic.elem(w.P.el)):
+		w.msg("Tu báculo no tiene núcleo de %s" % String(Magic.EL[Magic.elem(w.P.el)].n).to_lower())
+
+
+## Q / rueda con el báculo: el siguiente elemento que tenga núcleo en el báculo (grimoire.gd).
+static func cycle_el(w, dir: int) -> void:
+	var j: int = load("res://scripts/sim/grimoire.gd").next_el(w.P, dir)
+	if j < 0:
+		w.msg("Tu báculo no tiene núcleos: engarza uno desde el inventario")
+		return
+	set_el(w, j)
 
 
 ## true/false (Combat.attack: clic / clic derecho) o el número de tipo (0 bola, 1 poderoso, 2 ulti, 3 escudo)
@@ -65,6 +77,12 @@ static func cast(w, t) -> void:
 	if float(P.cd.get(key, 0.0)) > 0:
 		return
 	var e := Magic.elem(P.el)
+	var why: String = load("res://scripts/sim/grimoire.gd").why_not(P, e, tier) # núcleo del báculo y tomo aprendido
+	if why != "":
+		w.msg(why)
+		return
+	if P.sheath: # báculo a la espalda: lo desenvaina al lanzar (sheath.gd)
+		load("res://scripts/sim/sheath.gd").draw(w)
 	var cost := cost_of(P, tier)
 	if P.mp < cost:
 		w.msg(("La ulti necesita %d de maná" % cost) if tier == Magic.ULTI else "Te falta maná")

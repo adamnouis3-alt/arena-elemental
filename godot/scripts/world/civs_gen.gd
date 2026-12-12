@@ -20,7 +20,6 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const T := preload("res://scripts/world/terrain.gd")
 
 const SEED := 31337
-const HALF := T.HALF
 const RACES := ["orco", "elfo", "delfo", "enano"]
 
 ## const TS={...} (sim fields; colours kept as strings for the visual layer: tc torch, fc/fg fire, ban banner)
@@ -168,7 +167,7 @@ static func _spot(ctx: Dictionary, R: float, d0: float, d1: float, flat: float, 
 			var x := sin(a) * d
 			var z := cos(a) * d
 			var h := _H(x, z)
-			if h < 2 or absf(x) > HALF - R - 22 or absf(z) > HALF - R - 22 or _far(ctx, x, z, R, 0.75 if pass_ else 1.0):
+			if h < 2 or absf(x) > T.HALF - R - 22 or absf(z) > T.HALF - R - 22 or _far(ctx, x, z, R, 0.75 if pass_ else 1.0):
 				continue
 			var mn := 1e9
 			var mx := -1e9
@@ -322,7 +321,7 @@ static func _build_market(ctx: Dictionary, mi: int) -> void:
 			var x := sin(a) * d
 			var z := cos(a) * d
 			var h := _H(x, z)
-			if h < 2 or h > 32 or absf(x) > HALF - 50 or absf(z) > HALF - 50 or _far(ctx, x, z, R, 0.75 if pass_ else 1.0):
+			if h < 2 or h > 32 or absf(x) > T.HALF - 50 or absf(z) > T.HALF - 50 or _far(ctx, x, z, R, 0.75 if pass_ else 1.0):
 				continue
 			var mn := 1e9
 			var mx := -1e9

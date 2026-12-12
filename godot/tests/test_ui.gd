@@ -148,6 +148,7 @@ func run(h) -> void:
 	h.near(hud.hot_box.modulate.a, 0.4, 1e-6, "#hot opacity .4 without staff in hand")
 	P.hand = "baculo"
 	P.el = 1
+	load("res://scripts/sim/grimoire.gd").unlock_all(P) # todos los hechizos y núcleos (grimoire.gd)
 	ui.refresh(w, "", DT)
 	h.eq(hud.spell_label.text, "Rayo", "#spell staff: nombre del elemento")
 	h.eq(hud.spell_small.text, "· clic: Bola de rayo 10 · clic dcho: Descarga del cielo 33 · R: Tormenta eléctrica 100 · F: Escudo arcano 20 · X: arma", "#spell staff sub")

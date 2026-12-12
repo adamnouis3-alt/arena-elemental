@@ -48,6 +48,11 @@ static func _i(v) -> int:
 	return 0
 
 
+## "" = la partida de la planta actual (plantas.gd: la planta 1 sigue en PATH)
+static func _path(path: String) -> String:
+	return path if path != "" else load("res://scripts/world/plantas.gd").save_path()
+
+
 static func _read(path: String):
 	if not FileAccess.file_exists(path):
 		return null
@@ -100,7 +105,8 @@ static func _building_deserialize(w, builds: Array) -> bool:
 
 
 ## function save()
-static func save(w, path: String = PATH) -> bool:
+static func save(w, path: String = "") -> bool:
+	path = _path(path)
 	var P = w.P
 	var old = _read(path)
 	if typeof(old) != TYPE_DICTIONARY:
@@ -124,6 +130,7 @@ static func save(w, path: String = PATH) -> bool:
 		"chest": P.chest, "hand": P.hand, "kit": 1, "fus": fus,
 		"sk": P.sk.duplicate(), # árbol de habilidades (skills.gd)
 		"at": P.at.duplicate(), "cls": P.cls, # atributos y clase (attributes.gd)
+		"spl": P.spl.duplicate(true), "nuc": P.nuc.duplicate(true), # hechizos sabidos y núcleos (grimoire.gd)
 	}
 	# if(!worldFromHost&&net.role!=='client'){s.builds=...;s.spawn=P.spawn}
 	if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w):
@@ -168,7 +175,8 @@ static func save(w, path: String = PATH) -> bool:
 
 ## (function load(){...})() — returns true when a save was applied.
 ## Ends like the reference's boot: P.pos.y=groundAt(P.pos.x,P.pos.z,P.pos.y+1) (always).
-static func load_game(w, path: String = PATH) -> bool:
+static func load_game(w, path: String = "") -> bool:
+	path = _path(path)
 	var P = w.P
 	var s = _read(path)
 	var ok := typeof(s) == TYPE_DICTIONARY
@@ -247,6 +255,8 @@ static func _apply(w, s: Dictionary) -> void:
 	if Attr.spent(P) > (P.lvl - 1) * Attr.PER_LEVEL:
 		P.at = {}
 	P.cls = Attr.sanitize_class(s.get("cls"))
+	# grimorio: hechizos y núcleos conocidos; una partida de antes empieza como una nueva (Bola de fuego, núcleo de fuego)
+	load("res://scripts/sim/grimoire.gd").load_from(P, s.get("spl"), s.get("nuc"))
 	var sq = s.get("q")
 	if typeof(sq) == TYPE_DICTIONARY and _num(sq.get("i")):
 		var c = sq.get("c")
@@ -329,7 +339,7 @@ static func _opt_load(w, script_path: String, d: Dictionary) -> void:
 
 ## setInterval(()=>{if(started)save()},5000): call every frame with the real frame time.
 ## Returns true when it saved. The timer lives in w meta "save_t".
-static func autosave_tick(w, dt: float, started: bool = true, path: String = PATH) -> bool:
+static func autosave_tick(w, dt: float, started: bool = true, path: String = "") -> bool:
 	var t: float = float(w.get_meta("save_t", 0.0)) + dt
 	if t >= AUTOSAVE_EVERY:
 		t -= AUTOSAVE_EVERY

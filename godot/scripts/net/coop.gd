@@ -184,6 +184,8 @@ static func remote_color(id: String) -> String:
 # ---------------- room lifecycle ----------------
 ## hostRoom(): 'Sala creada: '+code+' · compártelo'
 func host_room(port: int = NetScript.DEFAULT_PORT, bind_ip: String = "*", advertised_ip: String = "") -> Error:
+	if _planta_blocked():
+		return ERR_UNAVAILABLE
 	var err: Error = net.host(port, bind_ip, advertised_ip)
 	if err != OK:
 		# ENet only fails here when the UDP port is taken, usually by another open game window
@@ -198,7 +200,17 @@ func host_room(port: int = NetScript.DEFAULT_PORT, bind_ip: String = "*", advert
 
 
 ## joinRoom(): 'Conectando…'
+## El cooperativo, de momento, solo en la planta 1 (plantas.gd): los invitados generan siempre esa.
+func _planta_blocked() -> bool:
+	if load("res://scripts/world/terrain.gd").planta == 1:
+		return false
+	net_msg = "El cooperativo todavía solo funciona en la planta 1: vuelve con el gólem del centro."
+	return true
+
+
 func join_room(address: String) -> Error:
+	if _planta_blocked():
+		return ERR_UNAVAILABLE
 	if address.strip_edges().length() < 4:
 		net_msg = "Escribe el código de la sala."
 		return ERR_INVALID_PARAMETER

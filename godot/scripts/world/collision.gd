@@ -133,8 +133,49 @@ func blocked(x: float, z: float, r: float, y: float = INF, bh: float = BODY_H) -
 	return false
 
 
+## Ciudades de la planta 2 (plantas/ciudades.gd): miles de cajas y suelos. No van en `boxes`/`surfs` (que se
+## recorren enteras en cada consulta) sino en una rejilla de CGRID m; cada pieza se apunta en todas las celdas
+## que toca, ensanchada CPAD m, así que basta mirar la celda del punto (cuerpos de radio <= CPAD).
+const CGRID := 16.0
+const CPAD := 1.0
+var cboxes: Dictionary = {} # Vector2i -> Array[{x0,x1,z0,z1,y0,y1}]
+var csurfs: Dictionary = {} # Vector2i -> Array[{x0,x1,z0,z1,h: Callable(x,z)->float}]
+
+
+static func _cput(d: Dictionary, o: Dictionary) -> void:
+	for gx in range(int(floorf((float(o.x0) - CPAD) / CGRID)), int(floorf((float(o.x1) + CPAD) / CGRID)) + 1):
+		for gz in range(int(floorf((float(o.z0) - CPAD) / CGRID)), int(floorf((float(o.z1) + CPAD) / CGRID)) + 1):
+			var k := Vector2i(gx, gz)
+			if not d.has(k):
+				d[k] = []
+			d[k].append(o)
+
+
+func add_city_box(b: Dictionary) -> void:
+	_cput(cboxes, b)
+
+
+func add_city_surf(s: Dictionary) -> void:
+	_cput(csurfs, s)
+
+
+## Las cajas de las construcciones más las de la ciudad en la celda de (x, z).
+func _boxes_at(x: float, z: float) -> Array:
+	if cboxes.is_empty():
+		return boxes
+	var c: Array = cboxes.get(Vector2i(int(floorf(x / CGRID)), int(floorf(z / CGRID))), [])
+	return boxes if c.is_empty() else boxes + c
+
+
+func _surfs_at(x: float, z: float) -> Array:
+	if csurfs.is_empty():
+		return surfs
+	var c: Array = csurfs.get(Vector2i(int(floorf(x / CGRID)), int(floorf(z / CGRID))), [])
+	return surfs if c.is_empty() else surfs + c
+
+
 func push_boxes_xz(px: float, pz: float, r: float, y: float, h: float) -> Vector2:
-	for b in boxes:
+	for b in _boxes_at(px, pz):
 		if y >= b.y1 - 0.05 or y + h <= b.y0:
 			continue
 		var cx := JS.clampf_js(px, b.x0, b.x1)
@@ -166,13 +207,13 @@ func push_boxes_xz(px: float, pz: float, r: float, y: float, h: float) -> Vector
 
 func surf_at(x: float, z: float, y: float) -> float:
 	var best := -1e9
-	for s in surfs:
+	for s in _surfs_at(x, z):
 		if x < s.x0 or x > s.x1 or z < s.z0 or z > s.z1:
 			continue
 		var t: float = s.h.call(x, z)
 		if t <= y + 0.6 and t > best:
 			best = t
-	for b in boxes:
+	for b in _boxes_at(x, z):
 		if x < b.x0 or x > b.x1 or z < b.z0 or z > b.z1:
 			continue
 		if b.y1 <= y + 0.6 and b.y1 > best:
@@ -217,3 +258,32 @@ func ground_at(x: float, z: float, y: float) -> float:
 		if cv != null:
 			return cv.floor.call(x, z)
 	return maxf(Terrain.ground(x, z), surf_at(x, z, y))
+
+
+## Física (no está en la referencia): los círculos con altura conocida (rocas, postes, fuentes, casas, set_h /
+## add_col_h) tienen cima. Encima de ella se puede estar de pie: saltar a una roca o caer en un poste ya no te
+## mete dentro ni te escupe a un lado. Los árboles, cactus y hogueras no (copa, pinchos y fuego).
+## Solo cuenta la cima que está como mucho STEP_UP por encima de los pies (no te teletransporta arriba).
+const NO_TOP := ["tree", "cactus", "fire", "bush"]
+func top_at(x: float, z: float, y: float) -> float:
+	var best := -1e9
+	for o in near_cols(x, z):
+		if o.off or o.nb or not o.has("g") or (o.t != null and NO_TOP.has(String(o.t))):
+			continue
+		if not o.has("y1") and not o.has("h"):
+			continue
+		var tp := col_top(o)
+		if tp > y + STEP_UP or tp <= best:
+			continue
+		if JS.hypot(x - float(o.x), z - float(o.z)) <= float(o.r):
+			best = tp
+	return best
+
+
+## Suelo para un cuerpo que anda: ground_at + las cimas de los círculos (top_at). Solo lo usan el jugador
+## (player_sim.gd) y la física de objetos (physics_props.gd); el resto del juego sigue con ground_at.
+func stand_at(x: float, z: float, y: float) -> float:
+	var g := ground_at(x, z, y)
+	if not caves.is_empty() and cave_at(x, z, y) != null:
+		return g
+	return maxf(g, top_at(x, z, y))

@@ -40,6 +40,7 @@ static func model(id: String) -> Node3D:
 	var m: Node3D = (load(p) as PackedScene).instantiate()
 	m.name = "Modelo"
 	g.add_child(m)
+	_hang_tassel(m)
 	var r := WT.tier(id)
 	g.set_meta("tier", r)
 	if r >= 2 and GEO.has(t):
@@ -49,6 +50,25 @@ static func model(id: String) -> Node3D:
 			_deco(MM.glow_sprite(col, 0.45, 0.2 + float(G[3]) * 0.2, Vector3(0, float(G[0]), 0), g, "GuardGlow"), true)
 		_particles(g, r, col, Vector3(0, float(G[2]) + float(G[3]) * 0.5, 0), float(G[3]))
 	return g
+
+
+## Física de la borla (cordón, cuenta y borla de tools/blender/armas.py, desde Poco común): las tres piezas
+## vienen sueltas con origen en el arma; se cuelgan de un pivote en lo alto del cordón (spring_chain.gd) para
+## que se balanceen con los tajos, al correr y al girar.
+static func _hang_tassel(m: Node3D) -> Node3D:
+	var cord: MeshInstance3D = null
+	var parts: Array = []
+	for n in m.get_children():
+		var s := String(n.name)
+		if s.begins_with("Cordon") or s.begins_with("Cuenta") or s.begins_with("Borla"):
+			parts.append(n)
+			if s.begins_with("Cordon") and n is MeshInstance3D:
+				cord = n
+	if cord == null:
+		return null
+	var ab := cord.transform * cord.get_aabb()
+	var top := Vector3(ab.position.x + ab.size.x * 0.1, ab.end.y, ab.get_center().z)
+	return load("res://scripts/game/spring_chain.gd").hang(m, parts, top)
 
 
 static func dress(g: Node3D, id: String) -> void:

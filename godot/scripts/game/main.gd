@@ -37,6 +37,8 @@ const WorldProps := preload("res://scripts/game/world_props.gd")
 const Projectiles := preload("res://scripts/sim/projectiles.gd") # thrown weapons / bow (not in the reference)
 const Freerun := preload("res://scripts/sim/freerun.gd") # Espacio: tocar saltar / mantener esprintar · Mayús agacharse
 const Toon := preload("res://scripts/game/toon_kit.gd")
+const Ragdoll := preload("res://scripts/game/ragdoll.gd") # muerte con física: el cuerpo sale despedido (ragdoll.gd)
+const Plantas := preload("res://scripts/world/plantas.gd") # plantas del mundo y gólem del portal
 
 var world
 var cam: Camera3D
@@ -78,6 +80,7 @@ var rain: CPUParticles3D
 ## Saves read/write user://mundo-save-v2.json; off in headless runs so tests never touch the player's save.
 var saves_enabled := DisplayServer.get_name() != "headless"
 var shake_a := 0.0
+var cine = null # combat_cine.gd: remates a cámara lenta, jefe derrotado, golpes de zoom y bandas de cine
 var hit_stop := 0.0 # s left of the hit-stop: only the player's swing clock runs at HeroVisual.HS_SCALE (melee.gd tick)
 var hs_hist: Array = [] # [time, s] of granted hit-stops (HeroVisual.hs_grant: at most 25 % of any second)
 var hs_clock := 0.0
@@ -91,6 +94,12 @@ var frames := 0
 
 
 func _ready() -> void:
+	# planta (plantas.gd): la de llegada tras usar el gólem, si no la guardada; `-- planta=2` manda
+	var pl := Plantas.arriving if Plantas.arriving > 0 else (Plantas.read_current() if saves_enabled else 1)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("planta=") and a.substr(7).is_valid_int():
+			pl = int(a.substr(7))
+	Plantas.set_current(pl if Plantas.LIST.has(pl) else 1)
 	world = World.new()
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
@@ -113,6 +122,8 @@ func _ready() -> void:
 	cam.make_current()
 	fx = FxRoot.new()
 	add_child(fx)
+	cine = load("res://scripts/game/combat_cine.gd").new()
+	add_child(cine)
 	fx.setup(self)
 	sfx = load("res://scripts/audio/sfx.gd").new()
 	add_child(sfx)
@@ -123,7 +134,7 @@ func _ready() -> void:
 	# (scripts are loaded and the World object is created here on the main thread: a GDScript loaded
 	# from a worker thread leaked one object at exit in 4.7.2 headless runs)
 	_worldgen_script = load("res://scripts/world/worldgen.gd")
-	_gen_world = World.new(World.WORLD_SEED, false)
+	_gen_world = World.new(Plantas.seed_of(Plantas.cur()), false)
 	_world_task = WorkerThreadPool.add_task(_build_world)
 	world.msg("Generando el mundo…")
 	if DisplayServer.get_name() != "headless":
@@ -167,11 +178,15 @@ func finish_world(wait: bool) -> void:
 	_gen_world = null
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
-	world.msg("Santuario de los Elementos")
+	world.msg("Santuario de los Elementos" if Plantas.cur() == 1 else Plantas.name_of())
 	if saves_enabled: # boot: loadGame(), then startGame() spawns the saved pets
 		SaveGame.load_game(world)
 		Interact.refresh_chests(world)
 		Pets.spawn_my_pets(world)
+	if Plantas.arriving > 0: # llegada por el gólem del portal: sin menú, directo a jugar
+		Plantas.arriving = 0
+		ui.start_game()
+		world.msg(Plantas.name_of())
 	_load_cam()
 	coop = Coop.new(world)
 	add_child(coop.net) # net.gd polls itself while in the tree
@@ -179,6 +194,9 @@ func finish_world(wait: bool) -> void:
 	add_child(props)
 	props.build(world)
 	_tint_terrain()
+	add_child(load("res://scripts/game/portal_golem.gd").build(world)) # gólem del portal (plantas.gd)
+	if world.has_meta("ciudad_casas"): # ciudades de los clanes (planta 2, plantas/ciudades.gd)
+		add_child(load("res://scripts/game/ciudad_visual.gd").build(world))
 	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
 	var dv = load("res://scripts/game/dungeon_visual.gd").new() # dungeon entrances + interiors (dungeon_visual.gd)
 	add_child(dv)
@@ -190,11 +208,15 @@ func finish_world(wait: bool) -> void:
 
 func _build_world() -> void:
 	_gen_world.generate()
-	CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
-	load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
-	Landmarks.place(_gen_world) # Torre Oscura + dark zone, Salón de la Colina: floors, walls, cleared props, no rnd draws
-	load("res://scripts/world/dragon_lair.gd").place(_gen_world) # guarida del Dragón Negro, lejos del wyvern
-	load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+	if Plantas.cur() == 1:
+		CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
+		load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
+		Landmarks.place(_gen_world) # Torre Oscura + dark zone, Salón de la Colina: floors, walls, cleared props, no rnd draws
+		load("res://scripts/world/dragon_lair.gd").place(_gen_world) # guarida del Dragón Negro, lejos del wyvern
+		load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+	else: # otras plantas: su propio contenido (scripts/world/plantas/plantaN.gd)
+		load("res://scripts/world/plantas/planta%d.gd" % Plantas.cur()).place(_gen_world)
+	Plantas.place(_gen_world) # gólem del portal en el centro
 
 
 func _build_terrain() -> void:
@@ -298,7 +320,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if sword_in_hand(): # Chivalry-like strikes (combat.gd STYLES): wheel up overhead, wheel down stab
 				world.attack(false, "ov" if up else "pk")
 			else: # staff: next / previous element (the menu's "Q / rueda")
-				_spells().set_el(world, world.P.el + (1 if up else -1))
+				_spells().cycle_el(world, 1 if up else -1) # solo los elementos con núcleo en el báculo (grimoire.gd)
 	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_SPACE:
 		Freerun.space_release(world, Time.get_ticks_msec()) # a tap jumps (freerun.gd)
 	elif e is InputEventKey and e.pressed and not e.echo:
@@ -342,8 +364,11 @@ func _unhandled_input(e: InputEvent) -> void:
 				if sword_in_hand():
 					load("res://scripts/sim/melee.gd").feint(world)
 				else:
-					_spells().set_el(world, world.P.el + 1)
+					_spells().cycle_el(world, 1)
 			KEY_X: swap_hand()
+			KEY_Z: # envainar / desenvainar (sheath.gd); volando, Z baja (Freerun.read_keys)
+				if not world.P.fly:
+					load("res://scripts/sim/sheath.gd").toggle(world)
 			KEY_V: toggle_cam()
 			KEY_R: _spells().cast(world, 2) # ulti (necesita el báculo en la mano)
 			KEY_Y: Interact.eat(world)
@@ -423,6 +448,11 @@ func _spells():
 	return load("res://scripts/sim/spells.gd")
 
 
+## Hay más jugadores en la sala: sin cámara lenta (combat_cine.gd).
+func _coop_on() -> bool:
+	return coop != null and coop.get("remotes") is Dictionary and not (coop.remotes as Dictionary).is_empty()
+
+
 ## toggleCam (mundo.html 1819): 3p ⇄ 1p, remembered like localStorage 'mundo-cam'
 const CAM_PATH := "user://mundo-cam.txt"
 
@@ -483,7 +513,7 @@ func _process(delta: float) -> void:
 		return
 	_read_keys()
 	world.set_meta("hs_k", HeroVisual.HS_SCALE if hit_stop > 0 else 1.0) # the world and movement never slow down
-	world.sim(dt)
+	world.sim(dt * (cine.step(dt, _coop_on()) if cine != null else 1.0)) # cámara lenta de los remates (combat_cine.gd)
 	hit_stop = maxf(0.0, hit_stop - dt)
 	hs_clock += dt
 	if frames % 20 == 0:
@@ -501,6 +531,8 @@ func _process(delta: float) -> void:
 		hit_stop += HeroVisual.hs_grant(hs_hist, hs_clock, hs_req - hit_stop)
 	if hero:
 		hero.feel(world.events, world.P)
+	if cine != null:
+		cine.read(world.events, world.P, _coop_on())
 	world.events.clear()
 	_sync_creatures(dt)
 	_sync_corpses(dt)
@@ -513,6 +545,26 @@ func _process(delta: float) -> void:
 	_update_sky()
 	_update_cam(dt)
 	ui.refresh(world, _prompt(), dt)
+	if world.has_meta("travel_to"):
+		_travel(int(world.get_meta("travel_to")))
+
+
+## Gólem del portal (plantas.gd): guarda esta planta, pasa el jugador a la partida de la otra y recarga la escena.
+func _travel(to: int) -> void:
+	world.remove_meta("travel_to")
+	if not Plantas.LIST.has(to):
+		return
+	if saves_enabled:
+		SaveGame.save(world)
+		var s = JSON.parse_string(FileAccess.get_file_as_string(Plantas.save_path()))
+		if s is Dictionary:
+			Plantas.carry(s, Plantas.save_path(to))
+		Plantas.write_current(to)
+	Plantas.arriving = to
+	if coop != null:
+		coop.leave_room()
+	set_process(false)
+	get_tree().reload_current_scene.call_deferred()
 
 
 func _sync_creatures(dt: float) -> void:
@@ -570,6 +622,7 @@ func _to_corpse(v) -> bool:
 	v.set_flash(0.0, "#ffffff")
 	var side := 1.0 if (hash(v.get_instance_id()) & 1) == 0 else -1.0
 	corpses.append({"n": v, "t": 0.0, "side": side, "z0": v.rotation.z, "x0": v.rotation.x, "y0": v.position.y, "sc": v.scale.x})
+	Ragdoll.init(corpses[-1], o, world)
 	while corpses.size() > CORPSE_MAX:
 		var old: Dictionary = corpses.pop_front()
 		(old.n as Node3D).queue_free()
@@ -580,6 +633,8 @@ func _sync_corpses(dt: float) -> void:
 	for i in range(corpses.size() - 1, -1, -1):
 		var c: Dictionary = corpses[i]
 		var n: Node3D = c.n
+		if Ragdoll.step(c, dt, world): # aún vuela (ragdoll.gd); al aterrizar sigue el tumbado de abajo
+			continue
 		c.t += dt
 		var t: float = c.t
 		var k := clampf(t / 0.55, 0.0, 1.0)
@@ -792,6 +847,7 @@ func _sync_hero(dt: float) -> void:
 		mount_vis = null
 	if P.cam == "1p" and P.dead <= 0: # first person: lift the body under the eye so the hands and blade sit in view
 		hero.position += Vector3(0, FP_RAISE, 0) - Vector3(sin(P.yaw), 0, cos(P.yaw)) * FP_BACK
+	hero.model.vrm_char = String(ui.settings.get("personaje", "heroe")) # personaje elegido en el menú (hero_vrm.gd CHARS)
 	hero.anim(P, world.T, dt)
 
 
@@ -907,9 +963,13 @@ func _update_cam(dt: float) -> void:
 	hero.model.set_first_person(false)
 	if mount_vis:
 		mount_vis.visible = true
-	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick, 0.15)
-	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0) - r * 0.55
-	var dist := 5.4 if P.fly else (5.0 if P.mount != null else 4.3)
+	var cc: Dictionary = cine.cam() if cine != null else {"dist": 0.0, "fov": 0.0, "yaw": 0.0, "look_k": 0.0, "look": Vector3.ZERO, "up": 0.0}
+	if float(cc.yaw) != 0.0: # jefe derrotado: la cámara gira alrededor (combat_cine.gd)
+		f = f.rotated(Vector3.UP, float(cc.yaw))
+		r = Vector3(-f.z, 0, f.x)
+	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick + float(cc.fov), 0.15 if float(cc.fov) > -0.5 else 0.5)
+	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat + float(cc.up), 0) - r * 0.55
+	var dist := (5.4 if P.fly else (5.0 if P.mount != null else 4.3)) + float(cc.dist)
 	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
 	var d := 0.5
 	while d <= dist:
@@ -923,6 +983,8 @@ func _update_cam(dt: float) -> void:
 		d += 0.25
 	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
+	if float(cc.look_k) > 0.0: # remate / jefe / ulti: mira hacia el golpe
+		look = look.lerp(cc.look as Vector3, float(cc.look_k))
 	cam.position = cam_pos + Vector3(jx, jy, 0)
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
@@ -946,6 +1008,9 @@ func _prompt() -> String:
 	var ppr: String = Projectiles.prompt(world) # thrown weapon / arrows lying here
 	if ppr != "":
 		return ppr
+	var gpr: String = Plantas.prompt(world) # gólem del portal
+	if gpr != "":
+		return gpr
 	var pr := Interact.prompt_for(world)
 	if pr != "":
 		return pr

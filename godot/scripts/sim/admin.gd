@@ -26,6 +26,8 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
 	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo",
 	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
+	"/equip botas_lev · equiparte un objeto al momento (botas_lev = volar)",
+	"/planta 2 · ir a otra planta del mundo (como el gólem del centro)",
 	"/unlockall · código maestro: desbloquea TODO (dios, nivel 200, objetos, hechizos, vuelo, mascotas, construcción gratis)"]
 const ITEM_ALIAS := {"espada_legendaria": "vacio", "katana_legendaria": "carmesi", "hacha_legendaria": "escarcha", "baculo_legendario": "astral"}
 const GOBS := ["gob_gue", "gob_arq", "gob_cha", "gob_esc", "gob_exp"]
@@ -204,6 +206,26 @@ static func run_cmd(w, text: String) -> String:
 				adm_log(w, l, null, out)
 		"admin":
 			adm_log(w, "La consola ya está abierta", C_OK, out)
+		"equip", "equipar", "ponte": # equipar un objeto al momento (si no lo tienes, te lo da)
+			var id = find_item(a0)
+			var Inv = load("res://scripts/sim/inventory_ops.gd")
+			if id == null or not Inv.is_equip(id):
+				adm_log(w, "No es un objeto que se pueda equipar. Ejemplo: /equip botas_lev", C_ERR, out)
+			else:
+				if Inv.count(P, id) < 1:
+					Inv.add(P, id, 1)
+				Inv.equip(w, id)
+				adm_log(w, "Equipado: " + String(ITEMS[id].n), C_OK, out)
+		"planta", "piso": # plantas.gd: ir a otra planta (como el gólem del portal)
+			var PL = load("res://scripts/world/plantas.gd")
+			var pn = parse_int(a0)
+			if pn == null or not PL.LIST.has(pn):
+				adm_log(w, "Plantas: " + ", ".join(PackedStringArray(PL.LIST.keys().map(func(k): return str(k)))) + " (estás en la %d)" % PL.cur(), C_ERR, out)
+			elif load("res://scripts/net/coop.gd").is_online(w):
+				adm_log(w, "En una sala cooperativa todavía no se puede cambiar de planta", C_ERR, out)
+			else:
+				w.set_meta("travel_to", int(pn))
+				adm_log(w, "Viajando a la " + PL.name_of(pn), C_OK, out)
 		"god":
 			P.adm.god = true if A0 == "on" else (false if A0 == "off" else not P.adm.god)
 			adm_log(w, "Invulnerabilidad " + ("activada" if P.adm.god else "desactivada"), C_OK, out)
@@ -236,6 +258,7 @@ static func run_cmd(w, text: String) -> String:
 			P.lvl = 200
 			P.xp = 0
 			P.bonus.fly = 1
+			load("res://scripts/sim/grimoire.gd").unlock_all(P) # todos los hechizos y núcleos en todos los báculos
 			P.bonus.pet = maxi(int(P.bonus.pet), 3)
 			P.hp = P.mhp()
 			P.mp = P.mmp()

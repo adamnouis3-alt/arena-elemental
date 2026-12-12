@@ -11,8 +11,6 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const T := preload("res://scripts/world/terrain.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 
-const S := T.S
-const HALF := T.HALF
 const PLAZA := T.PLAZA
 
 
@@ -50,6 +48,7 @@ static func _clear(w, x: float, z: float, r_tree: float, r_rock: float, r_bush: 
 
 
 static func generate(w) -> void:
+	var K := T.map_k() # 1 en la planta 1: su generación no cambia
 	var cols = w.cols
 	# --- cielo: estrellas (1600 x 2) y nubes (46 x 5) — visual only
 	_burn(w, 1600 * 2)
@@ -57,12 +56,12 @@ static func generate(w) -> void:
 	# --- flores (hierba): placement loop + one colour draw each
 	var fl := 0
 	var t := 0
-	while fl < 2600 and t < 40000:
+	while fl < int(2600 * K * K) and t < int(40000 * K * K):
 		t += 1
-		var x: float = (w.r() - 0.5) * (S - 60)
-		var z: float = (w.r() - 0.5) * (S - 60)
+		var x: float = (w.r() - 0.5) * (T.S - 60)
+		var z: float = (w.r() - 0.5) * (T.S - 60)
 		var h := T.height(x, z)
-		if h < 1.4 or h > 30 or _hyp(x, z) < PLAZA + 3 or T.des_w(x, z) > 0.3 or T.sno_w(x, z) > 0.3 or T.slope_at(x, z) > 0.5:
+		if h < 1.4 or h > 30 or _hyp(x, z) < PLAZA + 3 or T.des_w(x, z) > 0.3 or T.sno_w(x, z) > 0.3 or T.slope_at(x, z) > 0.5 or T.reserved(x, z, 1):
 			continue
 		if T.fbm(x / 40 + 9, z / 40, 2) < 0.05:
 			continue
@@ -80,11 +79,11 @@ static func generate(w) -> void:
 	while n < 7 and t < 400:
 		t += 1
 		var a: float = w.r() * 6.283
-		var d: float = 90 + w.r() * 150
+		var d: float = (90 + w.r() * 150) * K
 		var x := sin(a) * d
 		var z := cos(a) * d
 		var h := T.height(x, z)
-		if h < 1.5 or h > 30 or T.slope_at(x, z) > 0.35 or _near_any(w.ruins, x, z, 60):
+		if h < 1.5 or h > 30 or T.slope_at(x, z) > 0.35 or _near_any(w.ruins, x, z, 60) or T.reserved(x, z, 18):
 			continue
 		w.ruins.append({"x": x, "z": z})
 		n += 1
@@ -112,7 +111,7 @@ static func generate(w) -> void:
 		var x := sin(a) * d
 		var z := cos(a) * d
 		var h := T.height(x, z)
-		if h < 1.2 or h > 22 or T.slope_at(x, z) > 0.4 or _near_any(spots, x, z, 9):
+		if h < 1.2 or h > 22 or T.slope_at(x, z) > 0.4 or _near_any(spots, x, z, 9) or T.reserved(x, z, 3):
 			continue
 		spots.append({"x": x, "z": z})
 	for r in w.ruins:
@@ -120,12 +119,12 @@ static func generate(w) -> void:
 	w.golem_spots = spots
 	# --- árboles y cactus
 	t = 0
-	while w.trees.size() < 1500 and t < 60000:
+	while w.trees.size() < int(1500 * K * K) and t < int(60000 * K * K):
 		t += 1
-		var x: float = (w.r() - 0.5) * (S - 50)
-		var z: float = (w.r() - 0.5) * (S - 50)
+		var x: float = (w.r() - 0.5) * (T.S - 50)
+		var z: float = (w.r() - 0.5) * (T.S - 50)
 		var h := T.height(x, z)
-		if h < 1.6 or h > 42 or _hyp(x, z) < 36 or T.slope_at(x, z) > 0.65:
+		if h < 1.6 or h > 42 or _hyp(x, z) < 36 or T.slope_at(x, z) > 0.65 or T.reserved(x, z, 3):
 			continue
 		if T.des_w(x, z) > 0.45:
 			if w.r() < 0.05 and w.cacti.size() < 260:
@@ -160,12 +159,12 @@ static func generate(w) -> void:
 	# --- rocas y vetas
 	var i_r := 0
 	t = 0
-	while i_r < 380 and t < 20000:
+	while i_r < int(380 * K * K) and t < int(20000 * K * K):
 		t += 1
-		var x: float = (w.r() - 0.5) * (S - 40)
-		var z: float = (w.r() - 0.5) * (S - 40)
+		var x: float = (w.r() - 0.5) * (T.S - 40)
+		var z: float = (w.r() - 0.5) * (T.S - 40)
 		var h := T.height(x, z)
-		if _hyp(x, z) < 34 or h < -0.5:
+		if _hyp(x, z) < 34 or h < -0.5 or T.reserved(x, z, 4):
 			continue
 		var s: float = 0.4 + w.r() * w.r() * 2.6
 		var rot := Vector3(w.r() * 3, w.r() * 3, w.r() * 3)
@@ -196,12 +195,12 @@ static func generate(w) -> void:
 			_burn(w, 4 * 3) # sparkles
 	# --- arbustos con bayas
 	t = 0
-	while w.bushes.size() < 420 and t < 30000:
+	while w.bushes.size() < int(420 * K * K) and t < int(30000 * K * K):
 		t += 1
-		var x: float = (w.r() - 0.5) * (S - 60)
-		var z: float = (w.r() - 0.5) * (S - 60)
+		var x: float = (w.r() - 0.5) * (T.S - 60)
+		var z: float = (w.r() - 0.5) * (T.S - 60)
 		var h := T.height(x, z)
-		if h < 1.4 or h > 26 or _hyp(x, z) < 32 or T.slope_at(x, z) > 0.5 or cols.blocked(x, z, 1):
+		if h < 1.4 or h > 26 or _hyp(x, z) < 32 or T.slope_at(x, z) > 0.5 or cols.blocked(x, z, 1) or T.reserved(x, z, 2):
 			continue
 		w.bushes.append({"x": x, "z": z, "h": h, "removed": false})
 	for i in w.bushes.size():
@@ -236,7 +235,7 @@ static func generate(w) -> void:
 			while t < 3000 and not ok:
 				t += 1
 				var a: float = w.r() * 6.283
-				var d: float = wd.d0 + w.r() * (wd.d1 - wd.d0)
+				var d: float = (wd.d0 + w.r() * (wd.d1 - wd.d0)) * K
 				var x := sin(a) * d
 				var z := cos(a) * d
 				var h := T.height(x, z)
@@ -249,7 +248,7 @@ static func generate(w) -> void:
 					var hh := T.height(x + sin(k * 0.785) * 16, z + cos(k * 0.785) * 16)
 					if hh < 1 or absf(hh - h) > 6 + pass_ * 3:
 						flat = false
-				if not flat or _near_any(w.ruins, x, z, 45) or _near_any(w.lairs, x, z, 110):
+				if not flat or _near_any(w.ruins, x, z, 45) or _near_any(w.lairs, x, z, 110) or T.reserved(x, z, 34):
 					continue
 				w.lairs.append({"k": wd.k, "x": x, "z": z, "h": h})
 				ok = true
@@ -258,11 +257,11 @@ static func generate(w) -> void:
 	var bs := -1.0
 	for tt in 4000:
 		var a: float = w.r() * 6.283
-		var d: float = 150 + w.r() * 110
+		var d: float = (150 + w.r() * 110) * K
 		var x := sin(a) * d
 		var z := cos(a) * d
 		var h := T.height(x, z)
-		if h < 1.5 or h > 40 or _near_any(w.lairs, x, z, 90) or _near_any(w.ruins, x, z, 40):
+		if h < 1.5 or h > 40 or _near_any(w.lairs, x, z, 90) or _near_any(w.ruins, x, z, 40) or T.reserved(x, z, 34):
 			continue
 		var s := T.sno_w(x, z) - T.slope_at(x, z) * 0.3
 		if s > bs:
@@ -298,7 +297,7 @@ static func generate(w) -> void:
 			var hh := T.height(x + sin(k * 0.785) * 14, z + cos(k * 0.785) * 14)
 			if hh < 1 or absf(hh - h) > 3:
 				flat = false
-		if not flat or _near_any(w.ruins, x, z, 35) or _near_any(w.lairs, x, z, 60):
+		if not flat or _near_any(w.ruins, x, z, 35) or _near_any(w.lairs, x, z, 60) or T.reserved(x, z, 18):
 			continue
 		V = {"x": x, "z": z, "h": h}
 	if V == null:
@@ -326,10 +325,10 @@ static func generate(w) -> void:
 	t = 0
 	while n < 7 and t < 2000:
 		t += 1
-		var x: float = (w.r() - 0.5) * (S - 80)
-		var z: float = (w.r() - 0.5) * (S - 80)
+		var x: float = (w.r() - 0.5) * (T.S - 80)
+		var z: float = (w.r() - 0.5) * (T.S - 80)
 		var h := T.height(x, z)
-		if h < 1.5 or h > 36 or T.slope_at(x, z) > 0.4 or _hyp(x, z) < 60 or cols.blocked(x, z, 1.5):
+		if h < 1.5 or h > 36 or T.slope_at(x, z) > 0.4 or _hyp(x, z) < 60 or cols.blocked(x, z, 1.5) or T.reserved(x, z, 3):
 			continue
 		cspots.append([x, z])
 		n += 1
@@ -348,11 +347,11 @@ static func generate(w) -> void:
 			while t < 3000 and c == null:
 				t += 1
 				var a: float = w.r() * 6.283
-				var d: float = D.d0 + w.r() * (D.d1 - D.d0)
+				var d: float = (D.d0 + w.r() * (D.d1 - D.d0)) * K
 				var x := sin(a) * d
 				var z := cos(a) * d
 				var h := T.height(x, z)
-				if h < 2 or h > 26 + pass_ * 8 or T.slope_at(x, z) > 0.3 + pass_ * 0.08 or absf(x) > HALF - 45 or absf(z) > HALF - 45:
+				if h < 2 or h > 26 + pass_ * 8 or T.slope_at(x, z) > 0.3 + pass_ * 0.08 or absf(x) > T.HALF - 45 or absf(z) > T.HALF - 45:
 					continue
 				var flat := true
 				for k in 10:
@@ -361,7 +360,7 @@ static func generate(w) -> void:
 					var hh := T.height(x + sin(k * 0.628) * 24, z + cos(k * 0.628) * 24)
 					if hh < 1.2 or absf(hh - h) > 5 + pass_ * 2:
 						flat = false
-				if not flat or _near_any(w.ruins, x, z, 50) or _near_any(w.lairs, x, z, 80) or _hyp(V.x - x, V.z - z) < 80 or _near_any(w.camps, x, z, 120):
+				if not flat or _near_any(w.ruins, x, z, 50) or _near_any(w.lairs, x, z, 80) or _hyp(V.x - x, V.z - z) < 80 or _near_any(w.camps, x, z, 120) or T.reserved(x, z, 36):
 					continue
 				c = {"x": x, "z": z, "h": h}
 			pass_ += 1
@@ -373,11 +372,11 @@ static func generate(w) -> void:
 	while n < 2 and t < 3000:
 		t += 1
 		var a: float = w.r() * 6.283
-		var d: float = 70 + w.r() * 160
+		var d: float = (70 + w.r() * 160) * K
 		var x := sin(a) * d
 		var z := cos(a) * d
 		var h := T.height(x, z)
-		if h < 2 or h > 24 or T.slope_at(x, z) > 0.35:
+		if h < 2 or h > 24 or T.slope_at(x, z) > 0.35 or T.reserved(x, z, 8):
 			continue
 		if _near_any(w.camps, x, z, 70) or _hyp(V.x - x, V.z - z) < 50 or _near_any(w.lairs, x, z, 50) or _near_any(w.tunnels, x, z, 80):
 			continue

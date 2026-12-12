@@ -52,7 +52,8 @@ static func state_of(P) -> Dictionary:
 		"guard": P.grd, "kick": (1.0 - P.kick_t / 0.7) if P.kick_t > 0 else -1.0, # duel.gd KICK_DUR
 		"stun": P.stun > 0 or float(P.get("stg") if P.get("stg") != null else 0.0) > 0, # guard broken / reeling (melee.gd)
 		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
-		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false}
+		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false,
+		"sheath": bool(P.get("sheath")) if P.get("sheath") != null else false} # báculo a la espalda (sheath.gd)
 	# mobility / feel (player_sim.gd; absent on co-op proxies)
 	if P.get("roll_t") != null:
 		const ROLL_T := 0.5 # player_sim.gd ROLL_T
@@ -96,6 +97,8 @@ func anim(P, t: float, _dt: float) -> void:
 		model.set_el(Magic.color(Magic.elem(P.el)))
 	if P.dead <= 0:
 		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
+		if P.get("nuc") != null and P.eq.baculo != null: # gemas de los núcleos (grimoire.gd)
+			model.set_cores(P.nuc.get(String(P.eq.baculo), []))
 		load("res://scripts/game/elf_gear_models.gd").dress_hero(model, P.eq.get("armadura")) # armadura élfica
 	var st := state_of(P)
 	var vr = P.get("vis_rot")
@@ -119,6 +122,10 @@ func anim(P, t: float, _dt: float) -> void:
 			st.blk = _blk
 		if _pry > 0:
 			st.pry = _pry
+	if _sh_k > 0.0: # gesto de envainar / desenvainar (sheath.gd): la mano va al hombro y vuelve
+		st.sheath_k = 1.0 - _sh_k
+		st.sheath_out = _sh_out # true = desenvaina (hero_clips.gd elige la animación)
+		_sh_k = maxf(0.0, _sh_k - _dt / SHEATH_T)
 	model.anim(st, t)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
@@ -136,7 +143,14 @@ func _fp_guard(dt: float) -> void:
 
 ## Reacts to this frame's sim events (main.gd, before they are cleared): a blow stopped on the hero's
 ## guard rocks the arms back, a parry sweeps the blade.
+const SHEATH_T := 0.35
+var _sh_k := 0.0
+var _sh_out := false
 func feel(events: Array, P) -> void:
+	for ev in events:
+		if not ev.get("_net", false) and (ev.k == "sheathe" or ev.k == "unsheathe"):
+			_sh_k = 1.0
+			_sh_out = ev.k == "unsheathe"
 	if not P.grd:
 		return
 	for ev in events:

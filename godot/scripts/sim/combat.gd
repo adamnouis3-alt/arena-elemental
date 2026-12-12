@@ -69,6 +69,7 @@ static func hurt(w, o: Dictionary, dmg: float, e: String = "", kx: float = 0, kz
 	if o.get("camp") != null and ResourceLoader.exists("res://scripts/sim/camps.gd"):
 		load("res://scripts/sim/camps.gd").raise_alarm(w, w.camps[o.camp], 8)
 	if o.hp <= 0:
+		o.dk = [kx, lift, kz] # golpe mortal: hacia dónde sale despedido el cuerpo (game/ragdoll.gd)
 		kill(w, o)
 
 
@@ -78,6 +79,8 @@ static func kill(w, o: Dictionary) -> void:
 	load("res://scripts/sim/npc_ai.gd").on_death(w, o) # bodies raise suspicion (npc_ai.gd perception)
 	w.fx({"k": "die", "p": c, "c": o.col})
 	var def: Dictionary = Ref.mob(o.kind)
+	if o.boss or int(o.get("rar", 0)) >= 3 or def.has("elite") or String(o.kind).ends_with("_rey") or String(o.kind).ends_with("_jefe"):
+		w.fx({"k": "kill_cam", "p": c, "boss": bool(o.boss)}) # remate a cámara lenta (game/combat_cine.gd)
 	award_xp(w, 35 if o.kind == "golem" else (o.xpv if o.xpv else int(def.xp)), c, o.kind)
 	w.stats.kills[o.kind] = w.stats.kills.get(o.kind, 0) + 1
 	if o.boss:
@@ -97,6 +100,7 @@ static func kill(w, o: Dictionary) -> void:
 		if ex:
 			drop_loot(w, ex, 2, off.call(1, 2))
 		load("res://scripts/data/weapon_tiers.gd").drop(w, o, c) # siempre un arma épica o mejor
+		load("res://scripts/sim/grimoire.gd").drop(w, o, c) # tomo de poderoso o ulti, núcleo, esencia de luz
 		if o.get("tmp", false):
 			_mobs().remove_ent(w, o)
 		return
@@ -136,6 +140,7 @@ static func kill(w, o: Dictionary) -> void:
 	load("res://scripts/sim/elf_gear.gd").guard_drop(w, o, c) # equipo élfico de los elfos (generador propio)
 	load("res://scripts/sim/camps.gd").on_leader_down(w, o) # camp morale and reinforcements (camps.gd)
 	load("res://scripts/data/weapon_tiers.gd").drop(w, o, c) # armas por rareza (generador propio)
+	load("res://scripts/sim/grimoire.gd").drop(w, o, c) # esencias, núcleos, tomos y báculos (generador propio)
 	_mobs().remove_ent(w, o)
 
 
@@ -461,13 +466,17 @@ static func drop_loot(w, item: String, n: int, c: Vector3) -> void:
 	var y := maxf(Terrain.ground(c.x, c.z), 0) + 0.5
 	if w.cols.cave_at(c.x, c.z, c.y) != null: # underground (dungeons.gd): on the dungeon floor
 		y = w.ground_at(c.x, c.z, c.y) + 0.5
-	w.loot.append({"id": w.uid(), "item": item, "n": n, "x": c.x, "y": y, "z": c.z, "t": 0.0})
+	var l := {"id": w.uid(), "item": item, "n": n, "x": c.x, "y": y, "z": c.z, "t": 0.0}
+	load("res://scripts/sim/physics_props.gd").launch(l) # sale despedido y rebota (physics_props.gd)
+	w.loot.append(l)
 
 
 static func update_loot(w, dt: float, _t: float) -> void:
 	var P = w.P
+	var Phys = load("res://scripts/sim/physics_props.gd")
 	for l in w.loot.duplicate():
 		l.t += dt
+		Phys.tick(w, l, dt)
 		if P.dead <= 0 and JS.hypot(P.pos.x - l.x, P.pos.z - l.z) < 1.8 and absf(P.pos.y + 0.5 - l.y) < 2.5:
 			P.inv[l.item] += l.n
 			w.msg("+%d %s" % [l.n, Ref.item_name(l.item)])

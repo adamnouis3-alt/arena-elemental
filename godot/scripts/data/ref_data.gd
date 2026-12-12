@@ -47,6 +47,8 @@ static func tables() -> Dictionary:
 		# jinetes de la sombra (petición del usuario): corcel, jinete y heraldo al FINAL de KINDS (shadow_kinds.gd)
 		load("res://scripts/data/shadow_kinds.gd").install(_t)
 		load("res://scripts/data/weapon_tiers.gd").install(_t) # armas por rareza (Normal … Mítico)
+		load("res://scripts/sim/flight.gd").install(_t) # Botas de levitación y Hechizo de vuelo (volar ya no es libre)
+		load("res://scripts/sim/grimoire.gd").install(_t) # tomos de hechizos, núcleos de elemento y báculos por rareza
 	return _t
 
 

@@ -12,6 +12,11 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const SEG := 256
 
 
+## Divisiones del terreno: 256 en la planta 1; en un mapa más grande, algo más de cuadros (de 2,5 m a ~3,3 m).
+static func seg_n() -> int:
+	return SEG if Terrain.map_k() == 1.0 else int(round(SEG * Terrain.map_k() * 0.75))
+
+
 static func _lin(r: float, g: float, b: float) -> Color:
 	return Color(r, g, b).srgb_to_linear()
 
@@ -30,13 +35,17 @@ static func color_at(x: float, z: float, h: float, ny: float) -> Color:
 	c = c.lerp(_lin(0.9 + v * 0.04, 0.79 + v * 0.04, 0.54), dw * JS.smooth(0.5, 1.5, h))
 	c = c.lerp(_lin(0.62, 0.64, 0.62), sw * 0.5)
 	c = c.lerp(_lin(0.86, 0.9, 0.97), maxf(JS.smooth(46, 56, h + v * 6), sw * JS.smooth(1.2, 3, h) * JS.smooth(0.1, 0.6, v + 0.5)) * JS.smooth(0.55, 0.75, ny))
+	if Terrain.planta == 2: # colores de los clanes (plantas/planta2.gd)
+		c = Terrain.Planta2.tint(c, x, z, h, ny)
 	c = c.lerp(_lin(0.6, 0.53, 0.44), 1 - JS.smooth(Terrain.PLAZA, Terrain.PLAZA + 8, JS.hypot(x, z))) # empedrado
 	return c
 
 
 ## Builds the full S x S terrain as one ArrayMesh with (seg+1)^2 vertices. ~6 s at SEG=256 in
 ## GDScript, so the scene calls this from a worker thread.
-static func build(seg: int = SEG) -> ArrayMesh:
+static func build(seg: int = -1) -> ArrayMesh:
+	if seg < 0:
+		seg = seg_n()
 	var n := seg + 1
 	var step := Terrain.S / seg
 	var hs := PackedFloat64Array()

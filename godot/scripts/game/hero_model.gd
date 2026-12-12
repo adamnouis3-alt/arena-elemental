@@ -89,6 +89,7 @@ static func limit_twist(tw: float) -> float:
 		return tw
 	return signf(tw) * (TWIST_SOFT + (TWIST_LIM - TWIST_SOFT) * tanh((a - TWIST_SOFT) / (TWIST_LIM - TWIST_SOFT)))
 var vrm = null # hero_vrm.gd: modelo VRoid del estilo anime (se monta en el primer anim dentro del árbol)
+var vrm_char := "heroe" # personaje (hero_vrm.gd CHARS); main.gd pone el del ajuste «personaje» al jugador local
 var _vrm_tried := false
 
 
@@ -404,6 +405,21 @@ static func w_mesh(id: String) -> Node3D:
 			for i in 8:
 				var a := i / 8.0 * 6.283
 				_add(MM.cone(0.01, 0.05, 4, false, false), gold, Vector3(sin(a) * 0.09, 0.86 + cos(a) * 0.09, 0), g, Vector3(0, 0, -a))
+		elif id == "baculo_glicinia": # épico (grimoire.gd): racimos de flores de cristal colgando del aro
+			var petal := MM.std(Color("#c890ff"), 0.4, 0.1)
+			petal.emission_enabled = true
+			petal.emission = Color("#b866ff")
+			petal.emission_energy_multiplier = 0.6
+			for i in 6:
+				var a := i / 6.0 * TAU
+				for j in 3:
+					_add(MM.octa(0.018 - j * 0.004), petal, Vector3(sin(a) * 0.08, 0.84 - j * 0.045 + cos(a) * 0.02, cos(a) * 0.03), g)
+		elif id == "baculo_abismo": # mítico: cuernos de hueso negro y brasas rojas
+			var bone := MM.std(Color("#1a1014"), 0.5, 0.3)
+			for sd in [-1, 1]:
+				_add(MM.cone(0.022, 0.26, 6, false, false), bone, Vector3(sd * 0.09, 0.95, 0), g, Vector3(0, 0, -sd * 0.55))
+				_add(MM.cone(0.016, 0.16, 6, false, false), bone, Vector3(sd * 0.06, 0.74, 0), g, Vector3(0, 0, sd * 2.4))
+			MM.glow_sprite(Color("#ff3248"), 1.2, 0.5, Vector3(0, 0.86, 0), g)
 		var tip := _add(MM.octa(0.04), gem, Vector3(0, 0.86, 0), g)
 		tip.name = "Tip"
 		MM.glow_sprite(Color(glow) if glow != "" else Color.WHITE, 0.8, 0.35, Vector3(0, 0.86, 0), g)
@@ -478,6 +494,31 @@ func set_gear(arma, baculo, hnd: String) -> void:
 	hand = hnd
 	wt = String(W.t) if not W.is_empty() else "puno"
 	_vrm_back_gear()
+
+
+## Núcleos engarzados en el báculo (grimoire.gd): una gema de su color por núcleo, en corona bajo la punta.
+var cores_k := ""
+func set_cores(cores: Array) -> void:
+	var k := str(cores) + "|" + str(s_hand.get_instance_id() if s_hand != null else 0)
+	if k == cores_k:
+		return
+	cores_k = k
+	var Magic = load("res://scripts/data/magic_data.gd")
+	for st in [s_hand, s_back]:
+		if st == null:
+			continue
+		var old: Node = (st as Node3D).get_node_or_null("Cores")
+		if old != null:
+			st.remove_child(old)
+			old.free()
+		var ring := Node3D.new()
+		ring.name = "Cores"
+		st.add_child(ring)
+		for i in cores.size():
+			var a := i / float(maxi(1, cores.size())) * TAU
+			var c := Color(Magic.color(String(cores[i])))
+			var gem := _add(MM.octa(0.022), MM.basic_lin(c.srgb_to_linear() * 2.0), Vector3(sin(a) * 0.05, 0.74, cos(a) * 0.05), ring)
+			gem.name = "Core_" + String(cores[i])
 
 
 ## Con el VRM el pivote del cuerpo sube a la cadera: las armas de la espalda bajan lo mismo.
@@ -1050,8 +1091,7 @@ func anim(s: Dictionary, t: float) -> void:
 		var two_hand := false
 		if A != null:
 			var ty2 := String(A.get("w", ""))
-			spin = bool(A.get("big", false)) and (ty2 == "espada" or ty2 == "hacha") # whirlwinds spin the whole body
-			two_hand = ty2 == "hacha" or ty2 == "mandoble" or ty2 == "lanza"
+			spin = bool(A.get("big", false)) and (ty2 == "espada" or ty2 == "hacha") # whirlwinds spin the whole body			two_hand = ty2 == "hacha" or ty2 == "mandoble" or ty2 == "lanza"
 		if not spin:
 			var lim := limit_twist(twist)
 			var extra := twist - lim # carried by the sword arm sweeping across the body
@@ -1117,8 +1157,8 @@ func anim(s: Dictionary, t: float) -> void:
 		var hdx := -hl * 0.4 if hl > 0 and not swim else 0.0
 		head_p.rotation = Vector3(hdx + head_r.x, head_r.y - (twist_x if A == null else 0.0) * 0.7, head_r.z - roll_z * 0.8)
 	cape.rotation.x = 0.25 + minf(1, hs / 9) * 0.9 + sin(t * 9) * 0.08 + (0.4 if fly else 0.0) + (0.15 if A != null else 0.0)
-	var staff := hand == "baculo" and s_hand != null
-	var drawn := not staff and (A != null or bool(s.get("drawn", false)) or guard or float(s.get("rip", 0.0)) > 0.0) and not dead
+	var staff := hand == "baculo" and s_hand != null and not bool(s.get("sheath", false)) # Z: a la espalda (sheath.gd)
+	var drawn :=not staff and (A != null or bool(s.get("drawn", false)) or guard or float(s.get("rip", 0.0)) > 0.0) and not dead
 	if w_back:
 		w_back.visible = not drawn
 	if w_hand:
@@ -1160,11 +1200,21 @@ func anim(s: Dictionary, t: float) -> void:
 	else:
 		cape.rotation.y = 0.0
 		_cape_on = false
+	# envainar / desenvainar (sheath.gd): la mano sube al hombro a por el arma y vuelve
+	var shk := float(s.get("sheath_k", -1.0))
+	if shk >= 0.0 and not dead and A == null:
+		arm_r.rotation = arm_r.rotation.lerp(Vector3(-2.7, 0.0, 0.45), sin(clampf(shk, 0.0, 1.0) * PI))
 	# estilo anime: el modelo VRoid (hero_vrm.gd) copia la pose de los pivotes
+	if vrm != null and vrm.ch != vrm_char and HeroVrm.valid(vrm_char): # otro personaje elegido en el menú
+		vrm.detach()
+		vrm = null
+		_vrm_tried = false
+		gear_k = "" # las armas se rehacen (la espalda baja según la cadera del VRM nuevo)
 	if vrm == null and not _vrm_tried and g.is_inside_tree():
 		_vrm_tried = true
 		if Toon.active() and HeroVrm.available():
-			vrm = HeroVrm.new()
+			vrm = HeroVrm.new(vrm_char)
+			vrm_char = vrm.ch
 			vrm.attach(self)
 			_vrm_back_gear()
 	if vrm != null:

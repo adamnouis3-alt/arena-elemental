@@ -68,6 +68,10 @@ const FILES := [
 	"res://tests/test_audio.gd",
 	"res://tests/test_air.gd",
 	"res://tests/test_npc_life.gd",
+	"res://tests/test_physics.gd",
+	"res://tests/test_grimoire.gd",
+	"res://tests/test_plantas.gd",
+	"res://tests/test_ciudades.gd",
 ]
 
 

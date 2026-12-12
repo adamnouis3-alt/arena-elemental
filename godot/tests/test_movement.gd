@@ -192,6 +192,7 @@ func _jump(h) -> void:
 func _double_jump_and_fly(h) -> void:
 	var w = fresh()
 	var P = w.P
+	P.eq.botas = "botas_lev" # volar necesita Botas de levitación o el Hechizo de vuelo (flight.gd)
 	w.jump_press(1000)
 	step(w, 10)
 	w.jump_press(1500)
@@ -214,6 +215,7 @@ func _double_jump_and_fly(h) -> void:
 	# double jump needs st>=10, otherwise the air press goes straight to flight
 	w = fresh()
 	P = w.P
+	P.eq.botas = "botas_lev"
 	P.st = 9.0
 	w.jump_press(1000)
 	step(w, 5)
@@ -223,6 +225,7 @@ func _double_jump_and_fly(h) -> void:
 	# flight needs 8 mana
 	w = fresh()
 	P = w.P
+	P.eq.botas = "botas_lev"
 	P.mp = 7.9
 	PlayerSim.set_fly(w, true)
 	h.eq(P.fly, false, "mp<8: no flight")
@@ -241,6 +244,7 @@ func _double_jump_and_fly(h) -> void:
 func _flight(h) -> void:
 	var w = fresh()
 	var P = w.P
+	P.eq.botas = "botas_lev"
 	P.pos.y += 100.0
 	PlayerSim.set_fly(w, true)
 	P.vel = Vector3.ZERO
@@ -299,6 +303,7 @@ func _flight(h) -> void:
 	# double-tap Space (<320 ms) while flying stops the flight; slower taps keep it
 	w = fresh()
 	P = w.P
+	P.eq.botas = "botas_lev"
 	P.pos.y += 20.0
 	PlayerSim.set_fly(w, true)
 	w.jump_press(5000)
@@ -309,6 +314,7 @@ func _flight(h) -> void:
 	# landing while flying: pos.y<=g, no Space, vel.y<=.5 -> walk
 	w = fresh()
 	P = w.P
+	P.eq.botas = "botas_lev"
 	PlayerSim.set_fly(w, true)
 	P.pos.y = Terrain.ground(P.pos.x, P.pos.z) + 0.05
 	P.vel = Vector3(0, -3, 0)
@@ -518,6 +524,7 @@ func _dash(h) -> void:
 	w = fresh()
 	P = w.P
 	P.pos.y += 20.0
+	P.eq.botas = "botas_lev"
 	PlayerSim.set_fly(w, true)
 	w.dash()
 	h.near(JS.hypot(P.vel.x, P.vel.z), 30.0, 1e-5, "flying dash: speed 30")
@@ -564,7 +571,8 @@ func _survival(h) -> void:
 	w.fires.append({"x": P.pos.x + 4.6, "y": P.pos.y, "z": P.pos.z})
 	step(w, 60)
 	h.near(P.hp, 51.5, 1e-6, "fire at 4.6: no warmth")
-	# no fall damage in the reference
+	# la referencia no tenía daño por caída; ahora sí (player_sim.gd fall_damage, test_physics.gd):
+	# 60 m ≈ 51 m/s al llegar → (51 - 15) × 4 ≈ 145 de daño: mata
 	w = fresh()
 	P = w.P
 	P.hp = 60.0
@@ -577,8 +585,8 @@ func _survival(h) -> void:
 		if P.on_ground:
 			landed = true
 			break
-	h.ok(landed, "fell 60 m and landed")
-	h.eq(P.hp, 60.0, "no fall damage")
+	h.ok(landed or P.dead > 0, "fell 60 m and landed")
+	h.ok(P.dead > 0, "a 60 m fall kills (fall damage)")
 
 
 # ---------------------------------------------------------------- death / respawn

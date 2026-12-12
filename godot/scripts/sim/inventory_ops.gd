@@ -159,6 +159,11 @@ static func _apply(w, k: String) -> String:
 		if s == "arma" or s == "baculo":
 			P.hand = s
 		return "Equipado: " + Ref.item_name(k)
+	var Grim = load("res://scripts/sim/grimoire.gd") # tomos y núcleos (grimoire.gd)
+	if k.begins_with("tomo_"):
+		return Grim.learn(w, k)
+	if Grim.core_elem(k) != "":
+		return Grim.socket(w, k)
 	match k:
 		"asado":
 			P.food += 35
@@ -181,6 +186,8 @@ static func _apply(w, k: String) -> String:
 			P.bonus.pet += 1
 		"pluma":
 			P.bonus.fly = 1
+		"h_vuelo": # Hechizo de vuelo (flight.gd)
+			load("res://scripts/sim/flight.gd").read_spell(w)
 		"granpocion":
 			P.hp = P.mhp()
 		"mapa_tesoro": # mazmorras (dungeon_sim.gd): marca el tesoro enterrado en la brújula
@@ -296,8 +303,13 @@ static func hot_info(w, touch: bool = false) -> Dictionary:
 			title = "Cargando %s… %.1f s" % [Magic.spell_name(P.chan.e, P.chan.tier), maxf(0, float(P.chan.dur) - float(P.chan.t))]
 		elif P.shield != null:
 			title += " · %s %d" % [Magic.spell_name(P.shield.e, Magic.ESCUDO), int(ceil(float(P.shield.hp)))]
-		sub = "· clic: %s %d · clic dcho: %s %d · R: %s %d · F: %s %d · %s: arma" % [Magic.spell_name(e, 0), Sp.cost_of(P, 0),
-			Magic.spell_name(e, 1), Sp.cost_of(P, 1), Magic.spell_name(e, 2), Sp.cost_of(P, 2), Magic.spell_name(e, 3), Sp.cost_of(P, 3), k]
+		var G = load("res://scripts/sim/grimoire.gd") # núcleos del báculo y tomos aprendidos
+		if not G.staff_has(P, e):
+			sub = "· tu báculo no tiene núcleo de %s · Q: siguiente elemento · %s: arma" % [String(Magic.EL[e].n).to_lower(), k]
+		else:
+			var sp := func(t: int) -> String:
+				return ("%s %d" % [Magic.spell_name(e, t), Sp.cost_of(P, t)]) if G.knows(P, e, t) else "%s (sin tomo)" % Magic.spell_name(e, t)
+			sub = "· clic: %s · clic dcho: %s · R: %s · F: %s · %s: arma" % [sp.call(0), sp.call(1), sp.call(2), sp.call(3), k]
 	else:
 		var id: String = P.held_w()
 		title = "⚔ " + ("Puños" if id == "puno" else Ref.item_name(id))

@@ -65,10 +65,10 @@ const KEYS := [
 	["F", "Con espada: golpe potente. Con báculo: escudo del elemento (2 s, 20 de maná)"],
 	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe y abre un contraataque; mantenida, bloqueo). Durante la carga del golpe: finta a la guardia. Con báculo: ataque poderoso (3 s, 33 de maná)"],
 	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
-	["Rueda (con espada)", "Arriba: golpe descendente (más fuerte) · Abajo: estocada (más alcance). Durante la carga: cambia el golpe; durante el golpe: combo"], ["Q (con espada)", "Finta: cancela la carga del golpe (12 de estamina)"], ["Espacio", "Tocar: saltar (tres veces: volar) · Mantener: esprintar y carrera libre (salta vallas y muros bajos, trepa salientes y paredes, salta huecos, rueda al caer) · A caballo: galopar"],
+	["Rueda (con espada)", "Arriba: golpe descendente (más fuerte) · Abajo: estocada (más alcance). Durante la carga: cambia el golpe; durante el golpe: combo"], ["Q (con espada)", "Finta: cancela la carga del golpe (12 de estamina)"], ["Espacio", "Tocar: saltar (tres veces: volar, con Botas de levitación o el Hechizo de vuelo) · Mantener: esprintar y carrera libre (salta vallas y muros bajos, trepa salientes y paredes, salta huecos, rueda al caer) · A caballo: galopar"],
 	["Mayús", "Agacharse / sigilo (mantener; en Opciones: alternar)"],
-	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Alternar agacharse"], ["H", "Montar / bajar"], ["G", "Volar"],
-	["Z / Mayús", "Bajar en vuelo (Espacio: subir; avanzando, turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
+	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Alternar agacharse"], ["H", "Montar / bajar"], ["G", "Volar (con Botas de levitación o el Hechizo de vuelo)"],
+	["Z", "Envainar / desenvainar el arma o el báculo · volando: bajar (Mayús también; Espacio sube, avanzando: turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
 	["J", "Lanzar arma (la de la mano; recógela con E)"], ["U", "Lanzar arrojadiza (jabalina, hacha o cuchillo)"],
 	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["V", "Primera / tercera persona"],
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
@@ -377,6 +377,20 @@ func _build_left() -> VBoxContainer:
 	name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_input.add_theme_font_size_override("font_size", 16)
 	who.add_child(name_input)
+	# personaje (hero_vrm.gd CHARS): se cambia al momento, también con la partida empezada
+	who.add_child(_caption("PERSONAJE"))
+	var pj := OptionButton.new()
+	pj.name = "opt_personaje"
+	pj.focus_mode = Control.FOCUS_NONE
+	pj.custom_minimum_size = Vector2(0, 40)
+	pj.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for it in Settings.CHARACTER_NAMES:
+		pj.add_item(String(it))
+	pj.item_selected.connect(func(i: int):
+		if not _syncing:
+			ui.set_setting("personaje", Settings.CHARACTERS[i]))
+	who.add_child(pj)
+	opt_ctrls["personaje"] = pj
 	# navigation card
 	var navp := PanelContainer.new()
 	navp.name = "nav"
@@ -1333,6 +1347,8 @@ func sync_options(s: Dictionary) -> void:
 					idx = maxi(0, Settings.FPS_LIMITS.find(int(v)))
 				"estilo":
 					idx = maxi(0, Settings.STYLES.find(String(v)))
+				"personaje":
+					idx = maxi(0, Settings.CHARACTERS.find(String(v)))
 				_:
 					idx = int(v)
 			(c as OptionButton).select(idx)
