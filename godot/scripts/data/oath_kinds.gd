@@ -24,8 +24,9 @@ const MOB := {
 }
 ## caballo: tamed with berries (easier than the others: no need to wear it down, see pets.gd)
 const TAME := {"caballo": {"food": ["bayas"], "n": 3, "d": "3 bayas", "hp": 220, "dmg": 10}}
-## the fastest mount (ciervo 16 / 25): seat / back fit oath_horse.gd's saddle
-const MOUNT := {"caballo": {"spd": 18, "run": 28, "jump": 11, "seat": 1.12, "back": 0.05}}
+## más lento que antes (petición del usuario: 18 / 28 corría demasiado): W trota, Espacio galopa; seat / back
+## fit oath_horse.gd's saddle
+const MOUNT := {"caballo": {"spd": 6, "run": 15, "jump": 11, "seat": 1.0, "back": 0.05}}
 
 
 static func install(t: Dictionary) -> void:

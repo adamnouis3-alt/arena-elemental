@@ -115,15 +115,16 @@ static func after_anim(cv: Node3D, o: Dictionary, sp: float, t: float, dt: float
 # ======================================================================= pelajes (creature_profiles.gd)
 ## Un material de superposición compartido e iluminado que pinta encima de la textura (capa y marcas con
 ## su alfa: lomo oscuro, rayas, manchas, vientre claro, por ruido en el espacio del modelo). Los valores
-## van por instancia (instance uniform): no se duplica ningún material ni malla. (blend_mul no sirve: con
-## el resplandor del renderizador de compatibilidad sale negro.)
+## van en uniformes normales de un material compartido por pelaje (tipo + pelaje + una de SEEDS semillas): pocos
+## materiales y ningún uniforme por instancia (cada pieza de cada animal gastaba 4 huecos del búfer global de 4096
+## y en sitios llenos se desbordaba). (blend_mul no sirve: con el resplandor del renderizador de compatibilidad sale negro.)
 const SKIN_SHADER := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back;
-instance uniform vec4 coat = vec4(1.0, 1.0, 1.0, 0.0);
-instance uniform vec4 mark = vec4(1.0, 1.0, 1.0, 0.0);
-instance uniform float pat = 0.0;
-instance uniform float seed = 0.0;
+uniform vec4 coat = vec4(1.0, 1.0, 1.0, 0.0);
+uniform vec4 mark = vec4(1.0, 1.0, 1.0, 0.0);
+uniform float pat = 0.0;
+uniform float seed = 0.0;
 varying vec3 lp;
 varying vec3 wn;
 float h3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -151,16 +152,27 @@ void fragment() {
 	SPECULAR = 0.0;
 }
 """
-static var _skin_mat: ShaderMaterial
+static var _skin_sh: Shader
+static var _skin_mats := {} # "coat|mark|pat|seed" -> ShaderMaterial
+const SEEDS := 8
 
 
-static func skin_material() -> ShaderMaterial:
-	if _skin_mat == null:
-		var sh := Shader.new()
-		sh.code = SKIN_SHADER
-		_skin_mat = ShaderMaterial.new()
-		_skin_mat.shader = sh
-	return _skin_mat
+static func skin_material(sk: Array = [], seed: float = 0.0) -> ShaderMaterial:
+	if _skin_sh == null:
+		_skin_sh = Shader.new()
+		_skin_sh.code = SKIN_SHADER
+	var key := "" if sk.is_empty() else "%s|%s|%s|%s" % [sk[1], sk[2], sk[3], seed]
+	var m: ShaderMaterial = _skin_mats.get(key)
+	if m == null:
+		m = ShaderMaterial.new()
+		m.shader = _skin_sh
+		if not sk.is_empty():
+			m.set_shader_parameter("coat", sk[1])
+			m.set_shader_parameter("mark", sk[2])
+			m.set_shader_parameter("pat", float(sk[3]))
+			m.set_shader_parameter("seed", seed)
+		_skin_mats[key] = m
+	return m
 
 
 ## Pone el pelaje del individuo (mismo id → mismo pelaje en todos los equipos y al cargar partida).
@@ -170,17 +182,13 @@ static func apply_skin(cv: Node3D, o: Dictionary) -> void:
 	cv.set_meta("skin", sk[0] if not sk.is_empty() else "")
 	if sk.is_empty():
 		return
-	var mat := skin_material()
-	var seed: float = Prof.roll(o.get("id", ""), 91) * 50.0
+	var seed: float = floorf(Prof.roll(o.get("id", ""), 91) * SEEDS) * (50.0 / SEEDS)
+	var mat := skin_material(sk, seed)
 	for n in cv.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or mi.name == "Hilo":
 			continue
 		mi.material_overlay = mat
-		mi.set_instance_shader_parameter("coat", sk[1])
-		mi.set_instance_shader_parameter("mark", sk[2])
-		mi.set_instance_shader_parameter("pat", float(sk[3]))
-		mi.set_instance_shader_parameter("seed", seed)
 
 
 # ======================================================================= poses de emboscada y forcejeo

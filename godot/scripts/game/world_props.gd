@@ -27,6 +27,9 @@ const MageModel := preload("res://scripts/game/mage_model.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const LandmarkVisual := preload("res://scripts/game/landmark_visual.gd")
 const Toon := preload("res://scripts/game/toon_kit.gd")
+const GroundCover := preload("res://scripts/game/ground_cover.gd") # hierba, flores, piedrecitas y plantas
+const Town := preload("res://scripts/world/town.gd") # plaza de inicio: radio y caminos
+const TownPlaza := preload("res://scripts/game/town_plaza.gd") # plaza de inicio: lo que se ve
 
 ## Estilo anime: los ShaderMaterial propios (árboles con viento, hierba) no los toca el Converter de toon_kit,
 ## así que llevan su propia luz en bandas (sombra tintada azul-violeta, media luz, luz plena) y un borde de luz.
@@ -37,13 +40,23 @@ void light() {
 #ifdef TOON_LEAFY
 	ndl += (leafn - 0.5) * 0.55; // borde luz/sombra a racimos de hojas, no una línea recta
 #endif
-	float b1 = smoothstep(-0.08, -0.02, ndl); // copas: la sombra envuelve un poco menos (formas más redondas)
-	float b2 = smoothstep(0.38, 0.44, ndl);
+	float b1 = smoothstep(-0.12, 0.16, ndl); // copas: la sombra envuelve un poco menos (formas más redondas)
+	float b2 = smoothstep(0.26, 0.56, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.58, 0.62, 0.95) * 0.3, vec3(mix(0.44, 0.68, b2)), lit) * fall;
-	float rim = smoothstep(0.62, 0.7, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit * TOON_RIM;
+#ifdef TOON_LEAFY
+	float dk = 0.62; // follaje: la sombra conserva color (verde profundo), no negro
+#else
+	float dk = TOON_RIM < 0.01 ? 0.52 : 0.26; // hierba (rim 0) algo más abierta que el resto
+#endif
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(vec3(0.50, 0.62, 0.76) * dk, vec3(mix(0.34, 0.72, b2)), lit) * fall;
+#ifdef TOON_LEAFY
+	// contraluz: el sol detrás de la copa la hace brillar verde-amarillo (hojas translúcidas), sin quemar
+	float tl = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0) * (LIGHT_IS_DIRECTIONAL ? 1.0 : 0.0);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * vec3(0.3, 0.34, 0.1) * tl * (0.45 + 0.55 * sh) * leafn * 1.4;
+#endif
+	float rim = smoothstep(0.58, 0.86, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit * TOON_RIM;
 	SPECULAR_LIGHT += LIGHT_COLOR / PI * vec3(rim) * fall;
 }
 """
@@ -51,7 +64,7 @@ static var _toon_shaders := {}
 
 
 ## Shader con luz toon a partir del código normal (cacheado por código).
-static func toon_variant(code: String, rim: float = 0.22) -> Shader:
+static func toon_variant(code: String, rim: float = 0.18) -> Shader:
 	var key := "%d:%s" % [code.hash(), rim]
 	if not _toon_shaders.has(key):
 		var s := Shader.new()
@@ -106,7 +119,7 @@ static func leaf_texture() -> ImageTexture:
 static func anime_leaf(c: Color) -> Color:
 	if not Toon.active():
 		return c
-	return Color.from_hsv(c.h, minf(c.s * 1.08, 1.0), minf(c.v * 1.3 + 0.03, 1.0), c.a)
+	return Color.from_hsv(c.h, minf(c.s * 0.88, 1.0), minf(c.v * 1.22 + 0.03, 1.0), c.a) # 2026-12-10: menos saturado
 
 var trees_mm: Array[MultiMesh] = [] # [trunks, pines, rounds] + [cypresses, olives] with the glTF trees
 var tree_slot: Array = [] # tree index -> [mm_index_in_kind]
@@ -129,13 +142,20 @@ var flower_count := 0
 var sparkle_count := 0
 var village_built := false
 var lair_obelisks := 0
-var landmarks: Array = [] # landmark_visual.gd nodes (Torre Oscura, Salón de la Colina)
+var landmarks: Array = [] # landmark_visual.gd nodes (Salón de la Colina)
 ## Grass (instanced blades): off in headless runs (it needs the GPU and a terrain texture).
 var grass_enabled := DisplayServer.get_name() != "headless"
 var grass_mi: MultiMeshInstance3D = null
 var grass_mat: ShaderMaterial = null
 var _grass_task := -1
 var _grass_img: Image = null
+var bush_mat: ShaderMaterial = null # arbustos con el shader de hojas de los árboles (viento, racimos, variedad)
+var _root_mat: StandardMaterial3D = null
+var _root_mesh: ArrayMesh = null
+var _forest_img: Image = null
+var town: Node3D = null # plaza de inicio (town_plaza.gd)
+var cover_mats: Array = [] # ground_cover.gd: hierba, flores, piedrecitas, plantas (uC y uTime cada fotograma)
+var forest_tex: ImageTexture = null # mapa de densidad de árboles (ground_cover.gd forest_image)
 var _pil_mat: StandardMaterial3D
 var _seed := 20261204
 
@@ -206,7 +226,11 @@ func _mm(mesh: Mesh, mat: Material, n: int, colors: bool) -> MultiMesh:
 	return mm
 
 
+var _w = null # el mundo de build()
+
+
 func build(w) -> void:
+	_w = w
 	_pil_mat = _mat(Color("#7a7280"), 0.9)
 	_plaza()
 	_trees(w)
@@ -231,11 +255,6 @@ func _landmarks(w) -> void:
 		landmarks.append(lv)
 
 
-## Dead, charred look of plants in the Tierras Sombrías (landmarks.gd dark zone): colour c darkened by k.
-static func charred(c: Color, k: float) -> Color:
-	return c if k <= 0.0 else c.lerp(Color(0.018, 0.016, 0.02), clampf(k, 0.0, 1.0) * 0.9)
-
-
 ## Resources removed during generation (lairs, village, camps, landmarks) are not drawn.
 static func _hidden(o: Dictionary) -> bool:
 	return bool(o.get("removed", false))
@@ -249,6 +268,14 @@ func _plaza() -> void:
 	if Toon.active(): # anime: toon propio sin borde de luz (en un suelo enorme visto de lado el rim lo blanqueaba)
 		pl.material_override = Toon.mat(Color("#8f8376"), {"rim_k": 0.0, "spec_k": 0.0})
 	add_child(pl)
+	town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
+	town.name = "PlazaInicio"
+	add_child(town)
+	town.build(pl)
+	town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
+	town.houses.name = "Casas"
+	town.add_child(town.houses)
+	town.houses.build(_w)
 	var keys: Array = Ref.t("KEYS")
 	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():
@@ -326,7 +353,7 @@ static func wind_material(amt: float, amt_z: float, from: float, rough: float) -
 
 
 ## Tree meshes from the user's own vegetation library (tools/make_trees.py): pino, cipres, roble, olivo.
-## UV0 carries u = shade / 2 and v = leaf flag; leaves take the instance colour (biome / snow / charred tint).
+## UV0 carries u = shade / 2 and v = leaf flag; leaves take the instance colour (biome / snow tint).
 const TREES_GLB := "res://assets/trees/arboles.glb"
 const TREE_SHADER := """
 shader_type spatial;
@@ -335,12 +362,17 @@ uniform float amt = 0.05;
 uniform float amt_z = 0.035;
 uniform float from_y = 2.0;
 uniform float rough = 0.8;
+uniform float crown_y = 4.0;
+uniform float birch = 0.0; // 1: parte de estos árboles son abedules (corteza blanca, hoja clara)
+uniform float lump = 0.3; // m de bultos en el contorno de la copa
 varying float shade;
 varying float leaf;
+varying float ih; // azar propio de cada árbol (por su posición)
+varying float ih2;
+varying float tv; // variación de tono por árbol (0-1)
 #ifdef TOON
 #define TOON_LEAFY
 uniform sampler2D leaf_tex : filter_linear_mipmap, repeat_enable;
-uniform float crown_y = 4.0;
 varying vec3 lp;
 varying vec3 ln;
 varying float leafn;
@@ -348,6 +380,19 @@ varying float leafn;
 void vertex() {
 	vec2 ip = vec2(MODEL_MATRIX[3].x, MODEL_MATRIX[3].z);
 	float wh = max(VERTEX.y - from_y, 0.0);
+	tv = fract(sin(dot(ip, vec2(12.9898, 78.233))) * 43758.5453);
+	ih = fract(sin(dot(ip, vec2(12.9898, 78.233))) * 43758.5453);
+	ih2 = fract(ih * 7.31 + 0.17);
+	if (UV.y > 0.5) {
+		// copa: cada árbol con su tamaño y forma, y un contorno menos geométrico (bultos de ramas)
+		vec3 cc = vec3(0.0, crown_y, 0.0);
+		vec3 d = (VERTEX - cc) * vec3(mix(0.86, 1.16, ih), mix(0.84, 1.18, ih2), mix(0.86, 1.16, ih));
+		float n = sin(VERTEX.x * 1.7 + ih * 20.0) * sin(VERTEX.y * 1.9 + 3.0) * sin(VERTEX.z * 1.6 + ih2 * 20.0);
+		vec3 rd = normalize((VERTEX - cc) * vec3(1.0, 0.7, 1.0) + vec3(0.0, 0.001, 0.0)); // radial: sin abrir grietas entre caras
+		VERTEX = cc + d + rd * n * lump;
+		// hojas: temblor pequeño y rápido encima del vaivén de las ramas
+		VERTEX += rd * sin(uTime * 5.3 + VERTEX.x * 3.1 + VERTEX.z * 2.7 + ih * 30.0) * 0.035 * smoothstep(1.5, 4.0, VERTEX.y);
+	}
 #ifdef TOON
 	lp = VERTEX;
 	ln = NORMAL;
@@ -373,12 +418,20 @@ void fragment() {
 	bw /= (bw.x + bw.y + bw.z + 1e-4);
 	float lt = texture(leaf_tex, lp.zy * 0.42).r * bw.x + texture(leaf_tex, lp.xz * 0.42).r * bw.y + texture(leaf_tex, lp.xy * 0.42).r * bw.z;
 	leafc *= mix(0.72, 1.15, lt) * mix(0.84, 1.08, smoothstep(1.8, 6.5, lp.y));
-	vec3 bark = vec3(0.24, 0.15, 0.1) * mix(0.75, 1.1, step(0.5, shade)) * mix(0.85, 1.1, lt);
+	leafc *= mix(vec3(1.08, 1.02, 0.86), vec3(0.92, 1.02, 1.07), tv) * 1.22; // cada árbol, su tono: lima cálido o verde azulado
+	// variedad por árbol: más claro u oscuro, alguno tirando a amarillo; hueco interior más oscuro (oclusión)
+	leafc *= mix(0.86, 1.1, ih);
+	leafc = mix(leafc, leafc * vec3(1.1, 1.02, 0.78), smoothstep(0.6, 1.0, ih2) * 0.6);
+	leafc *= mix(0.86, 1.0, smoothstep(0.3, 0.75, shade));
+	vec3 bark = vec3(0.24, 0.15, 0.1) * mix(0.75, 1.1, step(0.5, shade)) * mix(0.85, 1.1, lt) * mix(0.8, 1.2, ih2);
+	float isb = birch * step(0.84, ih); // abedul: corteza blanca con marcas oscuras y hoja verde claro
+	bark = mix(bark, mix(vec3(0.62, 0.6, 0.55), vec3(0.08, 0.07, 0.06), step(0.78, fract(lp.y * 2.7 + sin(lp.x * 9.0) * 0.2)) * 0.85), isb);
+	leafc = mix(leafc, leafc * vec3(1.12, 1.15, 0.72) + vec3(0.03, 0.04, 0.0), isb);
 	float isleaf = step(0.5, leaf);
 	leafn = mix(0.5, lt, isleaf);
 	ALBEDO = mix(bark, leafc, isleaf);
 #else
-	vec3 bark = vec3(0.16, 0.105, 0.07) * shade;
+	vec3 bark = vec3(0.16, 0.105, 0.07) * shade * mix(0.8, 1.2, ih2);
 	ALBEDO = mix(bark, COLOR.rgb * (0.55 + 0.5 * shade), step(0.5, leaf));
 #endif
 	ROUGHNESS = rough;
@@ -406,7 +459,7 @@ static func tree_material(amt: float, amt_z: float, from: float, rough: float) -
 		_tree_shader = Shader.new()
 		_tree_shader.code = TREE_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = toon_variant(TREE_SHADER) if Toon.active() else _tree_shader
+	m.shader = toon_variant(TREE_SHADER, 0.08) if Toon.active() else _tree_shader # borde de luz suave (no halo claro)
 	if Toon.active():
 		m.set_shader_parameter("leaf_tex", leaf_texture())
 	m.set_shader_parameter("amt", amt)
@@ -456,7 +509,8 @@ func _trees(w) -> void:
 		pine_mat = wind_material(0.035, 0.024, 2.5, 0.85)
 		round_mat = wind_material(0.05, 0.035, 2.5, 0.8)
 	trees_mm = [mt, _mm(pine, pine_mat, counts[1], true), _mm(round_, round_mat, counts[2], true)]
-	if nice and Toon.active(): # centro de la copa para las normales redondeadas (toon)
+	if nice: # centro de la copa: normales redondeadas (toon), forma y tamaño propios de cada árbol
+		round_mat.set_shader_parameter("birch", 1.0) # entre robles y olivos, algún abedul
 		for pr in [[pine_mat, tm.pino], [round_mat, tm.roble]]:
 			var bb: AABB = pr[1].get_aabb()
 			pr[0].set_shader_parameter("crown_y", bb.position.y + bb.size.y * 0.62)
@@ -478,9 +532,188 @@ func _trees(w) -> void:
 		elif nice and (v == 1 or v == 3):
 			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green
 		mm.set_instance_transform(next[v], xf)
-		mm.set_instance_color(next[v], charred(anime_leaf(c), Landmarks.dark_k(w, t.x, t.z)))
+		mm.set_instance_color(next[v], anime_leaf(c))
 		tree_slot.append([v, next[v]])
 		next[v] += 1
+	_chunk_trees(w, vars)
+
+
+## Performance: the tree MultiMeshes span the whole world, so the renderer drew every tree every frame and again
+## for every shadow split (~1.5 M triangles per pass). The drawn trees are split into TREE_CHUNK m tiles instead,
+## each its own MultiMeshInstance3D: tiles outside the view or a shadow split are skipped, and far tiles fade out
+## past the fog. trees_mm stays the full per-kind list (tests, removal); its own instances are hidden.
+const TREE_CHUNK := 64.0
+const TREE_FAR := 460.0 # m: beyond this (in the fog) a tile is not drawn; main.gd follows the fog (set_tree_far)
+var tree_chunk: Array = [] # tree index -> [chunk MultiMesh, index] per drawn kind ([] if none)
+var tree_tiles: Array[MultiMeshInstance3D] = [] # the far (lower-detail) tiles, whose end follows the fog
+var _tree_far := TREE_FAR
+## Near tiles draw the full mesh, far ones the import's first LOD (~30 % of the triangles); shadows always come from
+## a shadow-only LOD copy (soft at this distance anyway). Ranges are to the tile's centre (tiles are TREE_CHUNK wide).
+const TREE_NEAR := 100.0
+const TREE_SHADOW := 150.0 # sun shadow_max_distance 100 + half a tile's diagonal
+## Rendimiento: más allá de TREE_MID (en la niebla, un árbol mide unas decenas de píxeles) las teselas usan el segundo
+## LOD del import si lo hay (pino ~190 triángulos en vez de ~420, ciprés ~80 en vez de ~310); el roble y el olivo no traen.
+const TREE_MID := 200.0
+static var _lods := {}
+
+
+## A copy of mesh `m` (one surface) using its imported LOD `level` (Godot's generate_lods), or `m` if it has none.
+static func lod_mesh(m: Mesh, level: int = 0) -> Mesh:
+	var key := [m, level]
+	if _lods.has(key):
+		return _lods[key]
+	var out: Mesh = m
+	if m != null and m.get_surface_count() == 1 and DisplayServer.get_name() != "headless":
+		var d: Dictionary = RenderingServer.mesh_get_surface(m.get_rid(), 0)
+		var lods: Array = d.get("lods", [])
+		if level > 0 and level >= lods.size(): # no hay tantos LOD: el último que haya (la misma copia)
+			out = lod_mesh(m, maxi(0, lods.size() - 1)) if not lods.is_empty() else m
+			_lods[key] = out
+			return out
+		if not lods.is_empty():
+			var raw: PackedByteArray = lods[mini(level, lods.size() - 1)].index_data
+			var arrays := m.surface_get_arrays(0)
+			var nv: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			var idx := PackedInt32Array()
+			if nv > 65535:
+				idx = raw.to_int32_array()
+			else:
+				idx.resize(raw.size() / 2)
+				for i in idx.size():
+					idx[i] = raw.decode_u16(i * 2)
+			arrays[Mesh.ARRAY_INDEX] = idx
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			out = am
+	_lods[key] = out
+	return out
+
+
+func _tile_mm(src: MultiMesh, mesh: Mesh, ids: Array, v: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = src.use_colors
+	mm.mesh = mesh
+	mm.instance_count = ids.size()
+	for k in ids.size():
+		var i: int = ids[k]
+		var slot: int = i if v == 0 else int(tree_slot[i][1])
+		mm.set_instance_transform(k, src.get_instance_transform(slot) if DisplayServer.get_name() != "headless" else tree_xf[i])
+		if src.use_colors:
+			mm.set_instance_color(k, src.get_instance_color(slot))
+	return mm
+
+
+func _tile_mi(nm: String, mm: MultiMesh, mat: Material, from: float, to: float) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.name = nm
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.visibility_range_begin = from
+	mi.visibility_range_end = to
+	mi.visibility_range_begin_margin = 8.0 # hysteresis at the near / far switch (no fade)
+	mi.visibility_range_end_margin = 8.0
+	add_child(mi)
+	return mi
+
+
+## Tiles stop being drawn past `m` metres (the fog's end plus a margin: fully fogged trees cost the same).
+func set_tree_far(m: float) -> void:
+	if absf(m - _tree_far) < 15.0:
+		return
+	_tree_far = m
+	for mi in tree_tiles:
+		mi.visibility_range_end = m
+
+
+func _chunk_trees(w, vars: Array[int]) -> void:
+	var groups := {} # [kind, cx, cz] -> tree indices
+	for i in w.trees.size():
+		for v in ([0, vars[i]] if vars[i] != 0 else [0]):
+			var src: MultiMesh = trees_mm[v]
+			var mi := mt_instance(src)
+			if mi == null or not mi.visible:
+				continue
+			var key := [v, floori(float(w.trees[i].x) / TREE_CHUNK), floori(float(w.trees[i].z) / TREE_CHUNK)]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(i)
+	tree_chunk.resize(w.trees.size())
+	for i in w.trees.size():
+		tree_chunk[i] = []
+	var hide := {}
+	for key in groups:
+		var v: int = key[0]
+		var src: MultiMesh = trees_mm[v]
+		var ids: Array = groups[key]
+		var lo := lod_mesh(src.mesh)
+		var full := _tile_mm(src, src.mesh, ids, v)
+		var low := _tile_mm(src, lo, ids, v) if lo != src.mesh else full
+		var lo2 := lod_mesh(src.mesh, 1)
+		var low2: MultiMesh = _tile_mm(src, lo2, ids, v) if lo2 != lo else null
+		for k in ids.size():
+			tree_chunk[ids[k]].append([full, k])
+			if low != full:
+				tree_chunk[ids[k]].append([low, k])
+			if low2 != null:
+				tree_chunk[ids[k]].append([low2, k])
+		if v != 0: # raíces que asoman al pie del tronco, solo de cerca (se ocultan con el árbol talado)
+			var rmm := _tile_mm(src, root_mesh(), ids, v)
+			for k in ids.size():
+				tree_chunk[ids[k]].append([rmm, k])
+			if _root_mat == null:
+				_root_mat = _mat(Color("#4a3424"), 1.0)
+			var rmi := _tile_mi("Raices_%d_%d_%d" % key, rmm, _root_mat, 0.0, ROOTS_FAR)
+			rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var orig := mt_instance(src)
+		var shadows := orig.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var near := _tile_mi("Trees_%d_%d_%d" % key, full, orig.material_override, 0.0, TREE_NEAR)
+		var far := _tile_mi("Trees_%d_%d_%d_lod" % key, low, orig.material_override, TREE_NEAR, _tree_far if low2 == null else TREE_MID)
+		if low2 == null:
+			tree_tiles.append(far)
+		else:
+			var far2 := _tile_mi("Trees_%d_%d_%d_lod2" % key, low2, orig.material_override, TREE_MID, _tree_far)
+			far2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			tree_tiles.append(far2)
+		if shadows:
+			var sh := _tile_mi("Trees_%d_%d_%d_shadow" % key, low, orig.material_override, 0.0, TREE_SHADOW)
+			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hide[orig] = true
+	for orig in hide:
+		orig.visible = false
+
+
+const ROOTS_FAR := 70.0
+
+
+## Raíces: cinco troncos cónicos que salen del pie del árbol y se hunden en el suelo (en metros del árbol a escala 1).
+func root_mesh() -> ArrayMesh:
+	if _root_mesh != null:
+		return _root_mesh
+	var parts := []
+	for i in 5:
+		var a := TAU * i / 5.0 + (0.4 if i % 2 else 0.0)
+		var ln := 0.95 if i % 2 == 0 else 0.7
+		var d := Vector3(cos(a), -0.38, sin(a)).normalized()
+		var st := Vector3(cos(a) * 0.1, 0.34, sin(a) * 0.1)
+		var b := Basis(Quaternion(Vector3.UP, d))
+		parts.append([_cyl(0.03, 0.15, ln, 5), Transform3D(b, st + d * ln * 0.5)])
+	_root_mesh = _merge(parts)
+	return _root_mesh
+
+
+## Densidad de bosque (0..1) en un punto (mapa de ground_cover.gd); 0 antes de que exista.
+func forest_at(p: Vector3) -> float:
+	if forest_tex == null:
+		return 0.0
+	if _forest_img == null:
+		_forest_img = forest_tex.get_image()
+	var n := _forest_img.get_width()
+	var x := clampi(int((p.x + Terrain.HALF) / Terrain.S * n), 0, n - 1)
+	var z := clampi(int((p.z + Terrain.HALF) / Terrain.S * n), 0, n - 1)
+	return _forest_img.get_pixel(x, z).r
 
 
 ## The MultiMeshInstance3D drawing a given MultiMesh (a child of this node).
@@ -502,6 +735,9 @@ func sync_removed(w) -> void:
 		tree_shown[i] = xf
 		trees_mm[0].set_instance_transform(i, xf)
 		trees_mm[tree_slot[i][0]].set_instance_transform(tree_slot[i][1], xf)
+		if i < tree_chunk.size():
+			for c in tree_chunk[i]:
+				(c[0] as MultiMesh).set_instance_transform(int(c[1]), xf)
 
 
 func _cacti(w) -> void:
@@ -541,8 +777,34 @@ func _rocks(w) -> void:
 		mm.set_instance_color(i, c)
 
 
+## Arbusto: varias bolas de hojas fundidas (contorno irregular) con el shader de las copas (racimos, viento, variedad
+## por arbusto). UV como los árboles: u = sombra / 2 (más claro arriba), v = 1 (hoja).
+static func bush_mesh() -> ArrayMesh:
+	var m := _merge([[_ball(0.6, 8, 5), Transform3D()], [_ball(0.44, 7, 4), Transform3D(Basis(), Vector3(0.42, -0.08, 0.15))],
+		[_ball(0.42, 7, 4), Transform3D(Basis(), Vector3(-0.38, -0.1, -0.2))], [_ball(0.38, 7, 4), Transform3D(Basis(), Vector3(0.05, 0.24, -0.32))],
+		[_ball(0.36, 7, 4), Transform3D(Basis(), Vector3(-0.12, -0.04, 0.42))]])
+	var arr := m.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv := PackedVector2Array()
+	uv.resize(vs.size())
+	for i in vs.size():
+		uv[i] = Vector2(clampf(0.45 + (vs[i].y + 0.5) * 0.6, 0.35, 1.0) * 0.5, 1.0)
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
+
+
 func _bushes(w) -> void:
-	var mb := _mm(_ball(0.75, 8, 5), _mat(Color.WHITE, 0.9, true), w.bushes.size(), true) # arbusto redondo
+	var bm: Material = _mat(Color.WHITE, 0.9, true)
+	var bmesh: Mesh = _ball(0.75, 8, 5)
+	if Toon.active():
+		bush_mat = tree_material(0.03, 0.02, -0.6, 0.85)
+		bush_mat.set_shader_parameter("crown_y", 0.0)
+		bush_mat.set_shader_parameter("lump", 0.1)
+		bm = bush_mat
+		bmesh = bush_mesh()
+	var mb := _mm(bmesh, bm, w.bushes.size(), true) # arbusto
 	var berry := _mat(Color("#d8204a"), 0.4)
 	berry.emission_enabled = true
 	berry.emission = Color("#5a0010")
@@ -551,7 +813,7 @@ func _bushes(w) -> void:
 		var b: Dictionary = w.bushes[i]
 		var hide := _hidden(b)
 		mb.set_instance_transform(i, Transform3D(Basis(Vector3.UP, b.rot).scaled(Vector3.ZERO if hide else Vector3(1, 0.75, 1)), Vector3(b.x, b.h + 0.35, b.z)))
-		mb.set_instance_color(i, charred(anime_leaf(b.c), Landmarks.dark_k(w, b.x, b.z)))
+		mb.set_instance_color(i, anime_leaf(b.c))
 		for k in 5:
 			mbe.set_instance_transform(i * 5 + k, Transform3D(Basis().scaled(Vector3.ZERO) if hide else Basis(), b.berries[k]))
 
@@ -771,6 +1033,7 @@ func _village(w) -> void:
 	lb.outline_size = 8
 	lb.no_depth_test = true # mkLabel: depthTest:false
 	lb.position.y = 1.7 * NPC_SCALE
+	lb.name = "Nombre"
 	npc.add_child(lb)
 	npc_mark = Label3D.new()
 	npc_mark.text = "!"
@@ -787,11 +1050,13 @@ func _village(w) -> void:
 
 ## Per-frame animation of static props (updateSky crystals/rune, updateNpc, grass uniforms).
 func animate(w, dt: float, t: float) -> void:
+	if town != null:
+		town.animate(w, dt, t)
 	for i in crystals.size():
 		var c: Node3D = crystals[i]
 		c.rotation.y += dt
 		c.position.y += sin(t * 1000.0 / 600.0 + i) * 0.003
-	for m in [pine_mat, round_mat]:
+	for m in [pine_mat, round_mat, bush_mat]:
 		if m != null:
 			m.set_shader_parameter("uTime", t)
 	if rune_mat != null:
@@ -802,6 +1067,9 @@ func animate(w, dt: float, t: float) -> void:
 		if JS.hypot(dx, dz) < 10:
 			npc.rotation.y += JS.wrap_a(atan2(dx, dz) - npc.rotation.y) * 0.08
 		var q: Dictionary = w.P.q
+		var nl = npc.get_node_or_null("Nombre")
+		if nl != null:
+			nl.visible = load("res://scripts/game/settings.gd").show_texts
 		npc_mark.visible = bool(q.get("done", false)) or int(q.get("n", 0)) == 0
 		npc_mark.position.y = (2.05 + sin(t * 3) * 0.06) * NPC_SCALE
 		npc_model.anim({"hs": 0.0, "ground": true}, t)
@@ -833,6 +1101,7 @@ uniform sampler2D uTerr : filter_linear, repeat_disable;
 uniform float uTime;
 varying vec3 vGC;
 varying float vGY;
+varying float vGV;
 void vertex() {
 	vec4 off = INSTANCE_CUSTOM;
 	vec2 o = (off.xy * 2.0 - 1.0) * %GR%;
@@ -852,6 +1121,7 @@ void vertex() {
 	tp.z += wv * VERTEX.y * VERTEX.y * 0.12 * hgt;
 	vGC = tr.rgb;
 	vGY = VERTEX.y;
+	vGV = smoothstep(-0.5, 0.5, sin(w.x * 0.045 + sin(w.y * 0.031) * 2.0) * sin(w.y * 0.05 + 1.3)); // parches grandes
 	VERTEX = vec3(w.x, tr.a - 0.05, w.y) + tp;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 }
@@ -859,6 +1129,7 @@ void fragment() {
 #ifdef TOON
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz); // las dos caras de la brizna, luz del suelo
 	vec3 g = vGC * vec3(0.95, 1.08, 0.85);
+	g *= mix(vec3(0.92, 1.0, 1.06), vec3(1.10, 1.02, 0.80), vGV) * 1.12; // manchas de pradera: verde fresco ↔ lima seco
 	ALBEDO = mix(g * 0.88, g * 1.22 + vec3(0.02, 0.035, 0.0), smoothstep(0.5, 0.62, vGY)); // punta lima en 2 tonos
 #else
 	ALBEDO = vGC * mix(0.75, 1.3, vGY) * vec3(0.95, 1.08, 0.85);
@@ -892,8 +1163,9 @@ func _grass_tick(w, t: float) -> void:
 	if not grass_enabled:
 		return
 	if grass_mi != null:
-		grass_mat.set_shader_parameter("uC", Vector2(w.P.pos.x, w.P.pos.z))
-		grass_mat.set_shader_parameter("uTime", t)
+		for m in cover_mats:
+			m.set_shader_parameter("uC", Vector2(w.P.pos.x, w.P.pos.z))
+			m.set_shader_parameter("uTime", t)
 		return
 	if _grass_task >= 0:
 		if WorkerThreadPool.is_task_completed(_grass_task):
@@ -906,7 +1178,7 @@ func _grass_tick(w, t: float) -> void:
 		return
 	var arrs: Array = par.terrain_node.mesh.surface_get_arrays(0) if par.terrain_node.mesh != null else []
 	var n := TerrainMesh.seg_n() + 1
-	if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array and arrs[Mesh.ARRAY_VERTEX].size() == n * n and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and arrs[Mesh.ARRAY_COLOR].size() == n * n:
+	if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array and arrs[Mesh.ARRAY_VERTEX].size() >= n * n and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and arrs[Mesh.ARRAY_COLOR].size() >= n * n:
 		var vs: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
 		var cs: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
 		var img := Image.create_empty(n, n, false, Image.FORMAT_RGBAF)
@@ -918,11 +1190,48 @@ func _grass_tick(w, t: float) -> void:
 		_grass_task = WorkerThreadPool.add_task(func(): _grass_img = terrain_image())
 
 
+## La hierba también crece en la ladera de la montaña (landmarks.gd): sube la altura del mapa de hierba.
+func _grass_mountain(img: Image) -> void:
+	var step := Terrain.S / TerrainMesh.SEG
+	for L in Landmarks.list(_w):
+		var o := float(L.out)
+		var i0 := maxi(0, int((float(L.x) - o + Terrain.HALF) / step))
+		var j0 := maxi(0, int((float(L.z) - o + Terrain.HALF) / step))
+		var i1 := mini(TerrainMesh.SEG, int((float(L.x) + o + Terrain.HALF) / step) + 1)
+		var j1 := mini(TerrainMesh.SEG, int((float(L.z) + o + Terrain.HALF) / step) + 1)
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				var x := -Terrain.HALF + i * step
+				var z := -Terrain.HALF + j * step
+				var c := img.get_pixel(i, j)
+				if Landmarks.walk_floor(L, x, z) > -1e8:
+					continue # el pueblo: su suelo es del modelo
+				var h := Landmarks.skirt_h(L, x, z)
+				if h > c.a:
+					c.a = h
+					img.set_pixel(i, j, c)
+
+
+## 2026-12-10: la hierba y el resto de la cubierta del suelo son de ground_cover.gd (tonos naturales, matas, claros
+## de tierra, flores silvestres, piedrecitas, plantas y helechos, viento con rachas). GRASS_SHADER y la brizna
+## antigua quedan debajo como reserva (si ground_cover no pudiera construirse).
 func _build_grass(img: Image) -> void:
+	_grass_mountain(img)
 	var tex := ImageTexture.create_from_image(img)
+	if forest_tex == null:
+		forest_tex = ImageTexture.create_from_image(GroundCover.forest_image(_w.trees if _w != null else []))
+	_skin_forest()
+	var tv := Callable()
+	if Toon.active():
+		tv = func(c: String) -> Shader: return toon_variant(c, 0.0)
+	cover_mats = GroundCover.build(self, tex, forest_tex, tv, Town.R + Town.RIM + 0.5)
+	if not cover_mats.is_empty():
+		grass_mat = cover_mats[0]
+		grass_mi = get_node("Hierba") as MultiMeshInstance3D
+		return
 	var seg := float(TerrainMesh.seg_n())
 	var code := GRASS_SHADER.replace("%GR%", "%.1f" % GR).replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)
-	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Terrain.PLAZA + 1.5))
+	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Town.R + Town.RIM + 0.5))
 	var sh := Shader.new()
 	sh.code = code
 	grass_mat = ShaderMaterial.new()
@@ -959,6 +1268,13 @@ func _build_grass(img: Image) -> void:
 	grass_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	grass_mi.custom_aabb = AABB(Vector3(-Terrain.HALF - 60, -20, -Terrain.HALF - 60), Vector3(Terrain.S + 120, 120, Terrain.S + 120))
 	add_child(grass_mi)
+	cover_mats = [grass_mat]
+
+
+## El terreno pinta los claros de tierra y el suelo del bosque con el mismo ruido y el mismo mapa de bosque.
+func _skin_forest() -> void:
+	if forest_tex != null and Toon.active():
+		TerrainMesh.anime_material().set_shader_parameter("forest_map", forest_tex)
 
 
 func _exit_tree() -> void:

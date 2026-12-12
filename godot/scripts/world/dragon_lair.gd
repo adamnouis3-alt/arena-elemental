@@ -1,7 +1,9 @@
 ## Guarida del Dragón Negro (petición del usuario, no está en la referencia). Segundo jefe volador,
 ## kind "dragon_negro" (ref_data.gd). place(w) se llama UNA vez tras worldgen, civs_gen y Landmarks.place.
 ## Búsqueda determinista sin tiradas de w.rnd (solo las de Mobs.mk_mob): anfitrión e invitados eligen
-## el mismo sitio. Queda lejos de la guarida del wyvern y de pueblos, campamentos, ruinas y monumentos.
+## el mismo sitio (Landmarks.DRAGON_SITE, fijo).
+## place_wyvern(w) lleva la guarida del wyvern a una repisa alta de la montaña más alta (la de la referencia queda en
+## worldgen.gd por la prueba de paridad; aquí solo se mueve después, sin tiradas).
 extends RefCounted
 
 const Terrain := preload("res://scripts/world/terrain.gd")
@@ -13,7 +15,19 @@ const KIND := "dragon_negro"
 const FAR_FROM_WYVERN := 220.0
 
 
+## El sitio de siempre (el que el usuario eligió, detrás de donde estaba la antigua fortaleza); si no cabe, se busca
+## lejos del wyvern.
+
+
 static func find_site(w) -> Dictionary:
+	var h := Terrain.height(Landmarks.DRAGON_SITE.x, Landmarks.DRAGON_SITE.y)
+	for p in Landmarks.pois(w):
+		if Vector2(Landmarks.DRAGON_SITE.x - p[0], Landmarks.DRAGON_SITE.y - p[1]).length() - float(p[2]) < 30.0:
+			return _find_far_site(w)
+	return {"k": KIND, "x": Landmarks.DRAGON_SITE.x, "z": Landmarks.DRAGON_SITE.y, "h": h}
+
+
+static func _find_far_site(w) -> Dictionary:
 	var poi: Array = Landmarks.pois(w)
 	for L in Landmarks.list(w):
 		poi.append([float(L.x), float(L.z), 95.0, true])
@@ -73,4 +87,67 @@ static func place(w) -> Dictionary:
 		var a := i / 10.0 * 6.283
 		w.cols.add_col_h(L.x + sin(a) * 27, L.z + cos(a) * 27, 1, 5.0) # lair stones (collision.gd heights)
 	Mobs.mk_mob(w, KIND, L.x, L.z, KIND)
+	return L
+
+
+const WYV_MIN_H := 42.0 # la repisa queda por encima de esta altura (la cumbre llega a ~100 m)
+const WYV_STEP := 6.0
+
+
+## Lleva la guarida del wyvern a la repisa llana más alta del mapa (la montaña) y lo coloca allí. Sin tiradas de
+## w.rnd; llamar justo tras worldgen generate(), antes de civs_gen y de los monumentos. Devuelve la guarida.
+static func place_wyvern(w) -> Dictionary:
+	var L = null
+	for l in w.lairs:
+		if l.k == "wyvern":
+			L = l
+	if L == null:
+		return {}
+	var best := {}
+	var bs := -1e9
+	var lim := Terrain.S / 2 - 50
+	var gx := -lim
+	while gx <= lim:
+		var gz := -lim
+		while gz <= lim:
+			var h := Terrain.height(gx, gz)
+			if h >= WYV_MIN_H and h <= 105.0 and Terrain.slope_at(gx, gz) <= 0.30:
+				var lo := 1e9
+				var hi := -1e9
+				for k in 8:
+					var hh := Terrain.height(gx + sin(k * 0.785) * 14, gz + cos(k * 0.785) * 14)
+					lo = minf(lo, hh)
+					hi = maxf(hi, hh)
+				var ok: bool = hi - lo <= 12.0 and lo > 8.0
+				for o in w.lairs:
+					if o != L and Vector2(gx - float(o.x), gz - float(o.z)).length() < 130.0:
+						ok = false
+				for r in w.ruins:
+					if Vector2(gx - float(r.x), gz - float(r.z)).length() < 60.0:
+						ok = false
+				if ok:
+					var s: float = h - (hi - lo) * 1.5 - Terrain.slope_at(gx, gz) * 40.0
+					if s > bs:
+						bs = s
+						best = {"x": gx, "z": gz, "h": h}
+			gz += WYV_STEP
+		gx += WYV_STEP
+	if best.is_empty():
+		push_warning("dragon_lair: no hay repisa de montaña para el wyvern; se queda en su guarida")
+		return L
+	for c in w.get_meta("lair_stones_wyvern", []): # los obeliscos viejos dejan de bloquear
+		c.off = true
+	Worldgen._clear(w, best.x, best.z, 30, 30, 30)
+	var stones: Array = []
+	for i in 10:
+		var a := i / 10.0 * 6.283
+		stones.append(w.cols.add_col_h(best.x + sin(a) * 27, best.z + cos(a) * 27, 1, 5.0))
+	w.set_meta("lair_stones_wyvern", stones)
+	L.x = best.x
+	L.z = best.z
+	L.h = best.h
+	var e = w.find_ent("wyvern")
+	if e != null:
+		e.home = {"x": best.x, "z": best.z}
+		e.pos = Vector3(best.x, Terrain.ground(best.x, best.z), best.z)
 	return L

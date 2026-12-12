@@ -24,7 +24,7 @@ const Pvp := preload("res://scripts/sim/pvp.gd")
 
 ## const PAL=['#2a5aa8',...] — remote hero colour = PAL[hashS(id)%PAL.length]
 const PAL := ["#2a5aa8", "#7a2a9a", "#2a8a5a", "#b8862a", "#2a8a9a", "#9a2a6a"]
-const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg", "horn", "sever"] # horn: npc_ai.gd; sever: dismember.gd
+const BFX_KINDS := ["tele", "boom", "howl", "roar", "win", "msg", "horn", "sever", "web_slow", "wyvern_scream"] # horn: npc_ai.gd; sever: dismember.gd
 
 var _wr: WeakRef
 var net # net.gd Node
@@ -44,6 +44,20 @@ var _pieces := {}
 var _dep := {}
 var _loot := {}
 var _ev_last = null
+## Online play: snapshot interpolation. Remote players and creature proxies are drawn INTERP_DELAY seconds in
+## the past, between the two snapshots that bracket that time (the old lerp(dt*10) towards the newest packet
+## stuttered with Internet jitter). Snapshots carry the sender's clock `ts`; `_off[src]` estimates
+## local_clock - sender_clock (its minimum = the fastest packet), so jitter does not move the playback.
+const INTERP_DELAY := 0.12
+const EXTRAP_MAX := 0.2 # past the newest snapshot (lost packets) keep moving at most this long
+const SNAP_D := 12.0 # farther than this between two snapshots = a teleport: no blending
+const BUF_N := 8
+var clock_override := -1.0 # tests: fixed local clock in seconds (-1 = real time)
+var _off := {} # source ("host", remote id) -> estimated local - sender clock
+var _host_bye := false
+var _ents_n := 0 # host: snapshots sent (world visuals ride on every Protocol.WV_EVERY-th)
+var _gone_loot := {} # host: loot id -> ms it disappeared (picked / expired): a later 'pick' is refused
+var _my_picks := {} # client: loot id -> [item, n] picked here and reported, in case the host refuses it
 
 var w:
 	get:
@@ -170,6 +184,17 @@ func room_hud() -> String:
 const FF_HUD := " · daño entre amigos"
 
 
+## Connection quality for the HUD next to room_hud(): the client's ping to the host, or a warning when the other
+## end has gone silent (the host sends 10 snapshots a second). "" in solo / on the host.
+func quality_hud() -> String:
+	if net == null or role() != "client":
+		return ""
+	if net.stalled():
+		return " · conexión inestable…"
+	var p: int = net.ping_ms("host")
+	return " · %d ms" % p if p >= 0 else ""
+
+
 static func hash_s(s: String) -> int:
 	var h := 0
 	for ch in s:
@@ -216,6 +241,7 @@ func join_room(address: String) -> Error:
 		return ERR_INVALID_PARAMETER
 	net_msg = "Conectando…"
 	welcomed = false
+	_host_bye = false
 	friendly_fire = false # the host's setting arrives with the welcome
 	return net.join(address)
 
@@ -270,12 +296,19 @@ func del_remote(id: String) -> void:
 func update_remotes(dt: float) -> void:
 	var k := minf(1.0, dt * 10)
 	for r in remotes.values():
-		if r.tp != null:
+		var nb = r.get("nb")
+		var buffered: bool = nb is Array and not nb.is_empty()
+		if buffered:
+			var sm := sample(nb, _render_t(String(r.id)))
+			r.pos = sm.p
+			r.face = sm.r
+		elif r.tp != null:
 			if r.pos.distance_to(r.tp) > 15:
 				r.pos = r.tp
 			else:
 				r.pos = r.pos.lerp(r.tp, k)
-		r.face += JS.wrap_a(r.tf - r.face) * k
+		if not buffered:
+			r.face += JS.wrap_a(r.tf - r.face) * k
 		if r.atk != null:
 			r.atk.t += dt
 			r.atk.p = load("res://scripts/sim/melee.gd").pose_p(r.atk) if r.atk.has("wu") else r.atk.t / r.atk.dur
@@ -286,8 +319,17 @@ func update_remotes(dt: float) -> void:
 ## updateProxies (client): creatures move towards the last snapshot
 func update_proxies(dt: float) -> void:
 	var k := minf(1.0, dt * 10)
+	var rt := _render_t("host")
 	for o in w.ents:
-		if o.get("tp") != null:
+		var nb = o.get("nb")
+		if nb is Array and not nb.is_empty() and o.get("tp") != null:
+			var px0: float = o.pos.x
+			var pz0: float = o.pos.z
+			var sm := sample(nb, rt)
+			o.pos = sm.p
+			o.rot_y = sm.r
+			o.mv = lerpf(o.mv, JS.hypot(o.pos.x - px0, o.pos.z - pz0) / maxf(dt, 1e-3), 0.2)
+		elif o.get("tp") != null:
 			var px: float = o.pos.x
 			var pz: float = o.pos.z
 			if o.pos.distance_to(o.tp) > 12:
@@ -300,6 +342,78 @@ func update_proxies(dt: float) -> void:
 		o.bar_t -= dt
 
 
+## Local clock in seconds (snapshot playback).
+func now_s() -> float:
+	return clock_override if clock_override >= 0.0 else Time.get_ticks_usec() / 1e6
+
+
+## Records one snapshot from `src` stamped `ts` (sender clock; < 0 = none: the local receive time is used) and
+## returns the time to store it under.
+func _stamp(src: String, ts: float) -> float:
+	var now := now_s()
+	if ts < 0.0:
+		src = "~" + src
+		ts = now
+	var off := now - ts
+	var est = _off.get(src)
+	if est == null or off - float(est) > 2.0 or off < float(est) - 1.0: # first packet, or the sender restarted
+		_off[src] = off
+	elif off < float(est): # a faster packet: catch up gently (≤ 10 ms per packet = playback ≤ 1.1× speed)
+		_off[src] = maxf(off, float(est) - 0.01)
+	else:
+		_off[src] = float(est) + (off - float(est)) * 0.02 # slow drift (clock skew, a slower route)
+	return ts
+
+
+## The sender clock of a st / ents message, -1 when it has none (or garbage).
+static func _ts_of(m: Dictionary) -> float:
+	var v = m.get("ts")
+	return float(v) if (v is float or v is int) and float(v) >= 0.0 and float(v) < 1e9 else -1.0
+
+
+## Playback time on `src`'s clock.
+func _render_t(src: String) -> float:
+	var est = _off.get(src, _off.get("~" + src))
+	if est == null:
+		return now_s()
+	return now_s() - float(est) - INTERP_DELAY
+
+
+## Appends a snapshot {ts, p, r} to an interpolation buffer (kept ordered, at most BUF_N).
+static func push_snap(buf: Array, ts: float, p: Vector3, r: float) -> void:
+	if not buf.is_empty() and ts <= float(buf[-1].ts):
+		if ts < float(buf[-1].ts) - 2.0: # the sender's clock restarted: start over
+			buf.clear()
+		else:
+			return # duplicate / out of order
+	buf.append({"ts": ts, "p": p, "r": r})
+	while buf.size() > BUF_N:
+		buf.pop_front()
+
+
+## Position + facing at time `t` from a snapshot buffer: interpolated between the two snapshots around `t`,
+## extrapolated at most EXTRAP_MAX past the newest, the oldest before it. Teleports (> SNAP_D) are not blended.
+static func sample(buf: Array, t: float) -> Dictionary:
+	var a: Dictionary = buf[0]
+	if buf.size() == 1 or t <= float(a.ts):
+		return {"p": a.p, "r": a.r}
+	for i in range(1, buf.size()):
+		var b: Dictionary = buf[i]
+		if t <= float(b.ts):
+			var pa: Dictionary = buf[i - 1]
+			if (pa.p as Vector3).distance_to(b.p) > SNAP_D:
+				return {"p": b.p, "r": b.r}
+			var u := (t - float(pa.ts)) / maxf(float(b.ts) - float(pa.ts), 1e-4)
+			return {"p": (pa.p as Vector3).lerp(b.p, u), "r": float(pa.r) + JS.wrap_a(float(b.r) - float(pa.r)) * u}
+	var n: Dictionary = buf[-1]
+	var m: Dictionary = buf[-2]
+	var span := float(n.ts) - float(m.ts)
+	if span <= 1e-4 or (m.p as Vector3).distance_to(n.p) > SNAP_D:
+		return {"p": n.p, "r": n.r}
+	var ex := minf(t - float(n.ts), EXTRAP_MAX)
+	return {"p": (n.p as Vector3) + ((n.p as Vector3) - (m.p as Vector3)) * (ex / span), "r": n.r}
+
+
 # ---------------- per-frame ----------------
 ## Call once per frame after w.sim(dt): sends st (1/12 s) and, on the host, ents (.1 s); moves remotes and
 ## (client) creature proxies; forwards state/event diffs.
@@ -309,12 +423,16 @@ func tick(dt: float) -> void:
 	net_t -= dt
 	if net_t <= 0:
 		net_t = 1.0 / 12.0
-		send(Protocol.st(w.P, name, role() == "host"))
+		send(Protocol.st(w.P, name, role() == "host", now_s()))
 	if role() == "host":
 		ent_t -= dt
 		if ent_t <= 0:
 			ent_t = 0.1
-			bcast(Protocol.ents(w))
+			var em := Protocol.ents(w, now_s())
+			if _ents_n % Protocol.WV_EVERY == 0:
+				em.wv = Protocol.world_vis(w)
+			_ents_n += 1
+			bcast(em)
 	update_remotes(dt)
 	if role() == "client":
 		update_proxies(dt)
@@ -341,7 +459,7 @@ func _dep_keys() -> Dictionary:
 func _loot_ids() -> Dictionary:
 	var d := {}
 	for l in w.loot:
-		d[l.id] = true
+		d[l.id] = [String(l.item), int(l.n)]
 	return d
 
 
@@ -372,6 +490,7 @@ func sync_diffs() -> void:
 	for id in _loot:
 		if not lids.has(id):
 			send(Protocol.pick(id))
+			_loot_gone(id)
 	_loot = lids
 	if role() == "host":
 		_forward_events()
@@ -487,10 +606,11 @@ func _on_closed() -> void:
 		if net_msg == "Conectando…":
 			net_msg = "No se pudo conectar. Revisa el código."
 		return
-	_client_cleanup()
+	_client_cleanup(not _host_bye)
 
 
-func _client_cleanup() -> void:
+## `lost`: the connection dropped (no "bye" from the host) rather than the host closing the room.
+func _client_cleanup(lost: bool = false) -> void:
 	welcomed = false
 	friendly_fire = false
 	for id in remotes.keys():
@@ -505,7 +625,13 @@ func _client_cleanup() -> void:
 	w.P.mount = null
 	load("res://scripts/sim/pets.gd").spawn_my_pets(w)
 	_reset_known()
-	w.msg("Se ha cerrado la sala: sigues jugando solo")
+	_off.clear()
+	_host_bye = false
+	if lost:
+		net_msg = "Se perdió la conexión con el anfitrión."
+		w.msg("Se perdió la conexión con el anfitrión: sigues jugando solo")
+	else:
+		w.msg("Se ha cerrado la sala: sigues jugando solo")
 
 
 func _on_failed(reason: String) -> void:
@@ -546,6 +672,9 @@ func _on_msg(m: Dictionary, from: String) -> void:
 		"deny":
 			net_msg = String(m.get("why", "No puedes entrar en esta sala."))
 			net.leave()
+		"bye": # the host closes the room on purpose (net.gd leave); a client leaving needs nothing here
+			if not H:
+				_host_bye = true
 		"join":
 			add_remote(String(m.get("id", "")), m.get("name"))
 		"leave":
@@ -557,6 +686,9 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var r: Dictionary = remotes[id] if remotes.has(id) else add_remote(id, m.get("n"))
 			r.tp = Protocol.v3(m.get("p"))
 			r.tf = Protocol.num(m.get("f"))
+			if not r.has("nb"):
+				r.nb = []
+			push_snap(r.nb, _stamp(id, _ts_of(m)), r.tp, r.tf)
 			r.hs = Protocol.num(m.get("v"))
 			r.flags = Protocol.ival(m.get("a"))
 			r.hp = Protocol.num(m.get("hp"))
@@ -585,6 +717,7 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var L: Array = S.active(w)
 			for k in range(n0, L.size()):
 				L[k]._remote = true # not ours: friendly damage is detected by the caster's game (pvp.gd)
+				L[k]._attacker = from
 			var rr = remotes.get(from if H else String(m.get("id", "")))
 			if rr != null:
 				rr.flags |= Protocol.F_CAST
@@ -608,6 +741,7 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			var mm := Protocol.decode_mh(m)
 			if mm.is_empty():
 				return
+			mm.attacker = from
 			apply_remote_melee_hit(mm)
 			if H:
 				_relay(m, from)
@@ -639,6 +773,13 @@ func _on_msg(m: Dictionary, from: String) -> void:
 					var dp: Vector2 = Cap.door_pos(Cap.cells(w)[ci])
 					if JS.hypot(dp.x - rr.pos.x, dp.y - rr.pos.z) < Cap.DOOR_USE_R + 2.0:
 						Cap.net_open(w, ci)
+		"slv": # a guest asks to free a nearby captive; host checks both id and distance
+			if H:
+				var id := String(m.get("i", ""))
+				var rr = remotes.get(from)
+				var e = w.find_ent(id) if id.length() <= 64 else null
+				if rr != null and e != null and String(e.get("bond", "")) == "esclavo" and JS.hypot(e.pos.x - rr.pos.x, e.pos.z - rr.pos.z) < 3.2:
+					load("res://scripts/sim/captive_econ.gd").free_slave(w, e, from)
 		"xp":
 			if not H:
 				var p = m.get("p")
@@ -688,9 +829,16 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			if not H:
 				spawn_loot(String(m.get("id", "")), String(m.get("item", "")), Protocol.ival(m.get("n")), Protocol.v3(m.get("p")))
 		"pick":
-			remove_loot(String(m.get("id", "")))
+			var lid := String(m.get("id", ""))
+			if H and _gone_loot.has(lid): # someone was quicker: that client gives the item back
+				send_to(from, Protocol.pickno(lid))
+				return
+			remove_loot(lid)
 			if H:
 				bcast(m, from)
+		"pickno":
+			if not H:
+				_undo_pick(String(m.get("id", "")))
 		"build":
 			var B = load("res://scripts/sim/building.gd")
 			B.add_piece(w, m.get("p"))
@@ -719,8 +867,16 @@ func _on_msg(m: Dictionary, from: String) -> void:
 			load("res://scripts/sim/builders.gd").on_msg(w, m, from, self)
 		"rw": # guerras entre razas: dueños de los campamentos, noticias, frases (race_wars.gd; host → clients)
 			load("res://scripts/sim/race_wars.gd").on_msg(w, m, from, self)
+		"phorn": # cuerno de un invitado (player_horn.gd); el anfitrión lo toca para todos
+			if H:
+				load("res://scripts/sim/player_horn.gd").apply(w, m)
+		"pord": # órdenes a las mascotas de un invitado (pet_orders.gd); el anfitrión las aplica
+			if H:
+				load("res://scripts/sim/pet_orders.gd").apply(w, from, m)
 		"rec": # hombres de la colina reclutados (recruits.gd): hire / orders / gear / spawn requests, replies
 			load("res://scripts/sim/recruits.gd").on_msg(w, m, from, self)
+		"nthf", "nrep": # razas neutrales: robo de un invitado (→ anfitrión) y su reputación (anfitrión → invitado)
+			load("res://scripts/sim/neutrals.gd").on_msg(w, m, from, H)
 		"sg": # asedios: murallas, rampas y arietes (siege.gd; host → clients)
 			load("res://scripts/sim/siege.gd").on_msg(w, m, from, self)
 
@@ -741,9 +897,84 @@ func apply_remote_melee_hit(mm: Dictionary) -> void:
 		return
 	var P = w.P
 	var dm = P.adm.dm
+	var source = w.get_meta("damage_source", "")
+	w.set_meta("damage_source", String(mm.get("attacker", "")))
 	P.adm.dm = 1.0
 	load("res://scripts/sim/combat.gd").melee_hit(w, mm)
 	P.adm.dm = dm
+	if source == "":
+		w.remove_meta("damage_source")
+	else:
+		w.set_meta("damage_source", source)
+
+
+## Loot `id` left this game (picked up / expired). Host: remember it, so a client's late 'pick' of the same item
+## is refused (two players walking over it at once both got it). Client: remember what it gave us.
+func _loot_gone(id: String) -> void:
+	var now := Time.get_ticks_msec()
+	if role() == "host":
+		_gone_loot[id] = now
+		if _gone_loot.size() > 256:
+			for k in _gone_loot.keys():
+				if now - int(_gone_loot[k]) > 60000:
+					_gone_loot.erase(k)
+	elif role() == "client":
+		var it = _loot.get(id)
+		if it is Array:
+			_my_picks[id] = it
+			while _my_picks.size() > 64:
+				_my_picks.erase(_my_picks.keys()[0])
+
+
+## 'pickno': the host says someone else had that item first: hand it back.
+func _undo_pick(id: String) -> void:
+	var it = _my_picks.get(id)
+	_my_picks.erase(id)
+	if not (it is Array):
+		return
+	var P = w.P
+	var item: String = it[0]
+	if P.inv.has(item):
+		P.inv[item] = maxi(0, int(P.inv[item]) - int(it[1]))
+	w.msg("Otro jugador cogió %s antes que tú" % Ref.item_name(item))
+
+
+## Client: draws what the host decided (Protocol.world_vis): weather timer, carcasses, fire patches.
+func apply_world_vis(wv) -> void:
+	if not (wv is Dictionary):
+		return
+	var wx = wv.get("wx")
+	if wx is Array and wx.size() >= 2:
+		var st: Dictionary = load("res://scripts/sim/weather.gd").state(w)
+		st.on = Protocol.truthy(wx[0])
+		st.t = maxf(0.1, Protocol.num(wx[1], 1.0))
+	var cc = wv.get("cc")
+	if cc is Array:
+		var old := {}
+		for c in w.carcasses:
+			old[c.id] = c
+		var out: Array = []
+		for row in cc:
+			if not (row is Array) or row.size() < 8 or not (row[0] is String) or not (row[1] is String):
+				continue
+			var c: Dictionary = old.get(row[0], {"id": row[0]})
+			c.kind = row[1]
+			c.x = Protocol.num(row[2])
+			c.y = Protocol.num(row[3])
+			c.z = Protocol.num(row[4])
+			c.rot = Protocol.num(row[5])
+			c.sc = Protocol.num(row[6], 1.0)
+			c.t = Protocol.num(row[7])
+			out.append(c)
+		w.carcasses.assign(out)
+	var fp = wv.get("fp")
+	if fp is Array:
+		var pts: Array = []
+		for row in fp:
+			if row is Array and row.size() >= 5:
+				pts.append({"x": Protocol.num(row[0]), "y": Protocol.num(row[1]), "z": Protocol.num(row[2]), "r": Protocol.num(row[3], 1.0),
+					"t": Protocol.num(row[4]), "tick": 1e9}) # tick far away: a client never deals the burn (the host does)
+		w.fire_patches.assign(pts)
 
 
 ## function spawnLoot(id,item,n,x,y,z)
@@ -754,7 +985,7 @@ func spawn_loot(id: String, item: String, n: int, p: Vector3) -> void:
 		if l.id == id:
 			return
 	w.loot.append({"id": id, "item": item, "n": n, "x": p.x, "y": p.y, "z": p.z, "t": 0.0})
-	_loot[id] = true
+	_loot[id] = [item, n]
 
 
 ## function removeLoot(id)
@@ -763,6 +994,8 @@ func remove_loot(id: String) -> void:
 		if l.id == id:
 			w.loot.erase(l)
 			break
+	if _loot.has(id) and role() == "host":
+		_gone_loot[id] = Time.get_ticks_msec()
 	_loot.erase(id)
 
 
@@ -780,6 +1013,16 @@ func boss_fx(m: Dictionary) -> void:
 			w.fx(e)
 			if k == "boom" and near:
 				w.fx({"k": "shake", "a": 0.8, "_net": true})
+		"web_slow": # telaraña de araña: cada cliente ralentiza a quien esté en el punto marcado
+			var radius := clampf(Protocol.num(m.get("r")), 0.5, 4.0)
+			if near and w.P.dead <= 0 and JS.hypot(w.P.pos.x - x, w.P.pos.z - z) <= radius:
+				load("res://scripts/sim/shadow_riders.gd").apply_slow(w.P, clampf(Protocol.num(m.get("t")), 0.5, 3.0), 0.55)
+		"wyvern_scream": # wyvern_scream.gd: se oye y asusta a quien esté cerca
+			var from := Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z)
+			w.fx({"k": "wyvern_scream", "p": from, "kind": String(m.get("kind", "wyvern")), "_net": true})
+			var Scream = load("res://scripts/sim/wyvern_scream.gd")
+			if not Protocol.truthy(m.get("pet")) and from.distance_to(w.P.pos) < Scream.SCARE_R:
+				Scream.frighten(w)
 		"horn": # npc_ai.gd war horn (the message comes as its own "msg" bfx)
 			w.fx({"k": "horn", "x": x, "z": z, "p": Protocol.v3(m.get("p")) if m.get("p") is Array else Vector3(x, 0, z), "r": Protocol.num(m.get("r"), 75.0), "fac": String(m.get("fac", "")), "_net": true})
 		"sever": # dismember.gd: blood + the same falling piece
@@ -809,6 +1052,9 @@ func apply_ents(m: Dictionary) -> void:
 	var Mobs = load("res://scripts/sim/mobs.gd")
 	var Pets = load("res://scripts/sim/pets.gd")
 	w.day_t = Protocol.num(m.get("d"), w.day_t)
+	var ts := _stamp("host", _ts_of(m))
+	if m.has("wv"):
+		apply_world_vis(m.wv)
 	load("res://scripts/sim/capture.gd").apply_net(w, m.get("cp", {}), m.get("cl", []), my_id()) # captives / cells
 	load("res://scripts/sim/afflictions.gd").apply_net(w, m.get("pn", []), m.get("af", {}), my_id()) # pinned / bleeding
 	var al = m.get("al")
@@ -836,8 +1082,14 @@ func apply_ents(m: Dictionary) -> void:
 			Pets.tame_ent(w, o, e.own)
 		o.tp = Vector3(e.x, e.y, e.z)
 		o.trot = e.ry
+		if not (o.get("nb") is Array):
+			o.nb = []
+		push_snap(o.nb, ts, o.tp, e.ry)
 		o.pose = e.pose
 		o.af = e.af # npc_ai.gd visual state (guard, wind-up, flee, horn, sleep, awareness)
+		o.bond = e.bond
+		o.bond_race = e.bond_race
+		o.return_home = e.return_home
 		o.wind = 0.3 if (int(e.af) & 2) else 0.0
 		o.cap = "ko" if (int(e.af) & 32) else ""
 		load("res://scripts/sim/dismember.gd").apply_mask(w, o, int(e.parts))
@@ -902,6 +1154,7 @@ func apply_welcome(m: Dictionary) -> void:
 	friendly_fire = Protocol.welcome_ff(m)
 	net_msg = ""
 	welcomed = true
+	net.handshake_done()
 	_reset_known()
 	if friendly_fire:
 		w.msg("En esta sala está activado el daño entre amigos")

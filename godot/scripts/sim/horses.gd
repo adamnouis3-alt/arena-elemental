@@ -44,6 +44,9 @@ static func is_horse(o: Dictionary) -> bool:
 
 
 static func tick(w, dt: float) -> void:
+	# getting on / off a mount (pets.gd): here because this runs after the player's own update, on every peer
+	load("res://scripts/sim/pets.gd").mount_tick(w, dt)
+	load("res://scripts/sim/wyvern_ride.gd").tick(w, dt) # montada en el wyvern: vuela
 	if not Coop.auth(w) or w.P.adm.noai or not w.spawning:
 		return
 	var t: float = float(w.get_meta(META_T, 0.0)) - dt

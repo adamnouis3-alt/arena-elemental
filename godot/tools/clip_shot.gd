@@ -1,4 +1,4 @@
-## Tiras de fotogramas del héroe anime con las animaciones de UAL 2 (hero_clips.gd), para revisarlas a ojo
+## Tiras de fotogramas del héroe anime con las animaciones de UAL 2 (catana_clips.gd), para revisarlas a ojo
 ## (no es un test). Monta solo el héroe, una luz y una cámara; simula a 30 fps cada caso (ataques, guardia, salto,
 ## caída y deslizarse) y guarda una tira PNG por caso.
 ## Uso (desde godot/, con ventana: hace falta GPU):

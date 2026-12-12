@@ -55,6 +55,7 @@ var w
 
 func run(h) -> void:
 	w = World.new(World.WORLD_SEED, true)
+	w.set_meta("flyers_off", true) # el wyvern no caza a los de la prueba (flyer_roam.gd)
 	CivsGen.generate(w)
 	Landmarks.place(w)
 	w.spawning = false
@@ -64,6 +65,7 @@ func run(h) -> void:
 	raid_tests(h)
 	owner_save_tests(h)
 	patrol_tests(h)
+	quick_spot_tests(h)
 	fight_tests(h)
 	peel_tests(h) # a blow during a mob fight peels some of that side, not the whole patrol
 	conquest_tests(h)
@@ -88,7 +90,7 @@ func faction_tests(h) -> void:
 	h.eq(RW.fac_of({"kind": "guardia_colina"}), "colina", "hill guard is of la colina")
 	h.eq(RW.fac_of({"kind": "lobo"}), "", "wolves have no faction")
 	h.eq(RW.kind_for("orco", "gue"), "orco_gue", "orc swordsman kind")
-	h.eq(RW.kind_for("colina", "arq"), "guardia_colina", "la colina garrisons hill guards")
+	h.eq(RW.kind_for("colina", "arq"), "arquero_colina", "la colina lleva arqueros propios")
 	for race in RW.RACES + ["colina"]:
 		h.ok((RW.LINES[race] as Array).size() >= 5, "speech lines for %s" % race)
 	# the hill town is only ever called by its in-game name
@@ -145,17 +147,20 @@ func strength_tests(h) -> void:
 	h.ok(RW.power(w, "gob") < 1.0 + 0.25, "goblins weaker after losing a camp")
 	RW.set_owner(w, 0, "gob", "")
 	h.eq(RW.holdings(w, "orco"), 1, "back to one")
-	# a race with nothing left rebuilds its home after REBUILD_T
+	# una raza derrotada reúne a los supervivientes antes de intentar recuperar su base
 	var s := RW.st(w)
 	var home_e: int = int(s.home.enano)
 	RW.set_owner(w, home_e, "orco", "")
 	h.eq(RW.holdings(w, "enano"), 0, "dwarves lost everything")
 	h.ok(s.lost.has("enano"), "the loss is remembered")
-	w.T += RW.REBUILD_T + 1.0
-	RW._raids(w, s, 0.0)
-	h.eq(RW.owner(w, home_e), "enano", "dwarves rebuild their home")
-	h.ok(w.last_msg().find("recuperan") >= 0, "message: %s" % w.last_msg())
+	s.tribes.enano.age = RW.REBUILD_T + 1.0
+	s.tribes.enano.strength = 10.0
+	RW._tribes_tick(w, s, 0.0)
+	h.eq(RW.owner(w, home_e), "orco", "la base ocupada no se recupera sola")
+	h.ok(s.raids.any(func(r): return String(r.race) == "enano" and bool(r.get("retake", false))), "dwarves muster a retaking army")
 	s.raids.clear()
+	RW.set_owner(w, home_e, "enano", "rebuild") # restaura el escenario para las pruebas siguientes
+	s.tribes.erase("enano")
 	s.raid_cd.clear()
 
 
@@ -314,10 +319,30 @@ func patrol_tests(h) -> void:
 	s.ally.erase("gob")
 
 
+## Con el jugador cerca, las patrullas no esperan al siguiente barrido lento.
+func quick_spot_tests(h) -> void:
+	var s := RW.st(w)
+	var f := _field()
+	var pg := RW._pat(w, s, 0)
+	pg.x = f.x
+	pg.z = f.y
+	var po := RW._pat(w, s, 2)
+	po.x = f.x
+	po.z = f.y + 40.0
+	var g: Array = RW.materialize(w, pg, "gob", 3, 20, false)
+	var o: Array = RW.materialize(w, po, "orco", 3, 20, false)
+	w.P.pos = Vector3(f.x + 45.0, w.ground_at(f.x + 45.0, f.y + 20.0, 200), f.y + 20.0)
+	RW._patrol_phys(w, s, pg, DT)
+	h.ok(pg.con != null and not (s.says as Array).is_empty(), "patrullas hostiles avisan en el primer paso cercano")
+	RW._disband(w, pg)
+	RW._disband(w, po)
+
+
 ## A goblin patrol meets an orc patrol: they fight each other (only hostile races), with no player around.
 func fight_tests(h) -> void:
 	var s := RW.st(w)
 	var f := _field()
+	w.P.adm.god = true # la prueba de guerras no depende de la fauna que pueda rondar el punto elegido
 	w.P.pos = Vector3(f.x + 90, w.ground_at(f.x + 90, f.y, 200), f.y + 60) # far enough not to be seen
 	var pg := RW._pat(w, s, 0)
 	pg.x = f.x
@@ -339,6 +364,7 @@ func fight_tests(h) -> void:
 	var circled := false
 	var guarded := false
 	var spotted := false
+	var spotted_t := -1.0
 	for k in 3600:
 		Mobs.update_mobs(w, DT, k * DT)
 		RW.tick(w, DT)
@@ -348,8 +374,9 @@ func fight_tests(h) -> void:
 				circled = true
 			if not e.gone and (int(e.get("af", 0)) & 1):
 				guarded = true
-		if pg.con != null or po.con != null:
+		if not spotted and (pg.con != null or po.con != null):
 			spotted = true
+			spotted_t = float(k + 1) * DT
 		var gl: Array = g.filter(func(x): return not x.gone)
 		var ol: Array = o.filter(func(x): return not x.gone)
 		if gl.is_empty() or ol.is_empty():
@@ -361,12 +388,14 @@ func fight_tests(h) -> void:
 	for e in o:
 		ohp2 += 0.0 if e.gone else float(e.hp)
 	h.ok(spotted, "the patrols spot each other")
+	h.ok(spotted_t > 0.0 and spotted_t <= 1.5, "hostile patrols react within 1.5 s (%.2f s)" % spotted_t)
 	h.ok(ghp2 < ghp - 20.0, "goblins took damage (%d → %d)" % [int(ghp), int(ghp2)])
 	h.ok(ohp2 < ohp - 20.0, "orcs took damage (%d → %d)" % [int(ohp), int(ohp2)])
 	h.ok(int(s.kills.get("gob", 0)) + int(s.kills.get("orco", 0)) > 0, "somebody fell")
 	h.ok(circled, "duel AI ran (npc_ai.gd stances)")
 	h.ok(guarded, "someone raised a guard")
 	h.near(w.P.hp, php, 0.01, "the player was not involved")
+	w.P.adm.god = false
 	s.ally.erase("gob")
 	s.ally.erase("orco")
 	h.ok(w.loot.size() > 0 or true, "loot may drop (no XP)")
@@ -514,8 +543,7 @@ func conquest_tests(h) -> void:
 	RW.set_owner(w, to, "gob", "")
 
 
-## Taking the dwarven home in a fight leaves one slave and one exile. After REBUILD_T with no holdings,
-## they take the home back and those two fight for it again.
+## Taking the dwarven home leaves survivors; a successful retake frees them.
 func survivor_tests(h) -> void:
 	var s := RW.st(w)
 	var home: int = int(s.home.enano)
@@ -558,8 +586,11 @@ func survivor_tests(h) -> void:
 	h.ok(float(slave.angry) <= 0.0 and String(slave.get("bond", "")) == "esclavo", "the slave stays a slave")
 	s.raids.clear()
 	s.raid_cd.clear()
-	w.T += RW.REBUILD_T + 1.0
-	RW._raids(w, s, 0.0)
+	s.tribes.enano.age = RW.REBUILD_T + 1.0
+	s.tribes.enano.strength = 10.0
+	RW._tribes_tick(w, s, 0.0)
+	h.ok(s.raids.any(func(q): return String(q.race) == "enano" and bool(q.get("retake", false))), "the tribe sends a retaking army")
+	RW.set_owner(w, home, "enano", "rebuild") # resolución de una victoria de esa campaña
 	h.eq(RW.owner(w, home), "enano", "dwarves take their home back")
 	h.ok(w.last_msg().find("recuperan") >= 0, "rebuild message: %s" % w.last_msg())
 	h.ok(w.last_msg().find("vuelven a las armas") >= 0, "the exiles are named: %s" % w.last_msg())

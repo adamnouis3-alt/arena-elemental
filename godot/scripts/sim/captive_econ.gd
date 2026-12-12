@@ -205,6 +205,19 @@ static func steer(w, o: Dictionary, dt: float) -> Array:
 	o.aws = 0
 	o.atk = maxf(float(o.get("atk", 0.0)), 1.0)
 	o.sw = 0.0
+	if String(o.get("bond", "")) == "returning":
+		var dest: Dictionary = o.get("return_home", {})
+		var dxh: float = float(dest.get("x", o.pos.x)) - float(o.pos.x)
+		var dzh: float = float(dest.get("z", o.pos.z)) - float(o.pos.z)
+		var lh := sqrt(dxh * dxh + dzh * dzh)
+		if lh > 2.2:
+			return [dxh / lh, dzh / lh, 3.2, null, false]
+		o.camp = int(dest.get("camp", -1)) if int(dest.get("camp", -1)) >= 0 else null
+		o.home = {"x": float(dest.get("x", o.pos.x)), "z": float(dest.get("z", o.pos.z))}
+		o.erase("bond")
+		o.erase("bond_race")
+		o.erase("return_home")
+		return [0.0, 0.0, 0.0, null, true]
 	if String(o.get("master", "")) == "me":
 		var px: float = float(w.P.pos.x)
 		var pz: float = float(w.P.pos.z)
@@ -242,6 +255,66 @@ static func peon_near(w, r: float):
 			bd = d
 			best = e
 	return best
+
+
+static func slave_near(w, r: float):
+	var best = null
+	var bd: float = r
+	for e in w.ents:
+		if e.gone or e.dead or String(e.get("bond", "")) != "esclavo":
+			continue
+		var d: float = _dist(e.pos.x, e.pos.z, w.P.pos.x, w.P.pos.z)
+		if d <= bd:
+			bd = d
+			best = e
+	return best
+
+
+## Libera un esclavo cerca del jugador y lo pone en camino a una fortaleza de su raza.
+static func free_slave(w, e: Dictionary, by: String = "me") -> bool:
+	if e.gone or e.dead or String(e.get("bond", "")) != "esclavo":
+		return false
+	var race := String(e.get("bond_race", ""))
+	if not RACES.has(race):
+		return false
+	if not _coop().auth(w):
+		var cn = _coop().of(w)
+		if cn != null:
+			cn.send({"t": "slv", "i": String(e.id)})
+			w.msg("Pides liberar a %s." % _one(race))
+			return true
+	load("res://scripts/sim/neutrals.gd").on_free(w, e, by) # reputación: la raza liberada lo agradece, la que lo tenía preso, no (aviso primero)
+	e.erase("bond")
+	e.bond = "returning"
+	e.bond_race = race
+	e.return_home = _race_home(w, race, e)
+	e.angry = 0.0
+	e.aw = 0.0
+	e.aws = 0
+	w.msg("Liberas a %s; corre hacia su hogar." % _one(race))
+	return true
+
+
+static func _race_home(w, race: String, e: Dictionary) -> Dictionary:
+	var rs: Dictionary = _rw().st(w)
+	var preferred := int((rs.get("home", {}) as Dictionary).get(race, -1))
+	var best := -1
+	var bd := INF
+	for i in w.camps.size():
+		if _owner(w, i) != race:
+			continue
+		var c: Dictionary = w.camps[i]
+		var d := _dist(e.pos.x, e.pos.z, c.x, c.z)
+		if i == preferred:
+			best = i
+			break
+		if d < bd:
+			bd = d
+			best = i
+	if best >= 0:
+		var c: Dictionary = w.camps[best]
+		return {"x": float(c.x), "z": float(c.z), "camp": best}
+	return {"x": float(e.pos.x), "z": float(e.pos.z), "camp": -1}
 
 
 ## Buy the last captive race off the open stall. Spawns a worker who follows the player.
@@ -477,7 +550,7 @@ static func _victim_ok(e: Dictionary, fac: String) -> bool:
 		return false
 	if String(e.get("exile", "")) != "":
 		return false
-	if float(e.get("angry", 0.0)) > 1.0:
+	if float(e.get("angry", 0.0)) > 1.0 and float(e.hp) > float(e.max) * 0.15:
 		return false
 	if e.has("rwd") or e.has("rwp") or e.has("rec"):
 		return false

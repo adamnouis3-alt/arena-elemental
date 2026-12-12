@@ -6,6 +6,7 @@ const World := preload("res://scripts/sim/world.gd")
 const Adm := preload("res://scripts/sim/admin.gd")
 const Wx := preload("res://scripts/sim/weather.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
+const Mazmorras := preload("res://scripts/sim/dungeon_sim.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
@@ -153,7 +154,9 @@ func run(h) -> void:
 	h.eq(rey.rar, 6, "rey rarity 6 (único)")
 	h.eq(rey.angry, 60.0, "rey angry 60")
 	h.eq(rm, "Jefe invocado: " + String(Ref.mob("gob_rey").n), "rey message uses mobName")
-	h.eq(Adm.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano", "unknown boss")
+	h.eq(Adm.run_cmd(w, "/spawn boss pato"), "Jefes: dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano, arana (Reina Araña)", "Jefe desconocido")
+	h.ok(help.contains("arana = Reina Araña"), "La ayuda incluye a la Reina Araña")
+	_test_spider_queen(h)
 
 	# clear: removes wild mobs + tmp bosses, keeps pets and lair bosses; resets camps
 	var lair_boss: Dictionary = Mobs.mk_mob(w, "titan", 100, 100)
@@ -321,3 +324,25 @@ func run(h) -> void:
 	h.eq(Adm.run_cmd(w, "/GOD"), "Invulnerabilidad activada", "command name normalized (upper case)")
 	h.ok(Adm.log_lines(w).size() <= 120, "log capped at 120")
 	h.finished = true
+
+
+func _test_spider_queen(h) -> void:
+	var w = mk_world()
+	var base = mk_world()
+	Adm.run_cmd(w, "/moblevel 150")
+	Adm.run_cmd(w, "/setrarity comun")
+	for alias in ["arana", "araña", "reina_arana", "reina_araña", "aranareina"]:
+		var n: int = w.ents.size()
+		h.eq(Adm.run_cmd(w, "/spawn boss " + alias), "Jefe invocado: Reina Araña", "Alias " + alias)
+		h.eq(w.ents.size(), n + 1, "Aparece una criatura con " + alias)
+		var reina: Dictionary = w.ents.back()
+		h.eq(reina.kind, "arana", "Tipo de la Reina Araña")
+		h.ok(reina.get("dboss", false) and not reina.has("dg"), "Jefa de mazmorra en el mundo abierto")
+		h.eq(Mazmorras.ent_name(reina), "Reina Araña", "Nombre sobre la criatura")
+		h.eq(reina.rar, 6, "Rareza única")
+		h.eq(reina.lvl, 18, "Nivel de la mazmorra")
+		h.ok(reina.hp == 1780.0 and reina.max == 1780.0, "Vida de la mazmorra")
+		var arana := Mobs.mk_mob(base, "arana", reina.pos.x, reina.pos.z, reina.id, {"lvl": 18, "rar": 6})
+		h.near(reina.vscale, arana.vscale * 1.3, 1e-6, "Escala visual de la jefa")
+	Adm.run_cmd(w, "/spawn boss reina")
+	h.eq(w.ents.back().kind, "elfo_rey", "El alias reina invoca a la reina elfa")

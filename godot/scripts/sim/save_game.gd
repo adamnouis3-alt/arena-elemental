@@ -281,7 +281,9 @@ static func _apply(w, s: Dictionary) -> void:
 		var a: Array = []
 		for p in s.pets:
 			if typeof(p) == TYPE_DICTIONARY and TAME.has(str(p.get("kind"))) and typeof(p.get("id")) == TYPE_STRING:
-				a.append({"id": p.id, "kind": p.kind})
+				var pe := {"id": p.id, "kind": p.kind}
+				load("res://scripts/sim/pet_orders.gd").load_entry(p, pe) # name, order, held spot, saddlebags
+				a.append(pe)
 			if a.size() >= 4:
 				break
 		P.pets = a

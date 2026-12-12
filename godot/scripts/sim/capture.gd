@@ -45,6 +45,9 @@ const HOME_R := 350.0
 const DRAG_SPD := 0.6
 const DRAG_BACK := 1.3
 const DRAG_MAX := 120.0
+const SHOULDER_KINDS := ["orco", "orco_jefe"] # orc_rig.gd: these carry a knocked-out player across the shoulders (clip carry)
+const SHOULDER_Y := 0.85 # m above the captor's feet (× vscale) for the lying player's root: its back on the orc's upper back
+const SHOULDER_BACK := 0.08 # m behind the captor's centre: just behind its neck
 const DRAG_AHEAD := 0.85 # m probed ahead so a drag doesn't step into a post while the grid is still building
 const PICKUP_R := 10.0
 const CELL_R := 1.8
@@ -196,6 +199,7 @@ static func _take(r: Dictionary, captor: Dictionary) -> void:
 	r.captor = String(captor.id)
 	r.st = "drag"
 	captor.carry = r.id
+	captor.cshl = (String(r.type) == "p" or String(r.type) == "r") and SHOULDER_KINDS.has(String(captor.kind))
 	captor.press = false
 
 
@@ -204,17 +208,8 @@ static func home_for(w, o: Dictionary):
 	var fac := NpcAI.faction(o.kind)
 	if fac == "":
 		return null
-	if fac == "torre":
-		var TG = load("res://scripts/sim/tower_guard.gd")
-		var L: Dictionary = TG.tower(w)
-		if L.is_empty():
-			return null
-		if not L.has("keep"):
-			return null
-		var p: Vector3 = TG.prison(L) # the courtyard (the keep is solid)
-		if JS.hypot(p.x - o.pos.x, p.z - o.pos.z) > HOME_R:
-			return null
-		return {"key": "torre", "x": p.x, "z": p.z, "y": p.y, "camp": -1}
+	if fac == "torre": # espectros sin hogar: ya no hay fortaleza que guarde presos
+		return null
 	var best = null
 	var bd := HOME_R
 	for c in w.camps:
@@ -304,6 +299,14 @@ static func open_cell(w, c: Dictionary, why: String = "") -> void:
 			free_rec(w, r, why)
 
 
+## The captor carrying the player at `pos` across its shoulders, or null (co-op clients: the replicated AF_SHOULDER bit).
+static func shoulder_of(w, pos: Vector3):
+	for e in w.ents:
+		if (int(e.get("af", 0)) & NpcAI.AF_SHOULDER) != 0 and absf(e.pos.x - pos.x) < 1.0 and absf(e.pos.z - pos.z) < 1.0:
+			return e
+	return null
+
+
 ## Ends a captivity (wake up / escape / rescue).
 static func free_rec(w, r: Dictionary, why: String = "") -> void:
 	captives(w).erase(r)
@@ -384,9 +387,13 @@ static func _tick_rec(w, r: Dictionary, dt: float) -> void:
 				drop(w, r)
 				return
 			var f: float = float(cap.rot_y)
-			var x: float = cap.pos.x - sin(f) * DRAG_BACK
-			var z: float = cap.pos.z - cos(f) * DRAG_BACK
-			_place(w, r, Vector3(x, w.ground_at(x, z, cap.pos.y + 0.5), z))
+			if bool(cap.get("cshl", false)): # a player rides across the orc's shoulders
+				var vs := float(cap.get("vscale", 1.0))
+				_place(w, r, Vector3(cap.pos.x - sin(f) * SHOULDER_BACK * vs, cap.pos.y + SHOULDER_Y * vs, cap.pos.z - cos(f) * SHOULDER_BACK * vs))
+			else:
+				var x: float = cap.pos.x - sin(f) * DRAG_BACK
+				var z: float = cap.pos.z - cos(f) * DRAG_BACK
+				_place(w, r, Vector3(x, w.ground_at(x, z, cap.pos.y + 0.5), z))
 			var cell := cell_for(w, r.home)
 			if JS.hypot(cap.pos.x - float(cell.x), cap.pos.z - float(cell.z)) < ARRIVE_R + CELL_R:
 				jail(w, r, cell)
@@ -452,6 +459,9 @@ static func drop(w, r: Dictionary) -> void:
 	r.captor = ""
 	r.st = "ko"
 	r.ko = maxf(float(r.ko), DROP_KO)
+	var p0 = r.get("pos")
+	if p0 is Vector3: # off the shoulders: down to the ground
+		_place(w, r, Vector3(p0.x, w.ground_at(p0.x, p0.z, p0.y + 0.5), p0.z))
 	if float(r.drag_t) > DRAG_MAX:
 		r.home = null # gave up: wakes where it lies
 
@@ -499,8 +509,8 @@ static func jail(w, r: Dictionary, cell: Dictionary) -> void:
 		w.msg(MSG_JAIL)
 	elif String(r.type) == "m":
 		var e = w.find_ent(String(r.id))
-		# Camp humanoids go to work (captive_econ.gd). Animals, the player, conquest slaves and the
-		# Torre Oscura's courtyard (camp -1) stay on the cell path.
+		# Camp humanoids go to work (captive_econ.gd). Animals, the player, conquest slaves and
+		# cells without a camp (camp -1) stay on the cell path.
 		if e != null and NpcAI.is_humanoid(e.kind) and not e.tame and String(e.get("bond", "")) != "esclavo" and int(cell.get("camp", -1)) >= 0:
 			load("res://scripts/sim/captive_econ.gd").enlist(w, r, cell)
 			return

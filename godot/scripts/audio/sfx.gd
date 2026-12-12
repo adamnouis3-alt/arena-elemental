@@ -44,6 +44,11 @@ const MAX_QUEUE := 96
 const STREAMS_PER_FRAME := 8
 ## Entities farther than this from the listener are not watched (m).
 const WATCH_R := 70.0
+## Petición del usuario: solo suenan las grabaciones nuevas (cuernos, voces, espadas, arco, hechizos y rugidos).
+## Sin sintetizador, música, ambiente ni clics; CUT son las grabaciones antiguas que también callan.
+## false lo devuelve todo (las pruebas del sonido lo usan).
+static var only_recorded := false # apagado (2026-12-10, decisión del responsable de audio): suenan la música, el ambiente y los efectos de ElevenLabs
+const CUT := ["step_grass", "coin", "chest_open", "door", "chop", "mine", "key", "splash"]
 
 ## Loudness of each sound in dB before its bus (default -6). Steel is loudest; feet and air quiet.
 const LEVELS := {
@@ -72,12 +77,19 @@ const LEVELS := {
 	"orc_grunt": -10.0, "orc_cry": -7.0, "orc_hurt": -9.0, "orc_death": -8.0,
 	"horn": -3.0, "spectral_wail": -7.0, "golem_rumble": -8.0, "eat": -12.0,
 	"chest_open": -7.0, "door": -5.0, "key": -8.0, "coin": -10.0, "pickup": -12.0, "craft": -7.0, "build": -7.0,
-	"unbuild": -6.0, "level_up": -6.0, "ui_click": -14.0, "ui_open": -14.0, "ui_close": -15.0,
+	"unbuild": -6.0, "level_up": -6.0, "ui_click": -9.0, "ui_open": -14.0, "ui_close": -15.0,
 	"pounce": -4.0, "struggle": -6.0, "mash": -11.0, "bleed": -14.0, "conquest": -8.0, "tame": -8.0,
 	"chop": -6.0, "mine": -6.0, "gather": -10.0, "drink": -10.0,
 	"rock_fall": -4.0, "spikes": -5.0, "trap_click": -8.0, "boom": -2.0, "fire_burst": -4.0,
 	"bird_chirp": -20.0, "bird_trill": -21.0, "owl": -18.0, "drip": -18.0, "thunder": -4.0,
+	# sonidos nuevos (solo como archivo, ElevenLabs)
+	"crit": -4.0, "draw_weapon": -11.0, "sheath_weapon": -12.0, "portal": -7.0, "ui_hover": -14.0,
+	"ui_confirm": -12.0, "radial_open": -12.0, "equip": -11.0, "mail": -10.0, "quest_complete": -6.0,
+	"skill_unlock": -7.0, "world_enter": -6.0,
 }
+## Sounds that exist only as files (ElevenLabs, no recipe): if a copy lacks the file, they stay silent.
+const FILE_ONLY := ["crit", "draw_weapon", "sheath_weapon", "portal", "ui_hover", "ui_confirm", "radial_open", "equip",
+	"mail", "quest_complete", "skill_unlock", "world_enter"]
 ## How far a sound carries (m; default 55).
 const RANGE := {"horn": 280.0, "wolf_howl": 220.0, "dragon_roar": 240.0, "dragon_death": 200.0, "wyvern_screech": 180.0,
 	"bear_roar": 120.0, "boom": 170.0, "impact_rayo": 200.0, "thunder": 600.0, "spectral_wail": 90.0, "flame": 100.0,
@@ -96,11 +108,13 @@ const PRIORITY := {"step_grass": 0, "step_stone": 0, "step_wood": 0, "step_snow"
 	"climb": 1, "swim": 1, "jump": 1, "bleed": 1,
 	"v_pain0": 7, "v_pain_big0": 8, "v_death0": 9, "parry": 7, "parry_perfect": 8, "block": 7, "gbreak": 8,
 	"hit_flesh": 6, "hit_mail": 6, "hit_plate": 6, "horn": 8, "dragon_roar": 8, "pounce": 9, "struggle": 9,
-	"level_up": 9, "conquest": 8, "thunder": 6}
+	"level_up": 9, "conquest": 8, "thunder": 6, "crit": 7, "quest_complete": 9, "skill_unlock": 8, "world_enter": 9}
 ## Sounds that go to another bus than «Efectos».
 const BUS_OF := {"ui_click": "Interfaz", "ui_open": "Interfaz", "ui_close": "Interfaz", "level_up": "Interfaz",
 	"set_element": "Interfaz", "conquest": "Interfaz", "coin": "Interfaz", "pickup": "Interfaz",
-	"bird_chirp": "Ambiente", "bird_trill": "Ambiente", "owl": "Ambiente", "drip": "Ambiente", "thunder": "Ambiente"}
+	"bird_chirp": "Ambiente", "bird_trill": "Ambiente", "owl": "Ambiente", "drip": "Ambiente", "thunder": "Ambiente",
+	"ui_hover": "Interfaz", "ui_confirm": "Interfaz", "radial_open": "Interfaz", "equip": "Interfaz",
+	"mail": "Interfaz", "quest_complete": "Interfaz", "skill_unlock": "Interfaz", "world_enter": "Interfaz"}
 
 ## What each creature sounds like: kind -> {what: [sound, pitch]}. what: attack, hurt, death, cry.
 const VOICE := {
@@ -113,10 +127,13 @@ const VOICE := {
 	"caballo": {"attack": ["snort", 1.0], "hurt": ["neigh", 1.1], "death": ["neigh", 0.75]},
 	"arana": {"attack": ["spider_hiss", 1.0], "hurt": ["spider_chitter", 1.0], "death": ["spider_hiss", 0.75]},
 	"escorpion": {"attack": ["spider_chitter", 0.8], "hurt": ["spider_hiss", 1.2], "death": ["spider_hiss", 0.7]},
-	"wyvern": {"attack": ["wyvern_screech", 1.0], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6]},
+	"wyvern": {"attack": ["wyvern_screech", 1.0], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6], "cry": ["wyvern_screech", 0.92]},
+	"wyvern_gris": {"attack": ["wyvern_screech", 1.05], "hurt": ["wyvern_screech", 1.2], "death": ["dragon_death", 1.6], "cry": ["wyvern_screech", 0.92]},
 	"dragon_negro": {"attack": ["dragon_growl", 1.0], "hurt": ["dragon_hit", 1.0], "death": ["dragon_death", 1.0], "bite": ["bite", 1.0]},
 	"espectro": {"attack": ["spectral_wail", 1.25], "hurt": ["hit_ghost", 1.0], "death": ["spectral_wail", 0.8]},
 	"caballero_espectral": {"attack": ["spectral_wail", 1.0], "hurt": ["hit_ghost", 0.8], "death": ["spectral_wail", 0.65]},
+	"jinete_espectral": {"attack": ["spectral_wail", 1.1], "hurt": ["hit_ghost", 0.9], "death": ["spectral_wail", 0.7], "cry": ["spectral_wail", 1.0]},
+	"heraldo_sombra": {"attack": ["spectral_wail", 0.85], "hurt": ["hit_ghost", 0.7], "death": ["spectral_wail", 0.55], "cry": ["spectral_wail", 0.82]},
 	"titan": {"attack": ["bear_growl", 0.55], "hurt": ["bear_hit", 0.55], "death": ["bear_death", 0.5]},
 	"golem": {"attack": ["golem_rumble", 1.0], "hurt": ["golem_rumble", 1.3], "death": ["rock_fall", 1.0]},
 }
@@ -133,6 +150,9 @@ var play_counts := {}
 var missed := 0
 ## sound -> Array[AudioStreamWAV]
 var banks := {}
+var _sampled := {} # sounds that came from files (samples.gd)
+## True while the main menu is up (main.gd sets it every frame): music.gd plays the menu theme.
+var menu := false
 var clips_built := 0
 var synth_usec := 0
 var amb = null # ambience.gd
@@ -190,6 +210,11 @@ static func play(w, name: String, pos = null, opts: Dictionary = {}) -> void:
 static func ui(name: String = "ui_click") -> void:
 	if live != null and is_instance_valid(live):
 		live.emit(name)
+
+
+## True if the playing layer has clips for `name` (a file-only sound may be missing in a copy without audio).
+static func has_clip(name: String) -> bool:
+	return live != null and is_instance_valid(live) and live.banks.has(name)
 
 
 ## True where there is nothing to hear (headless runs, the Dummy audio driver).
@@ -251,12 +276,14 @@ func _ready() -> void:
 		p.bus = "Interfaz"
 		add_child(p)
 		_pool2.append(p)
-	amb = Ambience.new(self)
-	music = Music.new(self)
+	if not only_recorded:
+		amb = Ambience.new(self)
+		music = Music.new(self)
 	live = self
 	if enabled:
 		load_samples()
-		start_building()
+		if not only_recorded:
+			start_building()
 	if is_inside_tree():
 		get_tree().node_added.connect(_on_node_added)
 		_hook_buttons(get_tree().root)
@@ -307,7 +334,9 @@ func _work() -> void:
 func load_samples() -> void:
 	var got: Dictionary = load("res://scripts/audio/samples.gd").load_all()
 	for name in got:
-		banks[name] = got[name]
+		if not (only_recorded and name in CUT):
+			banks[name] = got[name]
+			_sampled[name] = true
 
 
 ## Builds every clip now, on this thread (tests and tools).
@@ -353,16 +382,20 @@ func _take_built() -> void:
 func _add_stream(sound: String, buf: PackedFloat32Array, r: int) -> void:
 	_conv.rate = r
 	var st: AudioStreamWAV = _conv.to_stream(buf, Recipes.is_loop(sound))
+	clips_built += 1
+	if _sampled.has(sound):
+		return # hay grabación (samples.gd): el sintético no se mezcla con ella
 	if not banks.has(sound):
 		banks[sound] = []
 	(banks[sound] as Array).append(st)
-	clips_built += 1
 
 
 # ----------------------------------------------------------------------- playing
 func _process(delta: float) -> void:
 	_clock += delta
 	_take_built()
+	if music != null:
+		music.tick(delta) # menú, exploración y combate con fundidos (también antes de que exista el mundo)
 	for k in range(_later.size() - 1, -1, -1):
 		_later[k][0] -= delta
 		if _later[k][0] <= 0.0:
@@ -494,6 +527,18 @@ func _hook_buttons(n: Node) -> void:
 func _hook_button(b: BaseButton) -> void:
 	if not b.pressed.is_connected(_on_button):
 		b.pressed.connect(_on_button)
+	if not b.mouse_entered.is_connected(_on_hover):
+		b.mouse_entered.connect(_on_hover.bind(b))
+
+
+## Pasar el ratón por un botón: un toque rúnico suave. Sin archivo ui_hover, el clic más agudo y algo más bajo.
+func _on_hover(b: BaseButton) -> void:
+	if not is_instance_valid(b) or b.disabled or not b.is_visible_in_tree():
+		return
+	if banks.has("ui_hover"):
+		emit("ui_hover")
+	else:
+		emit("ui_click", null, {"pitch": 1.35, "db": -2.0, "exact": true})
 
 
 func _on_button() -> void:
@@ -523,11 +568,39 @@ func update(w, dt: float, events: Array) -> void:
 	_watch_player(w, dt)
 	_watch_remotes(w, dt)
 	_watch_ents(w, dt)
+	_watch_says(w)
 	_watch_world(w, dt)
 	if amb != null:
 		amb.update(w, dt, listener_pos)
 	if music != null:
 		music.update(w, dt, danger, amb != null and amb.in_dungeon)
+
+
+## Las viñetas de orcos, enanos, hombres, elfos y elfos oscuros se oyen: cada una nueva toca su frase (voice_lines.gd). También en los invitados.
+var _said := {}
+
+
+func _watch_says(w) -> void:
+	if not w.has_meta("rw"):
+		return
+	var live := {}
+	for x in (w.get_meta("rw") as Dictionary).get("says", []):
+		var key := String(x.id) + "|" + String(x.n)
+		live[key] = true
+		if _said.has(key):
+			continue
+		var e = w.find_ent(String(x.id))
+		if e == null:
+			continue
+		var fac: String = load("res://scripts/sim/race_wars.gd").fac_of(e)
+		if fac == "" and String(e.kind).ends_with("_colina"): # el capitán y los soldados en los invitados
+			fac = "colina"
+		if String(e.kind) == "caballero_colina": # el rey de los hombres tiene voz propia
+			fac = "rey"
+		var snd: String = load("res://scripts/data/voice_lines.gd").sound(fac, String(x.n), String(x.id))
+		if snd != "": # cada individuo, un pelín más agudo o grave
+			emit(snd, e.pos + Vector3(0, 1.6, 0), {"pitch": 0.95 + float(absi(hash(String(x.id))) % 11) / 100.0})
+	_said = live
 
 
 func _listener(w) -> Vector3:
@@ -605,6 +678,15 @@ func _hit(w, pos, opts: Dictionary) -> void:
 func creature(kind: String, what: String, pos) -> void:
 	var v := voice_for(kind, what)
 	if v.is_empty():
+		return
+	if kind == "enano_gue" and banks.has("enano_" + what): # voz propia grabada (samples.gd)
+		emit("enano_" + what, pos)
+		return
+	if what == "cry" and (kind == "jinete_espectral" or kind == "heraldo_sombra") and banks.has("nazgul_voz"):
+		emit("nazgul_voz", pos, {"pitch": float(v[1])})
+		return
+	if kind.begins_with("orco") and banks.has("orco_" + what):
+		emit("orco_" + what, pos, {"pitch": float(v[1])})
 		return
 	emit(String(v[0]), pos, {"pitch": float(v[1])})
 
@@ -705,6 +787,8 @@ func on_event(w, ev: Dictionary) -> void:
 			emit("level_up", null, {"pitch": 0.8})
 		"roar":
 			_boss_roar(String(ev.get("n", "")), Vector3(float(ev.get("x", 0)), w.P.pos.y, float(ev.get("z", 0))))
+		"wyvern_scream":
+			creature(String(ev.get("kind", "wyvern")), "cry", _v3(ev.get("p")))
 		"howl":
 			emit("wolf_howl", _xz(w, ev, 2.0), {"pitch": 0.8})
 		"aullido":
@@ -751,11 +835,23 @@ func on_event(w, ev: Dictionary) -> void:
 			emit("tame", _v3(ev.get("p")))
 		"use_item":
 			var it := String(ev.get("item", ""))
+			if banks.has("equip") and load("res://scripts/sim/inventory_ops.gd").is_equip(it):
+				emit("equip") # ponerse armadura o arma: no se come
+				return
 			emit("drink" if it.begins_with("pocion") or it == "elixir" or it == "agua" else "eat", w.P.pos + Vector3(0, 1.5, 0))
 		"fuse":
 			emit("craft", w.P.pos + Vector3(0, 1.0, 0), {"pitch": 1.15})
 		"doublejump":
 			emit("whoosh_air", _v3(ev.get("p")))
+		"tkd": # stealth kill / execution starts (takedowns.gd)
+			emit("swing_light" if String(ev.get("s", "")) == "sigilo" else "swing_slash", w.P.pos + Vector3(0, 1.3, 0), {"pitch": 0.85})
+		"tkd_kill":
+			emit("hit_pierce" if String(ev.get("s", "")) == "sigilo" else "hit_mail", _v3(ev.get("p")), {"db": 3.0})
+			emit("crit", _v3(ev.get("p"))) # golpe de gracia
+			if String(ev.get("s", "")) == "ejec":
+				emit("boom", _v3(ev.get("p")), {"db": -10.0, "pitch": 1.6})
+		"exec_ready": # combo long enough for an execution
+			emit("pickup_weapon", w.P.pos + Vector3(0, 1.3, 0), {"pitch": 1.2})
 		"dash":
 			emit("dash", _v3(ev.get("p")))
 		"mantle":
@@ -1059,7 +1155,8 @@ func _watch_ents(w, dt: float) -> void:
 				emit(String(bite[0]), head, {"pitch": float(bite[1])})
 			creature(kind, "attack", head)
 			s.tv = 0.4
-		if not dead and aws == 2 and int(s.aws) != 2 and _cry_t <= 0.0 and not o.get("tame", false):
+		if not dead and aws == 2 and int(s.aws) != 2 and _cry_t <= 0.0 and not o.get("tame", false) \
+				and String(o.get("wrides", "")) == "": # el jinete de lobo grita su frase (wolf_riders.gd)
 			_cry_t = 1.2
 			creature(kind, "cry", head)
 		if kind == "ciervo" and not dead and speed > 7.5 and float(s.alarm) <= 0.0:
@@ -1068,6 +1165,9 @@ func _watch_ents(w, dt: float) -> void:
 		if not dead and (kind == "espectro" or kind == "caballero_espectral") and d < 45.0 and float(s.alarm) <= 0.0:
 			s.alarm = _rng.randf_range(6.0, 14.0) # a spectre moans now and then
 			emit("spectral_wail", head, {"pitch": _rng.randf_range(0.9, 1.15), "db": -3.0})
+		if not dead and (kind == "jinete_espectral" or kind == "heraldo_sombra") and d < 45.0 and float(s.alarm) <= 0.0:
+			s.alarm = _rng.randf_range(18.0, 32.0) # el jinete espectral habla de vez en cuando
+			creature(kind, "cry", head)
 		if not dead and (kind == "dragon_negro" or kind == "wyvern") and \
 				(speed > 2.0 or pos.y > Terrain.ground(pos.x, pos.z) + 3.0):
 			s.wing = float(s.get("wing", 0.0)) - dt

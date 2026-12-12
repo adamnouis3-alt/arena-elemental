@@ -617,7 +617,7 @@ static func _trample(w, o: Dictionary, dir: Vector2) -> void:
 		if along > -0.2 and along < o.r + TRAMPLE_R and lat < o.r * 0.6 + 0.4 and absf(q.pos.y - o.pos.y) < 2.0:
 			hits[String(q.id)] = true
 			var dm: float = (float(o.dm) if float(o.get("dm", 0.0)) > 0 else float(def.dmg)) * TRAMPLE_MUL
-			_combat().hit_target(w, q, dm, dir.x * 4.0, dir.y * 4.0)
+			_combat().hit_target(w, q, dm, dir.x * 4.0, dir.y * 4.0, "", o)
 			if q.get("local", false):
 				w.fx({"k": "shake", "a": 0.4})
 	o.hits = hits
@@ -761,7 +761,7 @@ static func _sword(w, o: Dictionary, def: Dictionary) -> int:
 		if l > SWORD_REACH + 0.9: # rode past before the blow fell
 			return 0
 		l = maxf(l, 0.01)
-		_combat().hit_target(w, q, _dm(o, def), dx / l * 2.0, dz / l * 2.0)
+		_combat().hit_target(w, q, _dm(o, def), dx / l * 2.0, dz / l * 2.0, "", o)
 		return 1
 	return 0
 
@@ -781,7 +781,7 @@ static func _mounted_flail(w, o: Dictionary, def: Dictionary) -> int:
 		if l > FLAIL_REACH + 0.6 or absf(q.pos.y - o.pos.y) > 3.0:
 			continue
 		l = maxf(l, 0.01)
-		_combat().hit_target(w, q, _dm(o, def) * 1.1, dx / l * 3.5, dz / l * 3.5)
+		_combat().hit_target(w, q, _dm(o, def) * 1.1, dx / l * 3.5, dz / l * 3.5, "", o)
 		n += 1
 	return n
 
@@ -910,7 +910,7 @@ static func sweep_hits(w, o: Dictionary, dm: float) -> int:
 		if l > 0.3 and acos(clampf((dx * f.x + dz * f.y) / l, -1.0, 1.0)) > SWEEP_ARC:
 			continue
 		l = maxf(l, 0.01)
-		_combat().hit_target(w, q, dm, dx / l * 4.5, dz / l * 4.5)
+		_combat().hit_target(w, q, dm, dx / l * 4.5, dz / l * 4.5, "", o)
 		n += 1
 	if n > 0 and _near_local(w, o.pos, 8.0):
 		w.fx({"k": "shake", "a": 0.3})
@@ -929,7 +929,7 @@ static func thrust_hit(w, o: Dictionary, dm: float) -> int:
 		var along := dx * f.x + dz * f.y
 		var lat := absf(dx * f.y - dz * f.x)
 		if along > 0.0 and along < THRUST_R and lat < 1.0 and absf(q.pos.y - o.pos.y) < 2.5:
-			_combat().hit_target(w, q, dm, f.x * 2.0, f.y * 2.0)
+			_combat().hit_target(w, q, dm, f.x * 2.0, f.y * 2.0, "", o)
 			return 1
 	return 0
 
@@ -953,7 +953,7 @@ static func slam(w, o: Dictionary, dm: float) -> int:
 			continue
 		var k := 1.0 - 0.5 * l / SLAM_R
 		l = maxf(l, 0.3)
-		_combat().hit_target(w, q, dm * k, dx / l * 6.0, dz / l * 6.0)
+		_combat().hit_target(w, q, dm * k, dx / l * 6.0, dz / l * 6.0, "", o)
 		if q.get("local", false) and w.P.on_ground: # knocked off the feet
 			w.P.vel.y = maxf(float(w.P.vel.y), SLAM_LIFT)
 		n += 1
@@ -966,9 +966,9 @@ static func slam(w, o: Dictionary, dm: float) -> int:
 		if el > SLAM_R + float(e.r) * 0.5:
 			continue
 		el = maxf(el, 0.3)
-		_combat().hurt(w, e, dm * 0.8, "", ex / el * 6.0, ez / el * 6.0, SLAM_LIFT)
+		_combat().hurt(w, e, dm * 0.8, "", ex / el * 6.0, ez / el * 6.0, SLAM_LIFT, o)
 		n += 1
-	add_patch(w, cx, cz, cy)
+	add_patch(w, cx, cz, cy, String(o.id))
 	w.fx({"k": "sombra_slam", "p": c, "r": SLAM_R})
 	if _near_local(w, c, 25.0):
 		w.fx({"k": "shake", "a": 0.7})
@@ -985,9 +985,9 @@ static func patches(w) -> Array:
 	return w.get_meta(META_PATCH)
 
 
-static func add_patch(w, x: float, z: float, y: float) -> Dictionary:
+static func add_patch(w, x: float, z: float, y: float, by: String = "") -> Dictionary:
 	var P := patches(w)
-	var p := {"x": x, "y": y, "z": z, "r": PATCH_R, "t": PATCH_T, "tick": Fire.PATCH_TICK * 0.5}
+	var p := {"x": x, "y": y, "z": z, "r": PATCH_R, "t": PATCH_T, "tick": Fire.PATCH_TICK * 0.5, "by": by}
 	P.append(p)
 	while P.size() > PATCH_MAX:
 		P.pop_front()
@@ -1016,13 +1016,13 @@ static func _patches_tick(w, dt: float, host: bool) -> void:
 			if not q.alive:
 				continue
 			if JS.hypot(q.pos.x - float(p.x), q.pos.z - float(p.z)) < float(p.r) and absf(q.pos.y - float(p.y)) < 2.5:
-				_combat().hit_target(w, q, PATCH_DMG, 0, 0)
+				_combat().hit_target(w, q, PATCH_DMG, 0, 0, "", String(p.get("by", "npc")))
 		for e in w.ents.duplicate():
 			if e.gone or e.dead or e.boss or e.tame or is_shadow(String(e.kind)) or String(e.get("cap", "")) != "":
 				continue
 			if JS.hypot(e.pos.x - float(p.x), e.pos.z - float(p.z)) < float(p.r) + float(e.r) * 0.5:
 				e.slow = maxf(float(e.slow), PATCH_SLOW_T)
-				_combat().hurt(w, e, PATCH_DMG, "", 0, 0)
+				_combat().hurt(w, e, PATCH_DMG, "", 0, 0, 0.0, String(p.get("by", "npc")))
 
 
 # ======================================================================= fear
@@ -1142,14 +1142,11 @@ static func drop_item(id: String) -> String:
 
 
 # ======================================================================= spawning
-## Places the riders haunt near (x, z): dungeon entrances and the Torre Oscura (Tierras Sombrías).
+## Places the riders haunt near (x, z): dungeon entrances.
 static func haunts(w) -> Array:
 	var out: Array = []
 	for D in load("res://scripts/world/dungeons.gd").list(w):
 		out.append({"x": float(D.ex), "z": float(D.ez), "k": "dng"})
-	var T = load("res://scripts/world/landmarks.gd").tower(w)
-	if not T.is_empty():
-		out.append({"x": float(T.x), "z": float(T.z), "k": "torre"})
 	return out
 
 
@@ -1206,8 +1203,7 @@ static func try_spawn(w, force := false) -> Dictionary:
 			best = H
 	var cx := int(floor(P.pos.x / 50.0))
 	var cz := int(floor(P.pos.z / 50.0))
-	var dark: float = load("res://scripts/world/landmarks.gd").dark_k(w, P.pos.x, P.pos.z)
-	var p_try := (TRY_P if best != null else TRY_P_OPEN) + dark * 0.3
+	var p_try := TRY_P if best != null else TRY_P_OPEN
 	if not force and h01(n, cx, cz) > p_try:
 		return {}
 	for k in 8:
@@ -1227,7 +1223,7 @@ static func try_spawn(w, force := false) -> Dictionary:
 			route = [{"x": P.pos.x + sin(side) * 30.0, "z": P.pos.z + cos(side) * 30.0},
 				{"x": P.pos.x - sin(a) * 90.0, "z": P.pos.z - cos(a) * 90.0}]
 		var face := atan2(float(route[0].x) - x, float(route[0].z) - z)
-		var lead: bool = not leader_alive(w) and w.T >= float(w.get_meta(META_LCD, -1e9)) and h01(n, cx, 7) < LEADER_P * (2.0 if dark > 0.2 else 1.0)
+		var lead: bool = not leader_alive(w) and w.T >= float(w.get_meta(META_LCD, -1e9)) and h01(n, cx, 7) < LEADER_P
 		var size := (3 + int(h01(n, k, 5) * 3.0) % 3) if lead else (2 + int(h01(n, k, 6) * 2.0) % 2)
 		var B := spawn_band(w, x, z, size, lead, route, face)
 		announce(w, B, lead)

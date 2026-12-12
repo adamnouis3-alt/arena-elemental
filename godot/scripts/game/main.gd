@@ -35,6 +35,7 @@ const MobOverlay := preload("res://scripts/game/mob_overlay.gd")
 const Protocol := preload("res://scripts/net/protocol.gd")
 const WorldProps := preload("res://scripts/game/world_props.gd")
 const Projectiles := preload("res://scripts/sim/projectiles.gd") # thrown weapons / bow (not in the reference)
+const MoveFeel := preload("res://scripts/game/move_feel.gd") # salto con memoria, empujón de FOV (move_feel.gd)
 const Freerun := preload("res://scripts/sim/freerun.gd") # Espacio: tocar saltar / mantener esprintar · Mayús agacharse
 const Toon := preload("res://scripts/game/toon_kit.gd")
 const Ragdoll := preload("res://scripts/game/ragdoll.gd") # muerte con física: el cuerpo sale despedido (ragdoll.gd)
@@ -42,6 +43,20 @@ const Plantas := preload("res://scripts/world/plantas.gd") # plantas del mundo y
 
 var world
 var cam: Camera3D
+var move_fx # anime_move_fx.gd: residuales y estela del dash, líneas de velocidad, polvo al aterrizar
+## Cámara en tercera persona (_update_cam). Rapidez de seguimiento en 1/s: igual a cualquier FPS.
+@export var cam_follow := 22.0 ## horizontal: el héroe nunca se queda atrás al correr
+@export var cam_follow_y := 9.0 ## vertical: saltos y aterrizajes sin sacudir la imagen
+@export var cam_dash_lag := 0.9 ## metros que el héroe se adelanta a la cámara en el dash (sensación de aceleración)
+@export var cam_sprint_fov := 7.0 ## grados extra a velocidad máxima de esprint
+@export var cam_dash_fov := 4.0 ## grados extra en el pico del dash
+@export var cam_land_dip := 0.14 ## metros que baja la cámara en el aterrizaje más fuerte
+@export var cam_min_r := 0.8 ## los colisionadores más finos (troncos, postes) no acercan la cámara
+var _cam_body := Vector3.INF # posición del héroe suavizada (la rotación con el ratón no se suaviza: es directa)
+var _cam_dist := -1.0
+var _radial_cam := 0.0 # 0 cámara normal … 1 menú radial: sin hombro, el héroe queda centrado en el anillo
+var _dip_a := 0.0
+var _dip_t := 1.0
 var sun: DirectionalLight3D
 var env: Environment
 var toon: Node = null # toon_kit.gd Converter (estilo anime)
@@ -52,6 +67,9 @@ var terrain_node: MeshInstance3D
 var visuals := {} # ent id -> CreatureVisual
 var menu_t := 0.0 # start card: slow 3D orbit over the world behind the menu (menu_camera.gd)
 var menu_blend := 0.0
+## Llegada desde la cinemática del menú (play_arrival): la cámara baja desde el cielo hasta su sitio detrás del héroe.
+const ARRIVAL_T := 2.6
+var arrival_t := -1.0
 var menu_look := Vector3.ZERO
 var corpses: Array = [] # {n: CreatureVisual, t, side, z0, sc}: killed enemies fall over and lie a while (_sync_corpses)
 const CORPSE_LIE := 25.0 # s on the ground before sinking
@@ -65,7 +83,28 @@ var mount_vis = null
 var mount_vis_kind := ""
 var _terrain_task := -1
 var _terrain_mesh: ArrayMesh
+var _terrain_shadow: Array[ArrayMesh] = [] # shadow-only terrain tiles (terrain_mesh.gd shadow_tiles)
 var _world_task := -1
+## Rendimiento: la primera criatura de cada tipo congelaba el juego 0,1-1,1 s mientras se leía su modelo del disco
+## (elfo ~0,95 s, hechicera ~1,1 s, caballero ~0,5 s). Al tener el mundo se piden en segundo plano y se guardan aquí,
+## así ya están en memoria cuando aparecen. No alarga la pantalla de carga.
+const WARM_MODELS := ["res://assets/goblin_ai/goblin_ai.gltf", "res://assets/goblin_ai/goblin_rey_ai.gltf",
+	"res://assets/orc_rig/orc.glb", "res://assets/orc/high_orc.glb", "res://assets/lobo_corrupto/lobo_corrupto.glb", "res://assets/lobo/lobo.glb",
+	"res://assets/oso_nuevo/oso.glb", "res://assets/ciervo-deer.glb", "res://assets/open-world-wildlife.glb", "res://assets/arana/arana.glb",
+	"res://assets/elf_hero/elfo.glb", "res://assets/elf_hero/espada_cisne.glb", "res://assets/elf_hero/vaina_cisne.glb",
+	"res://assets/elf_sorc/sorceress.glb", "res://assets/elf_sorc/staff.glb", "res://assets/dwarf_rig/dwarf.glb",
+	"res://assets/caballero/caballero.glb", "res://assets/shadow_rider/rider.glb", "res://assets/golem/golem.glb",
+	"res://assets/zorro/zorro.glb", "res://assets/dragon_anim/dragon_anim_color.glb", "res://assets/wyvern_gris/wyvern_gris.glb",
+	"res://assets/caballo/caballo_body.res", "res://assets/caballo/caballo_coats.png", "res://assets/caballo/caballo_pelo.png",
+	"res://assets/armas/mandoble.glb", "res://assets/shadow_rider/rider_albedo.jpg", "res://assets/shadow_rider/rider_normal.png",
+	"res://assets/shadow_rider/rider_orm.jpg", "res://assets/shadow_rider/rags.png", "res://assets/shadow_rider/hand_albedo.png",
+	"res://assets/shadow_rider/hand_normal.png", "res://assets/shadow_rider/hand_orm.png", "res://assets/shadow_rider/smoke.png",
+	"res://assets/dragon_anim/velkrath_belly_mask.png"]
+## Y estos se construyen una vez al tener el mundo (en el menú de inicio): el Dragón Negro prepara sus texturas a 4K
+## (~0,6 s) y el caballo su pelaje (~0,3 s) la primera vez; luego queda en caché y el siguiente sale al momento.
+const WARM_BUILD := ["dragon_negro", "caballo"]
+var _warm_wait: Array = [] # rutas pedidas que aún se cargan
+var _warm: Array = [] # modelos ya cargados (la referencia los mantiene en la caché)
 var _gen_world = null
 var _worldgen_script = null
 var props = null
@@ -125,6 +164,9 @@ func _ready() -> void:
 	cine = load("res://scripts/game/combat_cine.gd").new()
 	add_child(cine)
 	fx.setup(self)
+	move_fx = load("res://scripts/game/anime_move_fx.gd").new()
+	move_fx.name = "AnimeMoveFx"
+	add_child(move_fx)
 	sfx = load("res://scripts/audio/sfx.gd").new()
 	add_child(sfx)
 	add_child(load("res://scripts/game/projectile_visual.gd").new(self)) # thrown weapons / bow (projectiles.gd)
@@ -137,8 +179,6 @@ func _ready() -> void:
 	_gen_world = World.new(Plantas.seed_of(Plantas.cur()), false)
 	_world_task = WorkerThreadPool.add_task(_build_world)
 	world.msg("Generando el mundo…")
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Installs the terrain mesh once the worker is done (or blocks for it when `wait` is true).
@@ -150,22 +190,15 @@ func finish_terrain(wait: bool) -> void:
 	terrain_node = MeshInstance3D.new()
 	terrain_node.mesh = _terrain_mesh
 	add_child(terrain_node)
-	_tint_terrain()
-
-
-## Dark zone of the Torre Oscura (landmarks.gd): ash-coloured ground, once both the terrain mesh and the
-## generated world exist (whichever finishes last; before the grass reads the terrain colours).
-var _terrain_tinted := false
-func _tint_terrain() -> void:
-	if _terrain_tinted or terrain_node == null or world == null or not world.generated:
-		return
-	_terrain_tinted = true
-	var zones: Array = []
-	for L in Landmarks.list(world):
-		if L.has("zone"):
-			zones.append(L.zone)
-	if not zones.is_empty():
-		TerrainMesh.tint_zones(terrain_node.mesh, zones)
+	if not _terrain_shadow.is_empty(): # the shadow splits draw culled tiles instead of the whole terrain
+		terrain_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for tm in _terrain_shadow:
+			var st := MeshInstance3D.new()
+			st.name = "TerrainShadow"
+			st.mesh = tm
+			st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			st.set_meta("no_toon", true)
+			terrain_node.add_child(st)
 
 
 ## Swaps in the generated world once its worker is done (or blocks for it when `wait` is true).
@@ -175,10 +208,20 @@ func finish_world(wait: bool) -> void:
 	WorkerThreadPool.wait_for_task_completion(_world_task)
 	_world_task = -1
 	world = _gen_world
+	world.ai_lod = true # far creatures think less often (mobs.gd LOD_R)
+	world.armies = true # batallas de la hueste humana (human_army.gd)
 	_gen_world = null
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
 	world.msg("Santuario de los Elementos" if Plantas.cur() == 1 else Plantas.name_of())
+	for p in WARM_MODELS: # modelos de criaturas en segundo plano (ver WARM_MODELS)
+		if ResourceLoader.exists(p) and not ResourceLoader.has_cached(p) and ResourceLoader.load_threaded_request(p) == OK:
+			_warm_wait.append(p)
+	if DisplayServer.get_name() != "headless": # las pruebas no lo necesitan
+		for k in WARM_BUILD:
+			var wv = CreatureVisual.new()
+			wv.setup(k)
+			wv.free()
 	if saves_enabled: # boot: loadGame(), then startGame() spawns the saved pets
 		SaveGame.load_game(world)
 		Interact.refresh_chests(world)
@@ -187,13 +230,13 @@ func finish_world(wait: bool) -> void:
 		Plantas.arriving = 0
 		ui.start_game()
 		world.msg(Plantas.name_of())
+	load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
 	_load_cam()
 	coop = Coop.new(world)
 	add_child(coop.net) # net.gd polls itself while in the tree
 	props = WorldProps.new()
 	add_child(props)
 	props.build(world)
-	_tint_terrain()
 	add_child(load("res://scripts/game/portal_golem.gd").build(world)) # gólem del portal (plantas.gd)
 	if world.has_meta("ciudad_casas"): # ciudades de los clanes (planta 2, plantas/ciudades.gd)
 		add_child(load("res://scripts/game/ciudad_visual.gd").build(world))
@@ -206,21 +249,49 @@ func finish_world(wait: bool) -> void:
 		add_child(rwv.new(self))
 
 
+## Petición del usuario: sin la montaña del Salón de la Colina ni mazmorras (fallaban). true las devuelve.
+const OLD_BUILDINGS := false
+## Petición del usuario, «de momento»: sin árboles, cactus ni rocas (costaban la mitad del dibujo). true los devuelve.
+const FLORA := false
+
+
 func _build_world() -> void:
 	_gen_world.generate()
 	if Plantas.cur() == 1:
+		load("res://scripts/world/dragon_lair.gd").place_wyvern(_gen_world) # guarida del wyvern en la montaña más alta (sin tiradas)
 		CivsGen.generate(_gen_world) # race settlements + markets (own RNG)
+		load("res://scripts/world/town.gd").place(_gen_world) # plaza de inicio: suelo y choques (sin tiradas rnd)
 		load("res://scripts/sim/elf_gear.gd").stock_markets(_gen_world) # equipo élfico en los puestos élficos
-		Landmarks.place(_gen_world) # Torre Oscura + dark zone, Salón de la Colina: floors, walls, cleared props, no rnd draws
+		if OLD_BUILDINGS:
+			Landmarks.place(_gen_world) # Salón de la Colina (la montaña): suelos, ladera, muros, sin tiradas rnd
 		load("res://scripts/world/dragon_lair.gd").place(_gen_world) # guarida del Dragón Negro, lejos del wyvern
-		load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+		if OLD_BUILDINGS:
+			load("res://scripts/world/dungeons.gd").place(_gen_world) # mazmorras bajo las laderas (no rnd draws)
+		if not FLORA:
+			clear_flora(_gen_world) # al final: la generación coloca todo igual que antes
 	else: # otras plantas: su propio contenido (scripts/world/plantas/plantaN.gd)
 		load("res://scripts/world/plantas/planta%d.gd" % Plantas.cur()).place(_gen_world)
 	Plantas.place(_gen_world) # gólem del portal en el centro
 
 
+## Quita árboles, cactus y rocas del mundo ya generado, con sus choques.
+static func clear_flora(w) -> void:
+	for i in w.cacti.size():
+		for q in w.cols.near_cols(w.cacti[i].x, w.cacti[i].z):
+			if q.t == "cactus" and int(q.i) == i:
+				q.off = true
+	for arr in [w.trees, w.rocks]:
+		for o in arr:
+			if o.get("col") != null:
+				o.col.off = true
+	w.trees.clear()
+	w.rocks.clear()
+	w.cacti.clear()
+
+
 func _build_terrain() -> void:
 	_terrain_mesh = TerrainMesh.build()
+	_terrain_shadow = TerrainMesh.shadow_tiles(_terrain_mesh)
 
 
 func _build_env() -> void:
@@ -275,6 +346,12 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if ui != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F1:
+		ui.pin_free = not ui.pin_free # F1: free the cursor and keep it free until F1 again
+		if world != null:
+			world.msg("Cursor libre (F1 para volver)" if ui.pin_free else "Cursor capturado")
+		get_viewport().set_input_as_handled()
+		return
 	if ui != null and world != null and ui.handle_input(e):
 		get_viewport().set_input_as_handled()
 
@@ -293,7 +370,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		Projectiles.bow_release(world, cam.global_position, -cam.global_transform.basis.z) # bow: loose the arrow
 	elif e is InputEventMouseButton and e.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if not ui.pin_free:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		if world.bm.on: # build mode: click place, right click remove, wheel piece
 			if Builders.click(world, e.button_index, _aim_plan()): # plano / contratar (builders.gd)
@@ -334,7 +412,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				KEY_R: Building.rotate(world)
 				KEY_X: Building.remove_build(world, _aim_build())
 				KEY_B: Building.toggle_build(world)
-				KEY_SPACE: Freerun.space_press(world, Time.get_ticks_msec())
+				KEY_SPACE:
+					if not MoveFeel.buffer_jump(world): Freerun.space_press(world, Time.get_ticks_msec())
 				KEY_C: world.dash()
 				KEY_H: world.mount_press()
 				KEY_G: load("res://scripts/sim/player_sim.gd").set_fly(world, not world.P.fly)
@@ -345,9 +424,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		match e.physical_keycode:
 			KEY_B: Building.toggle_build(world)
-			KEY_SPACE: Freerun.space_press(world, Time.get_ticks_msec())
+			KEY_SPACE:
+				if not MoveFeel.buffer_jump(world): Freerun.space_press(world, Time.get_ticks_msec())
 			KEY_C: world.dash()
 			KEY_H: world.mount_press()
+			KEY_P: ui.open_pets(cam.global_position, -cam.global_transform.basis.z) # órdenes a tus mascotas (pet_orders.gd)
 			KEY_E: world.interact()
 			KEY_J: Projectiles.throw_weapon(world, cam.global_position, -cam.global_transform.basis.z) # lanzar el arma de la mano
 			KEY_U: Projectiles.throw_item(world, cam.global_position, -cam.global_transform.basis.z) # lanzar una arrojadiza
@@ -370,9 +451,22 @@ func _unhandled_input(e: InputEvent) -> void:
 				if not world.P.fly:
 					load("res://scripts/sim/sheath.gd").toggle(world)
 			KEY_V: toggle_cam()
-			KEY_R: _spells().cast(world, 2) # ulti (necesita el báculo en la mano)
+			KEY_F5: world.msg("Partida guardada" if ui.save_now() else "No se pudo guardar")
+			KEY_F6: world.msg("Aspecto: " + HeroVisual.ElfSkin.cycle(saves_enabled)) # héroe o elfo (elf_skin.gd)
+			KEY_F7: world.msg(HeroVisual.ElfSkin.toggle_helmet(saves_enabled)) # yelmo del elfo
+			KEY_F8: load("res://scripts/sim/showcase.gd").run(world) # criaturas nuevas en fila, quietas (muestra)
+			KEY_M: # envainar / desenvainar (solo el aspecto: hero_visual.gd)
+				if world.P.eq.arma != null and world.P.hand == "arma":
+					var sh := not bool(world.P.get_meta("sheathed", false))
+					world.P.set_meta("sheathed", sh)
+					world.msg("Envainas el arma" if sh else "Desenvainas el arma")
+					load("res://scripts/audio/sfx.gd").play(world, "sheath_weapon" if sh else "draw_weapon", world.P.pos + Vector3(0, 1.1, 0))
+			KEY_R: # a caballo: se encabrita y relincha, y el jinete alza la espada; si no, ulti (necesita el báculo)
+				if not _rear_horse():
+					_spells().cast(world, 2)
 			KEY_Y: Interact.eat(world)
 			KEY_T: Interact.use_item(world, "pocion")
+			KEY_9: load("res://scripts/sim/player_horn.gd").blow(world, load("res://scripts/sim/player_horn.gd").fac_for(HeroVisual.ElfSkin.choice() != "")) # cuerno: llama a los tuyos, asusta a los débiles
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8: _spells().set_el(world, e.physical_keycode - KEY_1)
 
 
@@ -476,6 +570,23 @@ func sword_in_hand() -> bool:
 	return world != null and String(world.P.hand) != "baculo"
 
 
+## R a caballo (petición del usuario): el caballo se encabrita (oath_horse.gd act_rear, unos 2 s) y relincha; el
+## jinete se queda quieto encima y levanta la espada (ride_motion.gd "rear" → rider_legs.gd). Solo aspecto local.
+func _rear_horse() -> bool:
+	var P = world.P
+	if P.mount == null or P.mount.kind != "caballo" or not P.on_ground or mount_vis == null:
+		return false
+	if float(P.get_meta("rear_until", 0.0)) > world.T:
+		return true
+	var g = (mount_vis.get_meta("mm_extra", {}) as Dictionary).get("horse")
+	if g == null:
+		return false
+	g.act_rear()
+	P.set_meta("rear_until", world.T + 2.0)
+	load("res://scripts/audio/sfx.gd").play(world, "neigh", P.pos)
+	return true
+
+
 func swap_hand() -> void:
 	load("res://scripts/sim/inventory_ops.gd").swap_hand(world)
 
@@ -490,6 +601,9 @@ func _read_keys() -> void:
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): fw -= 1
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): st += 1
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): st -= 1
+	if world.P.mount != null and float(world.P.get_meta("rear_until", 0.0)) > world.T:
+		fw = 0.0 # encabritado: el caballo no avanza hasta volver a posar las manos
+		st = 0.0
 	world.input.fw = fw
 	world.input.st = st
 	# Espacio mantenido: esprintar (a caballo galopar) y subir (volando / nadando) · Mayús: agacharse, bajar en vuelo
@@ -504,6 +618,8 @@ func _read_keys() -> void:
 func _process(delta: float) -> void:
 	frames += 1
 	var dt := minf(0.05, delta)
+	if sfx != null and ui != null:
+		sfx.menu = not ui.started # tema del menú hasta entrar en el mundo (music.gd)
 	finish_terrain(false)
 	finish_world(false)
 	if not world.generated:
@@ -512,8 +628,11 @@ func _process(delta: float) -> void:
 		ui.refresh(world, "Generando el mundo…", dt)
 		return
 	_read_keys()
+	if not _warm_wait.is_empty() and frames % 15 == 0:
+		_warm_poll()
 	world.set_meta("hs_k", HeroVisual.HS_SCALE if hit_stop > 0 else 1.0) # the world and movement never slow down
 	world.sim(dt * (cine.step(dt, _coop_on()) if cine != null else 1.0)) # cámara lenta de los remates (combat_cine.gd)
+	MoveFeel.tick_buffer(world, dt) # un salto pulsado justo antes de tocar suelo sale al aterrizar
 	hit_stop = maxf(0.0, hit_stop - dt)
 	hs_clock += dt
 	if frames % 20 == 0:
@@ -526,6 +645,10 @@ func _process(delta: float) -> void:
 	for ev in world.events:
 		if ev.k == "shake":
 			shake_a = maxf(shake_a, ev.a)
+		elif ev.k == "land" and not ev.get("_net", false): # aterrizaje del jugador local (player_sim.gd)
+			move_fx.land(fx, ev.p, float(ev.f))
+			_dip_a = cam_land_dip * float(ev.f)
+			_dip_t = 0.0
 	var hs_req: float = HeroVisual.hit_stop_for(world.events, world.P)
 	if hs_req > hit_stop:
 		hit_stop += HeroVisual.hs_grant(hs_hist, hs_clock, hs_req - hit_stop)
@@ -540,6 +663,7 @@ func _process(delta: float) -> void:
 	_sync_cells()
 	_sync_gibs()
 	_sync_hero(dt)
+	move_fx.update(world, hero, fx, dt)
 	_sync_build()
 	_sync_remotes()
 	_update_sky()
@@ -567,22 +691,149 @@ func _travel(to: int) -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 
+## Progreso REAL de la carga para la cinemática del menú (menu_cinematic.gd), 0..1: terreno (0.3), mundo generado
+## con la partida cargada (0.45), decorado (0.1) y modelos de WARM_MODELS en segundo plano (0.15).
+func load_progress() -> float:
+	var k := 0.0
+	if _terrain_task < 0 and terrain_node != null:
+		k += 0.3
+	if world != null and world.generated:
+		k += 0.45
+		if props != null:
+			k += 0.1
+		var n := WARM_MODELS.size()
+		var left := 0.0
+		for p in _warm_wait:
+			var pr := []
+			var st := ResourceLoader.load_threaded_get_status(p, pr)
+			left += 1.0 - (float(pr[0]) if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS and not pr.is_empty() else 0.0)
+		k += 0.15 * (1.0 - left / maxf(1.0, float(n)))
+	return clampf(k, 0.0, 1.0)
+
+
+## Recoge los modelos de WARM_MODELS que ya terminaron de cargarse (load_threaded_get no espera si están listos).
+func _warm_poll() -> void:
+	for p in _warm_wait.duplicate():
+		var st := ResourceLoader.load_threaded_get_status(p)
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			_warm.append(ResourceLoader.load_threaded_get(p))
+			_warm_wait.erase(p)
+		elif st != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			_warm_wait.erase(p)
+
+
+## Performance: tiny parts of a creature (eyes, teeth, claws, buckles: under SMALL_SHADOW m across at its size)
+## cast no shadow. Every caster is drawn again for each shadow split; those shadows are a few pixels anyway.
+const SMALL_SHADOW := 0.3
+## Parts under DETAIL_MAX m are not drawn (nor their outline and shadow passes) past DETAIL_RANGE_K x their size
+## (about 1.5 px at 720p, FOV 62), never closer than DETAIL_MIN_RANGE. A far dwarf warband was ~75 parts each,
+## ~3.5 draw calls per part.
+const DETAIL_MAX := 0.6
+const DETAIL_RANGE_K := 400.0
+const DETAIL_MIN_RANGE := 40.0
+
+
+func _trim_shadows(v: Node3D, sc: float) -> void:
+	for g in v.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
+			var ab: AABB = (gi as MeshInstance3D).get_aabb()
+			var s: Vector3 = gi.global_transform.basis.get_scale() if gi.is_inside_tree() else Vector3.ONE
+			if ab.size.x * absf(s.x) * sc < SMALL_SHADOW and ab.size.y * absf(s.y) * sc < SMALL_SHADOW and ab.size.z * absf(s.z) * sc < SMALL_SHADOW:
+				gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var big: float = maxf(ab.size.x * absf(s.x), maxf(ab.size.y * absf(s.y), ab.size.z * absf(s.z))) * sc
+			if big < DETAIL_MAX and gi.visibility_range_end <= 0.0:
+				gi.visibility_range_end = maxf(DETAIL_MIN_RANGE, big * DETAIL_RANGE_K)
+				gi.visibility_range_end_margin = 4.0
+
+
+## Animation detail by distance to the camera: 1 = every frame, else every n-th frame.
+const ANIM_LOD := [[40.0, 1], [80.0, 2], [1e9, 4]]
+
+
+## Rendimiento: fuera del encuadre una criatura se posa cada OFF_LOD fotogramas (su sombra aún puede asomar, por eso
+## no se para del todo); un jefe fuera de cámara, cada 2 (salvo echando fuego: el chorro sigue a la boca).
+const OFF_LOD := 4
+
+
+func _anim_lod(o: Dictionary, cam_p: Vector3, fr: Array = [], rad: float = 0.0) -> int:
+	if o.tame or o.ridden or o.has("wrides") or o.has("wrider") or o.has("hrides") or o.has("hrider") or o.has("swr") or o.has("swrider"): # monturas y jinetes siempre animados
+		return 1
+	var off := false
+	for pl in fr: # planos del encuadre (normales hacia fuera): fuera si la esfera queda entera al otro lado de uno
+		if (pl as Plane).distance_to(o.pos) > rad:
+			off = true
+			break
+	if o.boss:
+		var br = o.get("br")
+		return 2 if off and not (br is Dictionary and br.get("on", false)) else 1
+	var d2: float = cam_p.distance_squared_to(o.pos)
+	var k := 1
+	for r in ANIM_LOD:
+		if d2 < r[0] * r[0]:
+			k = int(r[1])
+			break
+	return maxi(k, OFF_LOD) if off else k
+
+
+## Radio de la esfera que envuelve el modelo (para _anim_lod), medido una vez al crearlo y guardado en el visual.
+func _vis_rad(v: Node3D) -> float:
+	if v.has_meta("vrad"):
+		return float(v.get_meta("vrad")) * absf(v.scale.x)
+	var r := 1.5
+	for g in v.find_children("*", "MeshInstance3D", true, false):
+		var mi := g as MeshInstance3D
+		if mi.mesh != null:
+			var ab: AABB = mi.get_aabb()
+			var ab2: AABB = (v.global_transform.affine_inverse() * mi.global_transform) * ab # en unidades del modelo
+			r = maxf(r, maxf(ab2.position.length(), ab2.end.length()))
+	r += 1.0 # margen: el clip puede sacar alas, colas o armas un poco más allá de la pose de reposo
+	v.set_meta("vrad", r)
+	return r * absf(v.scale.x)
+
+
 func _sync_creatures(dt: float) -> void:
 	var seen := {}
+	var cam_p: Vector3 = cam.global_position if cam != null and cam.is_inside_tree() else world.P.pos
+	var fr: Array = cam.get_frustum() if cam != null and cam.is_inside_tree() else []
 	for o in world.ents:
 		seen[o.id] = true
 		var v = visuals.get(o.id)
 		if v == null:
 			v = CreatureVisual.new()
+			v.set_meta("coat_id", String(o.id)) # color del wyvern gris (storm_wyvern_rig.gd)
 			v.setup(o.kind)
 			add_child(v)
 			visuals[o.id] = v
-		v.visible = not o.ridden and not (o.boss and o.dead)
-		v.position = o.pos
+			_trim_shadows(v, float(o.vscale))
+		var boss_dead: bool = o.boss and o.dead
+		v.visible = not o.ridden and (not boss_dead or (v.has_meta("dragon_glb") and
+			CreatureVisual.DragonRig.death_visible(v)))
+		# AI LOD (mobs.gd _lod_k): a creature that skipped its think this frame is drawn where its velocity carries it
+		var ldt: float = float(o.get("ldt", 0.0))
+		var at_p: Vector3 = o.pos if ldt <= 0.0 else o.pos + Vector3(float(o.vx) + float(o.kx), 0.0, float(o.vz) + float(o.kz)) * ldt
+		v.position = at_p
 		v.rotation.y = o.rot_y
 		v.scale = Vector3.ONE * o.vscale
 		v.set_flash(o.flash, o.col)
-		v.anim(o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, dt)
+		load("res://scripts/game/diplomacy_visual.gd").apply(v, o, world)
+		# animation LOD (performance): far creatures pose every ANIM_LOD frames with the summed dt and keep the
+		# pose offset (lying, sitting) in between; bosses and anything close always animate
+		var lk := _anim_lod(o, cam_p, fr, _vis_rad(v) if not fr.is_empty() else 0.0)
+		v.lod_dt += dt
+		if lk <= 1 or (frames + int(v.lod_seed)) % lk == 0:
+			var draw_o: Dictionary = o
+			if o.has("hrider") and not o.tame: # silla y brida visibles en el caballo de patrulla
+				draw_o = o.duplicate()
+				draw_o.tame = true
+			v.anim(draw_o, o.mv * (0.6 if o.kind == "alfa" else 1.0), world.T, v.lod_dt)
+			if v.has_meta("retrim"): # anim() rebuilt the model (level / element look): trim the new parts
+				v.remove_meta("retrim")
+				_trim_shadows(v, 1.0) # v.scale already holds o.vscale
+			v.lod_dt = 0.0
+			v.lod_off = v.position - at_p
+		else:
+			v.position = at_p + v.lod_off
 		v.set_meta("ent", o) # _to_corpse reads its final hp (a kill removes it in the same tick)
 		# overlay is a sibling (models may rebuild their children); same transform as o.g
 		var ov = overlays.get(o.id)
@@ -591,8 +842,8 @@ func _sync_creatures(dt: float) -> void:
 			ov.setup(o)
 			add_child(ov)
 			overlays[o.id] = ov
-		ov.visible = v.visible
-		ov.position = o.pos
+		ov.visible = v.visible and not boss_dead
+		ov.position = at_p
 		ov.scale = Vector3.ONE * o.vscale
 		if ov.visible:
 			ov.update(o, world.P.pos, _pet_label(o) if o.tame else "")
@@ -617,12 +868,44 @@ func _to_corpse(v) -> bool:
 	for c in world.carcasses:
 		if absf(float(c.x) - v.position.x) < 0.6 and absf(float(c.z) - v.position.z) < 0.6:
 			return false
-	if v.anim_player != null:
+	var spider: bool = v.has_meta("spider_glb")
+	var dragon: bool = v.has_meta("dragon_glb")
+	var orc_rig: bool = v.has_meta("orc_glb")
+	var dwarf_rig: bool = v.has_meta("dwarf_glb")
+	var elf_rig: bool = v.has_meta("elf_glb")
+	var wraith: bool = v.has_meta("wraith_glb")
+	var clip: bool = spider or dragon or orc_rig or dwarf_rig or elf_rig or wraith or v.has_meta("wolf_glb")
+	if int(o.get("parts", 0)) & 4: # decapitado en el golpe que lo mató: el cuerpo cae sin cabeza (dismember.gd)
+		v._cut_parts(int(o.parts), v.get_meta("mm_extra", {}))
+	if o.has("wrides"): # muerto en la silla de un lobo: cae al suelo (wolf_riders.gd)
+		v.position.y = world.ground_at(v.position.x, v.position.z, (o.get("pos", v.position) as Vector3).y)
+		v.rotation = Vector3(0.0, v.rotation.y, 0.0)
+	if orc_rig: # the new orc falls with its own death clip (orc_rig.gd)
+		load("res://scripts/game/orc_rig.gd").die(v)
+	elif dwarf_rig:
+		load("res://scripts/game/dwarf_rig.gd").die(v)
+	elif elf_rig:
+		load("res://scripts/game/elf_rig.gd").die(v)
+	elif wraith: # el jinete espectral se desploma en el suelo, aunque muriera en la silla (shadow_rig.gd)
+		v.position.y = (o.get("pos", v.position) as Vector3).y
+		load("res://scripts/game/shadow_rig.gd").die(v)
+	elif dragon:
+		v.anim(o, 0.0, world.T, 0.0)
+	elif spider:
+		load("res://scripts/game/spider_rig.gd").die(v)
+		var at: Vector3 = o.get("pos", v.position)
+		v.position.y = at.y
+		if not o.has("dg") and float(o.get("y", 0.0)) > 0.0:
+			v.position.y = world.ground_at(at.x, at.z, at.y)
+	elif clip:
+		load("res://scripts/game/wolf_rig.gd").die(v)
+	elif v.anim_player != null:
 		v.anim_player.pause() # rigs: freeze the last pose
 	v.set_flash(0.0, "#ffffff")
 	var side := 1.0 if (hash(v.get_instance_id()) & 1) == 0 else -1.0
-	corpses.append({"n": v, "t": 0.0, "side": side, "z0": v.rotation.z, "x0": v.rotation.x, "y0": v.position.y, "sc": v.scale.x})
-	Ragdoll.init(corpses[-1], o, world)
+	corpses.append({"n": v, "t": 0.0, "side": side, "z0": v.rotation.z, "x0": v.rotation.x, "y0": v.position.y, "sc": v.scale.x, "clip": clip})
+	if not clip: # las criaturas con muerte horneada (clip) caen con su animación; el resto sale despedido
+		Ragdoll.init(corpses[-1], o, world)
 	while corpses.size() > CORPSE_MAX:
 		var old: Dictionary = corpses.pop_front()
 		(old.n as Node3D).queue_free()
@@ -640,10 +923,28 @@ func _sync_corpses(dt: float) -> void:
 		var k := clampf(t / 0.55, 0.0, 1.0)
 		k = k * k # falls faster as it goes (gravity), then a small bounce
 		var bounce := sin(clampf((t - 0.55) / 0.25, 0.0, 1.0) * PI) * 0.08
-		n.rotation.z = lerpf(float(c.z0), float(c.side) * 1.45, k) - float(c.side) * bounce
-		n.rotation.x = lerpf(float(c.x0), 0.0, k)
 		var sink := clampf((t - CORPSE_LIE) / CORPSE_SINK, 0.0, 1.0) * 1.4 * float(c.sc)
-		n.position.y = float(c.y0) + 0.22 * float(c.sc) * k - sink
+		if c.get("clip", false):
+			if n.has_meta("dragon_glb"):
+				n.anim(n.get_meta("ent"), 0.0, world.T, dt)
+			elif n.has_meta("spider_glb"):
+				load("res://scripts/game/spider_rig.gd").animate(n, {}, 0.0, dt)
+			elif n.has_meta("orc_glb"):
+				load("res://scripts/game/orc_rig.gd").animate(n, {"hp": 0.0}, 0.0, dt)
+			elif n.has_meta("dwarf_glb"):
+				load("res://scripts/game/dwarf_rig.gd").animate(n, {"hp": 0.0}, 0.0, dt)
+			elif n.has_meta("elf_glb"):
+				load("res://scripts/game/elf_rig.gd").animate(n, {"hp": 0.0}, 0.0, dt)
+			elif n.has_meta("wraith_glb"):
+				load("res://scripts/game/shadow_rig.gd").animate(n, {"hp": 0.0}, 0.0, dt)
+			else:
+				load("res://scripts/game/wolf_rig.gd").animate(n, {}, 0.0, 0.0, dt)
+				n.rotation.x = lerpf(float(c.x0), 0.0, k)
+			n.position.y = float(c.y0) - sink
+		else:
+			n.rotation.z = lerpf(float(c.z0), float(c.side) * 1.45, k) - float(c.side) * bounce
+			n.rotation.x = lerpf(float(c.x0), 0.0, k)
+			n.position.y = float(c.y0) + 0.22 * float(c.sc) * k - sink
 		if t > CORPSE_LIE + CORPSE_SINK:
 			n.queue_free()
 			corpses.remove_at(i)
@@ -723,8 +1024,10 @@ func _sync_gibs() -> void:
 			gib_nodes.erase(key)
 
 
-func _build_gib(g: Dictionary) -> MeshInstance3D:
+func _build_gib(g: Dictionary) -> Node3D:
 	var sc: float = float(g.get("sc", 1.0))
+	if int(g.part) == 4 and not bool(g.get("ichor", false)): # una cabeza de verdad (gib_head.gd)
+		return load("res://scripts/game/gib_head.gd").build(String(g.get("kind", "")), sc)
 	var mi := MeshInstance3D.new()
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(String(g.get("col", "#888888"))).darkened(0.15)
@@ -812,19 +1115,25 @@ func _sync_loot() -> void:
 
 ## First-person viewmodel: the (headless, legless) body is drawn FP_RAISE m higher and FP_BACK m behind
 ## the true spot, so the shoulders sit just under the eye and the guard, swings and parries are on screen.
-const FP_RAISE := 0.36
-const FP_BACK := 0.12
+const FP_RAISE := 0.2 # VRM hero (hero_clips.gd fp_rest): the guard sits below the eye already
+const FP_BACK := 0.1
 func _sync_hero(dt: float) -> void:
 	var P = world.P
 	hero.position = P.pos
 	if P.swim:
 		hero.position.y -= 0.4
 	hero.rotation.y = P.vis_rot
+	if String(P.cap) == "drag": # knocked out across an orc's shoulders (capture.gd): lying crosswise, hips on its neck
+		var sh = load("res://scripts/sim/capture.gd").shoulder_of(world, P.pos)
+		if sh != null:
+			hero.rotation.y = float(sh.rot_y) + PI * 0.5
+			hero.position -= Vector3(cos(float(sh.rot_y)), 0, -sin(float(sh.rot_y))) * 0.12 # the lying hero's middle (hips), not its feet's end, on the neck
 	if P.mount != null:
 		if mount_vis == null or mount_vis_kind != P.mount.kind:
 			if mount_vis:
 				mount_vis.queue_free()
 			mount_vis = CreatureVisual.new()
+			mount_vis.set_meta("coat_id", String(P.mount.id))
 			mount_vis.setup(P.mount.kind)
 			add_child(mount_vis)
 			mount_vis_kind = P.mount.kind
@@ -836,18 +1145,26 @@ func _sync_hero(dt: float) -> void:
 		var wob := {"wob": 0.0, "pose": 0}
 		if P.mount.kind == "caballo": # the horse's own coat, its saddle, legs tucked in a jump (oath_horse.gd)
 			wob.merge({"id": P.mount.id, "tame": true, "air": not P.on_ground})
-		mount_vis.anim(wob, P.hs if P.on_ground else 0.0, world.T, dt)
-		if not P.on_ground:
+		var wy: bool = P.mount.kind == "wyvern_gris" # vuela: su rig lee la altura sobre el suelo (o.y), no las patas
+		if wy:
+			wob.merge({"id": P.mount.id, "tame": true, "hp": 1.0, "y": load("res://scripts/sim/wyvern_ride.gd").height(world)})
+		mount_vis.anim(wob, P.hs if (P.on_ground or wy) else 0.0, world.T, dt)
+		if not P.on_ground and not wy:
 			mount_vis.air_pose()
 		var M: Dictionary = CreatureVisual.mount_fit(P.mount.kind) # Ref.mount + GLB bear rider fit
 		hero.position.y += float(M.seat)
 		hero.position -= Vector3(sin(P.vis_rot), 0, cos(P.vis_rot)) * float(M.get("back", 0))
+		# el jinete sube, baja y se mece con el lomo del caballo (ride_motion.gd); su postura, en rider_legs.gd
+		var rm: Dictionary = load("res://scripts/game/ride_motion.gd").horse(mount_vis) if P.mount.kind == "caballo" else {}
+		if rm.has("off"):
+			hero.position += rm.off
+		hero.set_meta("ride_m", rm)
 	elif mount_vis:
 		mount_vis.queue_free()
 		mount_vis = null
 	if P.cam == "1p" and P.dead <= 0: # first person: lift the body under the eye so the hands and blade sit in view
 		hero.position += Vector3(0, FP_RAISE, 0) - Vector3(sin(P.yaw), 0, cos(P.yaw)) * FP_BACK
-	hero.model.vrm_char = String(ui.settings.get("personaje", "heroe")) # personaje elegido en el menú (hero_vrm.gd CHARS)
+	hero.model.vrm_char = String(ui.settings.get("modelo", "heroe")) # Opciones → Gráficos → Modelo del héroe (hero_vrm.gd CHARS)
 	hero.anim(P, world.T, dt)
 
 
@@ -866,8 +1183,11 @@ func _update_sky() -> void:
 	var vd := float(ui.settings.view_dist) # Opciones: distancia de visión
 	env.fog_depth_begin = float(wx.fog_near) * vd
 	env.fog_depth_end = float(wx.fog_far) * vd
-	_anime_mood()
-	_dark_mood(dark_amount())
+	if toon == null: # estilo clásico
+		env.ambient_light_energy += 0.45 * (1.0 - float(sk.day))
+	_anime_mood(sk)
+	if props != null:
+		props.set_tree_far(env.fog_depth_end + 40.0) # tree tiles past the fog are not drawn (world_props.gd)
 	var dvn = get_node_or_null("DungeonVisual")
 	if dvn != null:
 		dvn.mood(self) # underground: no sun, dark warm fog
@@ -881,43 +1201,79 @@ func _update_sky() -> void:
 		rain.gravity = Vector3(0, -30, 0)
 		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
 
-## 0..1: how deep the local player is in the Tierras Sombrías.
-func dark_amount() -> float:
-	if world == null or not world.generated:
-		return 0.0
-	return Landmarks.dark_k(world, world.P.pos.x, world.P.pos.z)
+var _forest_k := 0.0 # densidad de bosque alrededor de la cámara, suavizada (niebla del bosque)
+const NIGHT_FILL := 1.1 # luz de ambiente extra de noche: se ve el suelo y a quién tienes delante
+const NIGHT_EXPOSURE := 1.0 # exposición de noche (de día, la de fx_sky.gd)
+const FOG_DESERT := Color("#e2cba2") # bruma cálida de arena
+const FOG_SNOW := Color("#d2e0f0") # bruma fría y clara de nieve
 
 
-## Estilo anime (toon_kit.gd): más luz de ambiente (sombras claras y tintadas, no negras), sol algo más cálido y
-## niebla de distancia azul cielo (perspectiva aérea de ilustración). Solo con el ajuste «Estilo gráfico: Anime».
-func _anime_mood() -> void:
+## Estilo anime (toon_kit.gd): sol cálido contra ambiente azul (volumen sin gris sucio), ocaso con relleno malva
+## cálido, noche azul con luz de luna plateada y niebla por bioma (arena cálida, nieve fría, pradera verdeazul).
+## Solo con el ajuste «Estilo gráfico: Anime». sk = Weather.sky (de _update_sky).
+func _anime_mood(sk: Dictionary) -> void:
 	if toon == null:
 		return
 	var day: float = clampf(sun.light_energy * 1.2, 0.0, 1.0)
-	sun.light_color = sun.light_color.lerp(Color("#fff1dc"), 0.35 * day)
-	# ambiente: mitad cielo, mitad lavanda fijo (sombras tintadas sin azul saturado); de noche azul-violeta
-	env.ambient_light_sky_contribution = 0.5
-	env.ambient_light_color = Color("#7880d8").lerp(Color("#c4c6e6"), day)
-	# menos relleno de día (más contraste luz/sombra); de noche un azul-violeta que deja leer el paisaje
-	env.ambient_light_energy = env.ambient_light_energy * 0.72 + 0.06 + 0.4 * (1.0 - day)
-	sun.light_energy *= 1.12
-	env.fog_light_color = env.fog_light_color.lerp(Color("#a6d2ff"), 0.5 * day).lerp(Color("#2c3470"), 0.45 * (1.0 - day))
+	var dusk: float = 4.0 * day * (1.0 - day) # 0..1, máximo en plena transición (ocaso/amanecer)
+	sun.light_color = sun.light_color.lerp(Color("#ffd9a4"), 0.32 * day)
+	sun.shadow_blur = 1.6 # sombras más suaves (pincelada, no recorte)
+	sun.shadow_opacity = 0.88 # la sombra conserva algo de color de la escena
+	# ambiente: cielo real de día, azul profundo de noche y malva cálido en el ocaso
+	env.ambient_light_sky_contribution = lerpf(0.12, 0.62, day)
+	var amb := Color("#7d92d4").lerp(Color("#b4c2d6"), day)
+	env.ambient_light_color = amb.lerp(Color("#d4a4b8"), dusk * 0.6)
+	env.ambient_light_energy = env.ambient_light_energy * (0.66 + 0.1 * dusk) + 0.05 + NIGHT_FILL * (1.0 - day) + 0.8 * dusk
+	sun.light_energy *= 1.3
+	# niebla por bioma (des_w / sno_w son suaves: no hay saltos al cruzar la frontera)
+	var pp: Vector3 = world.P.pos
+	var fc: Color = env.fog_light_color.lerp(Color("#b3c3d1"), 0.4 * day)
+	fc = fc.lerp(FOG_DESERT, Terrain.des_w(pp.x, pp.z) * 0.55 * day).lerp(FOG_SNOW, Terrain.sno_w(pp.x, pp.z) * 0.6 * day)
+	env.fog_light_color = fc.lerp(Color("#3a4a78"), 0.6 * (1.0 - day))
 	env.fog_depth_begin *= 1.25
+	env.tonemap_exposure = lerpf(NIGHT_EXPOSURE, 0.74, day) # 0.74 = fx_sky.ANIME_EXPOSURE
 	env.fog_depth_end *= 1.35 # perspectiva aérea suave: montañas lejanas azuladas pero visibles
+	# entre árboles, niebla ligera: empieza más cerca y tira a verde grisáceo (mapa de bosque de world_props.gd)
+	var fo: float = props.forest_at(cam.global_position) if props != null and cam != null else 0.0
+	_forest_k = lerpf(_forest_k, fo, 0.03)
+	var fk := smoothstep(0.15, 0.8, _forest_k) * day
+	env.fog_depth_begin *= lerpf(1.0, 0.4, fk)
+	env.fog_depth_end *= lerpf(1.0, 0.8, fk)
+	env.fog_light_color = env.fog_light_color.lerp(Color("#b9c6b4"), 0.5 * fk)
 
 
-## Night-ish mood of the dark zone (not in the reference): dimmer, violet-grey sun, darker and closer fog.
-func _dark_mood(k: float) -> void:
-	if k <= 0.0:
-		return
-	sun.light_energy *= 1.0 - 0.55 * k
-	sun.light_color = sun.light_color.lerp(Color("#a898c0"), 0.5 * k)
-	env.ambient_light_energy *= 1.0 - 0.45 * k
-	if toon != null: # estilo anime: la zona oscura y la noche se ven violetas, pero nunca negro del todo
-		env.ambient_light_energy = maxf(env.ambient_light_energy, 0.32)
-	env.fog_light_color = env.fog_light_color.lerp(Color("#211b2a"), 0.8 * k)
-	env.fog_depth_begin *= 1.0 - 0.5 * k
-	env.fog_depth_end *= 1.0 - 0.4 * k
+## Behind the menu the camera circles a different place each time the game opens (user request): a random camp,
+## market, lair or the village first, then the next one every MENU_SPOT_T seconds (a cut, not a flight). Only
+## before the first game starts.
+const MENU_SPOT_T := 30.0
+var _menu_spots: Array = []
+var _menu_si := -1
+var _menu_st := 0.0
+
+
+func _menu_center(dt: float) -> Vector3:
+	if ui.started: # the pause menu during a game keeps circling the hero
+		return world.P.pos
+	if _menu_spots.is_empty():
+		for c in world.camps:
+			_menu_spots.append(Vector2(float(c.x), float(c.z)))
+		for m in world.get_meta("markets", []):
+			_menu_spots.append(Vector2(float(m.x), float(m.z)))
+		for l in world.lairs:
+			_menu_spots.append(Vector2(float(l.x), float(l.z)))
+		if world.village != null:
+			_menu_spots.append(Vector2(float(world.village.x), float(world.village.z)))
+		if _menu_spots.is_empty():
+			return world.P.pos
+		_menu_si = randi() % _menu_spots.size()
+		_menu_st = 0.0
+	_menu_st += dt
+	if _menu_st > MENU_SPOT_T:
+		_menu_st = 0.0
+		_menu_si = (_menu_si + 1 + randi() % maxi(1, _menu_spots.size() - 1)) % _menu_spots.size()
+		menu_blend = MenuCamera.BLEND_TIME # cut straight to the new place
+	var p: Vector2 = _menu_spots[_menu_si]
+	return Vector3(p.x, Terrain.ground(p.x, p.y), p.y)
 
 
 ## updateCam (third person; the first-person toggle V is not ported yet)
@@ -927,7 +1283,7 @@ func _update_cam(dt: float) -> void:
 			menu_look = cam.position - cam.global_transform.basis.z * 10.0
 		menu_t += dt
 		menu_blend += dt
-		var mf: Dictionary = MenuCamera.menu_frame(cam.position, menu_look, world.P.pos, menu_t, menu_blend, Terrain.ground)
+		var mf: Dictionary = MenuCamera.menu_frame(cam.position, menu_look, _menu_center(dt), menu_t, menu_blend, Terrain.ground)
 		var mpos: Vector3 = mf.pos
 		menu_look = mf.look
 		cam.fov = float(mf.fov)
@@ -938,6 +1294,8 @@ func _update_cam(dt: float) -> void:
 			cam.look_at(menu_look, Vector3.UP)
 		return
 	menu_blend = 0.0
+	# menú radial abierto: la cámara suelta el hombro para encuadrar al héroe en el centro del anillo
+	_radial_cam = move_toward(_radial_cam, 1.0 if ui != null and ui.radial != null and ui.radial.is_open else 0.0, dt * 6.0)
 	var P = world.P
 	var f := Vector3(sin(P.yaw), 0, cos(P.yaw))
 	var r := Vector3(-f.z, 0, f.x)
@@ -946,11 +1304,11 @@ func _update_cam(dt: float) -> void:
 	var jx := (randf() - 0.5) * shake_a * 0.25
 	var jy := (randf() - 0.5) * shake_a * 0.25
 	shake_a = maxf(0, shake_a - dt * 1.8)
-	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0) + Freerun.cam_kick(P)
+	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 and float(P.adash_t) <= 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0) + Freerun.cam_kick(P)
 	kick -= Projectiles.aim_zoom(world) # bow drawn: zoom in (projectiles.gd)
 	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
-		cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + 12.0 + kick, 0.2)
+		cam.fov = lerpf(cam.fov, float(ui.settings.fov) + 12.0 + kick, 1.0 - exp(-dt * 13.0))
 		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
 		hero.visible = true # own arms and weapon in view; head, collar and cape hidden (hero_model.gd)
 		hero.model.set_first_person(true)
@@ -967,27 +1325,97 @@ func _update_cam(dt: float) -> void:
 	if float(cc.yaw) != 0.0: # jefe derrotado: la cámara gira alrededor (combat_cine.gd)
 		f = f.rotated(Vector3.UP, float(cc.yaw))
 		r = Vector3(-f.z, 0, f.x)
-	cam.fov = JS.lerp_js(cam.fov, float(ui.settings.fov) + kick + float(cc.fov), 0.15 if float(cc.fov) > -0.5 else 0.5)
-	var piv: Vector3 = P.pos + Vector3(0, 1.75 + seat + float(cc.up), 0) - r * 0.55
-	var dist := (5.4 if P.fly else (5.0 if P.mount != null else 4.3)) + float(cc.dist)
+	# FOV: base + vuelo / montura + esprint + pico del dash, suavizado igual a cualquier FPS
+	var run_fov := cam_sprint_fov * clampf((float(P.hs) - 7.0) / 7.0, 0.0, 1.0) if P.on_ground and P.mount == null and not P.fly else 0.0
+	if P.on_ground and P.mount == null and not P.fly:
+		run_fov += MoveFeel.fov_burst(float(P.fr_t)) # empujón al arrancar el esprint
+	var dash_fov := 0.0
+	if float(P.adash_t) > 0:
+		var dk := 1.0 - float(P.adash_t) / 0.24 # player_sim.gd DASH_T
+		dash_fov = cam_dash_fov * sin(minf(1.0, dk * 2.2) * PI * 0.5)
+	cam.fov = lerpf(cam.fov, float(ui.settings.fov) + kick + run_fov + dash_fov + float(cc.fov), 1.0 - exp(-dt * 9.0))
+	# seguimiento suave del cuerpo (no de la rotación): en el dash el héroe se adelanta un poco y la cámara lo alcanza
+	var body: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0)
+	if _cam_body == Vector3.INF or _cam_body.distance_to(body) > 8.0: # aparición, teletransporte: sin barrido
+		_cam_body = body
+	else:
+		var kh := 1.0 - exp(-dt * cam_follow * (0.3 if float(P.adash_t) > 0 else 1.0))
+		var ky := 1.0 - exp(-dt * (cam_follow_y if not P.on_ground else cam_follow_y * 1.8))
+		_cam_body.x = lerpf(_cam_body.x, body.x, kh)
+		_cam_body.z = lerpf(_cam_body.z, body.z, kh)
+		_cam_body.y = lerpf(_cam_body.y, body.y, ky)
+		var lag := Vector2(body.x - _cam_body.x, body.z - _cam_body.z)
+		if lag.length() > cam_dash_lag:
+			lag = lag.normalized() * cam_dash_lag
+			_cam_body.x = body.x - lag.x
+			_cam_body.z = body.z - lag.y
+		_cam_body.y = clampf(_cam_body.y, body.y - 1.2, body.y + 1.2)
+	_dip_t = minf(1.0, _dip_t + dt / 0.28)
+	var dip := _dip_a * sin(_dip_t * PI) if _dip_t < 1.0 else 0.0 # baja y sube una vez al aterrizar
+	var piv: Vector3 = _cam_body + Vector3(0, float(cc.up), 0) - r * 0.55 * (1.0 - _radial_cam) - Vector3(0, dip, 0)
+	var dist := (5.4 if P.fly else (5.0 if P.mount != null else 4.3 + 0.45 * smoothstep(8.0, 12.5, float(P.hs)))) + float(cc.dist) # al esprintar la cámara se aleja un poco (por velocidad, no por suelo: no da tirones al saltar)
 	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
+	var want := dist
 	var d := 0.5
 	while d <= dist:
 		var x := piv.x - f.x * d * cp
 		var y := piv.y + d * spp
 		var z := piv.z - f.z * d * cp
 		var ug = world.cols.cave_at(x, z, y) if world.generated else null # dungeon (dungeons.gd): rock walls / ceiling
-		if ((y < Terrain.ground(x, z) + 0.35 or Landmarks.cam_blocked(world, x, y, z)) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z)): # landmark mass: pull in (landmarks.gd)
-			dist = maxf(0.6, d - 0.25)
+		if ((y < Terrain.ground(x, z) + 0.35 or Landmarks.cam_blocked(world, x, y, z) or _cam_hits(x, y, z)) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z)): # landmark mass: pull in (landmarks.gd)
+			want = maxf(0.6, d - 0.3)
 			break
 		d += 0.25
+	# acercarse al instante (nunca atraviesa) y volver a alejarse con suavidad (sin saltos de zoom)
+	if _cam_dist < 0.0 or want < _cam_dist:
+		_cam_dist = want
+	else:
+		_cam_dist = lerpf(_cam_dist, want, 1.0 - exp(-dt * 4.0))
+	dist = _cam_dist
 	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
 	if float(cc.look_k) > 0.0: # remate / jefe / ulti: mira hacia el golpe
 		look = look.lerp(cc.look as Vector3, float(cc.look_k))
+	if arrival_t >= 0.0: # llegada: de muy arriba (mirando al héroe) a la posición normal, frenando al final
+		arrival_t += dt
+		var ak := clampf(arrival_t / ARRIVAL_T, 0.0, 1.0)
+		var e := 1.0 - pow(1.0 - ak, 3.0)
+		var high: Vector3 = piv + Vector3(0, 26.0, 0) - f * 9.0
+		cam_pos = high.lerp(cam_pos, e)
+		look = piv.lerp(look, smoothstep(0.35, 1.0, ak))
+		if ak >= 1.0:
+			arrival_t = -1.0
 	cam.position = cam_pos + Vector3(jx, jy, 0)
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
+
+
+## Tras la cinemática del menú (menu_cinematic.gd): la cámara baja del cielo y aparece el círculo de runas del altar
+## del menú a los pies del héroe (arrival_fx.gd).
+func play_arrival() -> void:
+	if world == null or world.P == null:
+		return
+	arrival_t = 0.0
+	var fx = load("res://scripts/game/arrival_fx.gd").new()
+	add_child(fx)
+	fx.global_position = world.P.pos
+
+
+## La cámara choca con rocas, muros y edificios (colisionadores de collision.gd de radio >= cam_min_r y cajas),
+## no con troncos ni postes finos: pasar junto a un árbol no la hace saltar.
+func _cam_hits(x: float, y: float, z: float) -> bool:
+	if not world.generated:
+		return false
+	var cols = world.cols
+	for o in cols.near_cols(x, z):
+		if o.off or o.nb or float(o.r) < cam_min_r:
+			continue
+		if (x - o.x) * (x - o.x) + (z - o.z) * (z - o.z) < (o.r + 0.2) * (o.r + 0.2) and cols.spans(o, y - 0.2, 0.4):
+			return true
+	for b in cols.boxes:
+		if x > b.x0 - 0.2 and x < b.x1 + 0.2 and z > b.z0 - 0.2 and z < b.z1 + 0.2 and y > b.y0 and y < b.y1:
+			return true
+	return false
 
 
 ## Interaction prompt (hud(): tame target, mount/dismount, flying, death)
@@ -1011,6 +1439,9 @@ func _prompt() -> String:
 	var gpr: String = Plantas.prompt(world) # gólem del portal
 	if gpr != "":
 		return gpr
+	var tkp: String = load("res://scripts/sim/takedowns.gd").prompt(world) # stealth kill / execution (takedowns.gd)
+	if tkp != "":
+		return tkp
 	var pr := Interact.prompt_for(world)
 	if pr != "":
 		return pr

@@ -9,8 +9,8 @@
 extends RefCounted
 
 ## Ajustes globales del estilo (los usa también main.gd para el entorno)
-const SHADE_TINT := Color(0.58, 0.62, 0.95) # las sombras tiran a azul/violeta, como en el anime
-const OUTLINE_W := 0.012 # grosor del contorno en metros (en el mundo, sin importar la escala del modelo)
+const SHADE_TINT := Color(0.52, 0.60, 0.74) # azul-gris frío: sombras con forma, sin lavanda
+const OUTLINE_W := 0.0085 # grosor del contorno en metros (en el mundo, sin importar la escala del modelo)
 const OUTLINE_MAX_SIZE := 14.0 # mallas más grandes (terreno, agua) no llevan contorno
 
 static var _shaders := {}
@@ -34,22 +34,33 @@ static func shader_code(variant: String) -> String:
 	var c := "shader_type spatial;\n" + rm + ";\n"
 	c += """
 uniform vec4 albedo : source_color = vec4(1.0);
-uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_tex = false;
 uniform bool use_vcol = false;
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
-uniform sampler2D emission_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D emission_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool use_emission_tex = false;
-uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
-uniform float shade_k = 0.30;
-uniform float rim_k = 0.35;
-uniform float spec_k = 0.25;
+uniform vec4 flash : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform vec3 shade_tint : source_color = vec3(0.52, 0.60, 0.74);
+uniform float shade_k = 0.26;
+uniform float rim_k = 0.20;
+uniform float spec_k = 0.18;
 uniform float alpha_cut = 0.5;
 uniform bool triplanar = false;
 uniform float tri_sharp = 1.0;
+uniform sampler2D nrm_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_nrm = false;
+uniform float nrm_k = 1.0;
+uniform float ao_k = 0.42;
+uniform sampler2D ao_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_ao_tex = false;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_orm = false; // glTF ORM map: G = roughness scales the hard highlight per area (glossy horns, satin scales)
+uniform float backlight_k = 0.0; // thin membranes (dragon wings) let the light through from behind
+varying float spec_m;
 varying vec3 tri_pos;
 varying vec3 tri_nrm;
 void vertex() {
@@ -68,8 +79,19 @@ void fragment() {
 	ALBEDO = c.rgb;
 	EMISSION = emission.rgb * emission_energy;
 	if (use_emission_tex) { EMISSION *= texture(emission_tex, UV).rgb; }
+	EMISSION += flash.rgb;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
+	// sky occlusion (the Compatibility renderer has no SSAO): what faces the ground sees less sky, so chins, bellies,
+	// the undersides of arms and brims take less ambient light and the forms read in the shade too
+	float wy = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+	AO = mix(1.0 - ao_k, 1.0, smoothstep(-0.75, 0.45, wy));
+	if (use_ao_tex) { AO *= texture(ao_tex, UV).r; }
+	AO_LIGHT_AFFECT = 0.0;
+	spec_m = 1.0;
+	if (use_orm) { spec_m = clamp(1.6 - 1.8 * texture(orm_tex, UV).g, 0.15, 1.6); }
+	// normal map of the source material (low-poly heads keep brow, nose and jaw detail under the bands)
+	if (use_nrm && !triplanar) { NORMAL_MAP = texture(nrm_tex, UV).rgb; NORMAL_MAP_DEPTH = nrm_k; }
 """
 	if variant == "s":
 		c += "\tALPHA = c.a;\n\tALPHA_SCISSOR_THRESHOLD = alpha_cut;\n"
@@ -78,19 +100,20 @@ void fragment() {
 	c += """}
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// 3 bandas: sombra tintada / media luz / luz plena (niveles calibrados con el lambert de Godot para no quemar)
-	float b1 = smoothstep(0.0, 0.05, ndl);
-	float b2 = smoothstep(0.42, 0.47, ndl);
+	// 3 niveles con transición ancha: conserva el dibujo pero deja leer el material (PBR) bajo la luz
+	float b1 = smoothstep(-0.08, 0.22, ndl);
+	float b2 = smoothstep(0.28, 0.58, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
-	float level = mix(0.42, 0.68, b2);
+	float level = mix(0.34, 0.72, b2);
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
 	vec3 dark = shade_tint * shade_k;
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(dark, vec3(level), lit) * fall;
-	float rim = smoothstep(0.62, 0.68, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * ALBEDO * backlight_k * clamp(-ndl, 0.0, 1.0) * fall;
+	float rim = smoothstep(0.58, 0.86, 1.0 - max(dot(NORMAL, VIEW), 0.0)) * lit;
 	vec3 h = normalize(LIGHT + VIEW);
-	float sp = smoothstep(0.965, 0.975, max(dot(NORMAL, h), 0.0)) * lit;
-	SPECULAR_LIGHT += LIGHT_COLOR / PI * (rim * rim_k + sp * spec_k) * fall;
+	float sp = smoothstep(0.94, 0.985, max(dot(NORMAL, h), 0.0)) * lit;
+	SPECULAR_LIGHT += LIGHT_COLOR / PI * (rim * rim_k + sp * spec_k * spec_m) * fall;
 }
 """
 	return c
@@ -108,7 +131,7 @@ const OUTLINE_CODE := """
 shader_type spatial;
 render_mode unshaded, cull_front, depth_draw_opaque;
 uniform vec4 line_col : source_color = vec4(0.08, 0.06, 0.12, 1.0);
-uniform float width = 0.012;
+uniform float width = 0.0085;
 void vertex() {
 	// el grosor crece un poco con la distancia para que no desaparezca de lejos
 	vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -165,7 +188,7 @@ static func lift(c: Color) -> Color:
 ## Color del contorno: el propio color, muy oscuro y algo más saturado (queda mejor que negro puro).
 static func line_color(c: Color) -> Color:
 	var h := c.h
-	return Color.from_hsv(h, clampf(c.s * 1.2 + 0.15, 0.0, 1.0), clampf(c.v * 0.22, 0.03, 0.2))
+	return Color.from_hsv(h, clampf(c.s * 1.1 + 0.12, 0.0, 1.0), clampf(c.v * 0.18, 0.04, 0.17))
 
 
 ## ¿Se puede convertir este material? Solo los StandardMaterial3D sombreados (los sin sombrear son efectos).
@@ -202,6 +225,10 @@ static func from_standard(m: StandardMaterial3D, with_outline: bool) -> ShaderMa
 	if m.emission_enabled and m.emission_texture != null: # sin esto, la emisión fuerte con textura sale blanca entera
 		t.set_shader_parameter("emission_tex", m.emission_texture)
 		t.set_shader_parameter("use_emission_tex", true)
+	if m.normal_enabled and m.normal_texture != null:
+		t.set_shader_parameter("nrm_tex", m.normal_texture)
+		t.set_shader_parameter("use_nrm", true)
+		t.set_shader_parameter("nrm_k", m.normal_scale)
 	if m.uv1_triplanar:
 		t.set_shader_parameter("triplanar", true)
 		t.set_shader_parameter("tri_sharp", m.uv1_triplanar_sharpness)
@@ -210,6 +237,8 @@ static func from_standard(m: StandardMaterial3D, with_outline: bool) -> ShaderMa
 	if v == "s":
 		t.set_shader_parameter("alpha_cut", m.alpha_scissor_threshold)
 	t.render_priority = m.render_priority
+	for k in m.get_meta("toon", {}): # a material's own toon settings (spec_k, rim_k, shade_k), e.g. horse_mesh.gd
+		t.set_shader_parameter(k, m.get_meta("toon")[k])
 	if with_outline and v == "o" and not dbl: # las piezas de doble cara (capas) no llevan contorno
 		t.next_pass = outline(line_color(m.albedo_color))
 	elif not with_outline: # mallas grandes (suelos, muros largos): sin borde de luz, que vistas de lado se blanquean

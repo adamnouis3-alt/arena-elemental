@@ -26,6 +26,14 @@ const MARKET_R := 18.0
 const TRADE_R := 6.0 # el comercio se cierra al alejarte más de esto
 const MER_R := 3.4 # distancia para hablar con un mercader
 
+## Selección diaria por raza; todos los objetos existen y tienen precio en ITEMS/VAL o en equipo élfico.
+const ROTATION := {
+	"elfo": ["hoja_elfica", "arm_hojas", "hoja_alba", "cristal", "fhielo", "veneno", "botas", "pocion"],
+	"orco": ["espada", "daga", "mandoble", "pocion", "bayas", "piedra", "madera"],
+	"enano": ["hacha", "lanza", "armcuero", "quitina", "cristal", "granpocion", "baston"],
+	"delfo": ["elixir", "pocion", "aprendiz", "baston", "botas", "armhierro", "hoja_alba"],
+}
+
 
 static func terr(w) -> Array:
 	return w.get_meta("civ_terr", [])
@@ -33,6 +41,41 @@ static func terr(w) -> Array:
 
 static func markets(w) -> Array:
 	return w.get_meta("markets", [])
+
+
+## Artículos que rotan hoy. Día 0 conserva el puesto generado, incluido el equipo élfico fijo.
+static func rotating_stock(w, v: Dictionary) -> Array:
+	var day := maxi(0, floori(float(w.T) / float(Ref.t("DAY"))))
+	if day == 0:
+		return []
+	var race := String(v.get("race", ""))
+	var pool: Array = ROTATION.get(race, [])
+	if pool.is_empty():
+		return []
+	var key := int(v.get("market", v.get("m", 0))) * 17
+	var bytes := race.to_utf8_buffer()
+	for i in bytes.size():
+		key = (key * 31 + int(bytes[i])) % 2147483647
+	var count := 2 + posmod(day + key, 3)
+	var start := posmod(day * 3 + key, pool.size())
+	var out: Array = []
+	for i in pool.size():
+		var k: String = pool[(start + i) % pool.size()]
+		if v.get("stock", []).has(k):
+			continue
+		out.append(k)
+		if out.size() >= count:
+			break
+	return out
+
+
+## Stock visible y comprable; los artículos originales del puesto siempre permanecen.
+static func stock_for(w, v: Dictionary) -> Array:
+	var out: Array = v.get("stock", []).duplicate()
+	for k in rotating_stock(w, v):
+		if not out.has(k):
+			out.append(k)
+	return out
 
 
 # ---------------- generación ----------------
@@ -317,7 +360,7 @@ static func trade(w, k: String, buy: bool) -> bool:
 	if trade_m(w) == null or not Ref.t("ITEMS").has(k) or k == "moneda":
 		return false
 	if buy:
-		if not trade_m(w).stock.has(k):
+		if not stock_for(w, trade_m(w)).has(k):
 			return false
 		var p := price(k)
 		if int(P.inv.moneda) < p:

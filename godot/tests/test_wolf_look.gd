@@ -19,6 +19,7 @@ func _ids_in(cv, part: String) -> Dictionary:
 
 
 func run(h) -> void:
+	load("res://scripts/game/wolf_rig.gd").off = true # el lobo de piezas de antes (el juego usa wolf_rig.gd)
 	var cv = CreatureVisual.new()
 	cv.setup("lobo", 3.0)
 	h.ok(cv.wild and cv.wolf, "lobo: GLB wolf bound")
@@ -108,4 +109,5 @@ func run(h) -> void:
 	h.ok(a.jaw.rotation.x > 0.5, "alfa: jaw opens")
 	h.ok(absf(a.legs[0].rotation.x) > 0.0, "alfa: legs swing")
 	a.free()
+	load("res://scripts/game/wolf_rig.gd").off = false
 	h.finished = true

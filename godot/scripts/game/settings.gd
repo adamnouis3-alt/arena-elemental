@@ -15,9 +15,12 @@ const SHADOW_ATLAS := [0, 2048, 4096, 8192] # directional shadow atlas size per 
 const MSAA_NAMES := ["No", "2x", "4x", "8x"]
 const MSAA_MODES := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X]
 const FPS_LIMITS := [0, 30, 60, 120, 144]
-const STYLES := ["anime", "clasico"]
-const STYLE_NAMES := ["Anime", "Clásico"]
-## Personaje del jugador (hero_vrm.gd CHARS, solo en estilo anime)
+const STYLES := ["anime"] # estilo gráfico único («normal»: cel shading de toon_kit.gd); el clásico ya no se elige
+const HUD_STYLES := ["nuevo", "clasico"] # Opciones → Estilo de HUD
+const HUD_STYLE_NAMES := ["Nuevo", "Clásico"]
+static var hud_style := "nuevo" # fijado en ui_root.gd apply_settings
+const STYLE_NAMES := ["Normal"]
+## Modelo VRM del héroe (hero_vrm.gd CHARS; ajuste "modelo")
 const CHARACTERS := ["heroe", "catana"]
 const CHARACTER_NAMES := ["Héroe del abrigo", "Joven de la catana"]
 const BASE_FAR := 900.0 # main.gd cam.far
@@ -32,6 +35,10 @@ const PRESETS := {
 	"ultra": {"shadows": 3, "render_scale": 1.0, "msaa": 2, "glow": true, "view_dist": 1.25},
 }
 
+## Mostrar nombres, niveles y diálogos flotantes sobre los personajes (Opciones → Mostrar nombres y diálogos). Los datos siguen
+## existiendo (say, voces, noticias); solo se oculta el texto en el mundo.
+static var show_texts := false
+
 ## key -> [section, default]
 const SCHEMA := {
 	"quality": ["graficos", "alta"],
@@ -45,12 +52,15 @@ const SCHEMA := {
 	"max_fps": ["graficos", 0],
 	"fov": ["graficos", 62.0],
 	"show_fps": ["graficos", false],
+	"show_texts": ["graficos", false], # Mostrar nombres, diálogos y textos de combate flotantes (off: solo marcadores)
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
-	"estilo": ["graficos", "anime"], # estilo gráfico: "anime" (cel shading, toon_kit.gd) o "clasico"
-	"personaje": ["juego", "heroe"], # personaje del jugador (CHARACTERS)
+	"hud_style": ["graficos", "nuevo"], # HUD: "nuevo" (anillo radial, minimapa) o "clasico"
+	"estilo": ["graficos", "anime"], # estilo gráfico: siempre "anime" (cel shading, toon_kit.gd); un "clasico" antiguo se corrige
+	"modelo": ["graficos", "heroe"], # modelo VRM del héroe (CHARACTERS, hero_vrm.gd CHARS); el elfo se elige aparte (ElfSkin)
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
 	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
+	"unseen": ["controles", false], # los enemigos no te ven (world.gd unseen)
 	"volume": ["sonido", 1.0],
 	# buses de scripts/audio/sfx.gd (bajo Master); 0 = silencio
 	"vol_music": ["sonido", 0.5],
@@ -125,10 +135,11 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	s.volume = clampf(float(s.volume), 0.0, 1.0)
 	for k in AUDIO_BUSES:
 		s[AUDIO_BUSES[k]] = clampf(float(s[AUDIO_BUSES[k]]), 0.0, 1.0)
-	if not STYLES.has(s.estilo):
-		s.estilo = "anime"
-	if not CHARACTERS.has(s.personaje):
-		s.personaje = "heroe"
+	if not HUD_STYLES.has(s.hud_style):
+		s.hud_style = "nuevo"
+	s.estilo = "anime" # el estilo clásico se quitó de Opciones: los ajustes antiguos vuelven al normal
+	if not CHARACTERS.has(s.modelo):
+		s.modelo = "heroe"
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):
 		s.quality = detect_quality(s)
 	return s

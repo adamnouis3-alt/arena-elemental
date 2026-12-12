@@ -6,13 +6,17 @@ extends Node3D
 const HeroModel := preload("res://scripts/game/hero_model.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Freerun := preload("res://scripts/sim/freerun.gd")
+const ElfSkin := preload("res://scripts/game/elf_skin.gd") # F6: jugar como elfo
+const MoveFeel := preload("res://scripts/game/move_feel.gd") # inclinación, escalones y mirada (héroe y elfo)
 
 var model # HeroModel
+var _clips = preload("res://scripts/game/hero_clips.gd").new() # idle / run / crouch / jump / roll clips (CC0 pack)
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var _el := -1
 var _prev_rot := INF # facing last frame (turn rate → banking)
 var _turn := 0.0
+var _mf := MoveFeel.new() # capa de cuerpo: inclinación al acelerar y girar, escalones suaves, cabeza hacia la curva
 var _stride := INF # gait phase, advanced by the distance walked (no foot sliding)
 var _blk := 0.0 # block recoil (1 → 0 in BLK_T)
 var _pry := 0.0 # parry deflection (1 → 0 in PRY_T)
@@ -54,6 +58,12 @@ static func state_of(P) -> Dictionary:
 		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
 		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false,
 		"sheath": bool(P.get("sheath")) if P.get("sheath") != null else false} # báculo a la espalda (sheath.gd)
+	if held_drawn(P):
+		st.drawn = true
+	var tk: Array = load("res://scripts/sim/takedowns.gd").pose_state(P) # stealth kill / execution pose (freerun_pose.gd)
+	if tk[0] != "":
+		st.tkd = tk[0]
+		st.tkp = tk[1]
 	# mobility / feel (player_sim.gd; absent on co-op proxies)
 	if P.get("roll_t") != null:
 		const ROLL_T := 0.5 # player_sim.gd ROLL_T
@@ -68,11 +78,33 @@ static func state_of(P) -> Dictionary:
 				st.fr = String(P.mantle.k)
 		if float(P.leap_t) > 0 and not P.on_ground:
 			st.leap = true
+		if float(P.adash_t) > 0: # Anime Dash (player_sim.gd): progreso 0..1
+			st.adash = 1.0 - float(P.adash_t) / 0.2 # player_sim.gd DASH_T
+			st.adash_air = bool(P.adash_air)
+		if String(P.trick) != "" and not P.on_ground and float(P.trick_dur) > 0:
+			st.trick = String(P.trick)
+			st.trick_k = clampf(float(P.trick_t) / float(P.trick_dur), 0.0, 1.0)
+		st.air_t = float(P.air_t)
+		if P.fly: # vuelo anime (hero_clips.gd fly_clip): despegue, frenada, altura, acrobacia de vuelo
+			st.fto = float(P.fly_t) / 0.6 # player_sim.gd FLY_TAKEOFF
+			st.fbrk = float(P.fbrk)
+			st.fh = float(P.fly_h)
+			st.fvy = float(P.vel.y)
+			if String(P.ftrick) != "" and float(P.ftrick_dur) > 0:
+				st.ftrick = String(P.ftrick)
+				st.ftk = clampf(float(P.ftrick_t) / float(P.ftrick_dur), 0.0, 1.0)
+		if not P.on_ground and not P.fly and not P.swim and not P.climb and float(P.vel.y) < -9.0 and float(P.air_t) > 0.6 				and not st.has("trick") and not st.has("adash") and P.atk == null:
+			st.ffall = true # caída libre larga: brazos abiertos (hero_model.gd)
 		st.slide = bool(P.slide)
 		if float(P.land_t) > 0:
 			st.land = float(P.land_k) * clampf(float(P.land_t) / 0.3, 0.0, 1.0)
 		if float(P.hurt_t) > 0:
 			st.hurt = clampf(float(P.hurt_t) / 0.6, 0.0, 1.0)
+			st.hurt_head = int(P.hp) % 2 == 1 # chest or head reaction, varies hit to hit
+		if float(P.thr_t) > 0:
+			st.thr = 1.0 - float(P.thr_t) / 0.4 # projectiles.gd THROW_ANIM
+		if float(P.cast_t) > 0:
+			st.castp = 1.0 - clampf(float(P.cast_t) / 0.32, 0.0, 1.0) # spells.gd: the longest cast_t
 		st.sprint = float(P.hs) > 8.0 and (bool(P.run) or float(P.fr_t) > 0.0 or float(P.hs) > 9.5) and P.on_ground
 		if not P.on_ground and not P.swim and not P.fly and not P.climb:
 			st.vy = float(P.vel.y)
@@ -90,7 +122,17 @@ static func state_of(P) -> Dictionary:
 	return st
 
 
+## The weapon stays in the hand while it is the one in use (user choice 2026-12-07); M sheathes it on the back
+## (P meta "sheathed", main.gd) until the next swing or guard. Looks only: the sim's draw_t is untouched.
+static func held_drawn(P) -> bool:
+	if not (P is Object) or P.get("eq") == null or String(P.get("hand")) != "arma" or P.eq.get("arma") == null:
+		return false
+	return not bool(P.get_meta("sheathed", false))
+
+
 func anim(P, t: float, _dt: float) -> void:
+	if P is Object and P.has_meta("sheathed") and (P.atk != null or P.grd):
+		P.remove_meta("sheathed") # a swing or the guard draws it again
 	if P.el != _el:
 		_el = P.el
 		var Magic = load("res://scripts/data/magic_data.gd")
@@ -126,9 +168,38 @@ func anim(P, t: float, _dt: float) -> void:
 		st.sheath_k = 1.0 - _sh_k
 		st.sheath_out = _sh_out # true = desenvaina (hero_clips.gd elige la animación)
 		_sh_k = maxf(0.0, _sh_k - _dt / SHEATH_T)
+	if P is Object and not model.first_person: # inclinación, escalón y mirada: para el héroe y el elfo (move_feel.gd)
+		_mf.update(float(P.pos.y), st, _dt)
+		var elf := ElfSkin.choice() != "" # el elfo ya se inclina solo (elf_run.gd Run.lean): no doblar
+		# dash: el elfo no tiene pose de dash propia (toda la inclinación va al nodo); el héroe ya se lanza en
+		# hero_model.gd y aquí solo recibe parte. El asentamiento al terminar es para los dos.
+		rotation.x = (0.0 if elf else _mf.lean_f) + _mf.dash_lean * (1.0 if elf else 0.45) + _mf.settle_lean
+		rotation.z = 0.0 if elf else -_mf.bank
+		position.y += _mf.step_dy + _mf.settle_dy
+		st.lean_f = _mf.lean_f
+		st.look_h = _mf.head_yaw
+	else:
+		rotation.x = 0.0
+		rotation.z = 0.0
+	var had_vrm: bool = model.get("vrm") != null
 	model.anim(st, t)
+	if not had_vrm and model.get("vrm") != null and P.dead <= 0:
+		# the anime model hides every mkHero mesh when it mounts on the first anim (hero_vrm.gd attach), the
+		# weapons already in hand included: build the gear again so they show
+		model.gear_k = ""
+		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
+	var v = P.get("vel")
+	if v is Vector3 and vr != null: # duel footwork (hero_clips.gd): velocity in the hero's frame [forward, to its left]
+		var fr := float(vr)
+		st.mv = Vector2(v.x * sin(fr) + v.z * cos(fr), v.x * cos(fr) - v.z * sin(fr))
+	st.gw = load("res://scripts/data/ref_data.gd").wpn(P.held_w()).get("t", "") if P.hand == "arma" else "" # guard clip (hero_clips.gd)
+	if model.get("vrm") == null or model.vrm.clips == null: # el joven de la catana lleva sus propios clips (catana_clips.gd)
+		_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
+	_clips.back_gear(model, global_transform.basis if is_inside_tree() else transform.basis) # back weapons against the back (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
+	if P is Object: # tu aspecto de elfo (elf_skin.gd); los compañeros del cooperativo se ven como siempre
+		ElfSkin.sync(self, P, st, _dt)
 
 
 ## First-person idle guard (main.gd 1p viewmodel): the weapon arm comes forward and up so the blade

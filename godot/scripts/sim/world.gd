@@ -14,14 +14,15 @@ const PlayerState := preload("res://scripts/sim/player_state.gd")
 const PlayerSim := preload("res://scripts/sim/player_sim.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
+const Takedowns := preload("res://scripts/sim/takedowns.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Interact := preload("res://scripts/sim/interact.gd")
 const Weather := preload("res://scripts/sim/weather.gd")
 const Orcs := preload("res://scripts/sim/orcs.gd") # orc warbands (not in the reference)
-const TowerGuard := preload("res://scripts/sim/tower_guard.gd") # Torre Oscura guardians (not in the reference)
 const TownFolk := preload("res://scripts/sim/town_folk.gd") # Salón de la Colina townsfolk (not in the reference)
 const Wildlife := preload("res://scripts/sim/wildlife.gd") # wolf packs, deer herds, bears, dragon fire (not in the reference)
 const Coop := preload("res://scripts/net/coop.gd")
+const Neutrals := preload("res://scripts/sim/neutrals.gd") # colina, elfos y enanos neutrales con el jugador
 const Capture := preload("res://scripts/sim/capture.gd") # knockout / drag / cells (not in the reference)
 const Dismember := preload("res://scripts/sim/dismember.gd") # severed limbs (not in the reference)
 const Projectiles := preload("res://scripts/sim/projectiles.gd") # thrown weapons / bow (not in the reference)
@@ -70,6 +71,8 @@ var playing := true
 var ui_open := false
 ## Spawning of wild creatures around the player (spawnTick). Tests may turn it off.
 var spawning := true
+var armies := false # batallas de la hueste humana (human_army.gd): main.gd y /batalla; las pruebas, no
+var ai_lod := false # mobs.gd AI level of detail by distance (main.gd turns it on; tests step every mob)
 ## input state, set by the scene (keyboard) or a test: fw/st in [-1,1], run/up/down booleans
 var input := {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "crouch": false, "guard": false, "use": false}
 var msgs: Array = [] # player-facing Spanish messages, newest last
@@ -139,14 +142,28 @@ func near_fire(x: float, z: float, r_: float) -> bool:
 	return false
 
 
+## Opciones → «Los enemigos no me ven» (ui_root.gd apply_settings). Solo vale para tu personaje jugando solo o como
+## anfitrión: nada te elige como objetivo, pero el mundo sigue apareciendo a tu alrededor.
+static var unseen := false
+
+
 ## plist(): the local player plus co-op remotes (coop.gd) when in a room.
 func plist() -> Array:
+	var a: Array = plist_all()
+	if Neutrals.ctx != null: # una criatura neutral no te ve (neutrals.gd)
+		a = Neutrals.filter(self, a)
+	return a
+
+
+## plist() sin el filtro de neutrales (conteos, escalado de vida).
+func plist_all() -> Array:
 	# Barrera de sombra (spells.gd): oculto, los enemigos no te ven ni te alcanzan sus orbes
 	var hid: bool = P.shield != null and bool(P.shield.get("hid", false))
 	# captive (capture.gd: asleep, dragged or in a cell): not a target
 	# in a cell: a target again only while forcing the door (capture.gd escape: the guards come for you)
 	var free: bool = String(P.cap) == "" or (String(P.cap) == "jail" and float(P.esc_t) > 0)
-	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and free, "local": true}]
+	var a: Array = [{"id": "me", "pos": P.pos, "alive": P.dead <= 0 and not hid and free and not unseen, "local": true,
+		"unseen": unseen and P.dead <= 0}]
 	var cn = Coop.of(self)
 	if cn:
 		a.append_array(cn.plist_remotes())
@@ -177,6 +194,13 @@ func sim(dt: float) -> void:
 		if host:
 			Mobs.update_golems(self, dt, T)
 			Mobs.update_mobs(self, dt, T)
+			load("res://scripts/sim/shadow_wyverns.gd").tick(self, dt)
+		if not P.adm.noai:
+			Neutrals.tick(self, dt) # avisos de invasión, reputación y saludos (neutrals.gd)
+		else:
+			load("res://scripts/sim/shadow_wyverns.gd").client_links(self)
+		Takedowns.hurt_check(self)
+		Takedowns.tick(self, dt) # stealth kill / execution in progress holds both bodies (takedowns.gd)
 		if host and _camps != null and not P.adm.noai:
 			_camps.update_camps(self, dt)
 		if host and spawning and not P.adm.noai:
@@ -188,15 +212,20 @@ func sim(dt: float) -> void:
 		load("res://scripts/sim/captive_econ.gd").tick(self, dt) # camps chain other races home and set them to work
 		Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)
 		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
-		TowerGuard.tick(self, dt) # Torre Oscura guardians (tower_guard.gd), same checks
 		TownFolk.tick(self, dt) # townsfolk of the Salón de la Colina (town_folk.gd), same checks
 		load("res://scripts/sim/dungeon_sim.gd").tick(self, dt) # dungeons (every peer; creatures on the host)
 		Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
 		load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
 		load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
+		load("res://scripts/sim/wolf_riders.gd").tick(self, dt) # orcos y goblins sobre lobos corruptos (wolf_riders.gd)
 		load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
+		load("res://scripts/sim/horse_riders.gd").tick(self, dt) # patrullas humanas y élficas a caballo
+		load("res://scripts/sim/wyvern_scream.gd").tick(self, dt) # el chillido del wyvern asusta y debilita
 		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
 		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
+		if armies:
+			load("res://scripts/sim/human_army.gd").tick(self, dt) # la hueste humana contra las razas
+			load("res://scripts/sim/wander_men.gd").tick(self, dt) # los hombres sin hogar, que vagan en cuadrillas
 		load("res://scripts/sim/siege.gd").safe_tick(self, dt) # muros, arietes y la guarnición que se queda (siege.gd)
 		load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
 		load("res://scripts/sim/npc_life.gd").safe_tick(self, dt) # vida de los PNJ: necesidades, monturas, veteranos, espías (npc_life.gd)

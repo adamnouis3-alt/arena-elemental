@@ -20,6 +20,14 @@ const CUR_PATH := "user://planta-actual.txt"
 const SAVE_1 := "user://mundo-save-v2.json" # la de siempre: la planta 1 no cambia de archivo
 ## Gólem del portal: centro del círculo de runas del santuario (world_props.gd), en todas las plantas
 const GOLEM := Vector2(0, 0)
+## En la planta 1 el centro es el monumento de la plaza de inicio (town.gd MON_R): el gólem queda al norte, en la plaza.
+const GOLEM_P1 := Vector2(0, -24)
+
+
+static func golem_at(p: int = -1) -> Vector2:
+	return GOLEM_P1 if (cur() if p < 0 else p) == 1 else GOLEM
+
+
 const GOLEM_R := 1.7 # colisión
 const USE_R := 5.0 # distancia para usarlo
 ## Lo que viaja contigo de una planta a otra (el resto es del mundo de cada planta)
@@ -54,6 +62,14 @@ static func save_path(p: int = -1) -> String:
 	return SAVE_1 if q == 1 else "user://mundo-save-v2-planta%d.json" % q
 
 
+## Planta de una partida a partir de su archivo (save_path al revés).
+static func _to_planta(path: String) -> int:
+	for q in LIST:
+		if save_path(int(q)) == path:
+			return int(q)
+	return 1
+
+
 ## A dónde lleva el gólem desde la planta p: la siguiente; desde la última, la 1.
 static func next_of(p: int) -> int:
 	return p + 1 if p < TOP else 1
@@ -81,9 +97,10 @@ static func set_current(p: int) -> void:
 
 ## Coloca el gólem del portal (colisión) en el mundo ya generado. Sin tiradas de w.rnd.
 static func place(w) -> void:
-	var y := Terrain.ground(GOLEM.x, GOLEM.y)
-	w.cols.add_col_h(GOLEM.x, GOLEM.y, GOLEM_R, 6.5)
-	w.set_meta("portal_golem", {"x": GOLEM.x, "z": GOLEM.y, "y": y, "to": next_of(cur())})
+	var gp := golem_at()
+	var y := Terrain.ground(gp.x, gp.y)
+	w.cols.add_col_h(gp.x, gp.y, GOLEM_R, 6.5)
+	w.set_meta("portal_golem", {"x": gp.x, "z": gp.y, "y": y, "to": next_of(cur())})
 
 
 static func golem(w) -> Dictionary:
@@ -136,7 +153,7 @@ static func carry(from: Dictionary, to_path: String) -> Dictionary:
 	for k in CARRY:
 		if from.has(k):
 			dst[k] = from[k]
-	dst.pos = [GOLEM.x, Terrain.PLAZA_Y, GOLEM.y + 8.0]
+	dst.pos = [golem_at(_to_planta(to_path)).x, Terrain.PLAZA_Y, golem_at(_to_planta(to_path)).y + 8.0]
 	var f := FileAccess.open(to_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(dst))

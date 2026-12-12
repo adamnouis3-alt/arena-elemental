@@ -1065,7 +1065,7 @@ func _goblin(role: String, L: int) -> void:
 	sph(0.065, bone, Vector3(0, 0.68, 0.155), Vector3(1, 1, 0.8))
 	var T := node("Torso", Vector3(0, 0.74, 0), root, Vector3(0.25, 0, 0))
 	extra.torso = T
-	sph(0.25, skin, Vector3(0, 0.3, 0), Vector3(1.12, 1.3, 0.85), T)
+	add(preload("res://assets/goblin/jerkin_body.obj"), skin, Vector3.ZERO, T)
 	add(box(0.07, 0.62, 0.34), lea, Vector3(0, 0.3, 0), T, Vector3(0, 0, 0.65))
 	add(box(0.5, 0.1, 0.36), lea, Vector3(0, 0.08, 0), T)
 	for s in [-1, 1]:
@@ -1085,14 +1085,14 @@ func _goblin(role: String, L: int) -> void:
 	var Hd := node("Head", Vector3(0, 0.68, 0.06), T)
 	Hd.scale = Vector3.ONE * 1.15 # cabeza algo mayor (proporción anime)
 	extra.head = Hd
-	sph(0.2, skin, Vector3.ZERO, Vector3(1, 0.95, 1.05), Hd)
-	sph(0.13, skin, Vector3(0, -0.09, 0.08), Vector3(1.1, 0.7, 1), Hd)
-	add(cone(0.045, 0.16, 6), dsk, Vector3(0, -0.01, 0.22), Hd, Vector3(PI / 2, 0, 0))
+	add(preload("res://assets/goblin/cranium.obj"), skin, Vector3.ZERO, Hd)
+	add(preload("res://assets/goblin/muzzle.obj"), skin, Vector3.ZERO, Hd)
+	add(preload("res://assets/goblin/hooked_nose.obj"), skin, Vector3.ZERO, Hd)
 	for s in [-1, 1]:
-		add(cone(0.075, 0.46, 5), skin, Vector3(s * 0.27, 0.05, -0.02), Hd, Vector3(-0.25, 0, -s * (PI / 2 - 0.4)))
+		add(preload("res://assets/goblin/leaf_ear.obj"), skin, Vector3(0, 0.035, 0), Hd, Vector3.ZERO, Vector3(s, 1, 1))
 		anime_eye(0.05, eye, Vector3(s * 0.078, 0.035, 0.175), Hd, s, 0.75)
 		add(box(0.1, 0.025, 0.04), dsk, Vector3(s * 0.08, 0.08, 0.17), Hd, Vector3(0, 0, s * 0.35))
-		add(cone(0.018, 0.07, 4), bone, Vector3(s * 0.05, -0.11, 0.17), Hd)
+		add(cone(0.018, 0.07, 4), bone, Vector3(s * 0.09, -0.083, 0.202), Hd)
 	if role == "gue" or role == "rey":
 		for k in 5:
 			add(cone(0.045, 0.2, 4), lea, Vector3(0, 0.17 + sin(k) * 0.01, 0.1 - k * 0.07), Hd, Vector3(-0.4, 0, 0))

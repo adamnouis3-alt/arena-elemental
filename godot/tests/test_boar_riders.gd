@@ -72,8 +72,7 @@ func _kinds(h) -> void:
 	h.eq(NpcAI.faction(BR.RIDER), "enano", "the rider fights for the dwarves (npc_ai faction)")
 	h.eq(NpcAI.role(BR.RIDER), "gue", "warrior role: duel, morale and horn rules on foot")
 	var M: Dictionary = Ref.mount(BR.BOAR)
-	var H: Dictionary = Ref.mount("caballo")
-	h.ok(float(M.run) < float(H.run) and float(M.spd) < float(H.spd), "slower than the horse (%s/%s vs %s/%s)" % [M.spd, M.run, H.spd, H.run])
+	h.ok(float(M.run) > float(M.spd), "charges faster than it trots (%s/%s)" % [M.spd, M.run]) # el caballo ya es más lento (petición del usuario)
 	h.ok(float(M.run) > float(Ref.mount("jabali").run), "faster than a common boar")
 	var T: Dictionary = Ref.tame(BR.BOAR)
 	h.ok(float(T.hp) > float(Ref.tame("caballo").hp) and float(T.hp) > float(Ref.tame("oso").hp), "tougher than horse and bear as a mount (%s hp)" % T.hp)
@@ -135,6 +134,8 @@ func _charge(h) -> void:
 	b.angry = 30.0
 	r.aws = 2
 	var starts := 0
+	load("res://scripts/sim/neutrals.gd").anger(w, r, "me") # los enanos son neutrales: esta carga es por una ofensa previa
+	b.nang = {"me": 1e9}
 	var last := ""
 	var gores := 0
 	var dmg := 0.0
@@ -250,13 +251,13 @@ func _free_tame_ride(h) -> void:
 	h.eq(float(b.max), float(Ref.tame(BR.BOAR).hp), "tamed hp = TAME.hp")
 	b.pos = P.pos + Vector3(1.0, 0, 0)
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.kind == BR.BOAR, "ride it with H")
 	h.ok(b.ridden, "the boar is ridden")
 	var spd := _ride_speed(w, false)
 	h.near(spd, float(Ref.mount(BR.BOAR).spd), 0.8, "trot at MOUNT.spd (%.1f)" % spd)
 	var run := _ride_speed(w, true)
 	h.near(run, float(Ref.mount(BR.BOAR).run), 1.0, "Shift: charge at MOUNT.run (%.1f)" % run)
-	h.ok(run < float(Ref.mount("caballo").run) - 4.0, "slower than a galloping horse")
 	# the charge hits what is in front of it, in the sim
 	var wolf: Dictionary = Mobs.mk_mob(w, "lobo", P.pos.x + sin(P.face) * 9.0, P.pos.z + cos(P.face) * 9.0, null, {"lvl": 1, "rar": 0})
 	var whp: float = wolf.hp
@@ -271,6 +272,7 @@ func _free_tame_ride(h) -> void:
 	w.input.run = false
 	h.ok(wolf.gone or wolf.hp < whp, "riding at a charge rams the wolf ahead")
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount == null and not b.ridden, "H again: dismount")
 
 
@@ -450,3 +452,11 @@ func _visual(h) -> void:
 	h.eq(String(rv.civ_race), "enano", "the rider wears the dwarf body")
 	rv.free()
 	v.free()
+
+
+## Getting on / off takes a moment now (pets.gd mount_tick): step the world until it is done.
+func _settle_mount(w) -> void:
+	for i in 300:
+		if not w.P.has_meta("mnt"):
+			return
+		w.sim(1.0 / 60.0)

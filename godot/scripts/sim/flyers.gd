@@ -13,11 +13,12 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Fire := preload("res://scripts/sim/dragon_fire.gd")
+const Roam := preload("res://scripts/sim/flyer_roam.gd")
 
 # ---- wyvern: más rápido y ágil (valores de la referencia entre paréntesis)
 const WYV_SPD := 1.45 # × MOB.spd (11 → 16 m/s)
-const WYV_CIRCLE_R := 13.0 # (16)
-const WYV_CIRCLE_W := 0.95 # rad/s alrededor del objetivo (.55; enfurecido ×1.35)
+const WYV_CIRCLE_R := 34.0 # (16) arco amplio: con giro limitado un círculo cerrado no sale natural
+const WYV_CIRCLE_W := 0.5 # rad/s alrededor del objetivo (.55; enfurecido ×1.35)
 const WYV_DIVE_SPD := 46.0 # (34)
 const WYV_DIVE_CD := 6.0 # (9; enfurecido 4.5, ref 6)
 const WYV_STEER := 9.0 # respuesta de la velocidad (5)
@@ -30,6 +31,7 @@ const WYV_SWOOP_T := 1.6
 const WYV_SWOOP_SPD := 30.0
 const WYV_SWOOP_FH := 2.5
 const WYV_SWOOP_DMG := 18.0
+const WYV_DIVE_FH := 2.2 # m sobre el suelo al fondo del picado
 # ---- dragón negro
 const DRG_FH := 20.0 # altura de crucero
 const DRG_CIRCLE_R := 24.0
@@ -53,6 +55,8 @@ const DRG_GROUND_WIND := 1.3 # aviso del aliento en tierra (enfurecido 0.9)
 const DRG_GROUND_T := 3.0
 const DRG_SWEEP := 0.75 # medio barrido (rad)
 const DRG_GROUND_RANGE := 18.0
+const DRG_LAND_SLOPE := 0.32 # pendiente máxima para que el dragón apoye las patas
+const DRG_ENRAGED_PASS := 0.8 # probabilidad de pasada de fuego cuando está herido
 
 
 static func is_dragon(o: Dictionary) -> bool:
@@ -68,7 +72,7 @@ static func turn(o: Dictionary) -> float:
 
 
 static func leash(o: Dictionary) -> float:
-	return DRG_LEASH if is_dragon(o) else 52.0
+	return Roam.leash(o) # casa en calma, radio de caza con hambre y correa amplia en combate
 
 
 static func climb(o: Dictionary) -> float:
@@ -111,13 +115,21 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 		o.pose = 1
 		o.fh = 18.0
 		o.face = atan2(o.sx - gp.x, o.sz - gp.z)
+		# sigue volando hacia el punto avisado (antes se paraba en el aire y giraba sobre sí): el picado sale en línea
+		var ax: float = o.sx - gp.x
+		var az: float = o.sz - gp.z
+		var al := JS.hypot(ax, az)
+		if al > 1:
+			mx = ax / al
+			mz = az / al
+			sp = minf(_spd(o) * 0.8, al * 0.6)
 		if o.st_t <= 0:
 			o.st = "dive"
 			o.st_t = 1.1
 			o.pose = 2
 	elif o.st == "dive":
 		o.st_t -= dt
-		o.fh = 0.0
+		o.fh = WYV_DIVE_FH # remonta a ras de las garras: no se posa al final del picado (aterrizar y despegar saltaba)
 		var ex: float = o.sx - gp.x
 		var ez: float = o.sz - gp.z
 		var el := JS.hypot(ex, ez)
@@ -126,19 +138,19 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 			mx = ex / el
 			mz = ez / el
 			sp = minf(WYV_DIVE_SPD, el * 7)
-		if (el < 2 and o.y < 3) or o.st_t <= 0:
+		if (el < 2 and o.y < 3.5) or o.st_t <= 0:
 			o.st = "walk"
 			o.pose = 0
 			o.dcd = WYV_DIVE_CD * 0.75 if enr else WYV_DIVE_CD
 			o.atk = 1.5
 			var R := 5.0
-			for q in w.targets():
+			for q in Roam.targets(w, Vector3(o.sx, 0.0, o.sz), R + 2.0):
 				if not q.alive:
 					continue
 				var qd := JS.hypot(q.pos.x - o.sx, q.pos.z - o.sz)
 				if qd < R and q.pos.y - Terrain.ground(q.pos.x, q.pos.z) < 4:
 					var qn := qd if qd else 1.0
-					Combat.hit_target(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5)
+					Roam.hit(w, q, 30, (q.pos.x - o.sx) / qn * 2.5, (q.pos.z - o.sz) / qn * 2.5, "", o)
 			w.fx({"k": "boom", "x": o.sx, "z": o.sz, "r": R, "c": bcol})
 	elif o.st == "swoop":
 		# pasada rasante: baja en picado suave, cruza al objetivo con las garras y vuelve a subir
@@ -149,12 +161,12 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 		mz = o.cdz
 		sp = WYV_SWOOP_SPD
 		o.face = atan2(mx, mz)
-		for q in w.targets():
+		for q in Roam.targets(w, gp, float(o.r) + 3.0):
 			if not q.alive or o.hit_s.has(q.id):
 				continue
 			if JS.hypot(q.pos.x - gp.x, q.pos.z - gp.z) < float(o.r) + 1.2 and absf(gp.y - q.pos.y) < 5.5: # not someone far above
 				o.hit_s[q.id] = true
-				Combat.hit_target(w, q, WYV_SWOOP_DMG, o.cdx * 2.5, o.cdz * 2.5)
+				Roam.hit(w, q, WYV_SWOOP_DMG, o.cdx * 2.5, o.cdz * 2.5, "", o)
 				_grab(w, o, q)
 		if o.st_t <= 0:
 			o.st = "walk"
@@ -166,7 +178,7 @@ static func _wyvern(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 		o.jt = float(o.get("jt", 3.0)) - dt
 		if o.jt <= 0:
 			o.jt = WYV_JINK_T + w.r() * 2.5
-			o.cdir = -float(o.get("cdir", 1.0))
+			o.cdir = float(o.get("cdir", 1.0 if absi(str(o.id).hash()) % 2 == 0 else -1.0)) # sigue girando del mismo lado: sin cambios de sentido en seco
 		o.ca = o.get("ca", 0.0) + dt * WYV_CIRCLE_W * (1.35 if enr else 1.0) * float(o.get("cdir", 1.0))
 		o.face = atan2(dx, dz)
 		var cr := WYV_CIRCLE_R + WYV_JINK_R * sin(t * 1.9 + float(o.wob))
@@ -224,8 +236,11 @@ static func _dragon(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 			var ez: float = o.sz - gp.z
 			var el := JS.hypot(ex, ez)
 			if el > 2:
-				mx = ex / el
-				mz = ez / el
+				# llega ya alineado con la franja: el rumbo mezcla el punto de inicio y la dirección de la pasada
+				var al := clampf(1.0 - el / 40.0, 0.0, 0.8)
+				var dv := Vector2(ex / el, ez / el).lerp(Vector2(o.cdx, o.cdz), al).normalized()
+				mx = dv.x
+				mz = dv.y
 				sp = minf(spd * 1.6, el * 2)
 			o.face = atan2(o.cdx, o.cdz)
 			if o.st_t <= 0:
@@ -246,7 +261,13 @@ static func _dragon(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 		"land":
 			o.st_t -= dt
 			o.pose = 0
-			o.fh = 0.0
+			# senda de planeo: baja del todo solo cerca del punto (antes se tiraba al suelo y llegaba patinando)
+			o.fh = clampf((JS.hypot(o.sx - gp.x, o.sz - gp.z) - 6.0) * 0.35, 0.0, DRG_STRAFE_FH)
+			if Terrain.slope_at(float(o.sx), float(o.sz)) > DRG_LAND_SLOPE:
+				o.st = "walk"
+				o.st_t = 0.0
+				o.pose = 0
+				return [0.0, 0.0, 0.0]
 			var ex: float = o.sx - gp.x
 			var ez: float = o.sz - gp.z
 			var el := JS.hypot(ex, ez)
@@ -295,7 +316,8 @@ static func _dragon(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 				mz = ez2 / el2
 				sp = minf(spd * (1.2 if enr else 1.0), el2 * 2)
 			if o.bcd <= 0 and d < 55:
-				if w.r() < 0.55:
+				var clear_pass := _clear_breath(w, o, tgt)
+				if clear_pass and w.r() < (DRG_ENRAGED_PASS if enr else 0.55):
 					# pasada: franja que cruza al objetivo en la dirección dragón→objetivo
 					o.st = "strafe_wind"
 					o.st_t = 1.0 if enr else DRG_STRAFE_WIND
@@ -307,11 +329,16 @@ static func _dragon(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 						var f := -0.6 + i * 0.5
 						w.fx({"k": "tele", "x": tgt.pos.x + o.cdx * DRG_STRAFE_LEN * f, "z": tgt.pos.z + o.cdz * DRG_STRAFE_LEN * f,
 							"r": 3.4, "d": o.st_t + DRG_STRAFE_T * (0.3 + 0.15 * i), "c": bcol})
-				else:
+				elif not enr:
+					var landing := _landing_spot(w, tgt, dx / l, dz / l)
+					if landing.is_empty():
+						return [mx, mz, sp]
 					o.st = "land"
 					o.st_t = 5.0
-					o.sx = tgt.pos.x - dx / l * DRG_LAND_D
-					o.sz = tgt.pos.z - dz / l * DRG_LAND_D
+					o.sx = landing[0]
+					o.sz = landing[1]
+				else:
+					return [mx, mz, sp]
 				w.fx({"k": "dragon_roar", "x": gp.x, "z": gp.z, "id": o.id})
 			elif o.atk <= 0 and d < 50:
 				o.atk = 2.6 if enr else DRG_ORB_CD
@@ -319,6 +346,36 @@ static func _dragon(w, o: Dictionary, tgt, d: float, dt: float, t: float, enr: b
 				o.pose_t = 0.5
 				fan(w, Fire.mouth(o), tgt, 5 if enr else 3, 0.15, 22, bcol, DRG_ORB_DMG)
 	return [mx, mz, sp]
+
+
+static func _clear_breath(w, o: Dictionary, tgt) -> bool:
+	var a: Vector3 = Fire.mouth(o)
+	var b := Vector3(tgt.pos.x, tgt.pos.y + 0.6, tgt.pos.z)
+	for i in range(1, 10):
+		var k := float(i) / 10.0
+		var x := lerpf(a.x, b.x, k)
+		var z := lerpf(a.z, b.z, k)
+		if Terrain.ground(x, z) > lerpf(a.y, b.y, k) - 0.3:
+			return false
+	return true
+
+
+static func _landing_spot(w, tgt, dx: float, dz: float) -> Array:
+	var bx: float = tgt.pos.x - dx * DRG_LAND_D
+	var bz: float = tgt.pos.z - dz * DRG_LAND_D
+	var best := Vector2.ZERO
+	var bd := 1e9
+	for r in [0.0, 4.0, 8.0, 12.0]:
+		for i in 8:
+			var a := TAU * float(i) / 8.0
+			var x: float = bx + sin(a) * float(r)
+			var z: float = bz + cos(a) * float(r)
+			var slope := Terrain.slope_at(x, z)
+			var dist := JS.hypot(x - bx, z - bz)
+			if slope <= DRG_LAND_SLOPE and dist < bd:
+				best = Vector2(x, z)
+				bd = dist
+	return [] if bd == 1e9 else [best.x, best.y]
 
 
 static func _end_breath(o: Dictionary, enr: bool) -> void:
@@ -338,12 +395,14 @@ static func fan(w, from: Vector3, tgt, n: int, step: float, speed: float, c: Str
 		var sa := sin(a)
 		var v := Vector3(to.x * ca + to.z * sa, to.y, -to.x * sa + to.z * ca) * speed
 		Combat.shoot_orb(w, from, v, c, dmg)
+		(w.orbs.back() as Dictionary)["fl"] = true # las voleas de los jefes alados también hieren a PNJ (combat.gd update_orbs)
+		(w.orbs.back() as Dictionary)["fl"] = true # las voleas de los jefes alados también hieren a PNJ (combat.gd update_orbs)
 
 
 ## Pasada rasante del wyvern: atrapa a un jugador con las garras, lo eleva y lo suelta (afflictions.gd;
 ## forcejear lo suelta antes). Uno cada vez.
 static func _grab(w, o: Dictionary, q: Dictionary) -> void:
-	if not w.fauna or q.has("pet") or o.has("pinning") or not q.alive:
+	if not w.fauna or q.has("pet") or q.has("npc") or o.has("pinning") or not q.alive:
 		return
 	var Aff = load("res://scripts/sim/afflictions.gd")
 	var v: Array = Aff.victim_of(q)

@@ -395,6 +395,9 @@ static func update(w, dt: float) -> void:
 		if i < L.size():
 			var f: Dictionary = L[i]
 			var keep := false
+			var source = w.get_meta("damage_source", "")
+			if String(f.get("_attacker", "")) != "":
+				w.set_meta("damage_source", String(f._attacker))
 			match f.k:
 				"bola": keep = _up_bola(w, f, dt)
 				"fuego": keep = _up_fuego(w, f, dt)
@@ -406,6 +409,10 @@ static func update(w, dt: float) -> void:
 				"tornado": keep = _up_tornado(w, f, dt)
 				"tierra": keep = _up_tierra(w, f, dt)
 				"ulti": keep = _up_ulti(w, f, dt)
+			if source == "":
+				w.remove_meta("damage_source")
+			else:
+				w.set_meta("damage_source", source)
 			if not keep:
 				L.remove_at(i)
 		i -= 1

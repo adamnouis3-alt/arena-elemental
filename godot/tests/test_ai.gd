@@ -547,7 +547,7 @@ func _spawn_tick(h) -> void:
 					h.ok(false, "spawn kind %s x%d allowed in %s at %s" % [kind, n, bi, "night" if night else "day"])
 	h.eq(bad, 0, "all %d spawn ticks followed the reference rules" % ticks)
 	h.ok(gob_squads > 0 and seen.has("gob_day") and not seen.has("gob_night"), "goblin squads spawn by day only (%d)" % gob_squads)
-	for k in ["lobo", "jabali", "ciervo", "oso", "escorpion", "espectro", "arana"]:
+	for k in ["lobo", "jabali", "ciervo", "oso", "espectro", "arana"]: # el escorpión ya no aparece
 		h.ok(seen.has(k), "spawnTick produced %s" % k)
 	# nearFire(x,z,25): no spawn point within 25 m of a fire
 	w = fresh()
@@ -764,10 +764,17 @@ func _wyvern(h) -> void:
 	engage(w, o)
 	o.atk = 1000.0
 	o.dcd = 1000.0
-	for i in 600:
+	o.scd = 1000.0 # sin pasada rasante en medio de la medida
+	var ys: Array = []
+	for i in 900:
 		Mobs.update_boss(w, o, DT, 0.0)
+		if i >= 300:
+			ys.append(float(o.y))
 	h.near(float(o.fh), 14.0, 1e-9, "wyvern circles at fh 14+sin(t*.7)*3 (t=0)")
-	h.near(float(o.y), 14.0, 0.01, "wyvern height lerps to fh")
+	# la altura se integra en el mundo, con el suelo suavizado y vista adelantada (flyer_roam.gd fly_y): sobre una ladera
+	# ronda fh sin copiar los baches ni rozar el suelo (antes era un lerp exacto a fh sobre el suelo de debajo)
+	var mean: float = ys.reduce(func(a, b): return a + b, 0.0) / ys.size()
+	h.ok(ys.min() > 3.0 and mean > 9.0 and mean < 22.0, "wyvern height rides around fh (media %.1f, mín %.1f)" % [mean, ys.min()])
 	# dive: dcd<=0 and d<34 -> aim 1.3 s (fh 18) -> dive 1.1 s -> 30 dmg within 5 m, dcd 9, atk 1.5
 	w = fresh()
 	P = w.P
@@ -833,7 +840,7 @@ func _boss_common(h) -> void:
 	H0 = o.home
 	o.pos = Vector3(H0.x + 60, o.pos.y, H0.z)
 	Mobs.update_boss(w, o, DT, 0)
-	h.near(JS.hypot(o.pos.x - H0.x, o.pos.z - H0.z), 52.0, 1e-4, "wyvern leashed to 52 m")
+	h.ok(JS.hypot(o.pos.x - H0.x, o.pos.z - H0.z) > 52.0, "wyvern has no leash: it hunts anywhere (flyer_roam.gd)")
 	# fight ends when the player leaves
 	w = fresh()
 	o = boss_at(w, "titan", 10.0)

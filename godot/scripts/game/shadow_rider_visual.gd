@@ -21,6 +21,7 @@ extends RefCounted
 const H := preload("res://scripts/game/oath_horse.gd")
 const OK := preload("res://scripts/game/oath_kit.gd")
 const MM := preload("res://scripts/game/mob_models.gd")
+const HM := preload("res://scripts/game/horse_mesh.gd")
 const SR := preload("res://scripts/sim/shadow_riders.gd")
 
 const BULK := Vector3(1.22, 1.06, 1.06)
@@ -135,16 +136,71 @@ static func _on_bone(n: Node3D, bone: int, rest: Array, pos: Vector3, rot := Vec
 	n.transform = inv * Transform3D(Basis.from_euler(rot), pos)
 
 
-## mob_models.gd hook (kind corcel_sombrio): into builder `b` (b.root, b.mats, b.extra).
+## Dark smoke puffs (world space, so they trail behind): `box` the emitting volume, drifting `dir`.
+static func _smoke(nm: String, parent: Node3D, pos: Vector3, box: Vector3, dir: Vector3, amount: int, life: float, size: float, dark: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.name = nm
+	p.amount = amount
+	p.lifetime = life
+	p.preprocess = life
+	p.local_coords = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = box
+	p.position = pos
+	p.direction = dir
+	p.spread = 35.0
+	p.gravity = Vector3(0, 0.35, 0)
+	p.initial_velocity_min = 0.35 # they must drift apart: slowed puffs pile up into a solid black ball
+	p.initial_velocity_max = 0.75
+	p.damping_min = 0.05
+	p.damping_max = 0.2
+	p.angular_velocity_min = -60.0
+	p.angular_velocity_max = 60.0
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.1
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.3))
+	curve.add_point(Vector2(0.5, 1.0))
+	curve.add_point(Vector2(1, 1.7))
+	p.scale_amount_curve = curve
+	var grad := Gradient.new()
+	grad.set_color(0, Color(dark, dark, dark * 1.1, 0.0))
+	grad.set_color(1, Color(dark * 0.8, dark * 0.8, dark * 0.9, 0.0))
+	grad.add_point(0.25, Color(dark, dark, dark * 1.1, 0.2))
+	grad.add_point(0.65, Color(dark * 0.9, dark * 0.9, dark, 0.1))
+	p.color_ramp = grad
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var mm := StandardMaterial3D.new()
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mm.vertex_color_use_as_albedo = true
+	mm.albedo_texture = MM.glow_tex()
+	mm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material = mm
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(p)
+	return p
+
+
+## mob_models.gd hook (kind corcel_sombrio): into builder `b` (b.root, b.mats, b.extra). After the user's
+## reference picture (2026-12-06): the AI-made horse (horse_mesh.gd) in a black coat, burning red eyes, smoke
+## snorted from the nostrils and smoking off the mane and tail, a thorned chanfron, a spiked breastplate whose
+## points hang like torn wings, and a black war saddle on a mail pad.
 static func build_steed(b, _opt: Dictionary) -> void:
 	var bulk := Node3D.new()
 	bulk.name = "Bulk"
 	bulk.scale = BULK
 	b.root.add_child(bulk)
 	var g = H.Gait.new()
-	g.build(bulk, "black")
+	g.build(bulk, "sombra")
+	if g.ai:
+		g.body.mesh = HM.coat_mesh("sombra", false) # its own burning eyes below
+	else: # no baked hide: the procedural one
+		g.body.mesh = steed_body_mesh()
 	g.coat = "sombra"
-	g.body.mesh = steed_body_mesh()
 	for mi in [g.body, g.tack]:
 		var m: Mesh = (mi as MeshInstance3D).mesh
 		for i in m.get_surface_count():
@@ -153,99 +209,70 @@ static func build_steed(b, _opt: Dictionary) -> void:
 			b.mats.append(dup)
 	var skel: Skeleton3D = g.skel
 	var rest: Array = H.rest_pose()
-	var iron := _mat(b.mats, IRON, 0.5, 0.75)
-	var rust := _mat(b.mats, Color(0.09, 0.05, 0.045), 0.6, 0.6)
-	var cloth := _mat(b.mats, CLOTH, 0.95, 0.0, true)
-	var leather := _mat(b.mats, LEATHER, 0.8)
+	var iron := _mat(b.mats, Color(0.17, 0.17, 0.2), 0.35, 0.3, true) # dark steel, light enough to read on the black hide
+	var edge := _mat(b.mats, Color(0.36, 0.35, 0.4), 0.3, 0.3, true) # worn steel on the points and rims
+	var leather := _mat(b.mats, Color(0.13, 0.095, 0.08), 0.75, 0.0, true) # black war leather
+	var mail := OK.surface(Color(0.2, 0.2, 0.22), 0.5, 0.7, "mail", 6.0, true)
 	var trunk := _att(skel, H.TRUNK, "TrunkGear")
-	var neck := _att(skel, H.NECK2, "NeckGear")
 	var head := _att(skel, H.HEAD, "HeadGear")
-	var hind := _att(skel, H.HIND, "RumpGear")
-	# scattered barding plates (horse frame: -Z ahead, x ± sides): some missing, all a little askew
-	var plates := [
-		[trunk, H.TRUNK, Vector3(0.0, 1.5, -0.52), Vector3(0.5, 0.05, 0.26), Vector3(0.35, 0, 0.08)], # crinet over the withers
-		[trunk, H.TRUNK, Vector3(-0.27, 1.22, -0.35), Vector3(0.05, 0.3, 0.36), Vector3(0.05, 0, -0.12)],
-		[trunk, H.TRUNK, Vector3(0.28, 1.18, -0.1), Vector3(0.05, 0.26, 0.3), Vector3(-0.1, 0.1, 0.16)],
-		[trunk, H.TRUNK, Vector3(-0.28, 1.12, 0.22), Vector3(0.05, 0.22, 0.26), Vector3(0.2, 0, -0.2)],
-		[trunk, H.TRUNK, Vector3(0.0, 1.05, -0.78), Vector3(0.42, 0.28, 0.05), Vector3(-0.3, 0, 0.1)], # peytral, cracked
-		[hind, H.HIND, Vector3(0.0, 1.43, 0.55), Vector3(0.46, 0.06, 0.34), Vector3(-0.15, 0, -0.06)], # crupper
-		[hind, H.HIND, Vector3(0.24, 1.3, 0.62), Vector3(0.05, 0.2, 0.24), Vector3(0, -0.2, 0.25)],
-	]
-	var k := 0
-	for p in plates:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _box(p[3].x, p[3].y, p[3].z)
-		mi.material_override = rust if k % 3 == 2 else iron
-		mi.name = "Plate%d" % k
-		(p[0] as Node3D).add_child(mi)
-		_on_bone(mi, int(p[1]), rest, p[2], p[4])
-		k += 1
-	for i in 2: # neck plates (crinet) along the crest
-		var cp := MeshInstance3D.new()
-		cp.mesh = _box(0.2, 0.05, 0.22)
-		cp.material_override = iron
-		neck.add_child(cp)
-		_on_bone(cp, H.NECK2, rest, Vector3(0.02 * (i * 2 - 1), 1.8 - i * 0.2, -1.0 + i * 0.16), Vector3(0.9, 0.1 * (i * 2 - 1), 0.12))
-	# chanfron and the burning eyes (head frame of the horse: the poll; the face runs down and forward)
-	var fr: Transform3D = H.head_frame()
-	var face := MeshInstance3D.new()
-	face.mesh = _box(0.17, 0.42, 0.04)
-	face.material_override = iron
-	head.add_child(face)
-	face.transform = (rest[H.HEAD] as Transform3D).affine_inverse() * fr * Transform3D(Basis.IDENTITY, Vector3(0, 0.25, 0.085))
-	var spike := MeshInstance3D.new()
-	spike.mesh = _cone(0.035, 0.2, 4)
-	spike.material_override = rust
-	head.add_child(spike)
-	spike.transform = (rest[H.HEAD] as Transform3D).affine_inverse() * fr * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.12, 0.17))
+	var t_inv: Transform3D = (rest[H.TRUNK] as Transform3D).affine_inverse()
+	var h_inv: Transform3D = (rest[H.HEAD] as Transform3D).affine_inverse()
+	var muzzle: Vector3 = HM.MUZZLE if g.ai else H.head_frame() * Vector3(0, H.HEAD_LENGTH, 0)
+	var eye_at: Vector3 = HM.EYE if g.ai else H.head_frame() * Vector3(0.085, 0.13, 0.045)
+	# --- the burning eyes, set in the sockets
 	var eye := _glow_mat(EYE_RED, 3.2)
 	var eyes: Array = []
-	for s in [-1.0, 1.0]:
+	for side in [-1.0, 1.0]:
 		var e := MeshInstance3D.new()
-		e.name = "EyeL" if s < 0 else "EyeR"
-		e.mesh = _sph(0.032)
+		e.name = "EyeL" if side < 0 else "EyeR"
+		e.mesh = _sph(0.03)
 		e.material_override = eye
 		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		head.add_child(e)
-		e.transform = (rest[H.HEAD] as Transform3D).affine_inverse() * fr * Transform3D(Basis.IDENTITY, Vector3(s * 0.085, 0.13, 0.045))
-		var gl := MM.glow_sprite(EYE_RED, 0.75, 0.22, Vector3.ZERO, e, "GlowEye")
-		eyes.append(gl)
-	# saddle, a black war saddle; the seat for the rider
-	var saddle := MeshInstance3D.new()
-	saddle.mesh = _box(0.36, 0.08, 0.5)
-	saddle.material_override = leather
-	trunk.add_child(saddle)
-	_on_bone(saddle, H.TRUNK, rest, Vector3(0, 1.45, 0.0))
-	var cantle := MeshInstance3D.new()
-	cantle.mesh = _box(0.3, 0.14, 0.05)
-	cantle.material_override = leather
-	trunk.add_child(cantle)
-	_on_bone(cantle, H.TRUNK, rest, Vector3(0, 1.52, 0.24), Vector3(0.25, 0, 0))
+		e.transform = h_inv * Transform3D(Basis.from_scale(Vector3(0.75, 1.0, 1.2)), Vector3(eye_at.x * side, eye_at.y, eye_at.z))
+		eyes.append(MM.glow_sprite(EYE_RED, 0.6, 0.2, Vector3.ZERO, e, "GlowEye"))
+	if g.ai:
+		# --- barding cut from the hide (horse_mesh.gd): chanfron, breastplate, mail pad, seat and thorns
+		var plates: Dictionary = HM.barding()
+		var looks := {"chanfron": iron, "breast": iron, "pad": mail, "seat": leather, "thorns": edge}
+		for part in ["chanfron", "breast", "pad", "seat", "thorns"]:
+			var pl := MeshInstance3D.new()
+			pl.name = "Plate" + String(part).capitalize()
+			pl.mesh = plates[part]
+			pl.material_override = looks[part]
+			pl.skin = H.skin()
+			pl.skeleton = NodePath("..")
+			skel.add_child(pl)
+	# --- stirrups and girth (the seat, pommel and cantle are the "seat" plate)
+	for side in [-1.0, 1.0]:
+		var leather_strap := _mi(_box(0.012, 0.36, 0.035), leather, Vector3.ZERO, trunk)
+		leather_strap.transform = t_inv * Transform3D(Basis(Vector3.FORWARD, side * 0.12), Vector3(side * 0.33, 1.1, -0.05))
+		var iron_ring := _mi(_box(0.012, 0.09, 0.11), edge, Vector3.ZERO, trunk, Vector3.ZERO, Vector3.ONE, "Saddle")
+		iron_ring.transform = t_inv * Transform3D(Basis(Vector3.FORWARD, side * 0.12), Vector3(side * 0.35, 0.9, -0.05))
+	var girth := _mi(_box(0.66, 0.05, 0.07), leather, Vector3.ZERO, trunk)
+	girth.transform = t_inv * Transform3D(Basis.IDENTITY, Vector3(0, 0.79, -0.12))
 	var seat := Node3D.new()
 	seat.name = "Seat"
 	trunk.add_child(seat)
 	_on_bone(seat, H.TRUNK, rest, H.SEAT)
-	# tattered caparison: strips that hang from the flanks and stream with the speed
+	# --- smoke: snorted from the nostrils, curling off the mane and the tail
+	var breath := _smoke("Breath", head, Vector3.ZERO, Vector3(0.05, 0.02, 0.03), Vector3(0, -0.2, -1), 26, 1.5, 0.3, 0.3)
+	breath.transform = h_inv * Transform3D(Basis.IDENTITY, muzzle + Vector3(0, -0.02, -0.04))
+	breath.initial_velocity_min = 0.6
+	breath.initial_velocity_max = 1.1
+	var mane_att := _att(skel, H.MANE2, "ManeSmoke")
+	var mane_smoke := _smoke("ManeSmoke", mane_att, Vector3.ZERO, Vector3(0.12, 0.08, 0.2), Vector3(0, 1, 0.4), 18, 1.4, 0.3, 0.1)
+	mane_smoke.transform = (rest[H.MANE2] as Transform3D).affine_inverse() * Transform3D(Basis.IDENTITY, g.neck_mid + Vector3(0, 0.12, 0.12))
+	var tail_att := _att(skel, H.TAIL2, "TailSmoke")
+	var tail_smoke := _smoke("TailSmoke", tail_att, Vector3.ZERO, Vector3(0.12, 0.3, 0.08), Vector3(0, 1, 0.5), 18, 1.3, 0.3, 0.1)
+	tail_smoke.transform = (rest[H.TAIL2] as Transform3D).affine_inverse() * Transform3D(Basis.IDENTITY, g.tail_mid + Vector3(0, -0.2, 0.05))
 	var rags: Array = []
-	for i in 10:
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var z := -0.5 + (i / 2) * 0.24 + _j(i, 1) * 0.04
-		var ln := 0.35 + 0.25 * absf(_j(i, 2))
-		var piv := Node3D.new()
-		piv.name = "Rag%d" % i
-		trunk.add_child(piv)
-		_on_bone(piv, H.TRUNK, rest, Vector3(side * 0.3, 1.28, z), Vector3(0, 0, side * 0.12))
-		var strip := MeshInstance3D.new()
-		strip.mesh = _box(0.012, ln, 0.13 + 0.05 * _j(i, 3))
-		strip.material_override = cloth
-		strip.position = Vector3(0, -ln * 0.5, 0)
-		piv.add_child(strip)
-		rags.append([piv, side, float(i)])
 	# dark mist trailing from the hooves (world-space particles left behind)
 	var mist := CPUParticles3D.new()
 	mist.name = "HoofMist"
 	mist.amount = 36
 	mist.lifetime = 1.3
+	mist.preprocess = 1.3
 	mist.local_coords = false
 	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	mist.emission_box_extents = Vector3(0.3, 0.05, 0.6)
@@ -253,8 +280,8 @@ static func build_steed(b, _opt: Dictionary) -> void:
 	mist.direction = Vector3(0, 1, 0)
 	mist.spread = 60.0
 	mist.gravity = Vector3(0, 0.25, 0)
-	mist.initial_velocity_min = 0.05
-	mist.initial_velocity_max = 0.35
+	mist.initial_velocity_min = 0.2 # drifting apart, or standing still they pile into a black ball
+	mist.initial_velocity_max = 0.5
 	mist.scale_amount_min = 0.6
 	mist.scale_amount_max = 1.4
 	var curve := Curve.new()
@@ -265,7 +292,7 @@ static func build_steed(b, _opt: Dictionary) -> void:
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0.06, 0.04, 0.07, 0.0))
 	grad.set_color(1, Color(0.04, 0.03, 0.05, 0.0))
-	grad.add_point(0.25, Color(0.07, 0.05, 0.08, 0.5))
+	grad.add_point(0.25, Color(0.07, 0.05, 0.08, 0.26))
 	mist.color_ramp = grad
 	var q := QuadMesh.new()
 	q.size = Vector2(0.55, 0.55)
@@ -283,7 +310,8 @@ static func build_steed(b, _opt: Dictionary) -> void:
 	b.extra.horse = g
 	b.extra.head = g.head_node
 	b.extra.seat = seat
-	b.extra.steed = {"g": g, "bulk": bulk, "rags": rags, "mist": mist, "eyes": eyes, "rear": 0.0, "kick": 0.0}
+	b.extra.steed = {"g": g, "bulk": bulk, "rags": rags, "mist": mist, "eyes": eyes, "rear": 0.0, "kick": 0.0,
+			"breath": breath, "smoke": [mane_smoke, tail_smoke]}
 
 
 ## creature_visual.gd hook (kind corcel_sombrio): heavy gait, rearing (o.pose 6), rags, mist, eye flicker.
@@ -326,8 +354,15 @@ static func animate_steed(v: Node3D, o: Dictionary, sp: float, t: float, dt: flo
 		var i: float = R[2]
 		piv.rotation.x = -0.9 * stream - 0.25 * rs + sin(t * (3.0 + 9.0 * stream) + i * 1.7) * (0.06 + 0.18 * stream)
 	var mist: CPUParticles3D = S.mist
-	mist.emitting = v.is_visible_in_tree()
+	var shown := v.is_visible_in_tree()
+	mist.emitting = shown
 	mist.speed_scale = 0.8 + clampf(sp / 10.0, 0.0, 1.2)
+	# it snorts smoke every few breaths (harder when galloping or rearing); the mane and tail always smoke
+	if S.has("breath"):
+		var snort := sin(t * (1.4 + clampf(sp / 12.0, 0.0, 1.0)) + float(o.get("wob", 0.0)) * 3.0)
+		(S.breath as CPUParticles3D).emitting = shown and (snort > 0.35 or rs > 0.3)
+		for p in S.smoke:
+			(p as CPUParticles3D).emitting = shown
 	var fl := 0.65 + 0.15 * sin(t * 11.0 + float(o.get("wob", 0.0))) + 0.25 * rs
 	for e in S.eyes:
 		var m := (e as MeshInstance3D).material_override as StandardMaterial3D

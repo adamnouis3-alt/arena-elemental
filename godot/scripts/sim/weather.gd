@@ -16,11 +16,11 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
 const DAY := 480.0
-const FOG_DAY := Color8(0x9f, 0xb8, 0xd0)
-const FOG_NIGHT := Color8(0x0a, 0x10, 0x20)
-const FOG_SET := Color8(0xd8, 0x8a, 0x5a)
-const FOG_RAIN := Color("#5a6470")
-const FOG_SNOW := Color("#c8d0dc")
+const FOG_DAY := Color8(0xa8, 0xb6, 0xc2)
+const FOG_NIGHT := Color8(0x0a, 0x10, 0x1c)
+const FOG_SET := Color8(0xc9, 0x8c, 0x63)
+const FOG_RAIN := Color("#5c6469")
+const FOG_SNOW := Color("#c8d0dc") # valor de referencia (test_weather); el tono por bioma lo pone main.gd
 
 
 static func _rng(w) -> RandomNumberGenerator:
@@ -136,7 +136,7 @@ static func sky(w) -> Dictionary:
 		"stars_opacity": clampf(1.0 - day * 1.6, 0.0, 1.0),
 		"cloud_color": Color(lerpf(0.12, 1.0, day) + set_ * 0.3 * day, lerpf(0.13, 0.97, day), lerpf(0.2, 0.95, day)),
 		"cloud_opacity": lerpf(0.15, 0.32, day),
-		"sun_color": Color(1.0, lerpf(0.62, 0.95, 1.0 - set_), lerpf(0.4, 0.86, 1.0 - set_)),
+		"sun_color": Color(1.0, lerpf(0.55, 0.91, 1.0 - set_), lerpf(0.28, 0.72, 1.0 - set_)),
 		"sun_intensity": 3.1 * day, "sun_shadow": day > 0.05,
 		"moon_intensity": 0.45 * (1.0 - day),
 		"hemi_intensity": 0.3 + 0.73 * day,

@@ -223,8 +223,7 @@ func surf_at(x: float, z: float, y: float) -> float:
 
 ## One-way ledge: true when a baked landmark floor at (x,z) rises more than STEP_UP above feet y
 ## (walking into a terrace face or a building's raised floor). Dropping down is always allowed, and a
-## jump that lifts y high enough gets onto the ledge. The keep interior (lm "keep") has stacked floors,
-## so inside its footprint no ledge applies (its rails and walls are real circles/boxes).
+## jump that lifts y high enough gets onto the ledge.
 const STEP_UP := 0.6
 func ledge_blocked(x: float, z: float, y: float) -> bool:
 	if not caves.is_empty() and cave_at(x, z, y) != null:
@@ -233,21 +232,16 @@ func ledge_blocked(x: float, z: float, y: float) -> bool:
 	for s in surfs:
 		if x < s.x0 or x > s.x1 or z < s.z0 or z > s.z1 or not s.has("lm"):
 			continue
-		if String(s.lm) == "keep":
-			return false
 		top = maxf(top, float(s.h.call(x, z)))
 	return top > y + STEP_UP and top > Terrain.ground(x, z) + STEP_UP
 
 
-## Top of the baked landmark floor at (x,z) (the one ledge_blocked() measures), -1e9 when there is none
-## (or inside the keep). Used by player_sim.gd's mantle (climbing onto a ledge up to 1.6 m).
+## Top of the baked landmark floor at (x,z) (the one ledge_blocked() measures), -1e9 when there is none. Used by player_sim.gd's mantle (climbing onto a ledge up to 1.6 m).
 func ledge_top(x: float, z: float) -> float:
 	var top := -1e9
 	for s in surfs:
 		if x < s.x0 or x > s.x1 or z < s.z0 or z > s.z1 or not s.has("lm"):
 			continue
-		if String(s.lm) == "keep":
-			return -1e9
 		top = maxf(top, float(s.h.call(x, z)))
 	return top
 

@@ -25,6 +25,7 @@ const Weather := preload("res://scripts/sim/weather.gd")
 const Hud := preload("res://scripts/game/hud.gd")
 const UiInv := preload("res://scripts/game/ui_inv.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
+const Radial := preload("res://scripts/game/radial_menu.gd")
 
 const TXT := Color("#f1ece4")
 const START_LI := [
@@ -97,7 +98,9 @@ var fps_label: Label
 var _fps_t := 0.0
 var _gfx_applied := false
 var started := false
+var radial # menú radial del HUD nuevo (Tab), radial_menu.gd
 var mouse_free := false # what refresh() last asked of Input.mouse_mode
+var pin_free := false # F1: keep the cursor free (to reach other windows) until F1 again
 var _adm_n := -1
 var _adm_bkey := ""
 var _q_key := ""
@@ -118,6 +121,10 @@ func _init() -> void:
 	inv.visible = false
 	inv.close_requested.connect(close_panels)
 	add_child(inv)
+	radial = Radial.new()
+	radial.chosen.connect(_radial_pick)
+	radial.closed.connect(_radial_closed)
+	add_child(radial)
 	_build_quest()
 	_build_adm()
 	_build_start()
@@ -340,7 +347,7 @@ func _build_start() -> void:
 	emblem = menu.emblem
 	name_input = menu.name_input
 	play_btn = menu.play_btn
-	play_btn.pressed.connect(start_game)
+	play_btn.pressed.connect(menu.play_pressed) # cinemática de entrada (menu_cinematic.gd) o directo en pausa
 	coop_row = menu.coop_row
 	join_box = menu.join_box
 	lan_list = menu.lan_list
@@ -375,6 +382,19 @@ func open_inv() -> void:
 	inv.refresh_inv(w)
 
 
+## P: the Mascotas tab, with the pet you aim at chosen and the enemy you aim at kept for «Atacar mi objetivo».
+func open_pets(origin: Vector3, fwd: Vector3) -> void:
+	var PO = load("res://scripts/sim/pet_orders.gd")
+	var o = PO.aim_pet(w, origin, fwd)
+	if o != null:
+		w.set_meta("pet_sel", String(o.id))
+	var e = PO.aim_enemy(w, fwd)
+	w.set_meta("pet_aim", String(e.id) if e != null else "")
+	w.set_meta("iv_tab", "pets")
+	open_inv()
+	_sync_panels()
+
+
 ## Admin: P.adm always exists in the reference (P.adm={god:false,…}, mundo.html 952), so the console is
 ## always available; this only refuses when a World has no adm state.
 func adm_enabled() -> bool:
@@ -393,6 +413,52 @@ func open_adm() -> void:
 	_render_adm_log()
 	if adm_input.is_inside_tree():
 		adm_input.call_deferred("grab_focus")
+
+
+## Tab en el HUD nuevo: abre el anillo (si no hay otro panel). Las teclas I, K, L y P siguen abriendo sus pestañas.
+func open_radial() -> void:
+	if w == null or not w.playing or w.ui_open:
+		return
+	w.ui_open = true
+	w.set_meta("ui", "radial")
+	radial.player_name = my_name()
+	radial.open()
+	load("res://scripts/audio/sfx.gd").ui("radial_open")
+	_sync_panels()
+
+
+## El anillo se cerró (Esc, Tab o clic derecho; con una elección, _radial_pick sigue).
+func _radial_closed() -> void:
+	if w != null and ui(w) == "radial":
+		Interact.close_ui(w)
+		_sync_panels()
+
+
+## Cada segmento abre el panel que ya existía: Inventario/Equipo/Fabricación/Habilidades/Personaje son pestañas de ui_inv.gd.
+func _radial_pick(id: String) -> void:
+	match id:
+		"inv", "equipo":
+			w.set_meta("iv_tab", "bag")
+			inv.fil = "eq" if id == "equipo" else "all"
+			open_inv()
+		"hab":
+			w.set_meta("iv_tab", "hab")
+			open_inv()
+		"fab":
+			w.set_meta("iv_tab", "craft")
+			open_inv()
+		"pj":
+			w.set_meta("iv_tab", "atr")
+			open_inv()
+		"mision":
+			Interact.open_quest(w)
+		"mapa":
+			w.ui_open = true
+			w.set_meta("ui", "map")
+		"ajustes":
+			pause()
+			menu.show_section("opciones")
+	_sync_panels()
 
 
 ## closeInv / closeQuest / closeAdm
@@ -496,6 +562,13 @@ func pause() -> void:
 		load("res://scripts/sim/save_game.gd").save(w)
 
 
+## Saves the game now (pause menu «Guardar partida», F5). False when saving is off or the world is not ready.
+func save_now() -> bool:
+	if w == null or main == null or not main.get("saves_enabled") or not w.generated:
+		return false
+	return bool(load("res://scripts/sim/save_game.gd").save(w)) # like pause(): every player keeps their own save
+
+
 func _coop():
 	return main.get("coop") if main != null else null
 
@@ -524,7 +597,12 @@ func _on_upnp(r: Dictionary) -> void:
 	if c == null or c.role() != "host":
 		upnp.close()
 		return
-	menu.show_internet(String(r.get("code", "")), upnp.message(r))
+	var v6: String = c.net.global_ipv6() if not r.get("ok", false) else ""
+	if v6 != "": # no IPv4 port, but this PC has a public IPv6: friends with IPv6 can still come in
+		menu.show_internet(c.net.format_code(v6, int(String(c.net.code).get_slice(":", 1))),
+			upnp.message(r) + " Prueba este código IPv6 si tu amigo también tiene IPv6.")
+	else:
+		menu.show_internet(String(r.get("code", "")), upnp.message(r))
 	if r.get("ok", false) and w != null:
 		w.msg("Código para amigos lejos: " + String(r.code))
 
@@ -664,6 +742,8 @@ func start_game() -> void:
 	if w != null:
 		w.playing = true
 	var first := not started
+	if first:
+		load("res://scripts/audio/sfx.gd").ui("world_enter") # inicio de sesión en el mundo
 	started = true
 	if w != null and first:
 		w.msg(hud.place_name(w))
@@ -712,7 +792,12 @@ func apply_settings() -> void:
 	Settings.apply_window(settings, not headless)
 	Settings.apply_audio(settings)
 	fps_label.visible = bool(settings.show_fps)
+	load("res://scripts/game/settings.gd").show_texts = bool(settings.get("show_texts", false)) # Opciones → Mostrar nombres y diálogos
+	load("res://scripts/game/settings.gd").hud_style = String(settings.get("hud_style", "nuevo")) # Opciones → Estilo de HUD
+	if hud != null:
+		hud.set_style(String(settings.get("hud_style", "nuevo")))
 	load("res://scripts/sim/dismember.gd").enabled = bool(settings.get("gore", true)) # Opciones → Desmembramiento
+	load("res://scripts/sim/world.gd").unseen = bool(settings.get("unseen", false)) # Opciones → Los enemigos no me ven
 
 
 ## const myName=()=>($('#nm').value.trim()||'Explorador').slice(0,14)
@@ -742,11 +827,21 @@ func handle_input(e: InputEvent) -> bool:
 				le.release_focus()
 				return true
 			return false
+		if menu.menu_key(k, e.echo): # pantalla «Personajes» (character_select.gd): flechas, Intro y Esc
+			return true
 		if k == KEY_ESCAPE and not e.echo:
 			if not menu.back() and started:
 				start_game()
 		return true
 	match ui(w):
+		"radial":
+			if (k == KEY_ESCAPE or k == KEY_TAB) and not e.echo:
+				radial.close()
+			return true
+		"map":
+			if k == KEY_ESCAPE or (k == KEY_TAB and not e.echo):
+				close_panels()
+			return true
 		"adm":
 			if k == KEY_ESCAPE or k == KEY_QUOTELEFT or k == KEY_F2:
 				close_panels()
@@ -757,13 +852,18 @@ func handle_input(e: InputEvent) -> bool:
 				close_panels()
 			return true
 		"inv":
-			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L) and not e.echo):
+			if k == KEY_ESCAPE or ((k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L or k == KEY_P) and not e.echo):
 				close_panels()
+			elif k >= KEY_1 and k <= KEY_6 and not e.echo: # Mascotas: órdenes 1-6 (pet_orders.gd)
+				inv.pet_key(k - KEY_1)
 			return true
 	if not w.playing or e.echo:
 		return false
 	if (k == KEY_K or k == KEY_L) and w.bm.get("on", false):
 		return false # build mode: K = hire builders, L free (builders.gd)
+	if k == KEY_TAB and hud.new_style: # HUD nuevo: Tab abre el menú radial
+		open_radial()
+		return true
 	if k == KEY_I or k == KEY_TAB or k == KEY_K or k == KEY_L:
 		if k == KEY_K: # K: árbol de habilidades (skills.gd)
 			w.set_meta("iv_tab", "hab")
@@ -800,6 +900,9 @@ func _sync_panels() -> void:
 	var u := ui(w)
 	if u != "" and not w.ui_open:
 		w.ui_open = true
+	if radial.is_open and u != "radial": # otro panel (o la muerte) se llevó el foco: el anillo se quita sin avisar
+		radial.is_open = false
+		radial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inv.visible = u == "inv"
 	quest.visible = u == "quest"
 	adm.visible = u == "adm"
@@ -843,7 +946,8 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 			if c.net_msg != "":
 				net_label.text = c.net_msg
 	var cr = _coop()
-	room_label.text = cr.room_hud() if cr != null else ""
+	room_label.text = (cr.room_hud() + cr.quality_hud()) if cr != null else "" # quality: ping / conexión inestable
+	room_label.visible = not (hud != null and hud.new_style) # en el estilo nuevo no hay texto suelto de la sala
 	_sync_panels()
 	if _tip_t > 0:
 		_tip_t -= dt
@@ -856,8 +960,10 @@ func refresh(w_, prompt: String, dt: float = -1.0) -> void:
 			w.msg("Espada con ratón: clic = tajo · rueda arriba = golpe descendente · rueda abajo = estocada · Q = finta · mantener clic = golpe potente · clic derecho = guardia · botón central = patada")
 	hud.player_name = my_name()
 	hud.ui_open = w.ui_open
+	if radial != null and w != null and w.P != null:
+		radial.focus = w.P.pos # el anillo se centra en el héroe (radial_menu.gd)
 	hud.refresh(w, prompt, dt)
-	var want_free: bool = w.ui_open or start.visible
+	var want_free: bool = w.ui_open or start.visible or pin_free
 	if want_free != mouse_free:
 		mouse_free = want_free
 		if DisplayServer.get_name() != "headless":

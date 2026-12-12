@@ -110,6 +110,7 @@ func run(h) -> void:
 func _scenario_wolf(h, spot: Vector2) -> void:
 	var w = new_world(spot)
 	var P = w.P
+	P.sk = {"dom": 5}
 	h.eq(P.held_w(), "katana", "default weapon is the katana")
 	# --- fight: first wolf to the death, for its meat
 	var a := Vector3(spot.x, 0, spot.y) + Vector3(sin(P.yaw) * 6, 0, cos(P.yaw) * 6)
@@ -166,6 +167,7 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 	# --- mount and ride
 	walk_to(w, w2.pos, 2.0)
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.id == w2.id, "mounted the wolf")
 	h.ok(w2.ridden, "pet flagged as ridden")
 	h.eq(w.last_msg(), "Montas a tu lobo", "mount message")
@@ -181,6 +183,7 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 	h.near(P.vel.y, float(Ref.mount("lobo").jump), 1e-6, "mounted jump = MOUNT.lobo.jump")
 	step(w, 90)
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount == null and not w2.ridden, "dismounted")
 	h.ok(JS.hypot(w2.pos.x - P.pos.x, w2.pos.z - P.pos.z) < 2.0, "pet placed next to player on dismount")
 	# a second pet is refused at level < 5 (maxPets = 1)
@@ -199,6 +202,7 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 func _scenario_boar(h, spot: Vector2) -> void:
 	var w = new_world(spot)
 	var P = w.P
+	P.sk = {"dom": 5}
 	var a: Vector3 = P.pos + Vector3(sin(P.yaw) * 6, 0, cos(P.yaw) * 6)
 	var j: Dictionary = Mobs.mk_mob(w, "jabali", a.x, a.z, null, {"lvl": 1, "rar": 0})
 	h.eq(j.hp, 80.0, "jabali L1 común hp")
@@ -225,11 +229,13 @@ func _scenario_boar(h, spot: Vector2) -> void:
 	h.eq(j.hp, 200.0, "tamed boar hp = TAME.jabali.hp")
 	walk_to(w, j.pos, 2.0)
 	w.mount_press()
+	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.kind == "jabali", "mounted the boar")
 	h.near(ride(w, false, 2.0), float(Ref.mount("jabali").spd), 0.35, "boar walk speed MOUNT.jabali.spd")
 	h.near(ride(w, true, 2.0), float(Ref.mount("jabali").run), 0.5, "boar run speed MOUNT.jabali.run")
 	# a pet takes damage from wild creatures (targets() includes pets) and the player is unhurt while it fights
 	w.mount_press()
+	_settle_mount(w)
 	step(w, 10)
 	var hostile: Vector3 = P.pos + Vector3(3, 0, 3)
 	var wolf: Dictionary = Mobs.mk_mob(w, "lobo", hostile.x, hostile.z, null, {"lvl": 1, "rar": 0})
@@ -237,3 +243,11 @@ func _scenario_boar(h, spot: Vector2) -> void:
 	step(w, 600)
 	print("  B: angry wolf vs pet boar after 10 s: gone=%s hp=%s; boar hp %s; player hp %s" % [wolf.gone, wolf.hp, j.hp, P.hp])
 	h.ok(wolf.gone or wolf.hp < wolf.max, "pet boar fights an angry wolf (wolf hp %s)" % wolf.hp)
+
+
+## Getting on / off takes a moment now (pets.gd mount_tick): step the world until it is done.
+func _settle_mount(w) -> void:
+	for i in 300:
+		if not w.P.has_meta("mnt"):
+			return
+		w.sim(1.0 / 60.0)

@@ -67,6 +67,14 @@ func run(h) -> void:
 	var tm := Toon.from_standard(em, false)
 	h.ok(tm.get_shader_parameter("use_emission_tex") == true, "textura de emisión copiada")
 	h.ok(tm.get_shader_parameter("triplanar") == true, "triplanar copiado")
+	var nm := StandardMaterial3D.new()
+	nm.normal_enabled = true
+	nm.normal_texture = PlaceholderTexture2D.new()
+	nm.normal_scale = 0.8
+	var tn := Toon.from_standard(nm, true)
+	h.ok(tn.get_shader_parameter("use_nrm") == true and is_equal_approx(float(tn.get_shader_parameter("nrm_k")), 0.8), "mapa de normales copiado")
+	h.ok(Toon.from_standard(StandardMaterial3D.new(), true).get_shader_parameter("use_nrm") != true, "sin mapa de normales: apagado")
+	h.ok(Toon.shader_code("o").contains("AO = mix(1.0 - ao_k") and Toon.shader_code("s").contains("ao_k"), "oclusión de cielo (sin SSAO en Compatibility): lo que mira al suelo recibe menos ambiente")
 	# ajuste
 	h.eq(Settings.defaults().estilo, "anime", "estilo por defecto: anime")
 	h.eq(Settings.sanitize({"estilo": "raro"}).estilo, "anime", "estilo desconocido → anime")

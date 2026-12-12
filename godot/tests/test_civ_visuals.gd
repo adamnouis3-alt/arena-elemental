@@ -1,7 +1,7 @@
 ## Civilisation visuals (creature_visual.gd / mob_models.gd / camp_visual.gd) and capitals (landmarks.gd +
-## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), elf glTF (arq on the archer),
-## dark elves = elf models re-tinted, dwarves = civBody port; a hand prop each; clips by state; merchants.
-## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Torre Oscura
+## landmark_visual.gd). Kinds `<race>_<role>`: orc glTF (rey on orco_jefe), todos los elfos en el elfo guerrero y
+## los elfos oscuros en la hechicera (elf_rig.gd), dwarves = civBody port; a hand prop each; clips by state; merchants.
+## Landmarks next to the settlements (landmarks.gd, placed after civs_gen.gd as main.gd does): the Salón de la Colina
 ## and the Salón de la Colina only, Spanish names, clear of the settlements, models without foreign names.
 extends RefCounted
 
@@ -52,20 +52,52 @@ func _kinds(h) -> void:
 			h.tree.root.add_child(v)
 			v.setup(k)
 			var want := CreatureVisual.civ_model_path(race, role)
-			if race == "enano":
-				h.ok(not v.rig and v.has_meta("mm_model"), "%s: procedural civBody" % k)
-				var ex: Dictionary = v.get_meta("mm_extra")
-				h.eq(str(ex.get("race", "")), "enano", "%s: civBody race" % k)
-				h.ok(ex.has("aL") and ex.has("aR") and ex.has("torso") and ex.has("head"), "%s: pivots" % k)
-				h.eq(v.legs.size(), 2, "%s: two legs" % k)
-			else:
-				h.ok(v.rig, "%s: glTF rig" % k)
-				h.eq(v.model_path, want, "%s: model %s" % [k, want.get_file()])
-				h.ok(v.anim_player != null and v.anim_player.has_animation("Attack"), "%s: Idle/March/Attack clips" % k)
+			if race == "enano": # todos los enanos con el cuerpo nuevo (dwarf_rig.gd)
+				h.ok(v.has_meta("dwarf_glb") and v.sword != null, "%s: modelo con esqueleto y hacha" % k)
+				if role == "esc":
+					h.ok(v.props.has("shield"), "%s: shield" % k)
+				if role == "arq":
+					h.ok(v.props.has("bow") and not v.sword.visible, "%s: bow" % k)
+				if role == "cha":
+					h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff" % k)
+				if v.has_meta("dwarf_glb"):
+					var ap: AnimationPlayer = v.get_meta("dwarf_glb").ap
+					for clip in ["idle", "walk", "jog", "run", "turn_l", "turn_r", "guard", "attack", "attack2", "attack3", "hit", "death", "stealth_victim", "exec_victim"]:
+						h.ok(ap.has_animation(clip), "%s: clip %s" % [k, clip])
+					var DR = load("res://scripts/game/dwarf_rig.gd") # mitad con casco, según el id
+					var with_helm := range(20).filter(func(i): return DR.helm_for("m%d" % i)).size()
+					h.ok(with_helm > 4 and with_helm < 16, "%s: unos con casco y otros sin él (%d de 20)" % [k, with_helm])
+					for id in ["m1", "m2"]:
+						v.get_meta("dwarf_glb").helmed = false
+						DR.animate(v, {"id": id, "hp": 10.0}, 0.0, 0.016)
+						h.eq((v.get_meta("dwarf_glb").helm as Node3D).visible, false if role in ["rey", "cha", "mer"] else (role == "esc" or DR.helm_for(id)), "%s: casco de %s" % [k, id])
+				v.free()
+				continue
+			if race == "elfo" or race == "delfo": # todos los roles en el modelo nuevo (elf_rig.gd)
+				var es: Dictionary = v.get_meta("elf_glb", {})
+				h.eq(String(es.get("k", "")), "warrior" if race == "elfo" else "sorc", "%s: modelo nuevo" % k)
+				h.eq(String(es.get("role", "")), role, "%s: rol en el rig" % k)
+				h.ok(v.sword != null, "%s: espada o báculo en la mano" % k)
+				h.ok(v.find_child("Elf_Curved_Sword", true, false) == null, "%s: nada del elfo viejo" % k)
+				v.free()
+				continue
+			if race == "orco": # todos los orcos en el cuerpo nuevo (orc_rig.gd)
+				h.ok(v.has_meta("orc_glb") and v.sword != null, "%s: orco nuevo con esqueleto" % k)
+				if role == "cha":
+					h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff instead of the blade" % k)
+				if role == "esc":
+					h.ok(v.props.has("shield"), "%s: shield" % k)
+				if role == "arq":
+					h.ok(v.props.has("bow") and not v.sword.visible, "%s: bow" % k)
+				v.free()
+				continue
+			h.ok(v.rig, "%s: glTF rig" % k)
+			h.eq(v.model_path, want, "%s: model %s" % [k, want.get_file()])
+			h.ok(v.anim_player != null and v.anim_player.has_animation("Attack"), "%s: Idle/March/Attack clips" % k)
 			h.ok(_hand_item(v), "%s: holds a hand item" % k)
-			if role == "cha" and race != "enano":
+			if role == "cha":
 				h.ok(v.props.has("staff") and not v.sword.visible, "%s: staff instead of the blade" % k)
-			if role == "esc" and race != "enano":
+			if role == "esc":
 				h.ok(v.props.has("shield"), "%s: shield" % k)
 			if role == "arq" and race == "orco":
 				h.ok(v.props.has("bow"), "%s: bow" % k)
@@ -82,65 +114,77 @@ static func _mat_named(v, nm: String) -> StandardMaterial3D:
 
 
 func _tint(h) -> void:
+	# cada elfo lleva sus propios materiales: el destello de un golpe no se contagia a los demás
 	var e = CreatureVisual.new()
-	var d = CreatureVisual.new()
-	h.tree.root.add_child(e)
-	h.tree.root.add_child(d)
-	e.setup("elfo_gue")
-	d.setup("delfo_gue")
-	var es := _mat_named(e, "Elf_Skin")
-	var ds := _mat_named(d, "Elf_Skin")
-	h.ok(es != null and ds != null, "elf skin material on both")
-	if es and ds:
-		h.ok(es.albedo_color.v > ds.albedo_color.v + 0.3, "dark-elf skin darker (%.2f vs %.2f)" % [ds.albedo_color.v, es.albedo_color.v])
-		h.ok(ds.albedo_color.b > ds.albedo_color.g, "dark-elf skin violet-grey")
-	var eye := _mat_named(d, "Elf_Eye")
-	h.ok(eye != null and eye.emission_enabled and eye.emission.b > eye.emission.g, "dark-elf eyes glow violet")
-	# per-instance: a second elf keeps the light skin; the flash restores the eye glow
 	var e2 = CreatureVisual.new()
+	h.tree.root.add_child(e)
 	h.tree.root.add_child(e2)
+	e.setup("elfo_gue")
 	e2.setup("elfo_esc")
-	h.near(_mat_named(e2, "Elf_Skin").albedo_color.v, es.albedo_color.v, 1e-4, "tint does not leak to other elves")
-	d.set_flash(1.0, "#ffffff")
-	d.set_flash(0.0, "#ffffff")
-	h.ok(eye.emission_enabled and eye.emission.b > eye.emission.g, "eye glow restored after the hit flash")
-	for v in [e, d, e2]:
+	h.ok(not e.mats.is_empty() and not e2.mats.is_empty(), "elfos: materiales propios")
+	if not e.mats.is_empty() and not e2.mats.is_empty():
+		h.ok(e.mats[0] != e2.mats[0], "los materiales no se comparten entre elfos")
+		var c0: Color = (e2.mats[0] as StandardMaterial3D).emission
+		e.set_flash(1.0, "#ffffff")
+		h.ok((e.mats[0] as StandardMaterial3D).emission_enabled, "el elfo golpeado destella")
+		h.ok((e2.mats[0] as StandardMaterial3D).emission.is_equal_approx(c0), "el destello no se contagia")
+		e.set_flash(0.0, "#ffffff")
+	for v in [e, e2]:
 		v.free()
 
 
 func _anims(h) -> void:
-	for k in ["elfo_gue", "delfo_cha", "orco_arq", "elfo_arq"]:
-		var v = CreatureVisual.new()
-		h.tree.root.add_child(v)
-		v.setup(k)
-		var o := {"wob": 0.0, "pose": 0, "sw": 0.0, "atk": 0.0, "lvl": 40}
+	# el arquero orco sube el arco y tensa al apuntar, con la flecha puesta; al dejar de apuntar lo baja
+	var v = CreatureVisual.new()
+	h.tree.root.add_child(v)
+	v.setup("orco_arq")
+	var o := {"id": "m1", "kind": "orco_arq", "hp": 10.0}
+	v.anim(o, 0.0, 0.0, 0.016)
+	var sb: Dictionary = v.get_meta("orc_glb")
+	var sk: Skeleton3D = sb.skel
+	var hl := sk.find_bone("Hand.L")
+	var low: float = sk.get_bone_global_pose(hl).origin.y
+	h.ok(not (sb.bow.arrow as Node3D).visible, "orco_arq: sin flecha en reposo")
+	o.aim = true
+	for i in 30:
 		v.anim(o, 0.0, 0.0, 0.016)
-		h.eq(v.orc_anim, "Idle", "%s: still → Idle" % k)
-		v.anim(o, 4.0, 0.1, 0.016)
-		h.eq(v.orc_anim, "March", "%s: moving → March" % k)
-		o.sw = 1.0
-		v.anim(o, 4.0, 0.2, 0.016)
-		h.eq(v.orc_anim, "Attack", "%s: swing (sw) → Attack" % k)
-		h.eq(String(v.anim_player.current_animation), "Attack", "%s: player plays Attack" % k)
-		o.sw = 0.0
-		for i in 60:
-			v.anim(o, 0.0, 0.3 + i * 0.016, 0.016)
-		h.eq(v.orc_anim, "Idle", "%s: back to Idle" % k)
-		v.free()
+	h.ok(sk.get_bone_global_pose(hl).origin.y > low + 0.4, "orco_arq: levanta el brazo del arco al apuntar")
+	h.ok((sb.bow.arrow as Node3D).visible, "orco_arq: flecha puesta")
+	var up: Vector3 = (sk.global_transform * sk.get_bone_global_pose(hl) * (sb.bow.grip as Transform3D)).basis.y.normalized()
+	h.ok(up.y > 0.95, "orco_arq: arco vertical al apuntar (%.2f)" % up.y)
+	o.aim = false
+	for i in 30:
+		v.anim(o, 0.0, 0.0, 0.016)
+	h.ok(is_equal_approx(float(sb.bow.k), 0.0) and not (sb.bow.arrow as Node3D).visible, "orco_arq: baja el arco")
+	v.free()
+	# elfos (elf_rig.gd): el arquero apunta en guardia; el mercader sigue tranquilo aunque esté enfadado
+	var ER = load("res://scripts/game/elf_rig.gd")
+	for k in ["elfo_arq", "delfo_arq"]:
+		var a = CreatureVisual.new()
+		h.tree.root.add_child(a)
+		a.setup(k)
+		for i in 10:
+			ER.animate(a, {"id": "a1", "hp": 10.0, "aim": true}, 0.0, 0.016)
+		h.eq(String(a.get_meta("elf_glb").cur), "guard", "%s: apunta en guardia" % k)
+		a.free()
+	for k in ["elfo_mer", "delfo_mer"]:
+		var m = CreatureVisual.new()
+		h.tree.root.add_child(m)
+		m.setup(k)
+		for i in 10:
+			ER.animate(m, {"id": "m1", "hp": 10.0, "angry": 1.0}, 0.0, 0.016)
+		h.eq(String(m.get_meta("elf_glb").cur), "idle", "%s: tranquilo, en idle" % k)
+		m.free()
 	var dw = CreatureVisual.new()
 	h.tree.root.add_child(dw)
-	dw.setup("enano_gue")
-	var o2 := {"wob": 0.0, "pose": 0, "sw": 0.0, "lvl": 48}
+	dw.setup("enano_esc")
+	h.ok(dw.has_meta("dwarf_glb"), "dwarf: new body")
+	var o2 := {"id": "d1", "hp": 10.0, "af": 0}
 	dw.anim(o2, 0.0, 0.0, 0.016)
-	h.eq(dw.civ_anim, "Idle", "dwarf: Idle")
-	var leg0: Node3D = dw.legs[0]
+	h.eq(String(dw.get_meta("dwarf_glb").cur), "idle", "dwarf: idle clip")
 	for i in 10:
-		dw.anim(o2, 4.0, 0.1 + i * 0.03, 0.016)
-	h.eq(dw.civ_anim, "March", "dwarf: March")
-	h.ok(absf(leg0.rotation.x) > 0.01, "dwarf legs swing")
-	o2.sw = 1.0
-	dw.anim(o2, 0.0, 1.0, 0.016)
-	h.eq(dw.civ_anim, "Attack", "dwarf: Attack")
+		dw.anim(o2, 3.0, 0.1 + i * 0.03, 0.016)
+	h.ok(String(dw.get_meta("dwarf_glb").cur) in ["walk", "jog", "run"], "dwarf: walks")
 	dw.free()
 
 
@@ -150,7 +194,9 @@ func _merchants(h) -> void:
 		h.tree.root.add_child(v)
 		v.setup(race + "_mer")
 		h.ok(v.merchant, "%s merchant flag" % race)
-		if v.rig:
+		if v.has_meta("elf_glb"): # elfos: el modelo nuevo, en rol de mercader
+			h.eq(String(v.get_meta("elf_glb").role), "mer", "%s merchant: rol mer en el rig" % race)
+		elif v.rig or v.has_meta("orc_glb") or v.has_meta("dwarf_glb"):
 			h.ok(v.props.has("hat") and v.props.has("pack") and not v.sword.visible, "%s merchant: hat + pack, no weapon" % race)
 		else:
 			var m: Node3D = v.get_meta("mm_model")
@@ -187,12 +233,21 @@ func _world(h) -> void:
 			h.ok(not rec.tc.is_equal_approx(CampVisual.TORCH_IDLE), "%s torches in race colour" % rec.civ)
 	h.eq(civ_recs, civ_camps, "every civ camp drawn with its race look")
 	cv.free()
+	# mercados: los mercaderes elfos llevan el modelo nuevo (elf_rig.gd, rol mer); los demás, su figura
+	var mv: Node3D = load("res://scripts/game/market_visual.gd").build(w)
+	h.tree.root.add_child(mv)
+	var elf_mer := mv.get_children().filter(func(c): return c.has_meta("elf_glb"))
+	h.eq(elf_mer.size(), 2 * load("res://scripts/sim/markets.gd").list(w).size(), "un elfo y un elfo oscuro con el modelo nuevo en cada mercado")
+	for c in elf_mer:
+		h.eq(String(c.get_meta("elf_glb").role), "mer", "%s: rol de mercader" % c.name)
+	mv._process(0.016)
+	mv.free()
 	var s0: int = w.rnd.a
 	var lms: Array = Landmarks.place(w)
 	h.eq(w.rnd.a, s0, "Landmarks.place spends no w.rnd draws")
-	h.eq(lms.size(), 2, "two landmarks: the tower and the hill town")
+	h.eq(lms.size(), 1, "one landmark: the hill town")
 	var names: Array = lms.map(func(L): return String(L.n))
-	h.eq(names, [Landmarks.TOWER_NAME, Landmarks.TOWN_NAME], "Torre Oscura + Salón de la Colina")
+	h.eq(names, [Landmarks.TOWN_NAME], "Salón de la Colina")
 	for L in lms:
 		var nm: String = L.n
 		h.ok(JS.hypot(L.x, L.z) > float(L.r) + 26.0, "%s clear of the plaza" % nm)

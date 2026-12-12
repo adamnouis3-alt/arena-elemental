@@ -274,9 +274,11 @@ static func generate(w) -> void:
 	var Mobs = load("res://scripts/sim/mobs.gd")
 	for L in w.lairs:
 		_clear(w, L.x, L.z, 30, 30, 30)
+		var stones: Array = []
 		for i in 10:
 			var a := i / 10.0 * 6.283
-			cols.add_col_h(L.x + sin(a) * 27, L.z + cos(a) * 27, 1, 5.0) # lair stones
+			stones.append(cols.add_col_h(L.x + sin(a) * 27, L.z + cos(a) * 27, 1, 5.0)) # lair stones
+		w.set_meta("lair_stones_" + String(L.k), stones) # dragon_lair.gd place_wyvern los quita al mover la guarida
 		Mobs.mk_mob(w, L.k, L.x, L.z, L.k)
 	# --- aldea de Ilia
 	var V = null

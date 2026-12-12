@@ -8,8 +8,6 @@
 ##     potente es una estocada: recoge, zancada larga con el brazo extendido y la otra mano atrás.
 ##   - dress_hero(model, armadura): armadura de hojas de plata sobre el héroe (tres bandas de láminas,
 ##     hombreras en hoja, faldar de hojas). Se quita al cambiar de armadura.
-##   - dress_civ(cv, kind): los elfos de la civilización (creature_visual.gd, glTF) cambian su espada por la
-##     élfica (la misma posición en la mano) y llevan la armadura en los huesos Chest / UpperArm / Pelvis.
 extends RefCounted
 
 const OK := preload("res://scripts/game/oath_kit.gd")
@@ -237,85 +235,3 @@ static func dress_hero(model, armadura) -> void:
 		if a == model.arm_l: # sin escala negativa (daría la vuelta a las caras): media vuelta
 			p.rotation.y = PI
 		a.add_child(p)
-
-
-# ======================================================================= elfos de la civilización
-## Espada y armadura élficas sobre un elfo glTF (creature_visual.gd), según elf_gear.gd NPC_GEAR.
-static func dress_civ(cv: Node3D, kind: String) -> void:
-	var gear: Array = Gear.npc_gear(kind)
-	var skel: Skeleton3D = cv.get("skel_ref")
-	if gear.is_empty() or skel == null:
-		return
-	var old: Node3D = cv.get("sword")
-	if old is MeshInstance3D and old.visible and old.get_parent() != null:
-		var blade := MeshInstance3D.new()
-		blade.name = "ElfBlade"
-		var W: Dictionary = load("res://scripts/data/ref_data.gd").wpn(String(gear[0]))
-		var glow := String(W.get("glow", ""))
-		blade.mesh = blade_mesh(Color(glow) if glow != "" else Color(0, 0, 0, 0))
-		blade.transform = fit_to(old as MeshInstance3D)
-		old.get_parent().add_child(blade)
-		old.visible = false
-		cv.set("sword", blade)
-		cv.set_meta("elf_blade", String(gear[0]))
-	if gear.size() > 1 and String(gear[1]) == Gear.ARMOR:
-		_civ_armor(cv, skel)
-		cv.set_meta("elf_armor", String(gear[1]))
-
-
-## Transformación (en el espacio del padre de `old`) que pone la espada élfica donde estaba la espada del
-## modelo: la empuñadura en la mano, la punta hacia la punta vieja, la curva hacia el mismo lado.
-static func fit_to(old: MeshInstance3D) -> Transform3D:
-	var xf := old.transform
-	var hand := xf.affine_inverse() * Vector3.ZERO # el hueso de la mano, en el espacio de la malla
-	var verts: PackedVector3Array = old.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	for si in range(1, old.mesh.get_surface_count()):
-		verts.append_array(old.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
-	var tip := hand
-	for v in verts:
-		if v.distance_squared_to(hand) > tip.distance_squared_to(hand):
-			tip = v
-	var y := (tip - hand).normalized()
-	var ln := hand.distance_to(tip)
-	# lado de la curva: media de los vértices a media hoja, fuera del eje
-	var mid := Vector3.ZERO
-	var nm := 0
-	for v in verts:
-		var t := (v - hand).dot(y) / maxf(ln, 0.001)
-		if t > 0.4 and t < 0.6:
-			mid += v
-			nm += 1
-	var x := Vector3.RIGHT
-	if nm > 0:
-		mid /= nm
-		var off := mid - (hand + y * (mid - hand).dot(y))
-		if off.length() > 0.002:
-			x = -off.normalized() # la élfica se curva hacia -X
-	x = (x - y * x.dot(y)).normalized()
-	if x.length() < 0.5:
-		x = OK.along(y).x
-	var z := x.cross(y)
-	var s := ln / (BLADE_BASE + BLADE_L)
-	return xf * Transform3D(Basis(x, y, z).scaled_local(Vector3.ONE * s), hand)
-
-
-## Coraza, hombreras y faldar en los huesos del elfo (medidas del glTF: pecho a 1,16-1,45 m, hombros a
-## ±,16 a 1,48 m, cadera a ,98 m).
-static func _civ_armor(cv: Node3D, skel: Skeleton3D) -> void:
-	var CV = load("res://scripts/game/creature_visual.gd")
-	var parts := [
-		["Chest", "ElfArmorChest", chest_mesh("elf", 1.43, 1.08, 0.13, 0.135, 0.82, 0.03), Transform3D.IDENTITY],
-		["Pelvis", "ElfArmorSkirt", skirt_mesh("elf", 0.15, 0.24, 0.85), Transform3D(Basis(), Vector3(0, 1.03, 0.02))],
-		["UpperArm.L", "ElfArmorPauldronL", pauldron_mesh("elf", 0.07), Transform3D(Basis(), Vector3(0.175, 1.5, 0.02))],
-		["UpperArm.R", "ElfArmorPauldronR", pauldron_mesh("elf", 0.07), Transform3D(Basis(Vector3.UP, PI), Vector3(-0.175, 1.5, 0.02))],
-	]
-	for pt in parts:
-		var bi := skel.find_bone(pt[0])
-		if bi < 0:
-			continue
-		var rest := skel.get_bone_global_rest(bi)
-		var mi := MeshInstance3D.new()
-		mi.name = pt[1]
-		mi.mesh = pt[2]
-		mi.transform = rest.affine_inverse() * (pt[3] as Transform3D)
-		CV._bone_attachment(skel, pt[0]).add_child(mi)

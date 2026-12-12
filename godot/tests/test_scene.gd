@@ -10,8 +10,8 @@ const CreatureVisual := preload("res://scripts/game/creature_visual.gd")
 
 
 func run(h) -> void:
-	# GLB structure
-	for k in ["lobo", "jabali"]:
+	# GLB structure (the wolf has its own skeleton and clips now: test_wolf_rig.gd)
+	for k in ["jabali"]:
 		var cv = CreatureVisual.new()
 		cv.setup(k)
 		h.ok(cv.wild, k + ": GLB model bound (not the placeholder)")
@@ -36,29 +36,32 @@ func run(h) -> void:
 	main.finish_terrain(true)
 	main.finish_world(true)
 	h.ok(main.world.generated, "generated world swapped in")
-	h.eq(main.world.trees.size(), 1500, "scene world has the reference's 1500 trees")
-	h.ok(main.props != null and main.props.trees_mm.size() >= 3, "tree multimeshes built")
-	if main.props != null and main.props.trees_mm.size() >= 3:
-		h.eq(main.props.trees_mm[0].instance_count, 1500, "one trunk instance per tree")
-		var tot := 0
-		for k in range(1, main.props.trees_mm.size()):
-			tot += main.props.trees_mm[k].instance_count
-		h.eq(tot, 1500, "tree variants = trees")
-		h.eq(main.props.trees_mm.size(), 5, "glTF trees: pino, roble, cipres, olivo")
-		h.ok(main.props.trees_mm[1].mesh is ArrayMesh and main.props.trees_mm[1].mesh.get_faces().size() > 900, "pino comes from arboles.glb")
-		var t0: Dictionary = main.world.trees[0]
-		h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "tree 0 at (x, h-.2, z)")
-		t0.removed = true
-		main.props.sync_removed(main.world)
-		h.ok(main.props.tree_shown[0].basis.determinant() == 0.0, "felled tree hidden (headless: checks the transform handed to the MultiMesh)")
-		t0.removed = false
-		main.props.sync_removed(main.world)
-		h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "regrown tree shown again")
+	if not main.FLORA: # petición del usuario, «de momento»: sin árboles, cactus ni rocas (main.gd FLORA)
+		h.eq(main.world.trees.size() + main.world.rocks.size() + main.world.cacti.size(), 0, "FLORA off: no trees, rocks or cacti")
+	else:
+		h.eq(main.world.trees.size(), 1500, "scene world has the reference's 1500 trees")
+		h.ok(main.props != null and main.props.trees_mm.size() >= 3, "tree multimeshes built")
+		if main.props != null and main.props.trees_mm.size() >= 3:
+			h.eq(main.props.trees_mm[0].instance_count, 1500, "one trunk instance per tree")
+			var tot := 0
+			for k in range(1, main.props.trees_mm.size()):
+				tot += main.props.trees_mm[k].instance_count
+			h.eq(tot, 1500, "tree variants = trees")
+			h.eq(main.props.trees_mm.size(), 5, "glTF trees: pino, roble, cipres, olivo")
+			h.ok(main.props.trees_mm[1].mesh is ArrayMesh and main.props.trees_mm[1].mesh.get_faces().size() > 900, "pino comes from arboles.glb")
+			var t0: Dictionary = main.world.trees[0]
+			h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "tree 0 at (x, h-.2, z)")
+			t0.removed = true
+			main.props.sync_removed(main.world)
+			h.ok(main.props.tree_shown[0].basis.determinant() == 0.0, "felled tree hidden (headless: checks the transform handed to the MultiMesh)")
+			t0.removed = false
+			main.props.sync_removed(main.world)
+			h.ok(main.props.tree_shown[0].origin.distance_to(Vector3(t0.x, t0.h - 0.2, t0.z)) < 1e-3, "regrown tree shown again")
 	h.ok(main.terrain_node != null, "terrain mesh built and added")
 	if main.terrain_node:
 		var arr: Array = main.terrain_node.mesh.surface_get_arrays(0)
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		h.eq(verts.size(), 257 * 257, "terrain has (SEG+1)^2 vertices")
+		h.ok(verts.size() >= 257 * 257 and verts.size() < 257 * 257 + 80000, "terrain has the (SEG+1)^2 grid + the refined ridges")
 		var v: Vector3 = verts[257 * 100 + 37]
 		h.near(v.y, Terrain.height(v.x, v.z), 1e-3, "terrain vertex height = H(x,z)")
 	var w = main.world
@@ -72,7 +75,9 @@ func run(h) -> void:
 	h.ok(main.visuals.has(wolf.id) and main.visuals.has(boar.id), "visuals created for wolf and boar")
 	if main.visuals.has(wolf.id):
 		h.ok(main.visuals[wolf.id].position.distance_to(wolf.pos) < 1e-3, "wolf visual follows sim position")
-		h.ok(main.visuals[wolf.id].wild, "scene wolf uses the GLB")
+		h.ok(main.visuals[wolf.id].has_meta("wolf_glb"), "scene wolf uses the new GLB wolf (wolf_rig.gd)")
+	load("res://scripts/game/settings.gd").show_texts = true # estas comprobaciones miran los rótulos (Opciones → Mostrar nombres y diálogos)
+	main._process(1 / 60.0)
 	# mob overlay: mobLabel / drawBar / visibility rules (mundo.html 963-966, 2001-2002)
 	var ov = main.overlays.get(wolf.id)
 	h.ok(ov != null, "wolf has an overlay (bar + label)")
@@ -92,21 +97,24 @@ func run(h) -> void:
 	Pets.add_pet(w, wolf.id, wolf.kind)
 	wolf.pos = P.pos + Vector3(1, 0, 0)
 	w.mount_press()
-	for i in 30:
+	for i in 200: # walking up to the stirrup and climbing on (pets.gd mount_tick)
 		main._process(1 / 60.0)
 	h.ok(P.mount != null, "mounted from the scene")
-	h.ok(main.mount_vis != null and main.mount_vis.wild, "mount visual uses the GLB wolf")
+	h.ok(main.mount_vis != null and main.mount_vis.has_meta("wolf_glb"), "mount visual uses the new GLB wolf")
 	h.ok(not main.visuals[wolf.id].visible, "ridden pet's own visual hidden")
 	h.ok(main.hero.position.y > P.pos.y + 1.0, "hero seated on the mount (MOUNT.lobo.seat)")
 	h.eq(main._prompt(), "[H] Bajar de tu lobo", "dismount prompt")
 	if ov != null:
 		h.ok(not ov.visible, "ridden pet's overlay hidden")
 		w.mount_press() # dismount: pet on foot shows 'Tu lobo', no mob label
-		main._process(1 / 60.0)
+		for i in 80:
+			main._process(1 / 60.0)
 		h.ok(ov.visible and not ov.lbl1.visible, "mob label hidden once tame")
 		h.ok(ov.pet_lbl.visible and ov.pet_lbl.text == "Tu lobo", "pet label 'Tu lobo'")
+		load("res://scripts/game/settings.gd").show_texts = false
 		w.mount_press()
-		main._process(1 / 60.0)
+		for i in 200:
+			main._process(1 / 60.0)
 	# a killed enemy leaves its body: it falls over, lies there, then sinks and goes (main.gd _sync_corpses)
 	var bv = main.visuals.get(boar.id)
 	load("res://scripts/sim/combat.gd").hurt(w, boar, 99999.0)
@@ -128,6 +136,8 @@ func run(h) -> void:
 	# build mode in the scene: a floor placed through building.gd gets a node; removing it frees the node
 	if P.mount != null:
 		w.mount_press()
+		for i in 80:
+			main._process(1 / 60.0)
 	load("res://scripts/sim/building.gd").toggle_build(w)
 	h.ok(w.bm.on, "B turns build mode on")
 	load("res://scripts/sim/building.gd").select_piece(w, 1) # 2 = suelo (PIECES[1])

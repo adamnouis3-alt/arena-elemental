@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
+	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")
@@ -342,6 +342,20 @@ func _assets(h) -> void:
 
 
 func _visual(h) -> void:
+	# orco y orco_jefe llevan ahora el orco con esqueleto (orc_rig.gd, sus pruebas en test_orc_rig.gd); aquí, el modelo de
+	# antes, que sigue siendo la alternativa si falta el GLB
+	var OrcRig = load("res://scripts/game/orc_rig.gd")
+	for k in ["orco", "orco_jefe"]:
+		var nv = CreatureVisual.new()
+		nv.setup(k)
+		h.ok(nv.has_meta("orc_glb") == OrcRig.available(), "%s: the rigged orc when its GLB is there" % k)
+		nv.free()
+	OrcRig.off = true
+	_visual_old(h)
+	OrcRig.off = false
+
+
+func _visual_old(h) -> void:
 	for k in ["orco", "orco_jefe"]:
 		var cv = CreatureVisual.new()
 		cv.setup(k)
@@ -367,9 +381,14 @@ func _visual(h) -> void:
 			h.ok(sw.has_meta("orc_sword"), "%s: sword tagged" % k)
 			h.ok(sw is MeshInstance3D and (sw as MeshInstance3D).mesh != null, "%s: sword has a mesh" % k)
 		if k == "orco_jefe":
-			h.ok(cv.find_child("Jefe_Tower_Shield", true, false) != null, "orco_jefe: shield on the left hand")
+			h.ok(sw != null and sw.name == "High_Orc_Cleaver", "orco_jefe: the boss carries its modeled cleaver")
 		# per-instance materials (hit flash)
-		h.ok(cv.mats.size() >= 15, "%s: per-surface flash materials (%d)" % [k, cv.mats.size()])
+		var surface_count := 0
+		for mesh_node in cv.find_children("*", "MeshInstance3D", true, false):
+			var inst := mesh_node as MeshInstance3D
+			if inst.mesh:
+				surface_count += inst.mesh.get_surface_count()
+		h.ok(surface_count > 0 and cv.mats.size() == surface_count, "%s: flash covers every mesh surface (%d)" % [k, surface_count])
 		var other = CreatureVisual.new()
 		other.setup(k)
 		h.ok(other.mats.size() == cv.mats.size() and other.mats[0] != cv.mats[0], "%s: materials are per instance" % k)
@@ -386,15 +405,14 @@ func _visual(h) -> void:
 		var o := {"wob": 0.3, "pose": 0, "atk": 0.5}
 		cv.anim(o, 0.0, 0.0, DT)
 		h.eq(cv.orc_anim, "Idle", "%s: standing → Idle" % k)
-		h.eq(String(ap.current_animation), "Idle", "%s: player on Idle" % k)
+		h.eq(String(ap.current_animation), "ual/idle", "%s: player on the pack idle (elf_motion.gd)" % k)
 		cv.anim(o, 6.0, DT, DT)
 		h.eq(cv.orc_anim, "March", "%s: moving → March" % k)
-		h.eq(String(ap.current_animation), "March", "%s: player on March" % k)
-		h.ok(ap.speed_scale > 1.0, "%s: March sped up when running (%.2f)" % [k, ap.speed_scale])
+		h.ok(String(ap.current_animation) in ["ual/jog", "ual/sprint"], "%s: player on a running gait (%s)" % [k, ap.current_animation])
 		o.atk = cd # the sim just landed a hit (atk reset to MOB.cd)
 		cv.anim(o, 6.0, 2 * DT, DT)
 		h.eq(cv.orc_anim, "Attack", "%s: hit → Attack" % k)
-		h.eq(String(ap.current_animation), "Attack", "%s: player on Attack" % k)
+		h.ok(String(ap.current_animation).begins_with("ual/sword"), "%s: player on a sword swing (%s)" % [k, ap.current_animation])
 		for i in 60:
 			o.atk = cd - (i + 1) * DT
 			cv.anim(o, 0.0, (3 + i) * DT, DT)

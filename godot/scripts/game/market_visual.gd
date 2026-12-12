@@ -13,6 +13,12 @@ const LOOK := {"elfo": ["#f0d4b4", "#2e6a3a", "#f0d890"], "orco": ["#5d7a3a", "#
 	"enano": ["#e0a888", "#3a4a7a", "#a8582a"], "delfo": ["#5c4c6e", "#2a1e3a", "#eae6f4"]}
 
 var _mats := {}
+var _elves: Array = [] # mercaderes elfos: el modelo nuevo con esqueleto (elf_rig.gd), animados aquí
+var _elf_t := 0.0
+const DwarfRig := preload("res://scripts/game/dwarf_rig.gd")
+const OrcRig := preload("res://scripts/game/orc_rig.gd")
+const ElfRig := preload("res://scripts/game/elf_rig.gd")
+const ELF_ANIM_R := 90.0 # más lejos no se anima (se quedan en su pose)
 
 
 static func build(w) -> Node3D:
@@ -20,7 +26,39 @@ static func build(w) -> Node3D:
 	n.name = "Markets"
 	for m in Civs.markets(w):
 		n._market(m)
+	# performance: nothing here moves, so the stalls, posts and merchants become one mesh per material
+	load("res://scripts/game/mesh_merge.gd").merge(n, n.get_children())
+	n._add_elves() # después de fundir: las mallas con esqueleto no se funden
 	return n
+
+
+## Los mercaderes orcos llevan el orco nuevo; los elfos y elfos oscuros, el elfo guerrero y la hechicera (rol "mer": tranquilos, solo idle).
+func _add_elves() -> void:
+	for e in _elves:
+		var v: Dictionary = e.v
+		var cv = load("res://scripts/game/creature_visual.gd").new()
+		cv.name = "mer_" + String(v.race)
+		cv.position = Vector3(v.x, v.y, v.z)
+		cv.rotation.y = v.ry
+		add_child(cv)
+		cv.setup(String(v.race) + "_mer")
+		e.cv = cv
+
+
+func _process(dt: float) -> void:
+	if _elves.is_empty():
+		return
+	var cam := get_viewport().get_camera_3d()
+	for e in _elves:
+		var cv: Node3D = e.cv
+		if cv == null or not (cv.has_meta("elf_glb") or cv.has_meta("orc_glb")):
+			continue
+		if cam != null and cam.global_position.distance_squared_to(cv.global_position) > ELF_ANIM_R * ELF_ANIM_R:
+			continue
+		if cv.has_meta("orc_glb") or cv.has_meta("dwarf_glb"):
+			cv.anim({"kind": "enano_mer" if cv.has_meta("dwarf_glb") else "orco_mer", "id": e.id, "hp": 1.0}, 0.0, 0.0, dt)
+		else:
+			ElfRig.animate(cv, {"id": e.id, "hp": 1.0}, 0.0, dt)
 
 
 ## kind: textura pintada de build_visual.gd ("madera", "tela"…; "ban" = estandarte bordado del color c).
@@ -172,8 +210,12 @@ func _awning(x: float, y: float, z: float, a: float, c1: String, c2: String) -> 
 	tilt.add_child(top)
 
 
-## Mercader: figura sencilla con los colores de su raza (las orejas puntiagudas para elfos, barba para enanos).
+## Mercader: figura sencilla con los colores de su raza (barba para enanos). Los elfos, con su modelo (_add_elves).
 func _merchant(v: Dictionary) -> void:
+	var elf: bool = (v.race == "elfo" or v.race == "delfo") and ResourceLoader.exists(String(ElfRig.MODELS[ElfRig.which(v.race)].path))
+	if elf or (v.race == "orco" and OrcRig.available()) or (v.race == "enano" and DwarfRig.available()): # modelos con esqueleto: se añaden después de fundir
+		_elves.append({"v": v, "id": "mer_%s_%d_%d" % [v.race, int(v.x), int(v.z)], "cv": null})
+		return
 	var L: Array = LOOK.get(v.race, LOOK.elfo)
 	var g := Node3D.new()
 	g.name = "mer_" + String(v.race)

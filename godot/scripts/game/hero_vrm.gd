@@ -13,7 +13,7 @@ const HEIGHT := 1.72 # metros (el VRM de VRoid mide 1,77)
 const VRM_H := 1.77
 const ARM_DOWN := PI / 2 - 0.1 # de la pose en T a brazos caídos, un poco separados del abrigo
 ## Personajes que se pueden elegir (ajuste «personaje», settings.gd). vrm: modelo; tex: carpeta con la ropa
-## recoloreada (o ""); clips: animaciones de Blender (hero_clips.gd) o "" para la pose de los pivotes de siempre.
+## recoloreada (o ""); clips: animaciones de Blender (catana_clips.gd) o "" para la pose de los pivotes de siempre.
 ## El orden de las claves es el del menú (Settings.CHARACTERS).
 const CHARS := {
 	"heroe": {"vrm": PATH, "tex": "res://assets/heroe/", "clips": ""},
@@ -29,8 +29,8 @@ var hip_g := 0.0 # altura de la cadera en unidades de g
 var _gr := {} # índice de hueso -> Basis global de reposo
 var _i := {} # nombre -> índice
 var _hips_pos := Vector3.ZERO
-var clips = null # hero_clips.gd (null: sin animaciones de UAL 2)
-const HeroClips := preload("res://scripts/game/hero_clips.gd")
+var clips = null # catana_clips.gd (null: sin animaciones de UAL 2)
+const CatanaClips := preload("res://scripts/game/catana_clips.gd")
 
 
 func _init(c: String = "heroe") -> void:
@@ -87,10 +87,10 @@ func attach(hm) -> void:
 	hm.arm_r.position = _bone_g("LeftUpperArm") - hip
 	hm.leg_l.position = _bone_g("RightUpperLeg") - hip
 	hm.leg_r.position = _bone_g("LeftUpperLeg") - hip
-	# animaciones de Blender del personaje encima de esta pose (hero_clips.gd); sin el archivo, todo sigue igual
+	# animaciones de Blender del personaje encima de esta pose (catana_clips.gd); sin el archivo, todo sigue igual
 	var cp := String(info.clips)
-	if cp != "" and HeroClips.available(cp):
-		clips = HeroClips.new(cp, String(info.get("vaina", "")))
+	if cp != "" and CatanaClips.available(cp):
+		clips = CatanaClips.new(cp, String(info.get("vaina", "")))
 		if not clips.setup(self, hm):
 			clips = null
 

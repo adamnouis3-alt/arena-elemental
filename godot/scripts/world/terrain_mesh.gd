@@ -26,8 +26,9 @@ static func _lin(r: float, g: float, b: float) -> Color:
 ## esmeralda, arena clara, roca gris lavanda, desierto dorado, nieve blanco azulado (no blanco puro: no quema).
 static func color_at(x: float, z: float, h: float, ny: float) -> Color:
 	var v := Terrain.fbm(x / 40.0, z / 40.0, 3)
-	var c := _lin(0.2 + v * 0.05, 0.5 + v * 0.07, 0.2 + v * 0.02) # esmeralda
-	c = c.lerp(_lin(0.46 + v * 0.04, 0.68 + v * 0.05, 0.2), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3))) # lima
+	# 2026-12-10: verdes naturales, menos saturados (prado de verdad, no lima de dibujo animado)
+	var c := _lin(0.33 + v * 0.05, 0.48 + v * 0.06, 0.24 + v * 0.02) # verde bosque
+	c = c.lerp(_lin(0.55 + v * 0.04, 0.63 + v * 0.05, 0.32), JS.smooth(-0.2, 0.4, Terrain.fbm(x / 120.0 + 5, z / 120.0, 3))) # pradera
 	c = c.lerp(_lin(0.84, 0.76, 0.54), 1 - JS.smooth(0.6, 1.8, h)) # arena de la orilla
 	c = c.lerp(_lin(0.5 + v * 0.05, 0.48 + v * 0.05, 0.52 + v * 0.04), 1 - JS.smooth(0.7, 0.84, ny)) # roca
 	var dw := Terrain.des_w(x, z)
@@ -85,6 +86,8 @@ static func build(seg: int = -1) -> ArrayMesh:
 			idx[k] = a; idx[k + 1] = b; idx[k + 2] = c
 			idx[k + 3] = b; idx[k + 4] = d; idx[k + 5] = c
 			k += 6
+	var grid_verts := verts.duplicate() # la rejilla sin afinar (sombras y hierba)
+	_refine(seg, hs, verts, norms, cols, idx)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -93,12 +96,135 @@ static func build(seg: int = -1) -> ArrayMesh:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.set_meta("grid_verts", grid_verts) # shadow_tiles (copy-on-write: no extra memory while unchanged)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED # winding not verified visually yet
 	m.surface_set_material(0, mat)
 	return m
+
+
+## En las crestas la malla de 2,5 m se separaba hasta 1,6 m del suelo que se pisa (Terrain.height): el jugador se
+## hundía o flotaba. Las celdas de la zona alcanzable (|x|,|z| < REFINE_LIM) que se separan más de REFINE_ERR se
+## parten en SUB x SUB; los vértices del borde con una celda sin partir quedan en la recta entre sus esquinas,
+## así no hay rendijas. Los n x n primeros vértices no cambian de sitio ni de orden.
+const SUB := 4
+const REFINE_ERR := 0.3
+const REFINE_BEND := 0.2 # filtro barato antes de medir
+const REFINE_LIM := 258.0
+
+
+static func _refine(seg: int, hs: PackedFloat64Array, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, idx: PackedInt32Array) -> void:
+	var n := seg + 1
+	var step := Terrain.S / seg
+	var bent := PackedByteArray()
+	bent.resize(n * n)
+	for j in range(1, seg):
+		for i in range(1, seg):
+			var c := j * n + i
+			if maxf(absf(hs[c - 1] + hs[c + 1] - 2.0 * hs[c]), absf(hs[c - n] + hs[c + n] - 2.0 * hs[c])) > REFINE_BEND:
+				bent[c] = 1
+	var fine := PackedByteArray()
+	fine.resize(seg * seg)
+	for j in seg:
+		var z := -Terrain.HALF + j * step
+		for i in seg:
+			var x := -Terrain.HALF + i * step
+			var a := j * n + i
+			if absf(x) > REFINE_LIM or absf(z) > REFINE_LIM or bent[a] + bent[a + 1] + bent[a + n] + bent[a + n + 1] == 0:
+				continue
+			var e := absf(Terrain.height(x + step * 0.5, z + step * 0.5) - (hs[a + 1] + hs[a + n]) * 0.5)
+			e = maxf(e, absf(Terrain.height(x + step * 0.5, z) - (hs[a] + hs[a + 1]) * 0.5))
+			e = maxf(e, absf(Terrain.height(x, z + step * 0.5) - (hs[a] + hs[a + n]) * 0.5))
+			if e > REFINE_ERR:
+				fine[j * seg + i] = 1
+	var kept := PackedInt32Array()
+	var h := step / SUB
+	for j in seg:
+		for i in seg:
+			var k := (j * seg + i) * 6
+			if fine[j * seg + i] == 0:
+				kept.append_array(idx.slice(k, k + 6))
+				continue
+			var base := verts.size()
+			var x0 := -Terrain.HALF + i * step
+			var z0 := -Terrain.HALF + j * step
+			var a := j * n + i
+			for sj in SUB + 1:
+				for si in SUB + 1:
+					var x := x0 + si * h
+					var z := z0 + sj * h
+					var y := Terrain.height(x, z)
+					if si == 0 and (i == 0 or fine[j * seg + i - 1] == 0):
+						y = lerpf(hs[a], hs[a + n], sj / float(SUB))
+					elif si == SUB and (i == seg - 1 or fine[j * seg + i + 1] == 0):
+						y = lerpf(hs[a + 1], hs[a + n + 1], sj / float(SUB))
+					elif sj == 0 and (j == 0 or fine[(j - 1) * seg + i] == 0):
+						y = lerpf(hs[a], hs[a + 1], si / float(SUB))
+					elif sj == SUB and (j == seg - 1 or fine[(j + 1) * seg + i] == 0):
+						y = lerpf(hs[a + n], hs[a + n + 1], si / float(SUB))
+					var nrm := Vector3(Terrain.height(x - h, z) - Terrain.height(x + h, z), 2 * h, Terrain.height(x, z - h) - Terrain.height(x, z + h)).normalized()
+					verts.append(Vector3(x, y, z))
+					norms.append(nrm)
+					cols.append(color_at(x, z, y, nrm.y))
+			for sj in SUB:
+				for si in SUB:
+					var q := base + sj * (SUB + 1) + si
+					kept.append_array([q, q + 1, q + SUB + 1, q + 1, q + SUB + 2, q + SUB + 1])
+	idx.clear()
+	idx.append_array(kept)
+
+
+## Performance: the terrain is one mesh over the whole world, so every directional shadow split drew all of it
+## (~130 k triangles per split). These shadow-only tiles (cells x cells grid squares each, same vertices as `m`)
+## let each split cull what it does not cover; main.gd turns the full mesh's own shadow off. Vertices only: a
+## shadow pass needs no colours. Cull disabled like both terrain materials.
+const SHADOW_TILE := 32
+
+
+static func shadow_tiles(m: ArrayMesh, cells: int = SHADOW_TILE) -> Array[ArrayMesh]:
+	var out: Array[ArrayMesh] = []
+	if m == null or m.get_surface_count() == 0:
+		return out
+	# build() keeps its grid vertices in meta: surface_get_arrays from the terrain worker thread would wait on
+	# the main thread, which is itself waiting for the worker (main.gd finish_terrain(true))
+	var vs: PackedVector3Array = m.get_meta("grid_verts") if m.has_meta("grid_verts") else m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var n := int(round(sqrt(float(vs.size()))))
+	var seg := n - 1
+	if n * n != vs.size() or seg <= 0:
+		return out
+	var mat := StandardMaterial3D.new()
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for tj in range(0, seg, cells):
+		for ti in range(0, seg, cells):
+			var cj := mini(cells, seg - tj)
+			var ci := mini(cells, seg - ti)
+			var tn := ci + 1
+			var tv := PackedVector3Array()
+			tv.resize((cj + 1) * tn)
+			for j in cj + 1:
+				for i in tn:
+					tv[j * tn + i] = vs[(tj + j) * n + ti + i]
+			var idx := PackedInt32Array()
+			idx.resize(ci * cj * 6)
+			var k := 0
+			for j in cj:
+				for i in ci:
+					var a := j * tn + i
+					idx[k] = a; idx[k + 1] = a + 1; idx[k + 2] = a + tn
+					idx[k + 3] = a + 1; idx[k + 4] = a + tn + 1; idx[k + 5] = a + tn
+					k += 6
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = tv
+			arr[Mesh.ARRAY_INDEX] = idx
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			am.surface_set_material(0, mat)
+			out.append(am)
+	return out
 
 
 # ---------------- estilo anime: textura pintada y material del terreno ----------------
@@ -196,9 +322,11 @@ const ANIME_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
-uniform vec3 shade_tint : source_color = vec3(0.58, 0.62, 0.95);
+uniform vec3 shade_tint : source_color = vec3(0.52, 0.60, 0.74);
 uniform float plaza_r = 32.0;
+uniform sampler2D forest_map : hint_default_black, filter_linear, repeat_disable; // densidad de árboles (ground_cover.gd)
 varying vec3 wp;
+%NOISE%
 varying vec3 wn;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = NORMAL; }
 void fragment() {
@@ -214,7 +342,12 @@ void fragment() {
 	float sand = clamp((c.r - c.b) * 5.0, 0.0, 1.0) * (1.0 - grass) * (1.0 - snow);
 	float plaza = 1.0 - smoothstep(plaza_r, plaza_r + 7.0, length(wp.xz));
 	// hierba: pinceladas (las claras tiran a lima) + manchas grandes de tono
-	vec3 gc = c * mix(0.8, 1.15, d1.r) * mix(0.9, 1.07, d2.a) + vec3(0.025, 0.035, -0.01) * smoothstep(0.78, 0.95, d1.r);
+	// mismo tono y mismos claros de tierra que la hierba de cerca (ground_cover.gd); en el bosque, suelo de hojarasca
+	float fo = texture(forest_map, (wp.xz + 320.0) / 640.0).r;
+	vec3 gc = gc_grass_col(c, gc_tone(wp.xz), fo) * mix(0.82, 1.12, d1.r) * mix(0.9, 1.07, d2.a);
+	vec3 dirt = mix(vec3(0.21, 0.155, 0.095), vec3(0.34, 0.27, 0.17), d1.b) * mix(0.85, 1.1, d2.a);
+	gc = mix(dirt, gc, mix(0.3, 1.0, gc_cover(wp.xz, fo)));
+	gc = mix(gc, gc * vec3(0.82, 0.76, 0.64) + vec3(0.02, 0.012, 0.0), fo * 0.25);
 	vec3 rc = c * mix(0.7, 1.14, dr.g);
 	vec3 sc = c * mix(0.93, 1.04, d1.b) * mix(0.95, 1.04, d2.a);
 	vec3 nc = mix(c * vec3(0.74, 0.82, 1.0), c, smoothstep(0.35, 0.65, d1.a * 0.4 + d2.a * 0.6)); // nieve: sombras azules
@@ -231,12 +364,12 @@ void fragment() {
 }
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	float b1 = smoothstep(0.0, 0.05, ndl);
-	float b2 = smoothstep(0.42, 0.47, ndl);
+	float b1 = smoothstep(-0.08, 0.22, ndl);
+	float b2 = smoothstep(0.28, 0.58, ndl);
 	float sh = LIGHT_IS_DIRECTIONAL ? smoothstep(0.25, 0.55, ATTENUATION) : 1.0;
 	float lit = b1 * sh;
 	float fall = LIGHT_IS_DIRECTIONAL ? 1.0 : ATTENUATION;
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade_tint * 0.3, vec3(mix(0.42, 0.68, b2)), lit) * fall;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * mix(shade_tint * 0.38, vec3(mix(0.34, 0.72, b2)), lit) * fall;
 }
 """
 
@@ -246,46 +379,9 @@ void light() {
 static func anime_material() -> ShaderMaterial:
 	if _anime_mat == null:
 		var sh := Shader.new()
-		sh.code = ANIME_SHADER
+		sh.code = ANIME_SHADER.replace("%NOISE%", load("res://scripts/game/ground_cover.gd").NOISE)
 		_anime_mat = ShaderMaterial.new()
 		_anime_mat.shader = sh
 		_anime_mat.set_shader_parameter("detail", detail_texture())
-		_anime_mat.set_shader_parameter("plaza_r", Terrain.PLAZA)
+		_anime_mat.set_shader_parameter("plaza_r", load("res://scripts/world/town.gd").R - 3.0) # empedrado hasta el bordillo de la plaza de inicio
 	return _anime_mat
-
-
-# ---------------- dark zone overlay (not in the reference) ----------------
-## Ash / charcoal ground of the Tierras Sombrías (landmarks.gd zone around the Torre Oscura) blended over the
-## reference colour c by k (0..1). Grey with no green, so the grass shader grows nothing there.
-static func dark_color(c: Color, x: float, z: float, k: float) -> Color:
-	if k <= 0.0:
-		return c
-	var v := Terrain.fbm(x / 18.0 + 11.0, z / 18.0, 2)
-	var ash := _lin(0.15 + v * 0.06, 0.135 + v * 0.05, 0.15 + v * 0.06)
-	return c.lerp(ash, clampf(k, 0.0, 1.0) * 0.93)
-
-
-## Re-colours the vertices of a built terrain mesh inside the zones (Terrain.height/biome untouched).
-## Returns the number of vertices changed.
-static func tint_zones(m: ArrayMesh, zones: Array) -> int:
-	if m == null or m.get_surface_count() == 0 or zones.is_empty():
-		return 0
-	var Lm = load("res://scripts/world/landmarks.gd")
-	var arr := m.surface_get_arrays(0)
-	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
-	var n := 0
-	for i in vs.size():
-		var p := vs[i]
-		var k := 0.0
-		for Z in zones:
-			k = maxf(k, Lm.zone_k(Z, p.x, p.z))
-		if k > 0.0:
-			cs[i] = dark_color(cs[i], p.x, p.z, k)
-			n += 1
-	arr[Mesh.ARRAY_COLOR] = cs
-	var mat := m.surface_get_material(0)
-	m.clear_surfaces()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	m.surface_set_material(0, mat)
-	return n

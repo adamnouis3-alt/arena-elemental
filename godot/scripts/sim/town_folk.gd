@@ -18,13 +18,16 @@ const JS := preload("res://scripts/core/jsmath.gd")
 const Coop := preload("res://scripts/net/coop.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 
-const KINDS := ["aldeano_colina", "aldeana_colina", "herrero_colina", "aldeano_colina", "aldeana_colina"]
+const KINDS := ["aldeano_colina", "aldeano_colina", "herrero_colina", "aldeano_colina", "aldeano_colina"] # sin aldeana: no hay cuerpo nuevo de mujer
 ## Guards of the town (guardia_colina): GUARD_POSTS model x,z (two at the gate, two at the great hall), each
 ## snapped to the nearest walkable cell. They stand watch facing out, are NOT folk (they can be hurt) and
 ## fight back only when attacked: their MOB kind has no aggro range in mobs.gd's generic path, so they only
 ## take a target while o.angry > 0 (Combat.hurt). guard_tick() walks an idle guard back to its post through
 ## the generic wander fields (o.wt / o.wh / o.wmove) and turns it to face out; no mobs.gd changes.
 const GUARD_KIND := "guardia_colina"
+## el capitán de la guardia, en uno de los puestos de la puerta del salón (knight_kinds.gd, knight_rig.gd)
+const KNIGHT_KIND := "caballero_colina"
+const KNIGHT_POST := 2
 const GUARD_POSTS := [Vector2(-5.0, 112.0), Vector2(9.0, 112.0), Vector2(-9.0, 16.0), Vector2(11.0, 16.0)]
 const GUARD_LVL := 30
 const POST_R := 1.0
@@ -117,6 +120,9 @@ static func ai(w, o: Dictionary, dt: float) -> Array:
 	var sp := spots(L)
 	if sp.is_empty():
 		return [0.0, 0.0, 0.0]
+	var pan = load("res://scripts/sim/npc_brains.gd").folk_panic(w, o, L, dt) # a fight nearby: run (npc_brains.gd)
+	if pan is Array:
+		return pan
 	var tg: Vector2 = sp[int(o.folk_spot) % sp.size()]
 	if JS.hypot(o.pos.x - float(L.x), o.pos.z - float(L.z)) > float(L.r) + 4.0:
 		tg = Vector2(float(o.home.x), float(o.home.z))
@@ -200,7 +206,7 @@ static func fill_guards(w, L: Dictionary) -> Array:
 		if taken.has(i):
 			continue
 		var at: Vector2 = posts[i][0]
-		var o: Dictionary = Mobs.mk_mob(w, GUARD_KIND, at.x, at.y, null, {"lvl": GUARD_LVL, "rar": 0})
+		var o: Dictionary = Mobs.mk_mob(w, KNIGHT_KIND if i == KNIGHT_POST else GUARD_KIND, at.x, at.y, null, {"lvl": GUARD_LVL, "rar": 0})
 		o.pos = Vector3(at.x, w.ground_at(at.x, at.y, Landmarks.walk_floor(L, at.x, at.y) + 0.5), at.y)
 		o.hill_guard = i
 		o.guard = 100 + i # landmark guardian: not counted in the wild cap (mobs.gd / orcs.gd), not a builders threat

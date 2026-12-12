@@ -18,6 +18,9 @@ const DT := 1.0 / 60.0
 
 
 func run(h) -> void:
+	Sfx.only_recorded = true # el modo «solo grabaciones», que sigue existiendo aunque esté apagado
+	_only_new(h)
+	Sfx.only_recorded = false # el resto prueba el sonido completo
 	_recipes(h)
 	_catalogue(h)
 	_buses(h)
@@ -30,7 +33,17 @@ func run(h) -> void:
 	_settings(h)
 	_headless(h)
 	_worker(h)
+	Sfx.only_recorded = false
 	h.finished = true
+
+
+# ---------------------------------------------------------------- solo grabaciones nuevas
+func _only_new(h) -> void:
+	var n = Sfx.new()
+	n.load_samples()
+	h.ok(n.banks.has("horn_orco") and n.banks.has("orco_cry") and n.banks.has("parry") and n.banks.has("swing_slash"), "horns, voices and sword fighting stay")
+	h.ok(not n.banks.has("step_grass") and not n.banks.has("coin"), "old and synthesized sounds are gone") # ui_click: lo da ElevenLabs
+	n.free()
 
 
 # ---------------------------------------------------------------- recipes
@@ -85,7 +98,7 @@ func _recipes(h) -> void:
 func _catalogue(h) -> void:
 	var missing := []
 	for k in Sfx.LEVELS:
-		if not Recipes.SOUNDS.has(k):
+		if not Recipes.SOUNDS.has(k) and not Sfx.FILE_ONLY.has(k): # FILE_ONLY: solo como archivo (ElevenLabs)
 			missing.append("LEVELS " + k)
 	for kind in Sfx.VOICE:
 		for what in Sfx.VOICE[kind]:
@@ -308,7 +321,7 @@ func _events(h) -> void:
 	h.ok(got.has("hit_stone"), "hit on a golem → stone")
 	h.ok(not got.has("hit_flesh"), "an elemental hit adds no blade sound")
 	h.ok(got.has("goblin_grunt"), "goblin attack → goblin_grunt")
-	h.ok(got.has("orc_cry"), "orc chief battle cry → orc_cry")
+	h.ok(got.has("orco_cry"), "orc chief battle cry → orco_cry (own voice)")
 	h.ok(got.has("door"), "plain sound names pass through")
 	h.eq((w.get_meta("sfx_q") as Array).size(), 0, "queue drained")
 	n.queue_free()

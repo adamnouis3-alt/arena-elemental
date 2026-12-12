@@ -30,13 +30,15 @@ static func map_k() -> float:
 
 
 ## function hash(i,j){let h=(imul(i,374761393)+imul(j,668265263))|0;h=imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296}
-## Igual bit a bit que con JS.imul/i32/ushr (tests/test_parity.gd lo comprueba), con enteros de 64 bits en
-## módulo 2^32: los productos caben (< 2^63) y es varias veces más rápido.
+## Same bits as the JS (only the low 32 bits matter): unsigned 32-bit values times constants below 2^31 fit in a
+## 64-bit int, so imul / |0 / >>> become plain masks (performance: no helper calls; tests/test_terrain.gd parity).
+const U32 := 0xFFFFFFFF
+
+
 static func hash_ij(i: int, j: int) -> float:
-	var h := (i * 374761393 + j * 668265263) & 0xFFFFFFFF
-	h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
-	h = h ^ (h >> 16)
-	return float(h) / 4294967296.0
+	var h := ((i & U32) * 374761393 + (j & U32) * 668265263) & U32
+	h = ((h ^ (h >> 13)) * 1274126177) & U32
+	return float(h ^ (h >> 16)) / 4294967296.0
 
 
 static func vnoise(x: float, y: float) -> float:
@@ -48,10 +50,25 @@ static func vnoise(x: float, y: float) -> float:
 	var fy := y - fj
 	var u := fx * fx * (3.0 - 2.0 * fx)
 	var v := fy * fy * (3.0 - 2.0 * fy)
-	var a := hash_ij(i, j)
-	var b := hash_ij(i + 1, j)
-	var c := hash_ij(i, j + 1)
-	var d := hash_ij(i + 1, j + 1)
+	# the four corner hashes, inlined (hash_ij above)
+	var iu := i & U32
+	var i1 := (i + 1) & U32
+	var hj := ((j & U32) * 668265263) & U32
+	var hj1 := (((j + 1) & U32) * 668265263) & U32
+	var hi := (iu * 374761393) & U32
+	var hi1 := (i1 * 374761393) & U32
+	var h := (hi + hj) & U32
+	h = ((h ^ (h >> 13)) * 1274126177) & U32
+	var a := float(h ^ (h >> 16)) / 4294967296.0
+	h = (hi1 + hj) & U32
+	h = ((h ^ (h >> 13)) * 1274126177) & U32
+	var b := float(h ^ (h >> 16)) / 4294967296.0
+	h = (hi + hj1) & U32
+	h = ((h ^ (h >> 13)) * 1274126177) & U32
+	var c := float(h ^ (h >> 16)) / 4294967296.0
+	h = (hi1 + hj1) & U32
+	h = ((h ^ (h >> 13)) * 1274126177) & U32
+	var d := float(h ^ (h >> 16)) / 4294967296.0
 	return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2.0 - 1.0
 
 

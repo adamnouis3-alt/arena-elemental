@@ -12,6 +12,7 @@ const K := preload("res://scripts/game/fx_kit.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Fire := preload("res://scripts/sim/dragon_fire.gd")
+const Settings := preload("res://scripts/game/settings.gd")
 
 const FLAME_SHADER := """
 shader_type spatial;
@@ -69,6 +70,7 @@ var fxr = null # fx_root.gd (parts, shockwave, add_shake)
 var main = null
 var rng := RandomNumberGenerator.new()
 var flames := {} # dragon id -> {node: MeshInstance3D, mat, light: OmniLight3D}
+static var glb_flame := false # el Dragón Negro v5 dibuja su propio chorro (dragon_rig.gd): aquí no se pinta el cono
 var patch_nodes: Array = [] # [scorch, fire] pairs
 var patch_lights: Array[OmniLight3D] = []
 var carc := {} # carcass id -> Node3D
@@ -224,7 +226,7 @@ func _flame(o: Dictionary, m: Vector3, aim: Vector3, dt: float) -> void:
 	var dir := axis / axis.length()
 	var end := m + dir * L
 	var mi2: MeshInstance3D = f.node
-	mi2.visible = true
+	mi2.visible = not glb_flame
 	var y_axis := -dir # parte de arriba del cilindro (estrecha) en la boca
 	var x_axis := y_axis.cross(Vector3.UP if absf(y_axis.y) < 0.95 else Vector3.RIGHT).normalized()
 	var z_axis := x_axis.cross(y_axis).normalized()
@@ -347,8 +349,13 @@ func _carcasses(w) -> void:
 			var cv = load("res://scripts/game/creature_visual.gd").new()
 			cv.setup(String(c.kind))
 			cv.scale = Vector3.ONE * float(c.sc)
-			cv.rotation.z = 1.45 # tumbado de lado
-			cv.position = Vector3(0.35 * float(c.sc), 0.25 * float(c.sc), 0)
+			if cv.has_meta("spider_glb"):
+				load("res://scripts/game/spider_rig.gd").die(cv, true)
+			elif cv.has_meta("wolf_glb"): # el lobo nuevo se tumba con el último fotograma de su clip de muerte
+				load("res://scripts/game/wolf_rig.gd").die(cv, true)
+			else:
+				cv.rotation.z = 1.45 # tumbado de lado
+				cv.position = Vector3(0.35 * float(c.sc), 0.25 * float(c.sc), 0)
 			n.add_child(cv)
 			n.rotation.y = float(c.rot)
 			add_child(n)
@@ -548,7 +555,7 @@ func _hud(w, dt: float) -> void:
 	_hud_t += dt
 	var Aff = load("res://scripts/sim/afflictions.gd")
 	var pin = Aff.my_pin(w)
-	hud_box.visible = pin != null
+	hud_box.visible = pin != null and Settings.hud_style != "nuevo" # en el nuevo no hay texto suelto de la atrapación
 	var vig := 0.0
 	if pin != null:
 		var kind := String(pin.kind)
@@ -572,6 +579,6 @@ func _hud(w, dt: float) -> void:
 			parts.append("☠ Envenenado %d s" % ceili(float(a.poison.t)))
 	hud_status.text = "   ".join(parts)
 	hud_status.add_theme_color_override("font_color", Color("#ff5a4a") if a != null and a.has("bleed") else Color("#8aff5a"))
-	hud_status.visible = not parts.is_empty()
+	hud_status.visible = not parts.is_empty() and Settings.hud_style != "nuevo"
 	hud_vig.color.a = JS.lerp_js(hud_vig.color.a, vig, minf(1.0, dt * 8.0))
 	hud_vig.color.g = 0.25 if a != null and a.has("poison") and not a.has("bleed") else 0.0

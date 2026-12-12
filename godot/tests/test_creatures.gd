@@ -491,6 +491,7 @@ func _ambushers(h) -> void:
 	step(w2, 30)
 	h.eq(int(sc.pose), Roles.POSE_HIDE, "escorpión enterrado")
 	put_player(w2, 3.5)
+	w2.P.atk_cd = 1.0 # abre la ventana del aguijón: acaba de atacar
 	var hit2 := false
 	for i in 60 * 3:
 		step(w2, 1)
@@ -561,19 +562,30 @@ func _stampede(h) -> void:
 
 # ======================================================================= aspecto
 func _visuals(h) -> void:
+	# el oso de pivotes (el nuevo, bear_rig.gd, trae su pelaje pintado; el lobo nuevo solo tiñe su textura: test_wolf_rig.gd)
+	load("res://scripts/game/bear_rig.gd").off = true
 	var cv = CV.new()
-	cv.setup("lobo")
-	var o := {"id": "e5", "kind": "lobo", "wob": 0.0, "pose": 0, "pose_t": 0.0, "pos": Vector3.ZERO, "y": 0.0}
+	cv.setup("oso")
+	var o := {"id": "e5", "kind": "oso", "wob": 0.0, "pose": 0, "pose_t": 0.0, "pos": Vector3.ZERO, "y": 0.0}
 	cv.anim(o, 0.0, 0.0, DT)
 	var n := 0
 	for mi in cv.find_children("*", "MeshInstance3D", true, false):
-		if (mi as MeshInstance3D).material_overlay == Looks.skin_material():
+		# one shared material per coat (no per-instance uniforms: they overflowed the global buffer)
+		var ov = (mi as MeshInstance3D).material_overlay
+		if ov is ShaderMaterial and (ov as ShaderMaterial).shader == Looks.skin_material().shader:
 			n += 1
 	h.ok(n > 0, "el pelaje va como capa compartida (%d mallas)" % n)
-	h.eq(String(cv.get_meta("skin")), String(Prof.skin("lobo", "e5")[0]), "pelaje del individuo")
+	var cv2 = CV.new()
+	cv2.setup("oso")
+	cv2.anim(o, 0.0, 0.0, DT)
+	h.ok((cv2.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay == \
+		(cv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.material_overlay != null)[0] as MeshInstance3D).material_overlay, "mismo pelaje → mismo material")
+	cv2.free()
+	h.eq(String(cv.get_meta("skin")), String(Prof.skin("oso", "e5")[0]), "pelaje del individuo")
 	o.pose = Roles.POSE_HIDE
 	for i in 30:
 		cv.scale = Vector3.ONE
 		cv.anim(o, 0.0, i * DT, DT)
 	h.ok(cv.scale.y < 0.8, "agazapado (%.2f)" % cv.scale.y)
 	cv.free()
+	load("res://scripts/game/bear_rig.gd").off = false

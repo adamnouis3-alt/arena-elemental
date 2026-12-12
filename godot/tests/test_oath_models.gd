@@ -12,6 +12,8 @@ const OH := preload("res://scripts/game/oath_horse.gd")
 const OKinds := preload("res://scripts/data/oath_kinds.gd")
 const HM := preload("res://scripts/game/hero_model.gd")
 const MM := preload("res://scripts/game/mob_models.gd")
+const HMESH := preload("res://scripts/game/horse_mesh.gd")
+const HAIR := preload("res://scripts/game/horse_hair.gd")
 const CV := preload("res://scripts/game/creature_visual.gd")
 const World := preload("res://scripts/sim/world.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
@@ -61,11 +63,8 @@ func _kinds(h) -> void:
 	h.eq(String(Ref.mob("aldeano_colina").n), "Aldeano de la colina", "Spanish name of the villager")
 	h.eq(String(Ref.mob("caballo").n), "Caballo", "Spanish name of the horse")
 	h.ok(not Ref.tame("caballo").is_empty(), "the horse is tamable")
-	var fastest := true
-	for k in Ref.t("MOUNT"):
-		if k != "caballo" and (float(Ref.mount(k).spd) >= float(Ref.mount("caballo").spd) or float(Ref.mount(k).run) >= float(Ref.mount("caballo").run)):
-			fastest = false
-	h.ok(fastest, "the horse is the fastest mount")
+	# ya no es la montura más rápida (el usuario lo quiso más lento): W trota y Espacio galopa
+	h.ok(float(Ref.mount("caballo").run) > float(Ref.mount("caballo").spd) * 2.0, "the horse gallops well past its trot")
 
 
 func _aabb(n: Node3D) -> AABB:
@@ -183,18 +182,9 @@ func _humans(h) -> void:
 		if k == "guardia_colina":
 			h.ok(m.find_child("Shield", true, false) != null and has_spear, "guard: spear and round shield")
 		m.free()
-		var v = CV.new()
+		var v = CV.new() # en el juego todos van con el cuerpo del caballero (knight_rig.gd)
 		v.setup(k)
-		var o := {"id": "t1", "kind": k, "lvl": 30, "wob": 0.0, "pose": 0, "sw": 0.0, "pos": Vector3.ZERO}
-		var aR: Node3D = (v.get_meta("mm_extra") as Dictionary).aR
-		var r0 := aR.rotation.x
-		for i in 20:
-			v.anim(o, 2.0, i * 0.1, 0.1)
-		h.ok(v.legs.size() == 2 and absf(v.legs[0].rotation.x) > 0.01, "%s: legs swing when walking" % k)
-		o.sw = 0.5
-		for i in 10:
-			v.anim(o, 0.0, 3.0 + i * 0.1, 0.1)
-		h.ok(aR.rotation.x < r0 - 1.0, "%s: the arm swings up to strike" % k)
+		h.ok(v.has_meta("dragon_glb"), "%s: new human body" % k)
 		v.free()
 
 
@@ -218,7 +208,7 @@ func _town(h) -> void:
 	var guards: Array = TF.fill_guards(w, L)
 	h.eq(guards.size(), posts.size(), "one guard per post")
 	h.eq(TF.fill_guards(w, L).size(), 0, "posts already manned")
-	h.ok(guards.all(func(o): return o.kind == TF.GUARD_KIND and not o.get("folk", false)), "guards are guardia_colina, not folk")
+	h.ok(guards.all(func(o): return o.kind == (TF.KNIGHT_KIND if int(o.hill_guard) == TF.KNIGHT_POST else TF.GUARD_KIND) and not o.get("folk", false)), "guards are guardia_colina (and the knight captain), not folk")
 	# a guard pushed off its post walks back; nobody attacks the player
 	var g0: Dictionary = guards[0]
 	g0.pos += Vector3(3.0, 0, 0)
@@ -235,6 +225,171 @@ func _town(h) -> void:
 	h.ok(float(g0.angry) > 0 and float(g0.hp) < float(g0.max), "a hurt guard is angry")
 
 
+## The AI-made hide (horse_mesh.gd): worn by default, fitted to the frame, every vertex on the bones with
+## normalised weights, the mane and the tail on their swinging bones, coats recoloured from one mesh.
+## Rearing, neighing, lying down and getting up (oath_horse.gd Gait), on a horse of its own.
+func _horse_moves(h) -> void:
+	var holder := Node3D.new()
+	var g = OH.Gait.new()
+	g.build(holder, "bay")
+	var dt := 1.0 / 30.0
+	for i in 10:
+		g.pose(0.0, dt)
+	var head0: Vector3 = g.skel.get_bone_pose(OH.HEAD).origin
+	var hoof0: Vector3 = g.skel.get_bone_pose(OH.LEG0 + 4).origin
+	g.act_rear()
+	for i in 30:
+		g.pose(0.0, dt)
+	var head1: Vector3 = g.skel.get_bone_pose(OH.HEAD).origin
+	var hoof1: Vector3 = g.skel.get_bone_pose(OH.LEG0 + 4).origin
+	h.ok(g.rear > 0.9 and head1.y > head0.y + 0.5, "horse: rears up (head %.2f -> %.2f m)" % [head0.y, head1.y])
+	h.ok(hoof1.y > hoof0.y + 0.4, "horse: forelegs off the ground while reared")
+	for i in 90:
+		g.pose(0.0, dt)
+	h.ok(g.rear == 0.0, "horse: comes back down")
+	g.act_neigh()
+	var top := 0.0
+	for i in 20:
+		g.pose(0.0, dt)
+		top = maxf(top, g.skel.get_bone_pose(OH.HEAD).origin.y)
+	h.ok(top > head0.y + 0.03, "horse: flings its head up to neigh (%.2f -> %.2f, neigh %.2f)" % [head0.y, top, g.neigh])
+	g.lying = true
+	for i in 120:
+		g.pose(0.0, dt)
+	var trunk_down: float = g.skel.get_bone_pose(OH.TRUNK).origin.y
+	h.ok(g.lie == 1.0 and trunk_down < OH.TRUNK_AT.y - 0.4, "horse: lies down (trunk at %.2f m)" % trunk_down)
+	g.lying = false
+	for i in 8:
+		g.pose(0.0, dt)
+	var fore: float = g.skel.get_bone_pose(OH.FORE).origin.y
+	var hind: float = g.skel.get_bone_pose(OH.HIND).origin.y
+	h.ok(fore > hind, "horse: getting up, the front rises first")
+	for i in 90:
+		g.pose(0.0, dt)
+	h.ok(g.lie == 0.0 and absf(g.skel.get_bone_pose(OH.TRUNK).origin.y - OH.TRUNK_AT.y) < 0.05, "horse: back on its feet")
+	holder.free()
+
+
+func _ai_horse(h, g) -> void:
+	h.ok(HMESH.available(), "AI horse: baked hide present (%s)" % HMESH.BODY)
+	if not HMESH.available():
+		return
+	h.ok(g.ai and g.poll == HMESH.POLL and g.reach == HMESH.REACH, "AI horse: the gait uses its pivots and reach")
+	var bb: AABB = g.body.mesh.get_aabb()
+	h.ok(absf(bb.position.y) < 0.02, "AI horse: hooves on the ground (%.3f)" % bb.position.y)
+	h.ok(bb.size.y > 1.8 and bb.size.y < 2.1 and bb.size.z > 2.0 and bb.size.z < 2.8,
+			"AI horse: horse-sized (%.2f tall, %.2f long)" % [bb.size.y, bb.size.z])
+	h.ok(bb.size.x > 0.5, "AI horse: barrel %.2f m wide" % bb.size.x)
+	var a: Array = g.body.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	h.ok(verts.size() > 5000 and verts.size() < 15000, "AI horse: %d vertices (game budget)" % verts.size())
+	var bad := 0
+	var on := {}
+	for i in verts.size():
+		var sum := 0.0
+		for k in 4:
+			sum += weights[i * 4 + k]
+			if weights[i * 4 + k] > 0.3:
+				on[bones[i * 4 + k]] = on.get(bones[i * 4 + k], 0) + 1
+		if absf(sum - 1.0) > 0.01:
+			bad += 1
+	h.eq(bad, 0, "AI horse: every vertex's weights sum to 1")
+	_horse_surface_quality(h, g.body.mesh)
+	# la cola del caballo nuevo es pelo (horse_hair.gd la ata a TAIL1..3); en el cuerpo solo hace falta TAIL1
+	for b in [OH.MANE1, OH.MANE2, OH.TAIL1, OH.HEAD, OH.EAR_L, OH.EAR_R]:
+		h.ok(on.get(b, 0) > 10, "AI horse: bone %s carries the hide (%d vertices)" % [OH.BONE_NAMES[b], on.get(b, 0)])
+	for leg in 4:
+		h.ok(on.get(OH.LEG0 + 5 * leg + 3, 0) > 30, "AI horse: leg %d's lower bones carry it" % leg)
+	h.ok(on.get(OH.FORELOCK, 0) > 30, "AI horse: the hair at the poll rides its own forelock bone (%d vertices)" % on.get(OH.FORELOCK, 0))
+	_horse_moves(h)
+	# coats: one mesh, recoloured
+	var bay: Vector2 = (HMESH.coat_mesh("bay").surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] as PackedVector2Array)[0]
+	var grey: Vector2 = (HMESH.coat_mesh("grey").surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] as PackedVector2Array)[0]
+	h.ok(not bay.is_equal_approx(grey), "AI horse: coats repaint the same mesh (each its tile of the painted atlas)")
+	h.ok(HMESH.coat_mesh("bay").surface_get_material(0) == HMESH.coat_mesh("grey").surface_get_material(0), "AI horse: every coat shares one material")
+	h.ok(HMESH.coat_mesh("bay") == HMESH.coat_mesh("bay"), "AI horse: coat meshes are shared")
+	# the hair moves: at a gallop the mane sways and the tail streams out behind, not under the belly
+	var g2 = OH.Gait.new()
+	var holder := Node3D.new()
+	g2.build(holder, "black")
+	for i in 40:
+		g2.pose(11.0, 0.016)
+	var tail_end: Vector3 = g2.skel.get_bone_global_pose(OH.TAIL3) * g2.skel.get_bone_rest(OH.TAIL3).affine_inverse() * HMESH.TAIL_END
+	h.ok(tail_end.z > HMESH.TAIL_END.z + 0.3 and tail_end.y > HMESH.TAIL_END.y + 0.3,
+			"AI horse: the tail streams out behind at a gallop (%s)" % tail_end)
+	var mane: Transform3D = g2.skel.get_bone_global_pose(OH.MANE2) * g2.skel.get_bone_rest(OH.MANE2).affine_inverse()
+	var neck: Transform3D = g2.skel.get_bone_global_pose(OH.NECK2) * g2.skel.get_bone_rest(OH.NECK2).affine_inverse()
+	h.ok(not mane.is_equal_approx(neck), "AI horse: the mane swings apart from the neck")
+	holder.free()
+	# the procedural hide stays available (the shadow steed and a missing asset use it)
+	var g3 = OH.Gait.new()
+	g3.ai = false
+	var holder3 := Node3D.new()
+	g3.build(holder3, "bay")
+	h.ok(not g3.ai and g3.poll == OH.POLL and g3.body.mesh == OH.body_mesh("bay"), "procedural hide when ai = false")
+	holder3.free()
+
+
+## La piel debe sombrear suave y los mechones de la crin no pueden meterse en el cuello.
+func _horse_surface_quality(h, mesh: ArrayMesh) -> void:
+	var a: Array = mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var tags: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var weld := HMESH._weld(v)
+	var faces: Array[Dictionary] = []
+	var edges := {}
+	for t in range(0, idx.size(), 3):
+		var ids := [idx[t], idx[t + 1], idx[t + 2]]
+		var normal := (normals[ids[0]] + normals[ids[1]] + normals[ids[2]]).normalized()
+		var hoof := true
+		for i in ids:
+			hoof = hoof and tags[i].g > 0.5 and v[i].y < 0.17
+		var f := faces.size()
+		faces.append({"n": normal, "hoof": hoof})
+		for e in 3:
+			var x: int = weld[ids[e]]
+			var y: int = weld[ids[(e + 1) % 3]]
+			var key := Vector2i(mini(x, y), maxi(x, y))
+			if not edges.has(key):
+				edges[key] = []
+			edges[key].append(f)
+	var sharp := 0
+	var max_angle := 0.0
+	for adjacent: Array in edges.values():
+		if adjacent.size() != 2 or faces[adjacent[0]].hoof or faces[adjacent[1]].hoof:
+			continue
+		var angle: float = faces[adjacent[0]].n.angle_to(faces[adjacent[1]].n)
+		max_angle = maxf(max_angle, angle)
+		if angle > deg_to_rad(55.0):
+			sharp += 1
+	h.eq(sharp, 0, "AI horse: sin aristas de piel de más de 55° fuera de los cascos (%.1f° máx.)" % rad_to_deg(max_angle))
+	var hair_surface := -1
+	for i in mesh.get_surface_count():
+		if mesh.surface_get_material(i) == HAIR.material():
+			hair_surface = i
+	h.ok(hair_surface >= 0, "AI horse: superficie de crines presente")
+	if hair_surface < 0:
+		return
+	var hair_arrays: Array = mesh.surface_get_arrays(hair_surface)
+	var hv: PackedVector3Array = hair_arrays[Mesh.ARRAY_VERTEX]
+	var huv: PackedVector2Array = hair_arrays[Mesh.ARRAY_TEX_UV]
+	var hide := HAIR.Hide.new(a)
+	var inside := 0
+	for i in hv.size():
+		var p := hv[i]
+		if p.z < -0.3 or p.z > -1.03 or absf(p.x) < 0.025:
+			continue
+		var side := signf(p.x)
+		var skin := hide.ray(Vector3(side * 0.6, p.y, p.z), Vector3(-side, 0.0, 0.0))
+		if skin != Vector3.INF and p.x * side < skin.x * side - 0.01:
+			inside += 1
+	h.eq(inside, 0, "AI horse: ningún vértice de crin queda bajo la piel del cuello (%d; uv %s)" % [inside, huv.size()])
+
+
 func _horse_model(h) -> void:
 	var m := MM.build("caballo", {"coat": "grey"})
 	var ex: Dictionary = m.get_meta("extra")
@@ -242,6 +397,14 @@ func _horse_model(h) -> void:
 	h.ok(g != null and g.skel.get_bone_count() == OH.BONE_COUNT, "horse: skeleton with %d bones" % OH.BONE_COUNT)
 	h.ok(g.body.mesh.get_surface_count() >= 1 and g.body.skin != null, "horse: skinned body")
 	h.ok(not g.tack.visible, "wild horse: no saddle")
+	# war-horse build (2026-12-06): a broad barrel, the saddle widened to match, the seat where riders sit
+	var pb: AABB = OH.body_mesh("grey").get_aabb()
+	h.ok(pb.size.x >= 0.68, "procedural war horse: broad barrel (%.2f m)" % pb.size.x)
+	h.ok(pb.position.y < 0.02, "procedural war horse: hooves reach the ground (%.3f)" % pb.position.y)
+	var tb: AABB = g.tack.mesh.get_aabb()
+	h.ok(tb.size.x > pb.size.x * 0.95, "saddle and stirrups fit outside the wider barrel")
+	h.eq(OH.SEAT, Vector3(0.0, 1.48, 0.0), "seat height unchanged (riders sit as before)")
+	_ai_horse(h, g)
 	var leg: int = OH.LEG0 + 4 # front-left hoof bone
 	g.pose(0.0, 0.1)
 	var rest: Vector3 = g.skel.get_bone_pose(leg).origin
@@ -347,7 +510,24 @@ func _tame_ride(h) -> void:
 	h.ok(hz.tame, "horse tamed with 3 bayas")
 	h.eq(int(P.inv.bayas), 0, "berries eaten")
 	hz.pos = P.pos + Vector3(1.0, 0, 0)
+	var spot: Vector3 = hz.pos
 	w.mount_press()
+	h.ok(P.mount == null and P.has_meta("mnt"), "getting on takes a moment (walk to the stirrup, climb)")
+	var top: float = P.pos.y
+	var still := true
+	var facing := 1.0
+	for i in 300:
+		if not P.has_meta("mnt"):
+			break
+		w.sim(1.0 / 60.0)
+		top = maxf(top, P.pos.y)
+		still = still and hz.pos.distance_to(spot) < 0.01
+		if P.has_meta("mnt") and float(P.get_meta("mnt").pk) > 0.05 and float(P.get_meta("mnt").pk) < 0.3:
+			var to_h := Vector2(hz.pos.x - P.pos.x, hz.pos.z - P.pos.z).normalized()
+			facing = minf(facing, to_h.dot(Vector2(sin(P.face), cos(P.face))))
+	h.ok(top > spot.y + 0.8, "the rider climbs up to the saddle (%.2f m)" % (top - spot.y))
+	h.ok(still, "the horse stands still while you get on")
+	h.ok(facing > 0.7, "you face the horse's flank to climb on (%.2f)" % facing)
 	h.ok(P.mount != null and P.mount.kind == "caballo", "riding the horse")
 	w.input.fw = 1.0
 	w.input.run = true
@@ -360,4 +540,11 @@ func _tame_ride(h) -> void:
 	w.input.run = false
 	var spd := acc / 60.0
 	h.near(spd, float(Ref.mount("caballo").run), 1.0, "galloping at MOUNT.caballo.run (%.1f)" % spd)
-	h.ok(spd > float(Ref.mount("ciervo").run), "faster than the deer, the fastest mount before")
+
+
+## Getting on / off takes a moment now (pets.gd mount_tick): step the world until it is done.
+func _settle_mount(w) -> void:
+	for i in 300:
+		if not w.P.has_meta("mnt"):
+			return
+		w.sim(1.0 / 60.0)

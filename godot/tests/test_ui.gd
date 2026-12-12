@@ -10,6 +10,7 @@ const Interact := preload("res://scripts/sim/interact.gd")
 const Building := preload("res://scripts/sim/building.gd")
 const Mobs := preload("res://scripts/sim/mobs.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const Combat := preload("res://scripts/sim/combat.gd")
 
 const DT := 0.016
 
@@ -58,6 +59,8 @@ func run(h) -> void:
 	ui.refresh(w, "", DT)
 	h.eq(hud.clock.text, "07:11 ☀", "#clock label")
 	h.eq(hud.clock_place.text, "Santuario de los Elementos", "#clock small = placeName at spawn")
+	h.ok(not hud.clock.visible, "#clock oculto en el estilo nuevo (el skin dibuja el reloj)")
+	h.ok(not hud.clock_place.visible, "#clock_place oculto en el estilo nuevo")
 
 	# ---- placeName
 	w.village = {"x": 300.0, "z": 300.0}
@@ -79,7 +82,7 @@ func run(h) -> void:
 	w.camps[0].alarm = 50.0
 	ui.refresh(w, "", DT)
 	h.eq(Hud.alarm_info(w).text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "alarm ≥40 text")
-	h.ok(hud.alarm_box.visible, "#alarm shown")
+	h.ok(not hud.alarm_box.visible, "#alarm box oculto en el estilo nuevo (va el jefe/alarma en hud_skin)")
 	h.eq(hud.alarm_name.text, "⚠ Alarma · Campamento goblin (Nv 8) · puertas cerradas", "#alarmn label")
 	h.near(hud.alarm_bar.value, 0.5, 1e-9, "alarm bar width = alarm %")
 	w.camps[0].alarm = 100.0
@@ -99,7 +102,7 @@ func run(h) -> void:
 	var alfa = Mobs.mk_mob(w, "alfa", 0.0, 30.0)
 	ui.refresh(w, "", DT)
 	h.eq(Hud.boss_info(w).text, "Lobo Alfa", "boss within 34 m shows MOB name")
-	h.ok(hud.boss_box.visible, "#boss shown")
+	h.ok(not hud.boss_box.visible, "#boss box oculto en el estilo nuevo (va en hud_skin)")
 	alfa.hp = alfa.max / 2.0
 	ui.refresh(w, "", DT)
 	h.near(hud.boss_bar.value, 0.5, 1e-9, "boss bar = hp/max")
@@ -131,6 +134,8 @@ func run(h) -> void:
 	w.msg("Hola")
 	ui.refresh(w, "", DT)
 	h.eq(hud.msg_label.text, "Hola", "#msg text")
+	h.ok(not hud.msg_label.visible, "#msg oculto en el estilo nuevo")
+	h.ok(not hud.cross.visible, "#cross oculto en el estilo nuevo")
 	h.near(hud.msg_label.modulate.a, 1.0, 1e-9, "#msg opacity 1")
 	ui.refresh(w, "", 2.5)
 	ui.refresh(w, "", 0.7)
@@ -138,12 +143,31 @@ func run(h) -> void:
 	P.inv.madera = 3
 	P.inv.piedra = 2
 	h.eq(Hud.res_text(P), "Madera 3  Piedra 2", "renderRes: owned items with counts in ITEMS order")
+	# la pantalla no lista el inventario: solo avisa de lo conseguido (lo que ya había al cargar no se anuncia)
+	for c in hud.res_box.get_children():
+		c.free()
+	hud.notices.clear()
+	hud._inv_owner = 0 # como recién cargado
+	ui.refresh(w, "", DT)
+	h.eq(hud.res_box.get_child_count(), 0, "no inventory list on screen; existing items are not announced")
+	P.inv.madera = 5
+	ui.refresh(w, "", DT)
+	h.eq(hud.notices.size(), 1, "picking up wood shows one notice")
+	h.eq(String(hud.notices.madera.label.text), "+2 Madera (5)", "notice: gained, name and total")
+	P.inv.madera = 6
+	ui.refresh(w, "", DT)
+	h.eq(String(hud.notices.madera.label.text), "+3 Madera (6)", "a second pickup adds to the same notice")
+	h.eq(hud.notices.size(), 1, "still one notice")
+	P.inv.madera = 3
+	ui.refresh(w, "", DT)
+	h.eq(String(hud.notices.madera.label.text), "+3 Madera (6)", "spending items shows nothing")
 	h.eq(Hud.qt_text(w), "Primeros pasos\nRecoge 10 de madera talando árboles.\n0/10", "#qt text")
 
 	# ---- hotbar / spell line
 	P.hand = "arma"
 	ui.refresh(w, "", DT)
 	h.eq(hud.spell_label.text, "⚔ Katana", "#spell weapon title")
+	h.ok(not hud.spell_box.visible, "#spell_box oculto en el estilo nuevo")
 	h.eq(hud.spell_small.text, "· Tajo horizontal veloz · potente: corte con embestida · X: báculo (magia)", "#spell weapon sub")
 	h.near(hud.hot_box.modulate.a, 0.4, 1e-6, "#hot opacity .4 without staff in hand")
 	P.hand = "baculo"
@@ -155,6 +179,24 @@ func run(h) -> void:
 	h.eq(hud._sel_slot(), 1, "slot 2 (rayo) marked on")
 	h.eq(hud.slots.size(), 8, "8 casillas de elemento")
 	P.hand = "arma"
+	# HUD de fantasía oscura (estilo «clásico» en Opciones): minimapa, armas equipadas, misiones, hora y lugar
+	hud.set_style("clasico")
+	ui.refresh(w, "", DT)
+	h.ok(hud.minimap != null and hud.minimap.visible, "minimapa circular arriba a la izquierda")
+	var wr: Array = hud.weap_rows.get_children()
+	h.ok(wr.size() >= 2, "armas equipadas: principal y secundaria")
+	h.eq(String(wr[0].get_meta("item")), String(P.eq.arma), "el arma en la mano va la primera")
+	P.hand = "baculo"
+	ui.refresh(w, "", DT)
+	h.eq(String(hud.weap_rows.get_child(0).get_meta("item")), String(P.eq.baculo), "con el báculo en la mano, el báculo es la principal")
+	P.hand = "arma"
+	ui.refresh(w, "", DT)
+	h.eq(hud.quest_title.text, String(Combat.cur_quest(w).t), "panel de misiones: título de la misión actual")
+	h.ok(hud.quest_label.get_parsed_text().contains("%d / %d" % [int(P.q.n), int(Combat.cur_quest(w).n)]), "panel de misiones: progreso de la tarea")
+	h.eq(hud.info_time.text, hud.clock.text.substr(0, 5), "placa de hora: HH:MM")
+	h.eq(hud.info_place.text, hud.clock_place.text, "placa de hora: el lugar")
+	h.near(hud.bars.hp.value, P.hp / P.mhp(), 1e-9, "salud: barra")
+	h.eq(hud.bar_txt.hp.text, "%d / %d" % [int(ceil(P.hp)), int(P.mhp())], "salud: actual / máximo")
 
 	# ---- build bar
 	Building.toggle_build(w)
@@ -175,7 +217,7 @@ func run(h) -> void:
 	h.ok(ui.inv.visible, "#inv visible")
 	h.eq(ui.mouse_free, true, "mouse released while a panel is open")
 	h.ok(ui.blocks_game(), "game input blocked while panel open")
-	h.ok(btn(ui, "tab_bag").text.begins_with("Mochila"), "Mochila tab")
+	h.ok(btn(ui, "tab_bag").text.begins_with("Inventario"), "pestaña Inventario (la mochila)")
 	h.eq(btn(ui, "tab_build").text, "Construcción", "Construcción tab without count")
 	P.inv.espada = 1
 	ui.refresh(w, "", DT)
@@ -215,6 +257,25 @@ func run(h) -> void:
 	h.eq(int(P.inv.bayas), 0, "materials paid")
 	btn(ui, "tab_pets").pressed.emit()
 	h.eq(btn(ui, "tab_pets").text, "Mascotas  0/1", "Mascotas tab count")
+	# pantalla de Equipo: equipo puesto, ficha del objeto con Comparar y Equipar; Misiones y Mapa
+	P.inv.espada = 1
+	btn(ui, "tab_eq").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "eq", "pestaña Equipo")
+	h.ok(btn(ui, "eqr_arma") != null and btn(ui, "eqr_botas") != null, "Equipo: una fila por ranura")
+	h.ok(ui.inv.find_child("retrato", true, false) != null, "Equipo: retrato del héroe")
+	ui.inv.select("espada")
+	h.ok(not btn(ui, "eq_compare").disabled, "Comparar disponible con un arma elegida")
+	btn(ui, "eq_compare").pressed.emit()
+	h.ok(ui.inv.compare, "Comparar activa la comparación")
+	var arma_antes = P.eq.arma
+	btn(ui, "eq_equip").pressed.emit()
+	h.eq(String(P.eq.arma), "espada", "Equipar pone la espada")
+	h.eq(int(P.inv.get(String(arma_antes), 0)) >= 1 if arma_antes else true, true, "la de antes vuelve a la mochila")
+	h.ok(btn(ui, "eq_equip").disabled, "Equipar se apaga cuando ya la llevas")
+	btn(ui, "tab_quest").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "quest", "pestaña Misiones")
+	btn(ui, "tab_map").pressed.emit()
+	h.eq(String(w.get_meta("iv_tab")), "map", "pestaña Mapa")
 	btn(ui, "tab_bag").pressed.emit()
 	h.eq(ui.handle_input(key(KEY_W)), true, "other keys swallowed while inventory open")
 	h.eq(ui.handle_input(key(KEY_ESCAPE)), true, "Esc consumed")
@@ -223,6 +284,7 @@ func run(h) -> void:
 	h.eq(w.ui_open, false, "w.ui_open false after close")
 	h.ok(not ui.inv.visible, "#inv hidden")
 	h.eq(ui.mouse_free, false, "mouse recaptured after close")
+	hud.set_style("clasico") # en el HUD nuevo Tab abre el anillo radial (test_hud_new.gd)
 	ui.handle_input(key(KEY_TAB))
 	h.eq(Interact.ui(w), "inv", "Tab opens inventory")
 	ui.handle_input(key(KEY_TAB, true))

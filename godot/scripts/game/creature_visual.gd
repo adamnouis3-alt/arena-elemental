@@ -16,9 +16,8 @@
 ## already hold their blade on a BoneAttachment3D of bone "Hand.R"; attach_sword() uses it and only builds
 ## a procedural sword there when the hand is empty. Fallback without the models: mob_models.gd _orco().
 ## Civilisations (mundo_razas_wip.html, kinds `<race>_<role>`, roles gue/exp/arq/cha/esc/rey, plus the
-## merchant look `<race>_mer` or setup(kind, -1, true)): orco_* on the orc glTF (orco_rey on orco_jefe),
-## elfo_* on assets/elf/elf.gltf (elfo_arq on elf_archer.gltf), delfo_* on the same elf models re-tinted
-## per instance (DARK_ELF_TINT: violet-grey skin, near-black/violet cloth, violet emissive eyes);
+## merchant look `<race>_mer` or setup(kind, -1, true)): orco_* on the orc glTF (orco_gue on orco_jefe.gltf; orco_rey and the warband chief orco_jefe on the high orc, high_orc.glb),
+## elfo_* (todos los roles) en el elfo guerrero y delfo_* en la hechicera (elf_rig.gd);
 ## role props from mob_models.gd's civBody builders on the hand / head / chest bones (CIV_PROPS); the
 ## glTF clips Idle / March / Attack are picked like the orc's (attack also on goblin_ai's `sw` / archer
 ## `aim`). enano_* (and every civ kind when a model is missing) is mob_models.gd's civBody port.
@@ -26,55 +25,53 @@ extends Node3D
 
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
+const DragonRig := preload("res://scripts/game/dragon_rig.gd")
+const StormRig := preload("res://scripts/game/storm_wyvern_rig.gd")
 const Wyvern := preload("res://assets/wyvern/wyvern.gd")
 const WYVERN_SCENES := {"wyvern": "res://assets/wyvern/wyvern.tscn", "dragon_negro": "res://assets/dragon/dragon.tscn"}
 const WolfLook := preload("res://scripts/game/wolf_look.gd")
+const HornPose := preload("res://scripts/game/war_horn_pose.gd")
+const SpiderRig := preload("res://scripts/game/spider_rig.gd")
+const WolfRig := preload("res://scripts/game/wolf_rig.gd")
+const CorruptWolfRig := preload("res://scripts/game/corrupted_wolf_rig.gd")
+const OrcRig := preload("res://scripts/game/orc_rig.gd")
+const DwarfRig := preload("res://scripts/game/dwarf_rig.gd")
+const ElfRig := preload("res://scripts/game/elf_rig.gd") # elfo guerrero y hechicera elfa oscura hechos a mano
+const ShadowRig := preload("res://scripts/game/shadow_rig.gd")
+const GolemRig := preload("res://scripts/game/golem_rig.gd") # gólem de práctica y Titán (gólem v2)
+const BearRig := preload("res://scripts/game/bear_rig.gd") # oso nuevo con clips
+const KnightRig := preload("res://scripts/game/knight_rig.gd") # caballero de la colina
 const MeleePose := preload("res://scripts/game/melee_pose.gd") # swordsman wind-up / release / feint / parry poses
 const WildLooks := preload("res://scripts/game/wild_looks.gd") # bear proportions, rear / eat / howl / graze poses
 const WILDLIFE := "res://assets/open-world-wildlife.glb"
 const BEAR := "res://assets/oso-bear.glb"
 const DEER := "res://assets/ciervo-deer.glb" # deer (ciervo): tawny deer with antlers, same pivot scheme (prefix "ciervo")
-const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/orco_jefe.gltf"}
-const ELF_SCENES := {"elf": "res://assets/elf/elf.gltf", "elf_archer": "res://assets/elf/elf_archer.gltf"}
+const ORC_SCENES := {"orco": "res://assets/orc/orco.gltf", "orco_jefe": "res://assets/orc/high_orc.glb"}
+## Cuerpos de IA (TRELLIS, tools/orc_ai) sobre los esqueletos y clips de assets/orc. Orcos: solo el caudillo
+## pálido (rol rey, rig orco_jefe.gltf con escudo y cuchilla); el resto de orcos y el jefe de mazmorra siguen
+## con sus modelos. Goblins: el goblin flaco (rig orco.gltf) a su tamaño, y el rey goblin más grande (rig
+## orco_jefe.gltf). Sin el archivo, el modelo de siempre (el goblin procedural de mob_models.gd).
+const ORC_AI_SCENES := {"orco_rey": "res://assets/orc_ai/orc_pale_ai.gltf"}
+const GOBLIN_AI_SCENES := {"gob": "res://assets/goblin_ai/goblin_ai.gltf", "gob_rey": "res://assets/goblin_ai/goblin_rey_ai.gltf"}
+const GOBLIN_AI_SCALE := {"gob": 0.8, "gob_rey": 0.9} # 1.8 m → 1.44 m; 1.95 m → 1.76 m
+static var goblin_ai := true # false: the procedural goblin (tests of its pivots, test_models.gd)
 ## Extra props per civ role on the glTF models ("hide" = hide the model's own hand weapon).
 const CIV_PROPS := {
 	"gue": [], "exp": ["dagger"], "arq": ["bow", "hide"], "cha": ["staff", "hide"], "esc": ["shield"],
 	"rey": ["crown_glow"], "mer": ["hat", "pack", "hide"],
 }
-## Dark elves: per-instance overrides of the elf models' materials (sRGB albedo, optional emission colour
-## and energy). Skin/cloth after RLOOK.delfo (skin 0x5c4c6e, cloth 0x2a1e3a, hair 0xeae6f4, metal 0x4a4058).
-const DARK_ELF_TINT := {
-	"Elf_Skin": ["#5c4c6e", "#3a2a5a", 0.06], "Elf_Skin_Shade": ["#463a56"],
-	"Elf_Hair": ["#d8d2e8"], "Elf_Hair_Light": ["#eae6f4", "#6a5a8a", 0.08], "Elf_Hair_Shade": ["#a8a0bc"],
-	"Elf_Eye": ["#b060ff", "#b060ff", 1.6], "Elf_Star": ["#d0a0ff", "#b060ff", 1.0],
-	"Elf_Robe": ["#2a1e3a"], "Elf_Robe_Deep": ["#1a1424"], "Elf_Ivory": ["#3a2e4a"],
-	"Elf_Cloak": ["#241a32"], "Elf_Cloak_Deep": ["#141018"], "Elf_Leather": ["#1e1a24"],
-	"Elf_Silver": ["#4a4058", "#3a1a5a", 0.1], "Elf_Silver_Edge": ["#6a5a80"], "Elf_Leaf": ["#3a1050"],
-	"Elf_Wood": ["#2a1e34"], "Elf_String": ["#8a80a0"],
-}
 ## Role colours on the glTF models (CIV: cha wears CIV.oc-tinted robes; the leaders their cape colour).
 const ROLE_TINT := {
-	"elfo_cha": {"Elf_Robe": ["#2e6a3a"], "Elf_Robe_Deep": ["#1e4a28"]},
-	"elfo_rey": {"Elf_Robe": ["#e8e4d8"], "Elf_Robe_Deep": ["#2a7a4a"], "Elf_Silver": ["#e0b030", "#7a5a10", 0.15]},
-	"elfo_mer": {"Elf_Robe": ["#2a8a4a"]},
-	"delfo_cha": {"Elf_Robe": ["#4a1a6a"], "Elf_Robe_Deep": ["#2a0e40"]},
-	"delfo_rey": {"Elf_Robe": ["#3a1050"], "Elf_Robe_Deep": ["#1a0828"], "Elf_Silver": ["#a040e0", "#6020a0", 0.4]},
-	"delfo_mer": {"Elf_Robe": ["#6a2a9a"]},
 	"orco_cha": {"Cloth_Dark": ["#6a1a14"]},
 	"orco_mer": {"Cloth_Dark": ["#9a2a1a"]},
 }
-## Paleta anime de los modelos glTF (orcos y elfos): colores vivos de raza, ribetes claros y ojos que brillan.
+## Paleta anime de los modelos glTF (orcos): colores vivos de raza, ribetes claros y ojos que brillan.
 ## Se aplica a los materiales que no cambia `tint` (elfos oscuros y roles mandan sobre esto).
 const RIG_LOOK := {
 	"Orc_Skin": ["#6e9a44"], "Jefe_Skin": ["#5a8238"], "Orc_Ear": ["#62903e"], "Orc_Lip": ["#4e6e34"],
 	"Eye_Amber": ["#ffc030", "#ff8a10", 2.2], "Tusk": ["#f6e8c4"], "Leather": ["#7a4a2a"], "Leather_Dark": ["#4a2e24"],
 	"Leather_Edge": ["#d09a50"], "Cloth_Dark": ["#8a2a22"], "Cloth_Oxblood": ["#a83a2e"], "Hide": ["#7a5a40"],
 	"Brass": ["#f0c050", "#6a4a10", 0.15], "Iron": ["#5e6a76"], "Iron_Black": ["#3a4250"], "Orc_Blood": ["#9a2a22"],
-	"Elf_Skin": ["#f8e2cc", "#2a2420", 0.1], "Elf_Skin_Shade": ["#ecc8ac"], "Elf_Hair": ["#f4d478"],
-	"Elf_Hair_Shade": ["#d8ae52"], "Elf_Hair_Light": ["#fff0b8", "#5a4a20", 0.2], "Elf_Eye": ["#30d090", "#20c080", 1.4],
-	"Elf_Robe": ["#3a9a5c"], "Elf_Robe_Deep": ["#246a40"], "Elf_Leaf": ["#5ac860"], "Elf_Cloak": ["#3a8a52"],
-	"Elf_Cloak_Deep": ["#245a3a"], "Elf_Leather": ["#8a5a38"], "Elf_Wood": ["#9a6a3a"],
-	"Elf_Silver": ["#dfe6ee", "#3a4a5a", 0.25], "Elf_Star": ["#ffffff", "#a0e8ff", 1.2],
 }
 ## Ojos anime de los GLB de fauna, en el espacio del pivote <prefijo>Head: [centro del ojo +x, normal, radio,
 ## color del iris]. Medidos en los colores pintados de cada GLB (blanco del ojo).
@@ -98,6 +95,9 @@ static var _orc_scenes := {}
 static var _rig_scenes := {}
 
 var wyvern: Wyvern
+var lod_dt := 0.0 # animation LOD (main.gd _sync_creatures): dt summed over skipped frames
+var lod_off := Vector3.ZERO # pose offset from o.pos kept while frames are skipped
+var lod_seed := randi() % 997 # spreads the skipped frames over the herd
 var kind := ""
 var wild := false
 var wolf := false
@@ -138,7 +138,7 @@ var _orc_last_sw := 0.0
 var hold_k := -1.0
 var skel_ref: Skeleton3D
 var limb_hider: Node
-var horn_prop: MeshInstance3D
+var horn_prop: Node3D
 var _parts_shown := 0
 const RIG_BONES := {1: ["UpperArm.L"], 2: ["UpperArm.R"], 4: ["Head"], 8: ["Thigh.L", "Thigh.R"]}
 
@@ -154,9 +154,23 @@ const BEAR_RIDE := {"seat": 2.0, "back": 0.3, "spread": 1.0}
 ## MOUNT[kind] with the GLB bear's rider fit applied (visual seat only; the sim keeps Ref.mount).
 static func mount_fit(k: String) -> Dictionary:
 	var m: Dictionary = Ref.mount(k).duplicate()
-	if k == "oso" and ResourceLoader.exists(BEAR):
+	if k == "oso" and BearRig.available():
+		m.merge(BearRig.RIDE, true) # oso nuevo (bear_rig.gd)
+	elif k == "oso" and ResourceLoader.exists(BEAR):
 		m.merge(BEAR_RIDE, true)
 	return m
+
+
+## Jefe Wyvern de Tormenta sobre el wyvern gris: sin silla, con la cresta y algo más grande que el domable.
+func _wild_wyvern(model: Node3D) -> void:
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := String(node.name)
+		if nm.begins_with("wyvern_saddle"):
+			node.visible = false
+		elif nm.begins_with("wyvern_spikes_crest"):
+			node.visible = true
+	for c in model.get_children():
+		(c as Node3D).scale *= 1.3
 
 
 ## Returns the GLB sub-tree for `kind` ("lobo" / "jabali" / "oso") with all pivots, or null.
@@ -191,9 +205,18 @@ static func wildlife_source(k: String) -> Node3D:
 ## `noise_seed` varies the blood/scar noise between wolves (visual only). `as_merchant` gives a civ kind
 ## the merchant look (same as kind "<race>_mer").
 func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
+	var wraith := k in ["jinete_espectral", "caballero_espectral", "heraldo_sombra", "espectro"] # sombras: shadow_rig.gd; su `look` queda para la lógica
+	var herald := k == "heraldo_sombra"
 	k = String(Ref.mob(k).get("look", k)) # a kind that wears another's body (boar_kinds.gd enano_jinete → enano_gue)
 	kind = k
 	var def: Dictionary = Ref.mob(k)
+	if k.ends_with("_colina"): # hombres de la colina: caballero, guardias, soldados y vecinos (knight_rig.gd)
+		var kn := KnightRig.build(self)
+		if kn != null:
+			add_child(kn)
+			if k == "arquero_colina":
+				KnightRig.arm_archer(self)
+			return
 	var cp := civ_parse(k)
 	if not cp.is_empty():
 		civ_race = cp[0]
@@ -201,6 +224,20 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		merchant = civ_role == "mer"
 		var MM = load("res://scripts/game/mob_models.gd")
 		base_col = Color(def.get("col", MM.CIV_OC[civ_race] if civ_role == "cha" else MM.CIV_COL[civ_race]))
+		if civ_race == "enano": # todos los enanos: cuerpo con clips y barba con física (dwarf_rig.gd)
+			var dm := DwarfRig.build(self)
+			if dm != null:
+				add_child(dm)
+				sword = get_meta("dwarf_glb").sword
+				_attach_civ_props()
+				return
+		var er := ElfRig.which(civ_race, civ_role)
+		if er != "": # todos los elfos: elfo guerrero / hechicera elfa oscura (elf_rig.gd), mercaderes y arqueros incluidos
+			var em := ElfRig.build(self, er, civ_role)
+			if em != null:
+				add_child(em)
+				sword = get_meta("elf_glb").sword
+				return
 		if _setup_civ():
 			return
 		if merchant and not k.ends_with("_mer"):
@@ -208,6 +245,45 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 		_build_placeholder(def)
 		return
 	base_col = Color(def.get("col", "#ffffff"))
+	if wraith:
+		var sm := ShadowRig.build(self)
+		if sm != null:
+			add_child(sm)
+			sword = get_meta("wraith_glb").sword
+			if herald: # el Heraldo lleva además su mayal en la izquierda
+				ShadowRig.add_flail(self)
+			return
+	if k == "zorro_nueve_colas": # guardián del santuario (fox_rig.gd)
+		var zorro: Node3D = load("res://scripts/game/fox_rig.gd").build(self)
+		if zorro != null:
+			add_child(zorro)
+			return
+	if k == "wyvern_gris":
+		var gris := StormRig.build(self)
+		if gris != null:
+			add_child(gris)
+			return
+	if k == "wyvern": # Wyvern de Tormenta: el wyvern gris sin silla y más grande (storm_wyvern_rig.gd)
+		var boss := StormRig.build(self)
+		if boss != null:
+			_wild_wyvern(boss)
+			add_child(boss)
+			return
+	if k == "dragon_negro": # Dragón Negro: Velkrath v5 con su chorro de fuego (dragon_rig.gd)
+		var dragon := DragonRig.build(self)
+		if dragon != null:
+			add_child(dragon)
+			return
+	if (k == "golem" or k == "titan") and GolemRig.available(): # gólem v2 (golem_rig.gd)
+		var gm := GolemRig.build(self, k, String(def.get("_opt", {}).get("col", "")))
+		if gm != null:
+			add_child(gm)
+			return
+	if k == "oso" and BearRig.available(): # oso nuevo con clips (bear_rig.gd)
+		var bm := BearRig.build(self)
+		if bm != null:
+			add_child(bm)
+			return
 	if WYVERN_SCENES.has(k):
 		var scene := rig_scene(WYVERN_SCENES[k])
 		if scene:
@@ -216,7 +292,36 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 			_wyvern_anime()
 			add_child(wyvern)
 			return
+	if (k == "orco" or k == "orco_jefe") and OrcRig.available(): # orco nuevo: esqueleto, clips y músculos (orc_rig.gd)
+		var om := OrcRig.build(self, k)
+		if om != null:
+			add_child(om)
+			sword = get_meta("orc_glb").sword
+			return
 	if ORC_SCENES.has(k) and _setup_orc(k):
+		return
+	if def.has("gob") and _setup_goblin(String(def.gob)):
+		return
+	if k == "arana":
+		var spider := SpiderRig.build(self)
+		if spider != null:
+			add_child(spider)
+			return
+	if k == "lobo_corrupto" and CorruptWolfRig.available(): # montura de orcos y goblins (corrupted_wolf_rig.gd)
+		add_child(CorruptWolfRig.build(self))
+		return
+	if (k == "lobo" or k == "alfa") and WolfRig.available(): # lobo nuevo con esqueleto y clips (wolf_rig.gd)
+		var wm := WolfRig.build(self, k)
+		wolf = true
+		if k == "alfa":
+			body = Node3D.new()
+			body.name = "AlfaBody"
+			body.scale = Vector3.ONE * 2.6
+			add_child(body)
+			body.add_child(wm)
+			_alfa_extras()
+		else:
+			add_child(wm)
 		return
 	if k == "lobo" or k == "jabali" or k == "alfa" or k == "oso" or k == "ciervo":
 		prefix = k if k == "jabali" or k == "oso" or k == "ciervo" else "lobo"
@@ -256,9 +361,17 @@ static func orc_anim_for(moving: bool, attacking: bool) -> String:
 	return "Attack" if attacking else ("March" if moving else "Idle")
 
 
+## The AI orc body for this key ("orco_rey") when its file exists, else "".
+static func orc_ai_path(k: String) -> String:
+	var p: String = ORC_AI_SCENES.get(k, "")
+	return p if p != "" and ResourceLoader.exists(p) else ""
+
+
 static func orc_scene(k: String) -> PackedScene:
 	if not _orc_scenes.has(k):
-		var path: String = ORC_SCENES.get(k, "")
+		var path: String = orc_ai_path(k)
+		if path == "":
+			path = ORC_SCENES.get(k, "")
 		_orc_scenes[k] = load(path) if path != "" and ResourceLoader.exists(path) else null
 	return _orc_scenes[k]
 
@@ -272,9 +385,12 @@ static func civ_parse(k: String) -> Array:
 static func civ_model_path(race: String, role: String) -> String:
 	match race:
 		"orco":
-			return ORC_SCENES["orco_jefe" if role == "rey" or role == "gue" else "orco"] # warriors and the leader on the big orc (user: the best finished model)
-		"elfo", "delfo":
-			return ELF_SCENES["elf_archer" if role == "arq" else "elf"]
+			var oai := orc_ai_path("orco_rey") if role == "rey" else ""
+			if oai != "":
+				return oai
+			if role == "rey":
+				return ORC_SCENES["orco_jefe"] # the warlord, highest rank: the high orc (assets/orc/high_orc.glb)
+			return "res://assets/orc/orco_jefe.gltf" if role == "gue" else ORC_SCENES["orco"] # warriors on the big orc
 	return ""
 
 
@@ -284,124 +400,66 @@ static func rig_scene(path: String) -> PackedScene:
 	return _rig_scenes[path]
 
 
+## Goblin on its AI body (GOBLIN_AI_SCENES): the orc rig's clips, scaled down, with the role's props.
+static func goblin_ai_path(role: String) -> String:
+	var p: String = GOBLIN_AI_SCENES["gob_rey" if role == "rey" else "gob"]
+	return p if ResourceLoader.exists(p) else ""
+
+
+func _setup_goblin(role: String) -> bool:
+	var path := goblin_ai_path(role) if goblin_ai else ""
+	if path == "" or not _setup_rig(rig_scene(path), role == "rey", {}):
+		return false
+	var model := get_child(get_child_count() - 1) as Node3D
+	model.scale = Vector3.ONE * float(GOBLIN_AI_SCALE["gob_rey" if role == "rey" else "gob"])
+	model_path = path
+	_attach_ual(path)
+	civ_role = role
+	civ_race = "orco" # the orc kit (wood, iron) for the hand props
+	_attach_civ_props()
+	return true
+
+
 func _setup_orc(k: String) -> bool:
-	return _setup_rig(orc_scene(k), k == "orco_jefe", {})
+	if not _setup_rig(orc_scene(k), k == "orco_jefe", {}):
+		return false
+	var p := orc_ai_path(k)
+	_attach_ual(p if p != "" else String(ORC_SCENES.get(k, "")))
+	return true
+
+
+## Clips de combate de la Universal Animation Library en el esqueleto de orcos y goblins (tools/bake_elf_clips.gd
+## -- models=...): tajos alternos, guardia, golpe recibido y paso según velocidad, como los elfos (elf_motion.gd).
+func _attach_ual(path: String) -> void:
+	if path != "" and not has_meta("elf_ual"):
+		load("res://scripts/game/elf_motion.gd").attach(self, anim_player, path)
 
 
 func _setup_civ() -> bool:
+	if civ_race == "orco" and OrcRig.available(): # todos los orcos con el cuerpo nuevo (orc_rig.gd), con su equipo
+		var om := OrcRig.build(self, "orco_jefe" if civ_role == "rey" else "orco")
+		if om != null:
+			add_child(om)
+			sword = get_meta("orc_glb").sword
+			_attach_civ_props()
+			return true
 	var path := civ_model_path(civ_race, civ_role)
 	if path == "":
 		return false
-	var tint := {}
-	if civ_race == "delfo":
-		tint = DARK_ELF_TINT.duplicate()
-	tint.merge(ROLE_TINT.get(civ_race + "_" + civ_role, {}), true)
+	var tint: Dictionary = ROLE_TINT.get(civ_race + "_" + civ_role, {}).duplicate()
 	if not _setup_rig(rig_scene(path), civ_race == "orco" and civ_role == "rey", tint):
 		return false
 	model_path = path
 	if civ_race == "orco":
 		orc = true
+		_attach_ual(path)
 	_attach_civ_props()
-	if civ_race == "elfo" or civ_race == "delfo":
-		_elf_ears()
-	if civ_race == "elfo": # espada y armadura élficas de los guardias (elf_gear_models.gd)
-		load("res://scripts/game/elf_gear_models.gd").dress_civ(self, civ_race + "_" + civ_role)
 	return true
-
-
-## Pointed elf ears (the glTF heads have none): a cupped leaf on each side of the Head bone, in the
-## instance's own Elf_Skin material (so the dark-elf tint and the hit flash apply). Model-space anchor
-## just behind the cheekbone, tip swept up and back.
-const EAR_ANCHOR := Vector3(0.074, 1.757, 0.05)
-static var _ear_mesh: ArrayMesh
-
-static func ear_mesh() -> ArrayMesh:
-	if _ear_mesh != null:
-		return _ear_mesh
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var L := 0.076
-	var W := 0.021
-	var nt := 9
-	var nw := 5
-	var rows: Array = [] # [front row, back row] of Vector3 per t
-	for i in nt + 1:
-		var t := float(i) / nt
-		var hw := W * pow(1.0 - t, 0.85) * (0.8 + 0.35 * sin(PI * minf(1.0, t * 1.6)))
-		var fr: Array = []
-		var bk: Array = []
-		for j in nw + 1:
-			var u := float(j) / nw * 2.0 - 1.0
-			var x := u * hw
-			var cup := 0.006 * (1.0 - u * u) * (1.0 - t) # bowl on the front face
-			var curl := 0.012 * t * t # the tip bends back
-			fr.append(Vector3(x, t * L, 0.003 - cup - curl))
-			bk.append(Vector3(x, t * L, -0.003 - curl - 0.002 * (1.0 - u * u)))
-		rows.append([fr, bk])
-	for i in nt:
-		for j in nw:
-			for side in 2:
-				var a: Vector3 = rows[i][side][j]
-				var b: Vector3 = rows[i][side][j + 1]
-				var c: Vector3 = rows[i + 1][side][j + 1]
-				var d: Vector3 = rows[i + 1][side][j]
-				if side == 0:
-					for p in [a, b, c, a, c, d]:
-						st.add_vertex(p)
-				else:
-					for p in [a, c, b, a, d, c]:
-						st.add_vertex(p)
-	for i in nt: # rims
-		for e in [0, nw]:
-			var a: Vector3 = rows[i][0][e]
-			var b: Vector3 = rows[i][1][e]
-			var c: Vector3 = rows[i + 1][1][e]
-			var d: Vector3 = rows[i + 1][0][e]
-			if e == 0:
-				for p in [a, b, c, a, c, d]:
-					st.add_vertex(p)
-			else:
-				for p in [a, c, b, a, d, c]:
-					st.add_vertex(p)
-	st.index()
-	st.generate_normals()
-	_ear_mesh = st.commit()
-	return _ear_mesh
-
-
-func _elf_ears() -> void:
-	var skel := skel_ref
-	if skel == null:
-		return
-	var hi := skel.find_bone("Head")
-	if hi < 0:
-		return
-	var skin: Material = null
-	for m in mats:
-		if m is StandardMaterial3D and String(m.resource_name) == "Elf_Skin":
-			skin = m
-			break
-	var rest := skel.get_bone_global_rest(hi)
-	var att := _bone_attachment(skel, "Head")
-	for s in [-1.0, 1.0]:
-		var up := Vector3(0.72 * s, 0.52, -0.42).normalized() # tip: out, up and back
-		var fwd := Vector3(0.45 * s, 0.0, 1.0)
-		fwd = (fwd - up * fwd.dot(up)).normalized()
-		var bas := Basis(up.cross(fwd).normalized(), up, fwd)
-		var mi := MeshInstance3D.new()
-		mi.name = "EarL" if s < 0 else "EarR"
-		mi.mesh = ear_mesh()
-		if skin:
-			mi.material_override = skin
-		mi.transform = rest.affine_inverse() * Transform3D(bas, Vector3(EAR_ANCHOR.x * s, EAR_ANCHOR.y, EAR_ANCHOR.z))
-		att.add_child(mi)
 
 
 ## Role props from civBody's builders, on bone attachments of the glTF skeleton (see CIV_PROPS).
 func _attach_civ_props() -> void:
 	var want: Array = CIV_PROPS.get(civ_role, [])
-	if model_path == ELF_SCENES.elf_archer:
-		want = [] # the archer model holds its own longbow
 	var skel := find_child("Skeleton3D", true, false) as Skeleton3D
 	if skel == null:
 		return
@@ -413,6 +471,9 @@ func _attach_civ_props() -> void:
 			hide_mi = mi
 	var top := 1.9
 	var back := -0.15
+	if has_meta("dwarf_glb"):
+		top = 1.38
+		back = -0.22
 	if hide_mi != null and hide_mi.mesh != null:
 		var bb := hide_mi.mesh.get_aabb()
 		top = bb.end.y
@@ -421,6 +482,12 @@ func _attach_civ_props() -> void:
 	var head_y := skel.get_bone_global_rest(hi).origin.y if hi >= 0 else top - 0.3
 	var hd := maxf(0.08, (top - head_y) / 2.16)
 	var which: Array = want.filter(func(x): return x != "hide")
+	var bow_rig := "orc_glb" if has_meta("orc_glb") else ("dwarf_glb" if has_meta("dwarf_glb") else "")
+	if "bow" in which and bow_rig != "": # arco propio, empuñado y tensado (orc_bow.gd)
+		which.erase("bow")
+		var bow: Node3D = load("res://scripts/game/orc_bow.gd").attach(self, bow_rig)
+		if bow != null:
+			props["bow"] = bow
 	if which.is_empty():
 		return
 	var MM = load("res://scripts/game/mob_models.gd")
@@ -481,7 +548,8 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 		if root:
 			root.free()
 		return false
-	root.name = "OrcModel" if tint.is_empty() and ORC_SCENES.values().has(scene.resource_path) else "RigModel"
+	var orc_path := ORC_SCENES.values().has(scene.resource_path) or scene.resource_path.begins_with("res://assets/orc_ai/")
+	root.name = "OrcModel" if tint.is_empty() and orc_path else "RigModel"
 	for nm in ["Idle", "March"]:
 		if ap.has_animation(nm):
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
@@ -497,6 +565,9 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 			if sm is StandardMaterial3D:
 				var nm := String(sm.resource_name)
 				var c := (sm as StandardMaterial3D).duplicate() as StandardMaterial3D
+				if nm == "Orc_AI" and (inst.mesh.surface_get_format(si) & Mesh.ARRAY_FORMAT_COLOR) != 0: # AI orcs built with --maps (tools/orc_ai): palette colours per vertex times the shade map, like the horse
+					c.vertex_color_use_as_albedo = true
+					c.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.22})
 				if tint.has(nm) or RIG_LOOK.has(nm):
 					var tv: Array = tint[nm] if tint.has(nm) else RIG_LOOK[nm]
 					c.albedo_color = Color(tv[0])
@@ -513,7 +584,7 @@ func _setup_rig(scene: PackedScene, big_sword: bool, tint: Dictionary) -> bool:
 	add_child(root)
 	anim_player = ap
 	rig = true
-	orc = ORC_SCENES.values().has(scene.resource_path)
+	orc = orc_path
 	_play_orc("Idle", 0.0)
 	return true
 
@@ -579,7 +650,11 @@ static func attach_sword(skel: Skeleton3D, big := false) -> Node3D:
 func _anim_orc(o: Dictionary, sp: float, dt: float) -> void:
 	_attack_edge(o)
 	var attacking := _orc_atk_t > 0 or (civ_role == "arq" and bool(o.get("aim", false)))
+	var edge := _orc_atk_t >= ORC_ATTACK_T - 0.0001
 	_orc_atk_t = maxf(0.0, _orc_atk_t - dt)
+	if has_meta("elf_ual"): # orcos y goblins: paso según velocidad, tajos alternos, guardia, golpe recibido
+		load("res://scripts/game/elf_motion.gd").drive(self, anim_player, o, sp, dt, edge, attacking, hold_k, civ_role == "arq")
+		return
 	_play_orc(orc_anim_for(sp > 0.4, attacking), sp)
 
 
@@ -819,10 +894,20 @@ func _build_placeholder(def: Dictionary) -> void:
 	head = ex.get("head")
 	torso = ex.get("torso")
 	body = ex.get("body")
+	set_meta("retrim", true) # new parts: main.gd _trim_shadows runs on them again (shadow / detail distance)
 
 
 ## Per frame: the body animation, then the smarter-NPC overlay (guard, wind-up, dodge, horn, sleep, cut parts).
 func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
+	if has_meta("dragon_glb"):
+		if kind.ends_with("_colina"):
+			_horn(int(o.get("af", 0)), dt)
+		get_meta("dragon_glb").get("rig", DragonRig).animate(self, o, sp, dt)
+		if String(o.get("hrides", "")) != "": # a caballo
+			load("res://scripts/game/horse_rider_visual.gd").pose(self, o, dt)
+		if kind.ends_with("_colina") and (int(o.get("af", 0)) & (1 << 21) or has_meta("calm_st")): # cabeceo del capitán (calm_pose.gd)
+			load("res://scripts/game/calm_pose.gd").apply(self, o, dt)
+		return
 	var af: int = int(o.get("af", 0))
 	hold_k = 0.32 if (af & 2) else (0.15 if (af & 1) else -1.0)
 	if af & MeleePose.AF_MELEE: # swordsman (duel_ai.gd): hold point per state, the Attack clip on the release
@@ -830,14 +915,29 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		if (af & MeleePose.AF_REL) and not (_ml_af & MeleePose.AF_REL):
 			_orc_atk_t = ORC_ATTACK_T
 	_ml_af = af
-	_anim_body(o, sp, t, dt)
+	if String(o.get("wrides", "")) != "": # montado: el rig no ve el golpe (wolf_rider_visual.gd)
+		hold_k = -1.0
+		_anim_body(load("res://scripts/game/wolf_rider_visual.gd").calm(self, o), sp, t, dt)
+		af = 0
+	else:
+		_anim_body(o, sp, t, dt)
+	if has_meta("spider_glb") and get_meta("spider_glb").dead:
+		return
+	if int(o.get("af", 0)) & (1 << 20 | 1 << 21) or has_meta("calm_st"): # neutrales tranquilos: arma envainada y cabeceo (calm_pose.gd)
+		load("res://scripts/game/calm_pose.gd").apply(self, o, dt)
 	_npc_pose(o, af, dt)
+	if String(o.get("hrides", "")) != "": # piernas a horcajadas y cuerpo inclinado al montar
+		load("res://scripts/game/horse_rider_visual.gd").pose(self, o, dt)
 	if not has_meta("skin"): # pelaje del individuo (creature_profiles.gd)
 		WildLooks.apply_skin(self, o)
 	WildLooks.pose_fx(self, o, t, dt) # agazapado, enterrado, colgado, encima de su presa, despedido, salto
+	if String(o.get("wrides", "")) != "": # jinete de lobo (wolf_rider_visual.gd)
+		load("res://scripts/game/wolf_rider_visual.gd").seat_rider(self, o, dt)
 	if String(o.get("rides", "")) != "": # dwarf rider on an armoured boar (boar_visual.gd)
 		load("res://scripts/game/boar_visual.gd").seat_rider(self, o, dt)
-	if String(o.get("kind", "")) in ["jinete_espectral", "heraldo_sombra"]: # spectral riders (shadow_rider_visual.gd)
+	if has_meta("wraith_glb"):
+		ShadowRig.after_anim(self, o, dt)
+	elif String(o.get("kind", "")) in ["jinete_espectral", "heraldo_sombra"]: # spectral riders (shadow_rider_visual.gd)
 		load("res://scripts/game/shadow_rider_visual.gd").after_anim(self, o, dt)
 
 
@@ -883,32 +983,23 @@ func _npc_pose(o: Dictionary, af: int, dt: float) -> void:
 			aR.rotation.z = JS.lerp_js(aR.rotation.z, 0.0, 0.3)
 		if aL and (af & 8): # horn to the mouth
 			aL.rotation.x = JS.lerp_js(aL.rotation.x, -2.3, 0.4)
-	_horn(af)
+	_horn(int(o.get("af", 0)), dt) # montado también (arriba af se anula)
 	_cut_parts(int(o.get("parts", 0)), ex)
 
 
-func _horn(af: int) -> void:
-	var on := (af & 8) != 0
-	if on and horn_prop == null:
-		horn_prop = MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.02
-		cm.bottom_radius = 0.09
-		cm.height = 0.45
-		cm.radial_segments = 8
-		horn_prop.mesh = cm
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#c89a4a")
-		m.metallic = 0.6
-		m.roughness = 0.35
-		horn_prop.material_override = m
-		var cy := float(Ref.mob(kind).get("cy", 0.8))
-		horn_prop.position = Vector3(0.12, cy * 1.75, 0.32)
-		horn_prop.rotation = Vector3(-1.3, 0.0, 0.4)
-		horn_prop.name = "WarHorn"
-		add_child(horn_prop)
-	if horn_prop:
-		horn_prop.visible = on
+## Cuerno de guerra de su raza en la boca mientras toca (war_horn.gd, war_horn_pose.gd).
+func _horn(af: int, dt: float) -> void:
+	var race: String = load("res://scripts/sim/npc_ai.gd").faction(kind) # los goblins visten el kit orco (civ_race)
+	horn_prop = HornPose.update(self, race, (af & 8) != 0, dt)
+	if horn_prop != null:
+		if not has_meta("horn_hides"): # la mano del escudo y del arco es la del cuerno (cada modelo los llama a su modo)
+			set_meta("horn_hides", find_children("*", "Node3D", true, false).filter(func(n):
+				var nm := String(n.name)
+				return nm == "Bow" or nm.containsn("shield")))
+		for n in get_meta("horn_hides"):
+			if is_instance_valid(n):
+				(n as Node3D).visible = (af & 8) == 0
+
 
 
 ## Severed parts (dismember.gd): procedural bodies hide the arm / head nodes, rigs collapse the bones.
@@ -920,7 +1011,11 @@ func _cut_parts(parts: int, ex: Dictionary) -> void:
 		var n = ex.get(kv[0])
 		if n is Node3D:
 			(n as Node3D).visible = (parts & int(kv[1])) == 0
-	if rig and skel_ref != null:
+	if skel_ref == null and parts != 0: # rigs propios (orco, enano): su esqueleto
+		var own := find_child("Skeleton3D", true, false) as Skeleton3D
+		if own != null and own.find_bone("Head") >= 0:
+			skel_ref = own
+	if skel_ref != null:
 		if limb_hider == null:
 			limb_hider = load("res://scripts/game/limb_hider.gd").new()
 			limb_hider.name = "LimbHider"
@@ -945,6 +1040,29 @@ func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		return
 	if kind == "caballo" and has_meta("mm_extra"): # Oathless horse (oath_horse.gd): its own skeleton and gait
 		load("res://scripts/game/oath_horse.gd").animate(self, o, sp, t, dt)
+		return
+	if has_meta("spider_glb"):
+		SpiderRig.animate(self, o, sp, dt)
+		return
+	if has_meta("orc_glb"):
+		OrcRig.animate(self, o, sp, dt, int(o.get("af", 0)))
+		return
+	if has_meta("dwarf_glb"):
+		DwarfRig.animate(self, o, sp, dt, int(o.get("af", 0)))
+		return
+	if has_meta("elf_glb"):
+		ElfRig.animate(self, o, sp, dt, int(o.get("af", 0)))
+		return
+	if has_meta("wraith_glb"):
+		ShadowRig.animate(self, o, sp, dt, int(o.get("af", 0)))
+		return
+	if kind == "lobo_corrupto" and has_meta("wolf_glb"):
+		CorruptWolfRig.animate(self, o, sp, t, dt)
+		return
+	if has_meta("wolf_glb"): # lobo nuevo: clips horneados según velocidad, giro, mordisco, golpe y aullido
+		WolfRig.animate(self, o, sp, t, dt)
+		if body:
+			body.rotation.x = JS.lerp_js(body.rotation.x, 0.22 if int(o.get("pose", 0)) == 1 else 0.0, 0.2)
 		return
 	if wyvern:
 		wyvern.anim_boss(o, sp, dt)
@@ -1116,13 +1234,30 @@ func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
 
 
 ## Hit flash: emissive = col * flash * 4 (animEnt)
+## Performance: main.gd calls this every frame for every creature, and every shader-parameter / emission write
+## re-uploads the material. Once a call with f = 0 finds nothing left to change, later f = 0 calls return at once
+## until a flash (f > 0) or a new material (mats.size() changes).
+var _flash_clear_n := -1 # mats.size() when an f = 0 pass last changed nothing; -1 = not settled
+
+
 func set_flash(f: float, col: String) -> void:
 	if wyvern:
 		wyvern.hit_flash(f, col)
 		return
+	if has_meta("dragon_glb"):
+		DragonRig.set_flash(get_meta("dragon_glb"), f, col)
+		return
+	if f <= 0 and _flash_clear_n == mats.size():
+		return
+	var changed := false
 	for m in mats:
 		if m is ShaderMaterial:
-			(m as ShaderMaterial).set_shader_parameter("flash", Color(col) * f * 4.0 if f > 0 else Color.BLACK)
+			var shm := m as ShaderMaterial
+			if f > 0:
+				shm.set_shader_parameter("flash", Color(col) * f * 4.0)
+			elif shm.get_shader_parameter("flash") != Color.BLACK:
+				shm.set_shader_parameter("flash", Color.BLACK)
+				changed = true
 			continue
 		var sm := m as StandardMaterial3D
 		if f > 0:
@@ -1137,8 +1272,11 @@ func set_flash(f: float, col: String) -> void:
 			sm.emission = e0[1]
 			sm.emission_energy_multiplier = e0[2]
 			sm.remove_meta("em0")
+			changed = true
 		elif sm.emission_enabled:
 			sm.emission_enabled = false
+			changed = true
+	_flash_clear_n = mats.size() if f <= 0 and not changed else -1
 
 
 ## Airborne pose used while ridden and jumping: legs i<2 at .6, others -.6

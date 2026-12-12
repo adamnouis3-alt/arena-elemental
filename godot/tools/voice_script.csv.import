@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://y6efecow45b"
+
+[deps]
+
+files=["res://tools/voice_script.n.translation", "res://tools/voice_script.frase.translation", "res://tools/voice_script.ya.translation"]
+
+source_file="res://tools/voice_script.csv"
+dest_files=["res://tools/voice_script.n.translation", "res://tools/voice_script.frase.translation", "res://tools/voice_script.ya.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
