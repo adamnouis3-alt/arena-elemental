@@ -17,6 +17,7 @@ var tree_far_active:=false
 var baseline_pine:=false
 var pine_shadow:Node3D
 var tuned_roots:MeshInstance3D
+var tuned_canopy:MeshInstance3D
 var branch_focus:=Vector3.ZERO
 var river_mesh:MeshInstance3D
 var river_pine:ShaderMaterial
@@ -40,36 +41,15 @@ func install(camera:Camera3D) -> void:
 	build_river()
 	make_river_mist()
 	build_pinewater_dressing()
-	build_forest()
-	if Land.north_sculpted and ResourceLoader.exists("res://landscape/north_grove.gd"):
-		var kit: GDScript = load("res://landscape/north_grove.gd")
-		if kit!=null: print("ELEMENTAL_NORTH_GROVES ",kit.build(self,Callable(self,"height")))
+	build_meadow_grass()
 	add_mature_pine()
 	if not OS.get_cmdline_user_args().has("--senda-base"):
 		trail_dressing=preload("res://landscape/trail_dressing.gd").new()
 		add_child(trail_dressing)
 		var kit: GDScript = load("res://landscape/trail_kit.gd") if ResourceLoader.exists("res://landscape/trail_kit.gd") else null
 		trail_dressing.make(Callable(self,"height"),kit)
-		_build_trail_pines()
 	update_tree_lod()
 	print("ELEMENTAL_VALLEY_RENDER_READY span=",Land.SIZE," water_y=",river_mesh.global_position.y+Land.WATER_LEVEL)
-
-func _build_trail_pines() -> void:
-	var packs_near := [preload("res://landscape/assets/pine-1-near.glb"),preload("res://landscape/assets/pine-2-near.glb"),preload("res://landscape/assets/pine-3-near.glb")]
-	var packs_mid := [preload("res://landscape/assets/pine-1-mid.glb"),preload("res://landscape/assets/pine-2-mid.glb"),preload("res://landscape/assets/pine-3-mid.glb")]
-	var slots:=preload("res://landscape/trail_plan.gd").TRAIL_PINES
-	var count:=0
-	for n in range(slots.size()):
-		var q:Vector2=slots[n]
-		if height(q,1)>.055 or height(q)<5.0: continue
-		var h:=3.6+float((n*17)%10)*.19
-		var t:=Transform3D(Basis(Vector3.UP,float(n)*.92).scaled_local(Vector3(h*.93,h,h)),at(q,-.22))
-		var pose:Array[Transform3D]=[t]
-		# Each tree needs its own LOD center; a single center would hide close trees across a long trail.
-		mesh_kit(packs_near[n%3],pose,0.,44.)
-		mesh_kit(packs_mid[n%3],pose,44.,165.)
-		count+=1
-	print("ELEMENTAL_TRAIL_CLOSE_PINES ",count)
 
 func apply_atmosphere(preset:int) -> void:
 	for band in fog_bands: band.visible=preset==2
@@ -240,56 +220,9 @@ func build_pinewater_dressing() -> void:
 		var v:=rr.randf_range(.62,1.54)
 		tufts.append(tran(pt,Vector3(v,v*rr.randf_range(.8,1.5),v),-.03))
 	multimesh(Woods.tuft(165,false),tufts,plants,false)
-	var woods_mat:=ShaderMaterial.new()
-	woods_mat.shader=preload("res://landscape/woodland.gdshader")
-	var sprigs: Array=JSON.parse_string(FileAccess.get_file_as_string("res://landscape/assets/pine-crown-anchored.json"))
-	for variant in [19,41,122]:
-		var trees: Array[Transform3D]=[]
-		for j in range(13):
-			var x:=rr.randf_range(-100.,123.)
-			var side:=1. if j%3==0 else -1.
-			var pt:=Vector2(x,river_z(x)+side*rr.randf_range(47.,95.))
-			if height(pt,1)>.015 or pt.distance_to(spawn)<60.: continue
-			var sc:=rr.randf_range(.58,1.26)
-			trees.append(tran(pt,Vector3(sc,sc*rr.randf_range(.79,1.34),sc),-.21))
-		multimesh(Woods.tree(variant,sprigs),trees,woods_mat,true)
-	var young_a: Array[Transform3D]=[]
-	var young_b: Array[Transform3D]=[]
-	var young_c: Array[Transform3D]=[]
-	for q in [Vector2(-12,69),Vector2(-20,63),Vector2(29,65),Vector2(39,58),Vector2(-13,26),Vector2(-24,20),Vector2(-29,27),Vector2(-37,33),Vector2(-16,-23),Vector2(-21,-29),Vector2(-27,-24),Vector2(7,-24),Vector2(15,-38),Vector2(34,-28),Vector2(40,28),Vector2(51,26)]:
-		var position2:=Vector2(q.x,river_z(q.x)+q.y)
-		if height(position2,1)>.05: continue
-		var sc:=rr.randf_range(3.2,5.9)
-		var t:=tran(position2,Vector3(sc*.98,sc,sc*.98),-.27)
-		if young_a.size()<=mini(young_b.size(),young_c.size()): young_a.append(t)
-		elif young_b.size()<=young_c.size(): young_b.append(t)
-		else: young_c.append(t)
-	mesh_kit(preload("res://landscape/assets/pine-1-near.glb"),young_a,0.,45.)
-	mesh_kit(preload("res://landscape/assets/pine-2-near.glb"),young_b,0.,45.)
-	mesh_kit(preload("res://landscape/assets/pine-3-near.glb"),young_c,0.,45.)
-	mesh_kit(preload("res://landscape/assets/pine-1-mid.glb"),young_a,45.,190.)
-	mesh_kit(preload("res://landscape/assets/pine-2-mid.glb"),young_b,45.,190.)
-	mesh_kit(preload("res://landscape/assets/pine-3-mid.glb"),young_c,45.,190.)
 	print("FLOOR1_RIVER_DRESS grass=",tufts.size()," rock_shapes=",variants.size()+1)
 
 
-
-func mesh_kit(pack:PackedScene,placements:Array[Transform3D],beg:float=0.,end:float=0.) -> void:
-	var model:=pack.instantiate()
-	var sets:Array[MultiMeshInstance3D]=[]
-	for child in model.find_children("*","MeshInstance3D",true,false):
-		var g:=child as MeshInstance3D
-		var m:=multimesh(g.mesh,placements,null,true,beg,end)
-		if m!=null: sets.append(m)
-	model.free()
-	for i in range(placements.size()):
-		var pt:=Vector2(placements[i].origin.x,placements[i].origin.z)
-		if not gather_trees.has(pt): gather_trees[pt]={"slots":[],"index":-1,"removed":false}
-		var item:Dictionary=gather_trees[pt]
-		for set in sets:
-			var local:=placements[i]
-			local.origin-=set.position
-			item.slots.append([set.multimesh,i,local])
 
 func register_gatherables(world) -> void:
 	for pt:Vector2 in gather_trees:
@@ -310,46 +243,9 @@ func sync_gatherables(world) -> void:
 		var removed:bool=world.trees[i].removed
 		if removed==bool(data.removed): continue
 		data.removed=removed
-		for row:Array in data.slots:
-			var mm:MultiMesh=row[0]
-			var t:Transform3D=row[2]
-			if removed: t.basis=Basis.IDENTITY.scaled(Vector3.ZERO)
-			mm.set_instance_transform(row[1],t)
-
-func far_tree(seed:int) -> ArrayMesh:
-	# Two swept irregular rings per branch tier, rather than cones/cards.
-	var r:=RandomNumberGenerator.new()
-	r.seed=seed
-	var st:=SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in range(5):
-		var base:=3.6+float(row)*1.95
-		var radius:=lerpf(2.42,.61,float(row)/4.)
-		var offset:=Vector2(r.randf_range(-.41,.41),r.randf_range(-.41,.41))
-		var low:Array[Vector3]=[]
-		var mid:Array[Vector3]=[]
-		var top:=Vector3(offset.x,base+3.46,offset.y)
-		for j in range(8):
-			var angle:=(float(j)+row*.31)*TAU/8.
-			var xy:=Vector2(cos(angle),sin(angle))
-			var outer:=radius*r.randf_range(.62,1.35)
-			var inner:=radius*r.randf_range(.51,.85)
-			low.append(Vector3(offset.x+xy.x*outer,base+r.randf_range(-.55,.22),offset.y+xy.y*outer))
-			mid.append(Vector3(offset.x+xy.x*inner,base+1.70+r.randf_range(-.23,.33),offset.y+xy.y*inner))
-		for j in range(8):
-			var k:=(j+1)%8
-			for v in [low[j],mid[j],low[k],low[k],mid[j],mid[k],mid[j],top,mid[k],low[k],Vector3(offset.x,base+.24,offset.y),low[j]]:
-				st.set_uv(Vector2(1.,.55))
-				st.add_vertex(v)
-	var radius0:=.23
-	for j in range(6):
-		var q:=Vector3(cos(j*TAU/6.)*radius0,0.,sin(j*TAU/6.)*radius0)
-		var d:=Vector3(cos((j+1)*TAU/6.)*radius0,0.,sin((j+1)*TAU/6.)*radius0)
-		for v in [q,Vector3(.1,10.5,0.),d]:
-			st.set_uv(Vector2(0.,.55))
-			st.add_vertex(v)
-	st.generate_normals()
-	return st.commit()
+		for node:Node3D in data.nodes:
+			node.visible=not removed
+		force_tree_lod(tree_far_active)
 
 
 func multimesh(m:Mesh,transforms:Array[Transform3D],material:Material,shadows:bool,beg:float=0.,end:float=0.) -> MultiMeshInstance3D:
@@ -380,45 +276,7 @@ func tran(pt:Vector2,s:Vector3,dy:float=0.) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP,rr.randf()*TAU).scaled(s),at(pt,dy))
 
 
-func build_forest() -> void:
-	var m:=ShaderMaterial.new()
-	m.shader=preload("res://landscape/woodland.gdshader")
-	var distant:=[far_tree(891),far_tree(751),far_tree(694)]
-	var sprigs: Array=JSON.parse_string(FileAccess.get_file_as_string("res://landscape/assets/pine-crown-anchored.json"))
-	var groups: Array[Vector3]=[Vector3(-405,59,138),Vector3(-530,108,155),Vector3(-642,-70,135),Vector3(-455,-205,101),Vector3(-278,120,110),Vector3(-143,220,90),Vector3(-210,353,128),Vector3(121,228,108),Vector3(332,136,135),Vector3(619,3,155),Vector3(608,-248,94),Vector3(225,-244,98),Vector3(-115,-278,95),Vector3(80,-115,144),Vector3(-264,-379,90),Vector3(71,-382,102),Vector3(262,-260,92),Vector3(-80,365,73)]
-	var near: Array[Transform3D]=[]
-	for a in groups:
-		var batch_a: Array[Transform3D]=[]
-		var batch_b: Array[Transform3D]=[]
-		var batch_c: Array[Transform3D]=[]
-		for j in range(84):
-			var r:=sqrt(rr.randf())*a.z
-			var angle:=rr.randf()*TAU
-			var pt:=Vector2(a.x+cos(angle)*r,a.y+sin(angle)*r)
-			if height(pt)<7.2 or height(pt,1)>.05: continue
-			if not OS.get_cmdline_user_args().has("--senda-base"):
-				var protected:=false
-				for p0:Vector2 in preload("res://landscape/trail_plan.gd").TRAIL_PINES:
-					if p0.distance_squared_to(pt)<24.*24.:
-						protected=true
-						break
-				if protected: continue
-			if Land.north_sculpted and ResourceLoader.exists("res://landscape/north_grove.gd") and pt.x > -440. and pt.x < 430. and pt.y > -545. and pt.y < -130.: continue
-			if pt.distance_to(spawn)<37 or pt.distance_to(Vector2(339,379))<46: continue
-			if height(pt,3)>.91: continue
-			# Leave recognizable crags and open gullies instead of a uniform scatter.
-			var patch:=sin(pt.x*.043+sin(pt.y*.036))*sin(pt.y*.029-pt.x*.017)
-			if patch<-.42 and j%5!=0: continue
-			var sc:=rr.randf_range(.47,1.12)
-			var t:=tran(pt,Vector3(sc,sc*rr.randf_range(.72,1.34),sc),-.30)
-			if j%14==0 and near.size()<78: near.append(t)
-			elif j%3==0: batch_a.append(t)
-			elif j%3==1: batch_b.append(t)
-			else: batch_c.append(t)
-		multimesh(distant[0],batch_a,m,false)
-		multimesh(distant[1],batch_b,m,false)
-		multimesh(distant[2],batch_c,m,false)
-	multimesh(Woods.tree(14,sprigs),near,m,true)
+func build_meadow_grass() -> void:
 	var blades:=ShaderMaterial.new()
 	blades.shader=preload("res://landscape/woodland.gdshader")
 	blades.set_shader_parameter("wind_strength",.16)
@@ -466,6 +324,11 @@ func add_mature_pine() -> void:
 		add_shadow_proxy()
 	force_tree_lod(false)
 	add_canopy_detail()
+	var coordinate:=Vector2(tree_origin.x,tree_origin.z)
+	var nodes:Array[Node3D]=[tuned_canopy]
+	if tuned_roots!=null: nodes.append(tuned_roots)
+	if pine_shadow!=null: nodes.append(pine_shadow)
+	gather_trees[coordinate]={"nodes":nodes,"index":-1,"removed":false}
 	print("PINE_VARIANT ", "V8" if baseline_pine else "V9")
 
 
@@ -621,6 +484,7 @@ func add_canopy_detail() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://landscape/pine_needles.gdshader")
 	var n := mesh_add(st.commit(),Transform3D.IDENTITY,mat)
+	tuned_canopy=n
 	n.name = "CopaAgujasVolumetricas"
 	n.position = tree_origin
 	n.rotation.y = .64
@@ -632,8 +496,10 @@ func add_canopy_detail() -> void:
 
 func force_tree_lod(far:bool) -> void:
 	tree_far_active=far
-	tree_near.visible=not far
-	tree_mid.visible=far
+	var entry:Dictionary=gather_trees.get(Vector2(tree_origin.x,tree_origin.z),{})
+	var removed:bool=entry.get("removed",false)
+	tree_near.visible=not far and not removed
+	tree_mid.visible=far and not removed
 
 
 func update_tree_lod() -> void:

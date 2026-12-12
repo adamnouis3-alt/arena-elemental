@@ -44,15 +44,17 @@ func run_test() -> void:
 	expect(Terrain.valley and Terrain.half_z()==700.0 and Terrain.half_x()==800.0,"map bounds")
 	expect(is_equal_approx(Terrain.ground(-16.,270.),Land.raw(-16.,270.)-4.35),"same ground as the mesh")
 	var W=game.world
-	expect(W.trees.size()>=12,"near pines are native gatherable trees")
+	expect(W.trees.size()==1,"only the sculpted Pinewater tree is planted and gatherable")
 	var tr:Dictionary=W.trees[0]
 	Interact.deplete(W,"tree",0)
 	game.valley_renderer.sync_gatherables(W)
 	var entry:Dictionary=game.valley_renderer.gather_trees[Vector2(tr.x,tr.z)]
-	expect(tr.removed and tr.col.off and entry.removed and not entry.slots.is_empty(),"felled tree removed in the sim and tracked by its visual slots")
+	expect(tr.removed and tr.col.off and entry.removed and not game.valley_renderer.tuned_canopy.visible,"felled tree hides its real canopy and disables collision")
+	game.valley_renderer.force_tree_lod(true)
+	expect(not game.valley_renderer.tree_mid.visible,"moving across the LOD boundary cannot resurrect a felled tree")
 	Interact.set_res(W,"tree",0,true)
 	game.valley_renderer.sync_gatherables(W)
-	expect(not tr.removed and not tr.col.off,"native tree regrowth")
+	expect(not tr.removed and not tr.col.off and game.valley_renderer.tuned_canopy.visible,"native tree regrowth restores the sculpted canopy")
 	W.P.pos=Vector3(26.,Terrain.ground(26.,337.)+.08,337.)
 	W.P.yaw=PI
 	W.playing=true
