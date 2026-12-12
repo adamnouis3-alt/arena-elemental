@@ -24,6 +24,7 @@ var river_probes:Array[ReflectionProbe]=[]
 var fog_bands:Array[FogVolume]=[]
 var cam:Camera3D
 var gather_trees:Dictionary={}
+var trail_dressing:Node3D
 
 func install(camera:Camera3D) -> void:
 	name="PaisajePlantaUno"
@@ -44,8 +45,31 @@ func install(camera:Camera3D) -> void:
 		var kit: GDScript = load("res://landscape/north_grove.gd")
 		if kit!=null: print("ELEMENTAL_NORTH_GROVES ",kit.build(self,Callable(self,"height")))
 	add_mature_pine()
+	if not OS.get_cmdline_user_args().has("--senda-base"):
+		trail_dressing=preload("res://landscape/trail_dressing.gd").new()
+		add_child(trail_dressing)
+		var kit: GDScript = load("res://landscape/trail_kit.gd") if ResourceLoader.exists("res://landscape/trail_kit.gd") else null
+		trail_dressing.make(Callable(self,"height"),kit)
+		_build_trail_pines()
 	update_tree_lod()
 	print("ELEMENTAL_VALLEY_RENDER_READY span=",Land.SIZE," water_y=",river_mesh.global_position.y+Land.WATER_LEVEL)
+
+func _build_trail_pines() -> void:
+	var packs_near := [preload("res://landscape/assets/pine-1-near.glb"),preload("res://landscape/assets/pine-2-near.glb"),preload("res://landscape/assets/pine-3-near.glb")]
+	var packs_mid := [preload("res://landscape/assets/pine-1-mid.glb"),preload("res://landscape/assets/pine-2-mid.glb"),preload("res://landscape/assets/pine-3-mid.glb")]
+	var slots:=preload("res://landscape/trail_plan.gd").TRAIL_PINES
+	var count:=0
+	for n in range(slots.size()):
+		var q:Vector2=slots[n]
+		if height(q,1)>.055 or height(q)<5.0: continue
+		var h:=3.6+float((n*17)%10)*.19
+		var t:=Transform3D(Basis(Vector3.UP,float(n)*.92).scaled_local(Vector3(h*.93,h,h)),at(q,-.22))
+		var pose:Array[Transform3D]=[t]
+		# Each tree needs its own LOD center; a single center would hide close trees across a long trail.
+		mesh_kit(packs_near[n%3],pose,0.,44.)
+		mesh_kit(packs_mid[n%3],pose,44.,165.)
+		count+=1
+	print("ELEMENTAL_TRAIL_CLOSE_PINES ",count)
 
 func apply_atmosphere(preset:int) -> void:
 	for band in fog_bands: band.visible=preset==2
@@ -276,6 +300,8 @@ func register_gatherables(world) -> void:
 		world.trees.append({"x":pt.x,"z":pt.y,"h":y,"s":1.0,"hp":4,"removed":false,
 			"col":body,"k":0,"sy":1.0,"rot":0.0,"sn":0.0,"c":Color.WHITE})
 
+	if trail_dressing!=null: trail_dressing.register_stones(world)
+
 func sync_gatherables(world) -> void:
 	for data:Dictionary in gather_trees.values():
 		var i:int=data.index
@@ -369,6 +395,13 @@ func build_forest() -> void:
 			var angle:=rr.randf()*TAU
 			var pt:=Vector2(a.x+cos(angle)*r,a.y+sin(angle)*r)
 			if height(pt)<7.2 or height(pt,1)>.05: continue
+			if not OS.get_cmdline_user_args().has("--senda-base"):
+				var protected:=false
+				for p0:Vector2 in preload("res://landscape/trail_plan.gd").TRAIL_PINES:
+					if p0.distance_squared_to(pt)<24.*24.:
+						protected=true
+						break
+				if protected: continue
 			if Land.north_sculpted and ResourceLoader.exists("res://landscape/north_grove.gd") and pt.x > -440. and pt.x < 430. and pt.y > -545. and pt.y < -130.: continue
 			if pt.distance_to(spawn)<37 or pt.distance_to(Vector2(339,379))<46: continue
 			if height(pt,3)>.91: continue

@@ -10,3 +10,8 @@ F9 alterna las tres variantes de Pinewater: Día HDR, Hora dorada HDR y Dorada H
 
 ## Ladera norte
 `python landscape/sculpt_north.py` reproduce la capa de relieve desde la cuadrícula base. El nuevo terreno conserva exactamente las alturas del lecho del río y el carril de cada senda, ensancha el talud de la ruta alta y añade barrancos y espolones. La simulación y la malla leen la misma cuadrícula. `north_grove.gd` distribuye pinos y frondosas geométricas por rodales y deja claros. `--ladera-base` vuelve al terreno y arbolado previos para una comparación de prueba; no cambia el HDR ni el resto de la partida. `tests/capture_valley_slope.gd` toma dos vistas de 1080p con cámaras fijas dentro de la escena nativa.
+
+
+## Senda del Pinar
+La subida sale del vado hacia el oeste. Troncos, tocones con vetas geométricas y tres formas de roca se generaron con el kit de Codex; hay pinos cercanos reutilizados de Pinewater, matorral 3D y rocas grandes con colisión fuera de la franja de paso. En el recorrido hay un primer lobo de nivel 1, una manada real de tres lobos de nivel 2 y un oso en el desvío oriental. El mirador es una repisa natural del collado, no una construcción. El agua del barranco desciende sobre las alturas reales, separada del río y sin simulación hidráulica.
+`--senda-base` permite una comparación de prueba sin el pase de decoración. `tests/capture_valley_trail.gd` toma las vistas a dos luces y el barranco a 1080p.

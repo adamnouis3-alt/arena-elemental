@@ -713,6 +713,8 @@ static func place_name(w) -> String:
 	var d := JS.hypot(x, z)
 	var h := Terrain.ground(x, z)
 	if Terrain.valley:
+		var region: String=preload("res://landscape/trail_plan.gd").zone(Vector2(x,z))
+		if region!="": return region
 		if h<.30: return "Vado del Pinar"
 		if z< -460.: return "Cresta norte · Planta 1"
 		if x< -225.: return "Risco oeste · Planta 1"
