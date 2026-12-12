@@ -64,20 +64,40 @@ const CHAT := ["Mi lobo huele sangre.", "Los lobos no han comido hoy.", "Los gob
 const HEAR := 36.0
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_wars = null
 
 
 static func _wars():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_wars == null:
+		_c_wars = load("res://scripts/sim/race_wars.gd")
+	return _c_wars
 
 
 static func is_wolf(o: Dictionary) -> bool:

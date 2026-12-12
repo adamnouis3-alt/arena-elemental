@@ -8,20 +8,40 @@ const Coop := preload("res://scripts/net/coop.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_psim = null
 
 
 static func _psim():
-	return load("res://scripts/sim/player_sim.gd")
+	if _c_psim == null:
+		_c_psim = load("res://scripts/sim/player_sim.gd")
+	return _c_psim
+
+
+static var _c_pets = null
 
 
 static func _pets():
-	return load("res://scripts/sim/pets.gd")
+	if _c_pets == null:
+		_c_pets = load("res://scripts/sim/pets.gd")
+	return _c_pets
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
 
 
 static func g_center(o: Dictionary) -> Vector3:
@@ -205,8 +225,13 @@ const STYLES := {
 }
 
 
+static var _c_melee = null
+
+
 static func _melee():
-	return load("res://scripts/sim/melee.gd")
+	if _c_melee == null:
+		_c_melee = load("res://scripts/sim/melee.gd")
+	return _c_melee
 
 
 static func attack(w, big: bool, style: String = "") -> void:

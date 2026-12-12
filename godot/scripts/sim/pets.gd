@@ -61,12 +61,22 @@ static func tame_roll(w, o: Dictionary, roll: float) -> bool:
 	return true
 
 
+static var _c_combat = null
+
+
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_mobs = null
 
 
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
 
 
 ## Tame branch of findTarget(): the closest tamable wild creature, or null.

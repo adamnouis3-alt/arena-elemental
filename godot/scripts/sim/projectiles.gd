@@ -91,12 +91,22 @@ const ARCHER_ARROWS := [2, 5]
 const ARCHER_BOW_P := 0.08
 
 
+static var _c_npc_ai = null
+
+
 static func _npc_ai():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc_ai == null:
+		_c_npc_ai = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc_ai
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
 
 
 ## Estado en el World (meta): vuelos, objetos caídos, contador de ids.

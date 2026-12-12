@@ -35,6 +35,8 @@ var img: Image
 var tex: ImageTexture
 var known := PackedByteArray() # 1 = casilla ya calculada
 var _ptr := 0
+var _left := N * N # casillas aún sin calcular
+var _near_ij := Vector2i(-1, -1) # última casilla del jugador cuyo entorno ya estaba completo
 var _dirty := false
 var mm: TextureRect # minimapa (con máscara circular)
 var ov: Control # capa sobre el minimapa
@@ -98,25 +100,31 @@ static func cell_color(x: float, z: float) -> Color:
 
 
 func _fill(px: float, pz: float, budget: int) -> void:
+	if _left <= 0:
+		return # mapa completo: nada que barrer (antes se recorrían ~200 000 casillas por fotograma)
 	var i0 := int((px + Terrain.HALF) / CELL)
 	var j0 := int((pz + Terrain.HALF) / CELL)
-	for r in 36: # primero lo cercano al jugador, en anillos
+	var near_done := _near_ij == Vector2i(i0, j0)
+	for r in (0 if near_done else 36): # primero lo cercano al jugador, en anillos
 		for j in range(maxi(0, j0 - r), mini(N, j0 + r + 1)):
 			for i in range(maxi(0, i0 - r), mini(N, i0 + r + 1)):
 				if maxi(absi(i - i0), absi(j - j0)) != r or known[j * N + i] == 1:
 					continue
 				known[j * N + i] = 1
+				_left -= 1
 				img.set_pixel(i, j, cell_color(i * CELL - Terrain.HALF + CELL * 0.5, j * CELL - Terrain.HALF + CELL * 0.5))
 				_dirty = true
 				budget -= 1
 				if budget <= 0:
 					return
+	_near_ij = Vector2i(i0, j0) # el entorno está completo hasta que el jugador cambie de casilla
 	var n := 0
 	while budget > 0 and n < N * N: # luego el resto del mundo, por filas
 		_ptr = (_ptr + 1) % (N * N)
 		n += 1
 		if known[_ptr] == 0:
 			known[_ptr] = 1
+			_left -= 1
 			var i := _ptr % N
 			var j := _ptr / N
 			img.set_pixel(i, j, cell_color(i * CELL - Terrain.HALF + CELL * 0.5, j * CELL - Terrain.HALF + CELL * 0.5))

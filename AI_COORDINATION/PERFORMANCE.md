@@ -15,3 +15,12 @@ La diferencia entre las dos últimas filas está dentro del ruido entre ejecucio
 
 Hallazgo en v0.1.9 (ya resuelto en v0.1.10 por el equipo): `Terrain.ground` costaba 105 µs por llamada por las
 llamadas a `jsmath` dentro del hash del ruido; con el hash en línea, 16 µs (paridad exacta, `test_parity.gd`).
+
+## 2026-12-12 · rama `claude/v0.1.12-rendimiento` (sobre `godot-v0.1.12`) · IA de PNJ
+`tools/prof_frame.gd`, 1280×720, RTX 5060 Ti, `sim.mobs` en ms por fotograma (v0.1.12 → rama):
+orcos 2,77 → 1,79 · plains 1,65 → 1,19 · santuario 1,53 → 0,84 · elf_area 3,50 → 3,16.
+Cambios: constantes `preload` en vez de `load()` en el bucle (≈1 µs cada una, varias por criatura y fotograma), accesores
+`_x()` con caché en 28 archivos de `scripts/sim` (75 funciones), `Neutrals.applies` con caché por tipo, criaturas quietas se
+saltan colisiones/terreno/cornisas (se revisan 1 de cada 8 pasos; la plaza y las hogueras se comprueban siempre) y LOD de IA
+más fino (`LOD_R` 22/50/100/170 m, `LOD_K` 2/3/5/8; antes 30/80/160 con 2/4/6; el «ocupado» no cambia).
+`ui.refresh` (minimapa de `hud_skin.gd`) 3,4 → 0,5 ms. Máx. 2 modelos de criatura nuevos por fotograma (`main.gd`).

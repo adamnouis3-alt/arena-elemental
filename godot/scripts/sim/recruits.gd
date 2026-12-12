@@ -65,20 +65,40 @@ const STUCK_T := 2.0
 const LINES_ORD := {"seg": "¡Te seguimos!", "esp": "Esperamos aquí.", "atq": "¡A por él!", "casa": "Volvemos a la colina."}
 
 
+static var _c_rw = null
+
+
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
+
+
+static var _c_mobs = null
 
 
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_tf = null
 
 
 static func _tf():
-	return load("res://scripts/sim/town_folk.gd")
+	if _c_tf == null:
+		_c_tf = load("res://scripts/sim/town_folk.gd")
+	return _c_tf
 
 
 # ======================================================================= roster

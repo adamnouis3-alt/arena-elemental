@@ -143,28 +143,58 @@ const FLEE := "¡Retirada!"
 static var _dip_overrides: Dictionary = {}
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
+
+
+static var _c_camps = null
 
 
 static func _camps():
-	return load("res://scripts/sim/camps.gd")
+	if _c_camps == null:
+		_c_camps = load("res://scripts/sim/camps.gd")
+	return _c_camps
+
+
+static var _c_rec = null
 
 
 static func _rec():
-	return load("res://scripts/sim/recruits.gd")
+	if _c_rec == null:
+		_c_rec = load("res://scripts/sim/recruits.gd")
+	return _c_rec
 
 
 # ======================================================================= factions

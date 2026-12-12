@@ -23,24 +23,49 @@ const RACES := ["gob", "orco", "elfo", "delfo", "enano"]
 const ONE := {"gob": "goblin", "orco": "orco", "elfo": "elfo", "delfo": "elfo oscuro", "enano": "enano"}
 
 
+static var _c_cap = null
+
+
 static func _cap():
-	return load("res://scripts/sim/capture.gd")
+	if _c_cap == null:
+		_c_cap = load("res://scripts/sim/capture.gd")
+	return _c_cap
+
+
+static var _c_civs = null
 
 
 static func _civs():
-	return load("res://scripts/sim/civs.gd")
+	if _c_civs == null:
+		_c_civs = load("res://scripts/sim/civs.gd")
+	return _c_civs
+
+
+static var _c_rw = null
 
 
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
+
+
+static var _c_coop = null
 
 
 static func _coop():
-	return load("res://scripts/net/coop.gd")
+	if _c_coop == null:
+		_c_coop = load("res://scripts/net/coop.gd")
+	return _c_coop
 
 
 ## world.gd calls this after Capture.tick. One scan every SCAN_EVERY seconds, host only.

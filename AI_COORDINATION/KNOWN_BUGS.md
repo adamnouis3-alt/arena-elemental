@@ -7,3 +7,7 @@
   capturas del juego (`tools/shot_moves.gd`, `tools/shot_poses.gd`); falta que alguien los juegue un rato.
 - **`hero_clips.res` es binario:** si dos personas lo hornean a la vez, el último gana. Hornead con `only=` y
   avisad en AGENT_MESSAGES.md.
+
+- **Atascos que quedan (medidos con `tools/ai_stuck.gd`, 2026-12-12):** algún caballo de patrulla/hueste (7,-57), un arquero
+  elfo en modo «represalia» (`retaliation.gd` camina recto hacia el jugador; el rescate de `mobs.gd` lo libera a medias). Criaturas voladoras (wyvern, dragón negro) cuentan como «en el agua» al sobrevolar lagos
+  (es el detector, no un fallo). El generador de la prueba no es determinista: repetir varias veces.

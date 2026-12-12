@@ -106,24 +106,49 @@ const MSG_RETREAT := "¡Retirada!"
 const MSG_WALLS := "¡A las murallas!"
 
 
+static var _c_rw = null
+
+
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
+
+
+static var _c_mobs = null
 
 
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_da = null
 
 
 static func _da():
-	return load("res://scripts/sim/duel_ai.gd")
+	if _c_da == null:
+		_c_da = load("res://scripts/sim/duel_ai.gd")
+	return _c_da
+
+
+static var _c_nav = null
 
 
 static func _nav():
-	return load("res://scripts/sim/nav_grid.gd")
+	if _c_nav == null:
+		_c_nav = load("res://scripts/sim/nav_grid.gd")
+	return _c_nav
 
 
 # ======================================================================= state

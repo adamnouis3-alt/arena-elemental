@@ -88,8 +88,13 @@ static func _life():
 	return load(LIFE)
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
 
 
 ## Número 0..1 estable a partir de una clave (sin w.rnd).

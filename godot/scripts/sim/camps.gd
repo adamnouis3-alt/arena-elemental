@@ -40,16 +40,31 @@ static func kind_for(c: Dictionary, role: String) -> String:
 	return String(Ref.civ(String(c.get("civ", ""))).k[role])
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_psim = null
 
 
 static func _psim():
-	return load("res://scripts/sim/player_sim.gd")
+	if _c_psim == null:
+		_c_psim = load("res://scripts/sim/player_sim.gd")
+	return _c_psim
 
 
 ## bfx({k:'msg',x,z,n,sh}) → bossFx: shown only when the local player is within 90 m of (x,z).

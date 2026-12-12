@@ -137,24 +137,49 @@ const PATCH_SPD := 0.6
 const PATCH_MAX := 16
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_duel_ai = null
 
 
 static func _duel_ai():
-	return load("res://scripts/sim/duel_ai.gd")
+	if _c_duel_ai == null:
+		_c_duel_ai = load("res://scripts/sim/duel_ai.gd")
+	return _c_duel_ai
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
 
 
 ## Deterministic 0..1 from integers (no w.rnd draws).

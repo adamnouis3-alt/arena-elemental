@@ -104,8 +104,13 @@ static func install(t: Dictionary) -> void:
 				t.RECIPES.append(r.duplicate(true))
 
 
+static var _c_ref = null
+
+
 static func _ref():
-	return load("res://scripts/data/ref_data.gd")
+	if _c_ref == null:
+		_c_ref = load("res://scripts/data/ref_data.gd")
+	return _c_ref
 
 
 static func is_elven(id) -> bool:

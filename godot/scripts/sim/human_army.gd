@@ -41,12 +41,22 @@ const AFTER_AT := [8.0]
 const DIRS := ["norte", "noreste", "este", "sureste", "sur", "suroeste", "oeste", "noroeste"]
 
 
+static var _c_rw = null
+
+
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
+
+
+static var _c_mobs = null
 
 
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
 
 
 static func st(w) -> Dictionary:

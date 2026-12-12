@@ -237,6 +237,40 @@ static func _melee(w, o: Dictionary, tgt: Dictionary, mx: float, mz: float, sp: 
 	return _hold(w, o, tgt, G, T, spd, dt)
 
 
+## Camina hacia un punto cualquiera (llamada de ayuda, reunión...) con el mapa de rutas: puertas y rodeos en vez de
+## empujar en línea recta contra una muralla. Devuelve [mx, mz, vel], o null si la línea recta está libre o aún no hay ruta
+## (el que llama sigue entonces con su movimiento de siempre).
+static func go_to(w, o: Dictionary, dest: Vector3, spd: float, dt: float):
+	if not enabled:
+		return null
+	var gp: Vector3 = o.pos
+	var l := JS.hypot(dest.x - gp.x, dest.z - gp.z)
+	if l < 6.0 or l > 90.0:
+		return null
+	var T := _t(o)
+	T.pt = float(T.pt) - dt
+	if float(T.pt) <= 0 and Nav.can_spend(w, int(l) * 2 + 4):
+		T.pt = PROBE_T
+		T.direct = probe(w, gp, dest)
+	if bool(T.direct):
+		return null
+	var G := Nav.grid_for(w, gp, dest, _camp(w, o))
+	if Nav.reach(G, gp.x, gp.z, dest) != 1 or not Nav.can_spend(w, 30):
+		return null
+	var F := Nav.field(w, G, "pt%d_%d" % [int(dest.x / 4.0), int(dest.z / 4.0)], dest)
+	if Nav.dist_at(G, F, gp.x, gp.z) < 0:
+		return null
+	var wp := Nav.waypoint(w, G, F, gp.x, gp.z)
+	if wp == Vector2.INF:
+		return null
+	var v := Vector2(wp.x - gp.x, wp.y - gp.z)
+	if v.length() < 0.05:
+		return null
+	v = v.normalized()
+	o.face = atan2(v.x, v.y)
+	return [v.x, v.y, spd]
+
+
 static func _leave(o: Dictionary, T: Dictionary) -> void:
 	T.m = ""
 	T.cv = null

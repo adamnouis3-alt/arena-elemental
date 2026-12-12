@@ -46,20 +46,40 @@ const _ACC := {"á": "a", "à": "a", "â": "a", "ä": "a", "ã": "a", "é": "e",
 	"ó": "o", "ò": "o", "ô": "o", "ö": "o", "õ": "o", "ú": "u", "ù": "u", "û": "u", "ü": "u", "ñ": "n", "ç": "c", "ý": "y", "ÿ": "y"}
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_pets = null
 
 
 static func _pets():
-	return load("res://scripts/sim/pets.gd")
+	if _c_pets == null:
+		_c_pets = load("res://scripts/sim/pets.gd")
+	return _c_pets
+
+
+static var _c_weather = null
 
 
 static func _weather():
-	return load("res://scripts/sim/weather.gd")
+	if _c_weather == null:
+		_c_weather = load("res://scripts/sim/weather.gd")
+	return _c_weather
 
 
 ## const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,'_')

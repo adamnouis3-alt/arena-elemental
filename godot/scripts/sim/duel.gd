@@ -80,8 +80,13 @@ const TAKEDOWN_HP := 0.35
 const NO_MELEE := ["ciervo", "espectro", "golem", "gob_arq", "gob_cha"]
 
 
+static var _c_ai = null
+
+
 static func _ai():
-	return load("res://scripts/sim/duel_ai.gd")
+	if _c_ai == null:
+		_c_ai = load("res://scripts/sim/duel_ai.gd")
+	return _c_ai
 
 
 # ======================================================================= player

@@ -36,16 +36,31 @@ const NO_KINDS := ["golem", "dragon_negro", "wyvern", "titan", "alfa"]
 const HEAD := 4 # dismember.gd HEAD
 
 
+static var _c_coop = null
+
+
 static func _coop():
-	return load("res://scripts/net/coop.gd")
+	if _c_coop == null:
+		_c_coop = load("res://scripts/net/coop.gd")
+	return _c_coop
+
+
+static var _c_combat = null
 
 
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_npc = null
 
 
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
 
 
 ## Can the player start one at all (not riding, flying, swimming, dead, already in one, or a co-op client).

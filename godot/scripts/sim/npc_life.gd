@@ -123,8 +123,13 @@ static func _rw():
 	return load(RW)
 
 
+static var _c_mobs = null
+
+
 static func _mobs():
-	return load("res://scripts/sim/mobs.gd")
+	if _c_mobs == null:
+		_c_mobs = load("res://scripts/sim/mobs.gd")
+	return _c_mobs
 
 
 ## La vida corre con IA y aparición de criaturas (como orcs.gd, horses.gd, boar_riders.gd). Las pruebas que

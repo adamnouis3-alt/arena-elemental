@@ -22,6 +22,22 @@ const DuelAI := preload("res://scripts/sim/duel_ai.gd") # swordsmen duel like Oa
 const Tactics := preload("res://scripts/sim/tactics.gd") # unreachable targets: cover / detours; camp sieges (not in the reference)
 const Reach := preload("res://scripts/sim/reach.gd") # vertical melee reach vs flying targets (not in the reference)
 const Brains := preload("res://scripts/sim/npc_brains.gd") # potions, beasts that surround / back off, town panic (not in the reference)
+# Rendimiento: antes cada uso era un load() (≈1 µs) por criatura y fotograma; ahora son constantes.
+const L_BOAR_RIDERS := preload("res://scripts/sim/boar_riders.gd")
+const L_CAPTIVE_ECON := preload("res://scripts/sim/captive_econ.gd")
+const L_FOX_GUARDIAN := preload("res://scripts/sim/fox_guardian.gd")
+const L_HORSE_RIDERS := preload("res://scripts/sim/horse_riders.gd")
+const L_HORSES := preload("res://scripts/sim/horses.gd")
+const L_NPC_LIFE := preload("res://scripts/sim/npc_life.gd")
+const L_PET_ORDERS := preload("res://scripts/sim/pet_orders.gd")
+const L_PETS := preload("res://scripts/sim/pets.gd")
+const L_RACE_WARS := preload("res://scripts/sim/race_wars.gd")
+const L_RETALIATION := preload("res://scripts/sim/retaliation.gd")
+const L_SHADOW_RIDERS := preload("res://scripts/sim/shadow_riders.gd")
+const L_SHADOW_WYVERNS := preload("res://scripts/sim/shadow_wyverns.gd")
+const L_SIEGE := preload("res://scripts/sim/siege.gd")
+const L_WOLF_RIDERS := preload("res://scripts/sim/wolf_riders.gd")
+const L_WYVERN_SCREAM := preload("res://scripts/sim/wyvern_scream.gd")
 
 
 ## rollW=w=>{let s=sum,r=rnd()*s;for(i){r-=w[i];if(r<0)return i}return 0}
@@ -103,7 +119,7 @@ static func remove_ent(w, o: Dictionary) -> void:
 	if String(o.get("kind", "")) == "wyvern_gris" and bool(o.get("swy", false)) and load("res://scripts/net/coop.gd").auth(w):
 		var r = w.find_ent(String(o.get("swrider", "")))
 		if float(o.get("hp", 1.0)) <= 0.0 or float(o.get("hp", 1.0)) < float(o.get("max", 1.0)) * 0.35:
-			load("res://scripts/sim/shadow_wyverns.gd").fall(w, o, r)
+			L_SHADOW_WYVERNS.fall(w, o, r)
 		elif r != null:
 			r.gone = true
 			w.ents.erase(r) # fuera de zona: los dos se desmaterializan sin caída ni aviso
@@ -180,8 +196,8 @@ static func swim_sink(o: Dictionary) -> float:
 ## A busy creature (_lod_busy: engaged, angry, alert, noticing you, just hit, hunting, stunned, winding up a blow) keeps the
 ## closer-grained LOD_BUSY_R / LOD_BUSY_K, so anything fighting within 55 m runs every frame. main.gd draws a skipped
 ## creature where its velocity would have taken it (o.ldt), so the coarser steps do not show as stutter.
-const LOD_R := [30.0, 80.0, 160.0]
-const LOD_K := [2, 4, 6]
+const LOD_R := [22.0, 50.0, 100.0, 170.0] # (antes 30/80/160 con 2/4/6: una criatura tranquila a 22 m ya no piensa cada fotograma)
+const LOD_K := [2, 3, 5, 8]
 const LOD_BUSY_R := [55.0, 110.0]
 const LOD_BUSY_K := [2, 4]
 const LOD_DT_MAX := 0.2
@@ -222,8 +238,8 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 	Tactics.frame(w, dt0) # nav grids within a frame budget + camp siege check (tactics.gd)
 	var lod: bool = bool(w.get("ai_lod"))
 	var pls: Array = []
+	_lod_n += 1 # también sin LOD: el reloj de revisión de las criaturas quietas
 	if lod:
-		_lod_n += 1
 		pls.append(w.P.pos)
 		for q in w.plist():
 			if not q.get("local", false):
@@ -265,20 +281,20 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		if npc and not Duel.is_stunned(o):
 			NpcAI.perceive(w, o, dt) # vision cone, line of sight, hearing → o.aws (npc_ai.gd)
 		if String(o.get("wrides", "")) != "": # orco o goblin montado en un lobo corrupto (wolf_riders.gd)
-			load("res://scripts/sim/wolf_riders.gd").rider_tick(w, o, dt, t)
+			L_WOLF_RIDERS.rider_tick(w, o, dt, t)
 			continue
 		if String(o.get("hrides", "")) != "": # jinetes de caballos (horse_riders.gd)
-			load("res://scripts/sim/horse_riders.gd").rider_tick(w, o, dt)
+			L_HORSE_RIDERS.rider_tick(w, o, dt)
 			if o.has("bm"): # en batalla pelea desde la silla: su IA a pie no corre
 				continue
 		if String(o.get("swr", "")) != "": # jinete de la Torre montado en un wyvern gris
-			load("res://scripts/sim/shadow_wyverns.gd").rider_tick(w, o, dt, t)
+			L_SHADOW_WYVERNS.rider_tick(w, o, dt, t)
 			continue
 		if String(o.get("rides", "")) != "": # dwarf rider in the saddle of an armoured boar (boar_riders.gd)
-			load("res://scripts/sim/boar_riders.gd").rider_tick(w, o, dt, t)
+			L_BOAR_RIDERS.rider_tick(w, o, dt, t)
 			continue
 		if String(o.get("srd", "")) != "": # spectral rider in the saddle of a shadow steed (shadow_riders.gd)
-			load("res://scripts/sim/shadow_riders.gd").rider_tick(w, o, dt, t)
+			L_SHADOW_RIDERS.rider_tick(w, o, dt, t)
 			continue
 		if jawed and o.pose_t > 0:
 			o.pose_t = maxf(0, o.pose_t - dt)
@@ -292,7 +308,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		var d := 0.0
 		# race wars / hill-town recruits (race_wars.gd, recruits.gd): [mx, mz, sp, tgt, face] or null (own AI)
 		# vida propia de los PNJ (npc_life.gd): necesidades, objetivos, monturas que esperan, espías; null = su IA
-		var life_r = load("res://scripts/sim/npc_life.gd").ctl(w, o, dt, t) if (o.has("lf") or o.has("ltie")) and not o.tame and not Duel.is_stunned(o) else null
+		var life_r = L_NPC_LIFE.ctl(w, o, dt, t) if (o.has("lf") or o.has("ltie")) and not o.tame and not Duel.is_stunned(o) else null
 		var peon := String(o.get("bond", "")) == "peon"
 		var returning := String(o.get("bond", "")) == "returning"
 		var passive := peon or returning or String(o.get("bond", "")) == "esclavo" or String(o.get("exile", "")) != ""
@@ -300,16 +316,16 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		# A siege body keeps its rank (siege.gd). o.sgx means that steer is the whole step.
 		var sg_r = null
 		if not peon and (o.has("sg") or o.has("sgh") or o.has("sgf")):
-			sg_r = load("res://scripts/sim/siege.gd").ai(w, o, dt, t)
+			sg_r = L_SIEGE.ai(w, o, dt, t)
 		var rwr = null
 		if peon or returning:
-			rwr = load("res://scripts/sim/captive_econ.gd").steer(w, o, dt)
+			rwr = L_CAPTIVE_ECON.steer(w, o, dt)
 		elif passive:
-			rwr = load("res://scripts/sim/race_wars.gd").survivor_steer(w, o, dt)
+			rwr = L_RACE_WARS.survivor_steer(w, o, dt)
 		elif sg_r is Array:
 			rwr = sg_r
 		elif life_r == null and (o.has("rec") or o.has("rwp") or o.has("rwd") or o.has("rwg")) and (o.tame or not Duel.is_stunned(o)):
-			rwr = load("res://scripts/sim/race_wars.gd").ai(w, o, dt, t, night)
+			rwr = L_RACE_WARS.ai(w, o, dt, t, night)
 		if peon or returning:
 			life_r = null # a worker does not live their own agenda
 		if life_r is Array and life_r.size() >= 4:
@@ -340,7 +356,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				continue
 			var dw := JS.hypot(ow.pos.x - gp.x, ow.pos.z - gp.z)
 			# the owner's order (pet_orders.gd): seg is the reference's behaviour below
-			var PO = load("res://scripts/sim/pet_orders.gd")
+			var PO = L_PET_ORDERS
 			var po: Dictionary = PO.plan(w, o, ow)
 			if dw > 45 and po.tele:
 				var a: float = w.r() * 6.28
@@ -381,7 +397,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 					if jawed:
 						o.pose = 1
 						o.pose_t = 0.36
-					var tdm: float = load("res://scripts/sim/pets.gd").pet_damage(o.kind, ow.lvl, ow.pb)
+					var tdm: float = L_PETS.pet_damage(o.kind, ow.lvl, ow.pb)
 					Combat.hurt(w, best, tdm, "", dx / l * 3, dz / l * 3, 0.0, o)
 			elif po.hold != null: # esperar aquí: back to the spot, then stand there
 				o.hp = minf(o.max, o.hp + 3 * dt)
@@ -434,26 +450,26 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				mz = wr[1]
 				sp = wr[2]
 				pet_face = wr[3]
-			elif o.kind == "lobo_corrupto" and load("res://scripts/sim/wolf_riders.gd").drives(o): # montura corrupta (wolf_riders.gd)
-				var lr: Array = load("res://scripts/sim/wolf_riders.gd").ai(w, o, dt, t)
+			elif o.kind == "lobo_corrupto" and L_WOLF_RIDERS.drives(o): # montura corrupta (wolf_riders.gd)
+				var lr: Array = L_WOLF_RIDERS.ai(w, o, dt, t)
 				mx = lr[0]
 				mz = lr[1]
 				sp = lr[2]
 				pet_face = lr[3]
-			elif o.kind == "jabali_acorazado" and load("res://scripts/sim/boar_riders.gd").drives(o): # dwarf cavalry (boar_riders.gd)
-				var br: Array = load("res://scripts/sim/boar_riders.gd").ai(w, o, dt, t)
+			elif o.kind == "jabali_acorazado" and L_BOAR_RIDERS.drives(o): # dwarf cavalry (boar_riders.gd)
+				var br: Array = L_BOAR_RIDERS.ai(w, o, dt, t)
 				mx = br[0]
 				mz = br[1]
 				sp = br[2]
 				pet_face = br[3]
-			elif o.kind == "corcel_sombrio" and load("res://scripts/sim/shadow_riders.gd").drives(o): # shadow riders (shadow_riders.gd)
-				var sr: Array = load("res://scripts/sim/shadow_riders.gd").ai(w, o, dt, t)
+			elif o.kind == "corcel_sombrio" and L_SHADOW_RIDERS.drives(o): # shadow riders (shadow_riders.gd)
+				var sr: Array = L_SHADOW_RIDERS.ai(w, o, dt, t)
 				mx = sr[0]
 				mz = sr[1]
 				sp = sr[2]
 				pet_face = sr[3]
-			elif load("res://scripts/sim/horse_riders.gd").drives(o): # patrulla montada (horse_riders.gd)
-				var hr: Array = load("res://scripts/sim/horse_riders.gd").ai(w, o, dt)
+			elif L_HORSE_RIDERS.drives(o): # patrulla montada (horse_riders.gd)
+				var hr: Array = L_HORSE_RIDERS.ai(w, o, dt)
 				mx = hr[0]
 				mz = hr[1]
 				sp = hr[2]
@@ -480,7 +496,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				var q = tf[0]
 				d = tf[1]
 				var RNG := {"lobo": 36.0 if night else 24.0, "espectro": 40.0, "oso": 16.0 if night else 14.0, "arana": 28.0, "escorpion": 22.0, "orco": 20.0, "orco_jefe": 22.0}
-				if o.kind == "ciervo" or (o.kind == "caballo" and load("res://scripts/sim/horses.gd").spooked(o, q, d, dt)): # wild horses bolt (horses.gd)
+				if o.kind == "ciervo" or (o.kind == "caballo" and L_HORSES.spooked(o, q, d, dt)): # wild horses bolt (horses.gd)
 					if q and (d < 16 or o.angry > 0 or o.kind == "caballo") and d < 60:
 						var dx3: float = gp.x - q.pos.x
 						var dz3: float = gp.z - q.pos.z
@@ -568,7 +584,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 						mz = cos(o.wh)
 						sp = 1.5 if o.kind == "espectro" else 1.7
 		if not (life_r is Array):
-			var retaliation: Array = load("res://scripts/sim/retaliation.gd").steer(w, o, dt)
+			var retaliation: Array = L_RETALIATION.steer(w, o, dt)
 			if retaliation.size() >= 4:
 				mx = retaliation[0]
 				mz = retaliation[1]
@@ -594,7 +610,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				sp = ts[2]
 		elif npc:
 			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
-		var scr: Vector2 = load("res://scripts/sim/wyvern_scream.gd").flee_dir(o) # huye del chillido del wyvern
+		var scr: Vector2 = L_WYVERN_SCREAM.flee_dir(o) # huye del chillido del wyvern
 		if scr != Vector2.ZERO:
 			mx = scr.x
 			mz = scr.y
@@ -603,12 +619,22 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 			o.atk = maxf(float(o.atk), 0.5)
 		if o.slow > 0:
 			sp *= 0.45
-		if o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < WADE:
+		if sp > 0.0 and o.kind != "espectro" and Terrain.ground(gp.x, gp.z) < WADE: # (sp = 0: da igual, y se ahorra leer el terreno)
 			sp *= SWIM_SP # wading / swimming across a river or lake
 		sp *= float(o.get("spm", 1.0)) # tamaño por nivel (creature_roles.gd)
 		if not o.tame and not o.has("rec"):
 			var reacting: bool = String(o.get("retaliate", "")) != "" and float(o.get("retaliate_t", 0.0)) >= float(w.T)
 			sp *= maxf(float(w.mob_pace), 0.75) if reacting else w.mob_pace # no se ralentiza la respuesta al daño
+		# Rescate de atascos: si intenta avanzar y el mundo le cancela el paso (muro, esquina, valla) durante ~0,8 s, rodea el
+		# obstáculo girando ~75° hacia un lado durante ~0,9 s (y alterna el lado cada vez). No actúa pegado a su objetivo.
+		if float(o.get("blx", 0.0)) > 0.0:
+			o.blx = float(o.blx) - dt
+			var sd: float = float(o.get("sdir", 1.0))
+			var nx: float = mx * 0.26 - mz * 0.97 * sd
+			var nz: float = mz * 0.26 + mx * 0.97 * sd
+			mx = nx
+			mz = nz
+			sp = maxf(sp, 0.6 * float(def.spd))
 		var k := minf(1, dt * 6)
 		o.vx = JS.lerp_js(o.vx, mx * sp, k)
 		o.vz = JS.lerp_js(o.vz, mz * sp, k)
@@ -631,40 +657,64 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 				if fd < 5 and fd > 0.01:
 					gp.x = f.x + fx_ / fd * 5
 					gp.z = f.z + fz / fd * 5
-		var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7, gp.y, maxf(1.2, float(o.get("cy", 0.8)) * 2.0)) # collider heights (collision.gd)
-		p2 = w.cols.push_boxes_xz(p2.x, p2.y, o.r * 0.7, gp.y, 1.5)
-		gp.x = JS.clampf_js(p2.x, -Terrain.HALF + 12, Terrain.HALF - 12)
-		gp.z = JS.clampf_js(p2.y, -Terrain.HALF + 12, Terrain.HALF - 12)
-		var g_to: float = Terrain.ground(gp.x, gp.z)
-		if o.kind != "espectro" and g_to < WADE and not swims(o, tgt, g_to):
-			gp.x = ox
-			gp.z = oz
-			o.wh += PI
-			o.vx *= -0.3
-			o.vz *= -0.3
-			g_to = Terrain.ground(gp.x, gp.z)
-		o.swim = o.kind != "espectro" and g_to < WADE
-		if o.kind != "espectro" and not o.swim: # landmark terraces (no invisible walls there): creatures keep to their level
-			var feet: float = gp.y - o.y
-			if w.cols.ledge_blocked(gp.x, gp.z, feet) or w.ground_at(gp.x, gp.z, feet) < feet - 1.2:
+		# Rendimiento: una criatura quieta (sin velocidad ni empuje, en el suelo) no cambia de sitio, así que se salta
+		# colisiones, terreno y cornisas; se comprueba entera una vez cada 8 pasos por si el mundo cambió bajo sus pies.
+		var still: bool = absf(gp.x - ox) + absf(gp.z - oz) < 0.0001 and o.y == 0.0 and o.vy == 0.0 and o.perch == null and not o.get("swim", false) and o.kind != "espectro" \
+				and (_lod_n + absi(String(o.id).hash())) % 8 != 0
+		if not still:
+			var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7, gp.y, maxf(1.2, float(o.get("cy", 0.8)) * 2.0)) # collider heights (collision.gd)
+			p2 = w.cols.push_boxes_xz(p2.x, p2.y, o.r * 0.7, gp.y, 1.5)
+			gp.x = JS.clampf_js(p2.x, -Terrain.HALF + 12, Terrain.HALF - 12)
+			gp.z = JS.clampf_js(p2.y, -Terrain.HALF + 12, Terrain.HALF - 12)
+			var g_to: float = Terrain.ground(gp.x, gp.z)
+			if o.kind != "espectro" and g_to < WADE and not swims(o, tgt, g_to):
 				gp.x = ox
 				gp.z = oz
 				o.wh += PI
 				o.vx *= -0.3
 				o.vz *= -0.3
-		o.vy -= 20 * dt
-		o.y = maxf(0, o.y + o.vy * dt)
-		if o.y == 0:
-			o.vy = 0.0
-		if o.kind == "espectro":
-			gp.y = JS.lerp_js(gp.y, maxf(Terrain.ground(gp.x, gp.z), 0) + 0.9 + sin(t * 2 + o.wob) * 0.25 + o.y, minf(1, dt * 3))
-		elif o.swim:
-			gp.y = maxf(Terrain.ground(gp.x, gp.z), -swim_sink(o)) + o.y # head and shoulders above the surface
-		else:
-			gp.y = w.ground_at(gp.x, gp.z, gp.y) + o.y
-		if o.perch != null:
-			gp = Vector3(o.perch.x, o.perch.y, o.perch.z)
-			o.vx = 0.0; o.vz = 0.0; o.kx = 0.0; o.kz = 0.0
+				g_to = Terrain.ground(gp.x, gp.z)
+			o.swim = o.kind != "espectro" and g_to < WADE
+			if o.kind != "espectro" and not o.swim: # landmark terraces (no invisible walls there): creatures keep to their level
+				var feet: float = gp.y - o.y
+				if w.cols.ledge_blocked(gp.x, gp.z, feet) or w.ground_at(gp.x, gp.z, feet) < feet - 1.2:
+					gp.x = ox
+					gp.z = oz
+					o.wh += PI
+					o.vx *= -0.3
+					o.vz *= -0.3
+			o.vy -= 20 * dt
+			o.y = maxf(0, o.y + o.vy * dt)
+			if o.y == 0:
+				o.vy = 0.0
+			if o.kind == "espectro":
+				gp.y = JS.lerp_js(gp.y, maxf(Terrain.ground(gp.x, gp.z), 0) + 0.9 + sin(t * 2 + o.wob) * 0.25 + o.y, minf(1, dt * 3))
+			elif o.swim:
+				gp.y = maxf(Terrain.ground(gp.x, gp.z), -swim_sink(o)) + o.y # head and shoulders above the surface
+			else:
+				gp.y = w.ground_at(gp.x, gp.z, gp.y) + o.y
+			if o.perch != null:
+				gp = Vector3(o.perch.x, o.perch.y, o.perch.z)
+				o.vx = 0.0; o.vz = 0.0; o.kx = 0.0; o.kz = 0.0
+		var want_d: float = JS.hypot(o.vx + o.kx, o.vz + o.kz) * dt
+		if want_d > 0.02 and o.perch == null and not still:
+			var near_t: bool = tgt != null and tgt is Dictionary and tgt.has("pos") and JS.hypot(tgt.pos.x - gp.x, tgt.pos.z - gp.z) < float(o.r) + 2.5
+			if not near_t and JS.hypot(gp.x - ox, gp.z - oz) < want_d * 0.25:
+				o.blk = float(o.get("blk", 0.0)) + dt
+				if float(o.blk) > 0.8:
+					# cada intento seguido dura más (0,9 / 1,8 / 2,7 / 3,6 s) y sigue por el mismo lado, como quien bordea un muro;
+					# tras el cuarto prueba el otro lado. Si pasan 8 s sin atascarse, vuelve a empezar.
+					o.blk = 0.0
+					var cnt: int = int(o.get("blc", 0)) + 1 if float(w.T) - float(o.get("blt", -99.0)) < 8.0 else 1
+					o.blc = cnt
+					o.blt = float(w.T)
+					o.blx = 0.9 * minf(4.0, float(cnt))
+					if cnt > 4:
+						o.blc = 1
+					if cnt % 4 == 0:
+						o.sdir = -float(o.get("sdir", 1.0))
+			else:
+				o.blk = maxf(0.0, float(o.get("blk", 0.0)) - 2.0 * dt)
 		o.pos = gp
 		Civs.push_out(w, o) # las criaturas salvajes no entran en los mercados (zona neutral)
 		o.mv = JS.hypot(o.vx, o.vz)
@@ -718,7 +768,7 @@ static func update_golems(w, dt: float, _t: float) -> void:
 ## function updateBoss(o,dt,t) — Lobo Alfa, Titán de Magma, Wyvern de Tormenta
 static func update_boss(w, o: Dictionary, dt: float, t: float) -> void:
 	if o.kind == "zorro_nueve_colas": # guardián tranquilo del santuario (fox_guardian.gd)
-		load("res://scripts/sim/fox_guardian.gd").tick(w, o, dt, t)
+		L_FOX_GUARDIAN.tick(w, o, dt, t)
 		return
 	var def: Dictionary = Ref.mob(o.kind)
 	var gp: Vector3 = o.pos

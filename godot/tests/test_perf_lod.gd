@@ -29,8 +29,9 @@ func _lod_tiers(h) -> void:
 	o.angry = 0.0
 	h.eq(at.call(20.0), 1, "idle at 20 m: every frame")
 	h.eq(at.call(40.0), 2, "idle at 40 m: every 2nd frame")
-	h.eq(at.call(100.0), 4, "idle at 100 m: every 4th frame")
-	h.eq(at.call(200.0), 6, "idle at 200 m: every 6th frame")
+	h.eq(at.call(70.0), 3, "idle at 70 m: every 3rd frame")
+	h.eq(at.call(120.0), 5, "idle at 120 m: every 5th frame")
+	h.eq(at.call(200.0), 8, "idle at 200 m: every 8th frame")
 	o.angry = 3.0
 	h.eq(at.call(40.0), 1, "angry at 40 m: every frame")
 	h.eq(at.call(100.0), 2, "angry at 100 m: every 2nd frame (as before)")

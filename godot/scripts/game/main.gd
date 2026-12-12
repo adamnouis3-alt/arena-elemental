@@ -744,10 +744,14 @@ func _sync_creatures(dt: float) -> void:
 	var seen := {}
 	var cam_p: Vector3 = cam.global_position if cam != null and cam.is_inside_tree() else world.P.pos
 	var fr: Array = cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	var built := 0 # rendimiento: como mucho 2 modelos nuevos por fotograma (un grupo de 17 orcos a la vez costaba 50-70 ms de golpe)
 	for o in world.ents:
 		seen[o.id] = true
 		var v = visuals.get(o.id)
 		if v == null:
+			if built >= 2:
+				continue # aparece en los próximos fotogramas; seen ya evita que se trate como desaparecida
+			built += 1
 			v = CreatureVisual.new()
 			v.set_meta("coat_id", String(o.id)) # color del wyvern gris (storm_wyvern_rig.gd)
 			v.setup(o.kind)

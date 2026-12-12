@@ -160,12 +160,22 @@ static func bravery(o: Dictionary) -> float:
 	return fposmod(float(o.get("wob", 0.0)) * 7.31, 1.0)
 
 
+static var _c_dm = null
+
+
 static func _dm() -> Variant:
-	return load("res://scripts/sim/duel.gd")
+	if _c_dm == null:
+		_c_dm = load("res://scripts/sim/duel.gd")
+	return _c_dm
+
+
+static var _c_cap = null
 
 
 static func _cap():
-	return load("res://scripts/sim/capture.gd")
+	if _c_cap == null:
+		_c_cap = load("res://scripts/sim/capture.gd")
+	return _c_cap
 
 
 # ======================================================================= per frame
@@ -236,8 +246,22 @@ static func steer(w, o: Dictionary, tgt, mx: float, mz: float, sp: float, dt: fl
 	return res
 
 
+static var _c_tac = null
+
+
+static func _tac():
+	if _c_tac == null:
+		_c_tac = load("res://scripts/sim/tactics.gd")
+	return _c_tac
+
+
+static var _c_da = null
+
+
 static func _da():
-	return load("res://scripts/sim/duel_ai.gd")
+	if _c_da == null:
+		_c_da = load("res://scripts/sim/duel_ai.gd")
+	return _c_da
 
 
 ## Push away from allies closer than SEP_R (list captured at the last decision).
@@ -454,6 +478,9 @@ static func _idle(w, o: Dictionary, mx: float, mz: float, sp: float, spd: float,
 		var hz: float = float(hp_.z) - gp.z
 		var hl := JS.hypot(hx, hz)
 		if hl > 5:
+			var via = _tac().go_to(w, o, Vector3(float(hp_.x), gp.y, float(hp_.z)), spd, dt) # puertas y rodeos (tactics.gd)
+			if via is Array:
+				return via
 			o.face = atan2(hx, hz)
 			return [hx / hl, hz / hl, spd]
 		o.help = null

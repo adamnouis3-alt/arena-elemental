@@ -45,12 +45,22 @@ const GREET := {
 static var ctx = null # criatura que está actuando ahora (mobs.gd update_mobs)
 
 
+static var _c_dip = null
+
+
 static func _dip():
-	return load("res://scripts/sim/diplomacy.gd")
+	if _c_dip == null:
+		_c_dip = load("res://scripts/sim/diplomacy.gd")
+	return _c_dip
+
+
+static var _c_rw = null
 
 
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
 
 
 static func st(w) -> Dictionary:
@@ -73,9 +83,21 @@ static func is_neutral_race(f: String) -> bool:
 
 
 ## ¿Actúa esta criatura como neutral? (mobs.gd lo usa para fijar ctx)
+static var _kind_app := {} # tipo de criatura → ¿es de raza neutral? (solo para criaturas sin jinete ni ejército)
+
+
 static func applies(w, o: Dictionary) -> bool:
 	if o.get("tame", false) or o.get("gone", false) or o.get("folk", false) or o.has("rec") or o.has("dpl"):
 		return false # mascotas, gente del pueblo, reclutas tuyos y enviados siguen su propia lógica
+	# Rendimiento: se llama por criatura y fotograma. Sin jinete, ejército ni rwg la raza depende solo del tipo.
+	if not (o.has("hrider") or o.has("rider") or o.has("army") or o.has("rwg")):
+		var k = o.kind
+		var c = _kind_app.get(k)
+		if c == null:
+			var f0 := race(w, o)
+			c = f0 != "" and NEUT.has(f0)
+			_kind_app[k] = c
+		return c
 	var f := race(w, o)
 	return f != "" and NEUT.has(f)
 

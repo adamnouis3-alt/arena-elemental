@@ -41,8 +41,13 @@ const NAMES := ["Canela", "Trueno", "Luna", "Brasa", "Sombra", "Niebla", "Rayo",
 	"Centella", "Ceniza", "Ventisca", "Pimienta", "Zarpa", "Avellana", "Relámpago", "Escarcha", "Ámbar"]
 
 
+static var _c_attr = null
+
+
 static func _attr():
-	return load("res://scripts/sim/attributes.gd")
+	if _c_attr == null:
+		_c_attr = load("res://scripts/sim/attributes.gd")
+	return _c_attr
 
 
 static func is_order(o: String) -> bool:

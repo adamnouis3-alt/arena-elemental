@@ -34,8 +34,13 @@ static func _d():
 	return load(DIP)
 
 
+static var _c_rw = null
+
+
 static func _rw():
-	return load("res://scripts/sim/race_wars.gd")
+	if _c_rw == null:
+		_c_rw = load("res://scripts/sim/race_wars.gd")
+	return _c_rw
 
 
 static func _cors(w) -> Dictionary:

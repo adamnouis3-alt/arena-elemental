@@ -24,16 +24,31 @@ const CHEST_MS := 15 * 60000
 const CHEST_POOL := [["moneda", 8, 20], ["cristal", 1, 3], ["oro", 1, 2], ["hierro", 2, 4], ["pocion", 1, 1], ["seda", 1, 3], ["elixir", 1, 1], ["cuero", 2, 3], ["quitina", 1, 2]]
 
 
+static var _c_combat = null
+
+
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_pets = null
 
 
 static func _pets():
-	return load("res://scripts/sim/pets.gd")
+	if _c_pets == null:
+		_c_pets = load("res://scripts/sim/pets.gd")
+	return _c_pets
+
+
+static var _c_camps = null
 
 
 static func _camps():
-	return load("res://scripts/sim/camps.gd")
+	if _c_camps == null:
+		_c_camps = load("res://scripts/sim/camps.gd")
+	return _c_camps
 
 
 
@@ -442,8 +457,13 @@ static func quest_turn_in(w) -> void:
 # ---------------- eating and items ----------------
 ## USE table effects (mundo.html:1631-1638) and equip (1639); returns the message.
 # ---------------- items: one implementation, in inventory_ops.gd (useItem / eat / unequip) ----------------
+static var _c_inv = null
+
+
 static func _inv():
-	return load("res://scripts/sim/inventory_ops.gd")
+	if _c_inv == null:
+		_c_inv = load("res://scripts/sim/inventory_ops.gd")
+	return _c_inv
 
 
 static func can_use(k: String) -> bool:

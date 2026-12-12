@@ -95,12 +95,22 @@ const PROFILES := [
 const TIER_LVL := [6, 15, 28]
 
 
+static var _c_npc = null
+
+
 static func _npc():
-	return load("res://scripts/sim/npc_ai.gd")
+	if _c_npc == null:
+		_c_npc = load("res://scripts/sim/npc_ai.gd")
+	return _c_npc
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
 
 
 # ======================================================================= who

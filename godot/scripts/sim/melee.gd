@@ -162,12 +162,22 @@ static func remote_atk(T: String, big: bool, sd: int, st: String) -> Dictionary:
 
 
 # ======================================================================= player
+static var _c_combat = null
+
+
 static func _combat():
-	return load("res://scripts/sim/combat.gd")
+	if _c_combat == null:
+		_c_combat = load("res://scripts/sim/combat.gd")
+	return _c_combat
+
+
+static var _c_duel = null
 
 
 static func _duel():
-	return load("res://scripts/sim/duel.gd")
+	if _c_duel == null:
+		_c_duel = load("res://scripts/sim/duel.gd")
+	return _c_duel
 
 
 static func can_swing(w) -> bool:
