@@ -758,6 +758,9 @@ static func say(w, o: Dictionary, text: String) -> void:
 # ======================================================================= AI (mobs.gd hook)
 ## mobs.gd update_mobs, for o.rec / o.rwp / o.rwd / o.rwg mobs: [mx, mz, sp, tgt, face] or null (null: the
 ## mob's own AI runs). mobs.gd still applies npc_ai.gd steer for driven humanoids (rwp / rwd races).
+const L_TACTICS := preload("res://scripts/sim/tactics.gd")
+
+
 static func ai(w, o: Dictionary, dt: float, t: float, night: bool):
 	if o.has("rec"):
 		return _rec().ai(w, o, dt, t)
@@ -1125,6 +1128,9 @@ static func march(w, o: Dictionary, dt: float) -> Array:
 		for f in m:
 			lag = maxf(lag, JS.hypot(f.pos.x - o.pos.x, f.pos.z - o.pos.z) - 8.0)
 		var k := clampf(1.0 - lag / 10.0, 0.35, 1.0) if con == null else 1.0
+		var via = L_TACTICS.go_to(w, o, Vector3(tx, o.pos.y, tz), base * k, dt) # muralla en medio: por la puerta (tactics.gd)
+		if via is Array:
+			return [via[0], via[1], base * k, null, false]
 		return [dx / l, dz / l, base * k, null, false]
 	# follower: slot in the leader's frame (wedge, or a line when charging)
 	var slots: Array = LINE if con != null else WEDGE

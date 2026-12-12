@@ -23,6 +23,7 @@ var under_ct := {}
 var seen := {}
 var total_checks := 0
 var trace_id := ""
+var _last_T := -1.0
 var streak := {} # id → comprobaciones seguidas atascada
 var long_ct := {} # tipo → criaturas que llegaron a 3 seguidas (≥ 9 s)
 var long_ids := {}
@@ -54,8 +55,11 @@ func _process(d: float) -> bool:
 		load("res://scripts/sim/admin.gd").run_cmd(w, "/time day")
 		_next()
 	if n > 8 and si < spots.size():
-		t_in += d
-		t_chk += d
+		# tiempo de SIMULACIÓN (w.T), no de reloj: con la máquina cargada el juego va lento y todo parecería quieto
+		var sd: float = float(w.T) - _last_T if _last_T >= 0.0 else 0.0
+		_last_T = float(w.T)
+		t_in += sd
+		t_chk += sd
 		w.P.hp = w.P.mhp()
 		if trace_id != "" and trace_n < 24:
 			trace_t += d

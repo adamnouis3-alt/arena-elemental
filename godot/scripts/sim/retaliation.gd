@@ -57,6 +57,7 @@ static func _flee(victim: Dictionary, attacker) -> void:
 	victim.fdx = dx / l
 	victim.fdz = dz / l
 	victim.retaliate = ""
+const L_TACTICS := preload("res://scripts/sim/tactics.gd")
 
 
 static func steer(w, o: Dictionary, dt: float) -> Array:
@@ -89,7 +90,11 @@ static func steer(w, o: Dictionary, dt: float) -> Array:
 			elif target is Dictionary:
 				load("res://scripts/sim/combat.gd").hurt(w, target, float(o.get("dm", def.get("dmg", 8.0))), "", 0.0, 0.0, 0.0, o)
 		return [0.0, 0.0, 0.0, target]
-	return [dx / d, dz / d, float(Ref.mob(String(o.kind)).get("spd", 5.0)), target]
+	var rspd: float = float(Ref.mob(String(o.kind)).get("spd", 5.0))
+	var via = L_TACTICS.go_to(w, o, target.pos, rspd, dt) # puertas y rodeos si hay un muro en medio (tactics.gd)
+	if via is Array:
+		return [via[0], via[1], via[2], target]
+	return [dx / d, dz / d, rspd, target]
 
 
 static func _attacker(w, by):

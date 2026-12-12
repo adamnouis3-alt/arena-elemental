@@ -8,6 +8,4 @@
 - **`hero_clips.res` es binario:** si dos personas lo hornean a la vez, el último gana. Hornead con `only=` y
   avisad en AGENT_MESSAGES.md.
 
-- **Atascos que quedan (medidos con `tools/ai_stuck.gd`, 2026-12-12):** algún caballo de patrulla/hueste (7,-57), un arquero
-  elfo en modo «represalia» (`retaliation.gd` camina recto hacia el jugador; el rescate de `mobs.gd` lo libera a medias). Criaturas voladoras (wyvern, dragón negro) cuentan como «en el agua» al sobrevolar lagos
-  (es el detector, no un fallo). El generador de la prueba no es determinista: repetir varias veces.
+- **Atascos (2026-12-12, `tools/ai_stuck.gd`, tiempo de simulación):** tras `Tactics.go_to` en llamadas de ayuda, represalia, caballería de batalla y marcha de guerra, 0–3 atascos largos por ejecución (antes 3–8); el detector tiene falsos positivos con patrullas que dan vueltas. Una vez se vio `Invalid access to property 'pos' on 'String'` (12 veces) en una ejecución larga; no se ha podido reproducir en 5 ejecuciones más.

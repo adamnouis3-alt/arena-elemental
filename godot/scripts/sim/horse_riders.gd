@@ -74,6 +74,9 @@ static func drives(m: Dictionary) -> bool:
 
 
 ## Paseo de patrulla y carga avisada: wind/af visible durante WIND s, después espera CD s.
+const L_TACTICS := preload("res://scripts/sim/tactics.gd")
+
+
 static func ai(w, m: Dictionary, dt: float) -> Array:
 	var r = w.find_ent(String(m.get("hrider", "")))
 	if r == null or r.gone:
@@ -120,6 +123,8 @@ static func _battle(w, m: Dictionary, r: Dictionary, dt: float) -> Array:
 		sp = 9.0
 		if m.away <= 0.0:
 			a = to_q
+			if d > 8.0: # con un muro en medio, rumbo por el mapa de rutas (tactics.gd)
+				a = _route(w, m, q.pos, a, sp, dt)
 			if m.hcd <= 0.0 and d < 7.0:
 				m.hwind = WIND # espada en alto mientras llega
 			if m.hcd <= 0.0 and d < REACH + float(q.r) * 0.5:
@@ -135,9 +140,16 @@ static func _battle(w, m: Dictionary, r: Dictionary, dt: float) -> Array:
 		if JS.hypot(g.x - m.pos.x, g.y - m.pos.z) > 4.0:
 			a = atan2(g.x - m.pos.x, g.y - m.pos.z)
 			sp = 6.0
+			a = _route(w, m, Vector3(g.x, m.pos.y, g.y), a, sp, dt)
 	hd += clampf(JS.wrap_a(a - hd), -2.8 * dt, 2.8 * dt)
 	m.hd = hd
 	return [sin(hd), cos(hd), sp, false]
+
+
+## Rumbo hacia `dest`: el directo si la línea está libre; si no, el del mapa de rutas (puertas, rodeos).
+static func _route(w, m: Dictionary, dest: Vector3, a: float, sp: float, dt: float) -> float:
+	var via = L_TACTICS.go_to(w, m, dest, sp, dt)
+	return atan2(via[0], via[1]) if via is Array else a
 
 
 static func rider_tick(w, r: Dictionary, _dt: float) -> void:
