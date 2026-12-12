@@ -1,15 +1,24 @@
 extends RefCounted
 
-const CLOUD_SHADER := preload("res://landscape/valley_clouds.gdshader")
-const DAY_HDR := "res://landscape/assets/puresky.hdr"
-const GOLD_HDR := "res://landscape/assets/golden-sky.hdr"
-const DAY_ROTATION := Vector3(-47.9, 34.2, 0.0)
+const GOLD_SHADER := preload("res://landscape/golden_sky.gdshader")
+const DAY_HDR := preload("res://landscape/assets/puresky.hdr")
+const GOLD_HDR := preload("res://landscape/assets/golden-sky.hdr")
+const DAY_ROTATION := Vector3(-35.0, -62.0, 0.0)
 const GOLD_ROTATION := Vector3(-19.07, -104.0, 0.0)
 
 
 static func create(root: Node3D) -> Dictionary:
-	var day := _load_panorama(DAY_HDR)
-	var gold := _load_panorama(GOLD_HDR)
+	var day_sky := Sky.new()
+	var day := PanoramaSkyMaterial.new()
+	day.panorama = DAY_HDR
+	day.energy_multiplier = .63
+	day_sky.sky_material = day
+	var gold_sky := Sky.new()
+	var gold := ShaderMaterial.new()
+	gold.shader = GOLD_SHADER
+	gold.set_shader_parameter("hdr", GOLD_HDR)
+	gold_sky.sky_material = gold
+	gold_sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -30,9 +39,8 @@ static func create(root: Node3D) -> Dictionary:
 	var state := {
 		"env": env,
 		"sun": sun,
-		"sky_day": _make_sky(day, 0.0, DAY_ROTATION, 0.54, 0.0),
-		"sky_gold": _make_sky(gold, 0.38923069, GOLD_ROTATION, 0.50, 0.0),
-		"sky_overcast": _make_sky(day, 0.0, DAY_ROTATION, 0.28, 1.0),
+		"sky_day": day_sky,
+		"sky_gold": gold_sky,
 	}
 	apply(state, 0)
 	root.add_child(world)
@@ -43,66 +51,25 @@ static func create(root: Node3D) -> Dictionary:
 static func apply(state: Dictionary, preset: int) -> void:
 	var env: Environment = state["env"]
 	var sun: DirectionalLight3D = state["sun"]
+	var gold := preset != 0
+	env.sky = state["sky_gold"] if gold else state["sky_day"]
+	env.sky_rotation = Vector3.ZERO
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if gold else Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_color = Color("#a6bacf") if gold else Color.WHITE
+	env.ambient_light_energy = .68 if gold else .55
+	env.ambient_light_sky_contribution = .10 if gold else .8
+	# Keep the valley's longer sight lines; use Pinewater's color and sun alignment.
+	env.fog_density = .00046 if gold else .00055
+	env.fog_light_color = Color("#c1bba8") if gold else Color("#acb9bc")
+	env.fog_sky_affect = .06 if gold else .15
+	env.fog_sun_scatter = .055 if gold else .05
+	sun.rotation_degrees = GOLD_ROTATION if gold else DAY_ROTATION
+	sun.light_color = Color("#ffc78b") if gold else Color("#fff1d2")
+	sun.light_energy = 1.37 if gold else 1.24
+	sun.light_angular_distance = .77 if gold else .65
+	sun.directional_shadow_max_distance = 133. if gold else 122.
+	sun.light_volumetric_fog_energy = 1.18
 	env.volumetric_fog_enabled = preset == 2
 	env.volumetric_fog_density = 0.0
-
-	match preset:
-		1, 2:
-			env.sky = state["sky_gold"]
-			env.ambient_light_color = Color("#a6bacf")
-			env.ambient_light_energy = 0.68
-			env.fog_density = 0.00046
-			env.fog_light_color = Color("#b9b8a2")
-			sun.rotation_degrees = GOLD_ROTATION
-			sun.light_color = Color("#ffc78b")
-			sun.light_energy = 1.37
-			sun.light_angular_distance = 0.68
-		3:
-			env.sky = state["sky_overcast"]
-			env.ambient_light_color = Color("#b4c0cc")
-			env.ambient_light_energy = 0.84
-			env.fog_density = 0.00060
-			env.fog_light_color = Color("#aeb8bf")
-			sun.rotation_degrees = DAY_ROTATION
-			sun.light_color = Color("#e1e8ef")
-			sun.light_energy = 0.34
-			sun.light_angular_distance = 8.0
-		_:
-			env.sky = state["sky_day"]
-			env.ambient_light_color = Color("#b1c2d2")
-			env.ambient_light_energy = 0.72
-			env.fog_density = 0.00032
-			env.fog_light_color = Color("#b9c4c8")
-			sun.rotation_degrees = DAY_ROTATION
-			sun.light_color = Color("#fff3e3")
-			sun.light_energy = 1.22
-			sun.light_angular_distance = 0.75
-
-
-static func _load_panorama(path: String) -> Texture2D:
-	if ResourceLoader.exists(path, "Texture2D"):
-		return load(path) as Texture2D
-	# Support the source HDR before an editor import has run.
-	var image := Image.load_from_file(path)
-	if image == null or image.is_empty():
-		return null
-	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
-
-
-static func _make_sky(
-	panorama: Texture2D, rotation_u: float, sun_rotation: Vector3,
-	cloud_threshold: float, overcast: float
-) -> Sky:
-	var material := ShaderMaterial.new()
-	material.shader = CLOUD_SHADER
-	material.set_shader_parameter("hdr", panorama)
-	material.set_shader_parameter("rotation_u", rotation_u)
-	material.set_shader_parameter("sun_direction", Basis.from_euler(sun_rotation * (PI / 180.0)).z)
-	material.set_shader_parameter("cloud_threshold", cloud_threshold)
-	material.set_shader_parameter("overcast", overcast)
-
-	var sky := Sky.new()
-	sky.sky_material = material
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
-	return sky
+	env.volumetric_fog_length = 106.
+	env.volumetric_fog_anisotropy = .40

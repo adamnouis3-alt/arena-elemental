@@ -132,7 +132,7 @@ var frames := 0
 const Valley:=preload("res://landscape/valley_data.gd")
 const ValleySky:=preload("res://landscape/valley_sky.gd")
 const ValleyWorld:=preload("res://landscape/valley_world.gd")
-const ValleyLabels:=["Día con nubes","Hora dorada","Dorada con bruma","Cubierto"]
+const ValleyLabels:=["Día HDR","Hora dorada HDR","Dorada HDR con bruma"]
 var valley_enabled:=false
 var valley_renderer:Node3D
 var valley_sky:Dictionary

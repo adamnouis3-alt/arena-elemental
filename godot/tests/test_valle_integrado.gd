@@ -58,9 +58,12 @@ func run_test() -> void:
 	var ev:=InputEventKey.new()
 	ev.pressed=true
 	ev.physical_keycode=KEY_F9
-	for desired in [2,3,0,1]:
+	for desired in [2,0,1]:
 		game._input(ev)
 		expect(game.valley_mode==desired and game.env.volumetric_fog_enabled==(desired==2),"sky preset "+str(desired))
+	expect(game.valley_sky.sky_day.sky_material is PanoramaSkyMaterial,"day uses the original HDR panorama material")
+	var gold: ShaderMaterial = game.valley_sky.sky_gold.sky_material
+	expect(gold.shader == preload("res://landscape/golden_sky.gdshader"),"golden uses Pinewater's shader without generated clouds")
 	game.queue_free()
 	await process_frame
 	quit(bad)
