@@ -263,8 +263,9 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 ### Trote y carrera del elfo (solo en Godot)
 
+- Cuerpo de captura de movimiento: `tools/bake_elf_gait.gd` pasa `Walk`, `Walk_Formal`, `Jog_Fwd` y `Sprint` de la Universal Animation Library de Quaternius (CC0, `assets/anim/ual/`) al esqueleto del elfo y los guarda en `assets/anim/elf_gait.res` (metas `speed`, `touch`). `elf_run.gd` toma de ahí cadera, piernas, cabeza y brazo libre de trote, carreras y andar del jugador (`mc`, `mlean` en `STYLE`; `mocap_walk` para `stride`); brazo de la espada, capa, faldón, vaina y coraza de una pieza siguen igual. `ElfRun.mocap_on = false` vuelve a la zancada procedural. Comparación: `tools/gait_compare.gd` (antes a la izquierda, captura a la derecha).
 - `godot/scripts/game/elf_run.gd` sustituye al cargar los clips `jog` (trote «cazador») y `run` (carrera «carga») del guerrero elfo, NPC y jugador: pies separados, torso echado y la hoja atrás (empuñadura invertida). Avanzan sin patinar a `JOG` 5,4, `RUN` 8 y `SPRINT` 12,5 m/s (los del jugador: así su zancada no va acelerada; `sprint` es un clip aparte que usa a partir de 10,5).
-- Anda hasta 1,8 (`walk_to`), trota hasta 6 (`run_from`) y a partir de ahí carga: el elfo del jugador trota a velocidad normal y carga al correr (Espacio). La hechicera no cambia.
+- Los PNJ andan hasta 1,8 (`walk_to`), trotan hasta 6 (`run_from`) y a partir de ahí cargan. El elfo del jugador usa `elf_joints.gd`: sobre el andar original del GLB (`walk_glb`, lo guarda `elf_walk.noble`) y sobre la carga hornea `stride`, `sprint_all` (espada en mano, la derecha quieta) y `sprint_free_all` (sin ella, los dos brazos bracean) con más cadera, hombros, brazos y cabeza, sin cambiar por dónde pisa. Al girar, la cabeza y los hombros van por delante de la cadera (`lead_h`, `lead_c` en `hero_visual.gd`) y `elf_feet.gd` clava el pie apoyado y da pasos al girar (por eso `TURN_RATE` es lento a pie). `tools/anim_viewer.gd` enseña las variantes. La hechicera no cambia.
 - Mecánica del cuerpo en el clip: se inclina desde la cadera y el tronco va de una pieza (doblando o torciendo la espalda, la coraza se plegaba y se descoordinaba con el faldar); las clavículas acompañan, el antebrazo llega con retraso y los dedos del pie se quedan en el suelo al despegar. Poca cadera a propósito (sin contoneo).
 - Capa (`_cape`): en trote y carreras vuela hacia atrás con onda (`cape` en `STYLE`) y rodea espalda, piernas y vaina; se hornea, sin muelles. Andar, quieto y golpes conservan la del GLB.
 - Faldón delantero (`_tabard`, y `drape` para andar, giros y golpes): se apoya en el muslo que se adelanta y la punta cae entre las piernas (`TAB_HANG`, `TAB_MAX`).
@@ -351,7 +352,8 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
   - `height` y `temp`, a las que llama `terrain.gd`;
   - `place(w)`, el contenido propio, después de `worldgen.gd`. Usa su propio generador, **nunca `w.rnd`**.
   - Civilizaciones, hitos, guarida del dragón y mazmorras son solo de la planta 1.
-- **Gólem del portal:** en el centro de cada planta (`plantas.gd golem_at`; en la planta 1, a 24 m al norte del monumento de la plaza de inicio), visual en `game/portal_golem.gd`.
+- **Teletransporte** (`game/teleport_portal.gd`, antes un gólem; solo vista): arco con disco de luz y haz en el centro de cada planta, azul si sube y ámbar si baja. En la planta 2 no se dibuja la ciudad europea de inicio.
+- **Gólem del portal (posición y [E]):** en el centro de cada planta (`plantas.gd golem_at`; en la planta 1, a 24 m al norte del monumento de la plaza de inicio), visual en `game/portal_golem.gd`.
   - No se mueve.
   - Con **E** lleva a la planta siguiente; desde la última, a la 1.
   - `/planta N` en la consola hace lo mismo.
@@ -359,12 +361,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
   1. guarda la partida de la planta de salida;
   2. copia lo del jugador (`plantas.gd CARRY`: inventario, nivel, equipo, misiones…) a la partida de la planta de llegada;
   3. recarga la escena. Construcciones, cofres y cama se quedan en su planta.
-- **Planta 2 · Isla de los Cuatro Clanes** (`planta2.gd`), sacada del mapa dibujado (norte = -Z):
-  - isla con islotes (`COAST`, `ISLETS`, en píxeles del dibujo) y mar alrededor;
-  - norte nevado y montañoso (Clan del Norte), oeste dorado y llano (Clan del Oeste), este rosado (Clan del Este) y sur de ceniza morada con vetas rojas (Tierra Maldita); `clans(x, z)` da el peso de cada uno;
-  - ríos (`RIVERS`) que bajan del norte y se juntan cerca de la capital (el centro);
-  - el color de cada clan lo pone `tint`, que llama `terrain_mesh.gd`, y el HUD nombra el territorio con `region_name`;
-  - ya están las ciudades de los clanes del norte, el este y el oeste (ver más abajo); la capital, sus habitantes (mercaderes, guardias) y las criaturas propias aún no existen.
+- **Planta 2 · Ciudades de los clanes** (`planta2.gd`): mapa básico de 640 m como la planta 1 (mismos colores de suelo, hierba y árboles), sin mar, ríos, montes ni territorios de colores.
+  - Se quitó el mapa grande de 1280 m (isla, costa, ríos, clanes de colores, Tierra Maldita); solo quedan los edificios japoneses.
+  - Tres ciudades amuralladas en `CITIES`: norte (0, -170), este (180, 70) y oeste (-180, 70), sobre suelo llano; el resto es pradera de colinas suaves con el borde subido como en la planta 1.
+  - `tint` solo pinta las calles y plazas de las ciudades y `region_name` da «Ciudad del Clan del …» dentro de las murallas.
+  - Árboles al estilo japonés (`world_props.gd _trees`, solo planta 2): cerezos en flor rosas y arces rojos en lugar de robles y olivos; los pinos se quedan.
+  - Aún sin capital, habitantes (mercaderes, guardias) ni criaturas propias.
 - **Cooperativo:** de momento solo en la planta 1. `coop.gd` no deja crear ni unirse a una sala en otra planta, y el gólem no funciona dentro de una sala.
 - Pruebas en `tests/test_plantas.gd`. Para verlo: `tools/planta_shot.gd -- planta=2`.
 - **Kit de edificios japoneses de los clanes** (Blender, aún no está en el juego): `artwork/edificios/scripts/japones.py`.
@@ -444,7 +446,7 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 ### Montar a caballo (solo en Godot)
 
 - El jinete se mueve con el lomo: `oath_horse.gd` Gait guarda `seat_xf`, `nod_now` y `rear`; `scripts/game/ride_motion.gd` lo traduce a un desplazamiento del asiento (con trote levantado y medio de pie al galope) que `main.gd` suma al héroe y deja en el meta `ride_m`. El elfo usa `rider_legs.gd` (`motion`, `reins`, `_seat_body`): piernas por el costado, tronco inclinado según el aire, cabeza estable y manos en las riendas. El héroe por defecto solo recibe el vaivén.
-- Caballo más lento: `MOUNT.caballo` 6 (W, trote) / 15 (Espacio, galope); ya no es la montura más rápida. Si corre más que su cadencia, el casco pisa menos rato (`DUTY_MIN`) en vez de resbalar. La mano no se curva en C: a media zancada sube alta con la rodilla muy doblada (forma una L, `FRONT_RISE`, `fold`) y al estirarse hacia delante la rodilla va recta (`step_target`); `horse_mesh.gd` `_sharpen_legs` deja cada tramo de la pata rígido.
+- Caballo más lento: `MOUNT.caballo` 6 (W, trote) / 15 (Mayús, galope); ya no es la montura más rápida. Si corre más que su cadencia, el casco pisa menos rato (`DUTY_MIN`) en vez de resbalar. La mano no se curva en C: a media zancada sube alta con la rodilla muy doblada (forma una L, `FRONT_RISE`, `fold`) y al estirarse hacia delante la rodilla va recta (`step_target`); `horse_mesh.gd` `_sharpen_legs` deja cada tramo de la pata rígido.
 - R a caballo (`main.gd` `_rear_horse`): se encabrita y relincha unos 2 s sin avanzar, y el jinete elfo saca la espada y la alza (`rider_legs.gd` `sword_follow`, `grip_axis`); la otra mano agarra la perilla de la silla (`horse_mesh.gd` `horn`, `rider_legs.gd` `_reach`, `grip_l`), inclinándose si no llega. Solo aspecto local: aún no se envía por red. Sin caballo, R sigue siendo la ulti.
 - Silla del caballo nuevo: `horse_mesh.gd` `saddle_parts`, cortada del pelaje como la barda (manta con ribete, asiento con perilla y borrén, faldones con rodillera, cincha, aciones y estribos a la anchura del barril).
 
@@ -505,6 +507,7 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 ### Movimiento: andar, correr y saltar (solo en Godot)
 
 - `godot/scripts/game/move_feel.gd` es la capa de sensación (no toca `player_sim.gd`): `gait` elige clip y cadencia del elfo por velocidad real con histéresis (pie sobre el suelo ≈ 1,0 hasta 10 m/s), `MoveFeel.update` da inclinación adelante/atrás (acelerar, frenar), ladeo en curva, cabeza que se adelanta a la curva y suavizado de escalones (`step_dy`). `hero_visual.gd` lo aplica al nodo entero (héroe y elfo) y `elf_skin.gd` reparte la parte de la columna y añade el hundimiento al aterrizar.
+- Teclas y giro (`player_sim.gd`, `freerun.gd`): se anda a `WALK_SPD` 1,15 y se corre con Mayús (`RUN_SPD` 10,3); Espacio salta al pulsar; Z agacha (y baja en vuelo). El rumbo gira a `TURN_RATE`→`TURN_RATE_RUN` rad/s, en los giros cerrados se frena (`TURN_SLOW`) y el cuerpo sigue con un muelle (`BODY_SPRING`, `_turn_body`).
 - `main.gd`: salto con memoria (`buffer_jump` / `tick_buffer`: Espacio pulsado a ≤ 0,12 s del suelo salta al aterrizar), empujón de FOV al arrancar el esprint (`fov_burst`) y cámara que se aleja 0,45 m al esprintar (por velocidad, no por suelo).
 - Medición: `tests/probe_movimiento.gd` (sin ventana), `tests/test_movimiento.gd` (pies, continuidad, escalón, coyote, salto guardado, cámara) y `tools/shot_movimiento.gd` (vídeo con `--write-movie`). Lo que solo se arregla en `player_sim.gd` (arranque, frenada, caída del salto) está en `PROPUESTA_movimiento.patch`.
 
@@ -554,3 +557,9 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - `main.gd _anime_mood(sk)`: ambiente azul de noche (`NIGHT_FILL` 1,1), malva cálido en el ocaso (curva `4·día·(1-día)`), sombras del sol suaves (`shadow_blur`, `shadow_opacity`) y niebla por bioma (`FOG_DESERT`, `FOG_SNOW` según `Terrain.des_w`/`sno_w`).
 - `fx_sky.gd`: cielo diurno más azul, luna plateada, gradación con medios tonos (sombras frías, luces cálidas), agua con fresnel, aureola de espuma y apagado nocturno (uniforms `lum`, `sky_col`).
 - `world_props.gd`: el follaje y la hierba conservan color en sombra (`dk` en `TOON_LIGHT`), tono por árbol (`tv`) y manchas de pradera (`vGV`). `weather.gd FOG_SNOW` vuelve al valor de referencia (lo exige `test_weather.gd`). Prueba: `test_gfx_pass.gd`.
+
+### Rasgos del elfo en el visor de la cara (aún no en el juego)
+
+- `godot/scripts/game/elf_traits.gd`: color de pelo, largo, tono de piel y color de ojos (tablas `HAIR`, `LENGTH`, `SKIN`, `EYES`), guardados en `user://aspecto.cfg`, sección `rasgos`. De momento solo los usa `tools/face_viewer.gd` (teclas H, J, K, O); el elfo del juego no cambia.
+- Los aplican los uniforms `skin_tint` (`elf_face_skin.gdshader`), `iris_col` (`elf_eye.gdshader`) y `tint`/`cut` del pelo (`elf_hair.gdshader`, `elf_strand.gdshader`).
+- Objetivo de pelo y piel: `codex-face/pic2/goal_front.png` (fuera del repo). Las hebras se agrupan en mechones (`CLUMP` en `elf_strands.gd`), la coronilla tiene volumen (`CROWN`) y parte de las tiras de delante bajan por la sien por delante de la oreja (`FRAME`, sin atravesar la piel: `_off_skin`), el cuero cabelludo se tiñe con el pelo y el nacimiento se difumina en la piel (`hairline`, uniform `hair_col`).

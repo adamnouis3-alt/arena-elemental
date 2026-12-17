@@ -42,11 +42,25 @@ func run(h) -> void:
 		o.atk = 1.0
 		for i in 14: # cada elfo tarda lo suyo en reaccionar (retardo del tajo)
 			ElfRig.animate(v, o, 0.0, dt, 0)
-		h.ok(String(st.cur).begins_with("attack"), "%s: tajo (%s)" % [k, st.cur])
+		h.ok(String(st.cur).begins_with("attack") or (st.k == "sorc" and String(st.cur).begins_with("sw_")), "%s: tajo (%s)" % [k, st.cur])
+		if st.k == "sorc": # la hechicera pelea con los mismos golpes de espada que el elfo del jugador (elf_skin.gd SW)
+			for c in ["sw_slash", "sw_slash_b", "sw_over", "sw_thrust", "sw_heavy", "sw_block"]:
+				h.ok(ap.has_animation(c), "sorc: clip %s" % c)
+			h.ok(String(st.cur).begins_with("sw_"), "sorc: el tajo es un golpe sw_ (%s)" % st.cur)
 		o.hp = 0.0
 		ElfRig.animate(v, o, 0.0, dt, 0)
 		h.eq(st.cur, "death", "%s: cae" % k)
 		v.free()
+	var Coats = load("res://scripts/game/elf_coats.gd") # ropa élfica de la elfa
+	var sc := (load("res://assets/elf_sorc/sorceress.glb") as PackedScene).instantiate()
+	h.ok(Coats.available("elfica") and Coats.apply(sc, "elfica"), "elfa: ropa élfica se aplica")
+	var swapped := 0
+	for mi in sc.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).get_surface_override_material(0) != null:
+			swapped += 1
+	h.eq(swapped, 2, "elfa: túnica y manto cambian de material")
+	h.ok(not Coats.apply(sc, "nada"), "elfa: ropa desconocida se ignora")
+	sc.free()
 	h.eq(ElfRig.gait_for("warrior", 0.0, 1.0), "idle", "marcha: parado")
 	h.eq(ElfRig.gait_for("warrior", 1.2, 1.0), "walk", "marcha: andar")
 	h.eq(ElfRig.gait_for("warrior", 4.5, 1.0), "jog", "marcha: trotar")

@@ -9,22 +9,40 @@ const ST := preload("res://scripts/game/elf_stance.gd")
 const JOG := 5.4 # m/s (espacio del modelo) a los que cada clip avanza sin patinar a velocidad 1: los del jugador,
 const RUN := 8.0 # para que su zancada no vaya acelerada (andar 5,4 y correr 12,5)
 const SPRINT := 12.5
+## Cuerpo de captura de movimiento (Universal Animation Library de Quaternius, CC0; tools/bake_elf_gait.gd): cada estilo
+## con "mc" toma de ese clip cadera, piernas, cabeza y brazo libre en lugar de la zancada procedural; "mlean" la echa
+## hacia delante (°) sin mover la cabeza ni las piernas. Lo demás (brazo de la espada, capa, faldón, vaina) sigue igual.
+const MOCAP := "res://assets/anim/elf_gait.res"
+static var mocap_on := true # tools/gait_compare.gd lo apaga para hacer los clips de antes
+static var _mocap: AnimationLibrary = null
 const BLADE := Vector3(-0.32, -0.32, -0.89) # hacia dónde va la hoja invertida: atrás, algo abajo y abierta
 const WRIST := 11.0
 # cape = [caída arriba°, caída abajo°, onda°] desde la vertical, hacia atrás
 # armX = [centro°, amplitud°, codo°, codo extra°, abertura°]. La derecha (espada) va quieta: codo atrás, mano junto a la
 # cadera; `outR` gira el antebrazo y WRIST es lo más que dobla la muñeca para dejar la hoja atrás
 const STYLE := {
-	"jog": {"cape": [17.0, 46.0, 13.0], "speed": JOG, "T": 0.72, "duty": 0.28, "width": 0.13, "kick": 0.34, "passh": 0.22, "reach": 0.12, "crouch": 0.10,
+	"jog": {"mc": "mc_jog", "mlean": 5.0, "cape": [17.0, 46.0, 13.0], "speed": JOG, "T": 0.72, "duty": 0.28, "width": 0.13, "kick": 0.34, "passh": 0.22, "reach": 0.12, "crouch": 0.10,
 		"bob": 0.036, "lean": 16.0, "twist": 6.0, "roll": 0.5, "hiproll": 2.0, "shift": 0.012, "flex": 1.2, "clav": 6.0,
 		"armL": [2.0, 36.0, 68.0, 14.0, 15.0], "armR": [-64.0, 0.0, 101.0, 0.0, 19.0], "outR": -7.0},
-	"run": {"cape": [24.0, 59.0, 16.0], "speed": RUN, "T": 0.60, "duty": 0.21, "width": 0.15, "kick": 0.40, "passh": 0.28, "reach": 0.18, "crouch": 0.13,
+	"run": {"mc": "mc_sprint", "mlean": 3.0, "cape": [24.0, 59.0, 16.0], "speed": RUN, "T": 0.60, "duty": 0.21, "width": 0.15, "kick": 0.40, "passh": 0.28, "reach": 0.18, "crouch": 0.13,
 		"bob": 0.045, "lean": 23.0, "twist": 6.0, "roll": 0.5, "hiproll": 2.0, "shift": 0.012, "flex": 1.6, "clav": 7.0,
 		"armL": [2.0, 46.0, 80.0, 14.0, 18.0], "armR": [-64.0, 0.0, 101.0, 0.0, 19.0], "outR": -7.0},
 	# la carrera a tope del jugador: zancada larga y a saltos, cuatro pasos por segundo como un velocista
-	"sprint": {"cape": [28.0, 68.0, 18.0], "speed": SPRINT, "T": 0.50, "duty": 0.15, "width": 0.14, "kick": 0.52, "passh": 0.32, "reach": 0.24, "crouch": 0.14,
+	"sprint": {"mc": "mc_sprint", "mlean": 2.0, "cape": [28.0, 68.0, 18.0], "speed": SPRINT, "T": 0.50, "duty": 0.15, "width": 0.14, "kick": 0.52, "passh": 0.32, "reach": 0.24, "crouch": 0.14,
 		"bob": 0.05, "lean": 26.0, "twist": 6.0, "roll": 0.5, "hiproll": 2.0, "shift": 0.01, "flex": 1.6, "clav": 7.0,
 		"armL": [2.0, 52.0, 86.0, 14.0, 18.0], "armR": [-64.0, 0.0, 101.0, 0.0, 19.0], "outR": -7.0},
+}
+
+
+## La carrera a tope del jugador, elegida por él: la zurda sube menos. Con la espada, la derecha quieta y más atrás
+## junto a la cintura; sin ella (amplitud > 0) los dos brazos bracean.
+const EXTRA := {
+	"sprint_armed": {"mc": "mc_sprint", "mlean": 2.0, "cape": [28.0, 68.0, 18.0], "speed": SPRINT, "T": 0.50, "duty": 0.15, "width": 0.14, "kick": 0.52, "passh": 0.32, "reach": 0.24, "crouch": 0.14,
+		"bob": 0.05, "lean": 26.0, "twist": 6.0, "roll": 0.5, "hiproll": 2.0, "shift": 0.01, "flex": 1.6, "clav": 7.0,
+		"armL": [-6.0, 42.0, 72.0, 12.0, 18.0], "armR": [-76.0, 0.0, 94.0, 0.0, 19.0], "outR": -7.0},
+	"sprint_free": {"mc": "mc_sprint", "mlean": 2.0, "cape": [28.0, 68.0, 18.0], "speed": SPRINT, "T": 0.50, "duty": 0.15, "width": 0.14, "kick": 0.52, "passh": 0.32, "reach": 0.24, "crouch": 0.14,
+		"bob": 0.05, "lean": 26.0, "twist": 6.0, "roll": 0.5, "hiproll": 2.0, "shift": 0.01, "flex": 1.6, "clav": 7.0,
+		"armL": [-6.0, 44.0, 76.0, 12.0, 18.0], "armR": [-6.0, 44.0, 76.0, 12.0, 18.0], "outR": 0.0},
 }
 
 
@@ -57,9 +75,10 @@ static func apply(ap: AnimationPlayer, skel: Skeleton3D) -> void:
 		if ST._b(skel, n) < 0:
 			return
 	var made := {}
-	for clip in STYLE: # los dos se calculan antes de pisar la carrera original, de donde salen capa y vaina
-		made[clip] = build(skel, ap, STYLE[clip])
-	for clip in STYLE:
+	var all := STYLE.merged(EXTRA)
+	for clip in all: # todos se calculan antes de pisar la carrera original, de donde salen capa y vaina
+		made[clip] = build(skel, ap, all[clip])
+	for clip in all:
 		if not ap.has_animation(clip):
 			ap.get_animation_library(ap.get_animation_library_list()[0]).add_animation(clip, Animation.new())
 		var dst := ap.get_animation(clip)
@@ -186,7 +205,104 @@ static func _arm_dirs(sg: float, a: Array, th: float, bend: float) -> Array:
 	var f := Vector3(sg * (sin(out_a) * 0.4 - 0.08), -cos(th + bend), sin(th + bend))
 	return [u.normalized(), f.normalized()]
 
+## El clip de captura de un estilo, o null (sin "mc", mocap_on apagado o sin el recurso).
+static func mocap(v: Dictionary) -> Animation:
+	if not mocap_on or not v.has("mc"):
+		return null
+	if _mocap == null and ResourceLoader.exists(MOCAP):
+		_mocap = load(MOCAP)
+	return _mocap.get_animation(v.mc) if _mocap != null and _mocap.has_animation(v.mc) else null
+
+
+## Pose de captura en la fase `ph` (0 = el pie izquierdo toca el suelo). La coraza va de una pieza: cadera, espalda y
+## pecho giran juntos (la media de cadera y pecho del clip) y cuello, hombros y muslos conservan su giro del clip.
+static func _mocap_pose(sk: Skeleton3D, mc: Animation, ph: float, v: Dictionary, reset := true) -> void:
+	if reset:
+		sk.reset_bone_poses()
+	var t := fmod(ph + float(mc.get_meta("touch", 0.0)), 1.0) * mc.length
+	for tr in mc.get_track_count():
+		var b := sk.find_bone(String(mc.track_get_path(tr).get_subname(0)))
+		if b < 0: continue
+		if mc.track_get_type(tr) == Animation.TYPE_ROTATION_3D: sk.set_bone_pose_rotation(b, mc.rotation_track_interpolate(tr, t))
+		else: sk.set_bone_pose_position(b, mc.position_track_interpolate(tr, t))
+	var keep := {}
+	for n in ["Neck", "Shoulder.L", "Shoulder.R", "Thigh.L", "Thigh.R"]:
+		if ST._b(sk, n) >= 0: keep[n] = ST._g(sk, n).basis
+	var dh := ST._g(sk, "Hips").basis * ST._rest(sk, "Hips").basis.inverse()
+	var dc := ST._g(sk, "Chest").basis * ST._rest(sk, "Chest").basis.inverse()
+	var d := Basis(dh.get_rotation_quaternion().slerp(dc.get_rotation_quaternion(), 0.5))
+	ST._set_basis(sk, "Hips", d * ST._rest(sk, "Hips").basis)
+	for n in ["Spine", "Chest"]:
+		var b := ST._b(sk, n)
+		if b >= 0: sk.set_bone_pose_rotation(b, sk.get_bone_rest(b).basis.get_rotation_quaternion())
+	_rot(sk, "Hips", Vector3.RIGHT, float(v.get("mlean", 0.0)))
+	for n in keep:
+		ST._set_basis(sk, n, keep[n])
+
+
+## Un andar de captura sobre un clip del GLB (`src`, de donde salen capa, vaina y lo que el clip no mueve): el cuerpo
+## del clip `mc` con la coraza de una pieza, a `speed` m/s sin patinar. Devuelve null si no hay captura.
+static func mocap_walk(sk: Skeleton3D, ap: AnimationPlayer, src: String, v: Dictionary, speed: float) -> Animation:
+	var mc := mocap(v)
+	if mc == null or not ap.has_animation(src):
+		return null
+	var a := ap.get_animation(src)
+	var out := a.duplicate(true) as Animation
+	out.length = mc.length * float(mc.get_meta("speed", speed)) / speed
+	out.loop_mode = Animation.LOOP_LINEAR
+	var base := String(a.track_get_path(0).get_concatenated_names())
+	var hips := ST._b(sk, "Hips")
+	var sw := ST._b(sk, "Sword")
+	var rot := {}
+	var pos := {hips: [], sw: []}
+	for b in sk.get_bone_count():
+		rot[b] = []
+	var N := 40
+	for k in N + 1:
+		var ph := float(k % N) / N
+		sk.reset_bone_poses()
+		ST._apply(sk, a, ph * a.length)
+		var sheath := ST._g(sk, "Hips").affine_inverse() * ST._g(sk, "Sword")
+		_mocap_pose(sk, mc, ph, v, false)
+		for side in ["L", "R"]:
+			ST._pauldron(sk, side)
+		var want := ST._g(sk, "Hips") * sheath
+		var sp := sk.get_bone_parent(sw)
+		var local := want if sp < 0 else ST._global(sk, sp).affine_inverse() * want
+		sk.set_bone_pose_position(sw, local.origin)
+		sk.set_bone_pose_rotation(sw, local.basis.get_rotation_quaternion())
+		for b in rot:
+			rot[b].append(sk.get_bone_pose_rotation(b))
+		for b in pos:
+			pos[b].append(sk.get_bone_pose_position(b))
+	for b in rot:
+		_keys(out, NodePath(base + ":" + sk.get_bone_name(b)), Animation.TYPE_ROTATION_3D, rot[b], out.length)
+	for b in pos:
+		_keys(out, NodePath(base + ":" + sk.get_bone_name(b)), Animation.TYPE_POSITION_3D, pos[b], out.length)
+	sk.reset_bone_poses()
+	return out
+
+
+static func _keys(anim: Animation, path: NodePath, type: int, vals: Array, length: float) -> void:
+	var tr := anim.find_track(path, type)
+	if tr < 0:
+		tr = anim.add_track(type)
+		anim.track_set_path(tr, path)
+	while anim.track_get_key_count(tr) > 0:
+		anim.track_remove_key(tr, 0)
+	var n := vals.size() - 1
+	for k in vals.size():
+		if type == Animation.TYPE_ROTATION_3D:
+			anim.rotation_track_insert_key(tr, length * k / n, vals[k])
+		else:
+			anim.position_track_insert_key(tr, length * k / n, vals[k])
+
+
 static func build(sk: Skeleton3D, ap: AnimationPlayer, v: Dictionary) -> Animation:
+	var mc := mocap(v)
+	if mc != null: # el periodo que deja avanzar al clip a v.speed sin patinar, con su zancada
+		v = v.duplicate()
+		v.T = mc.length * float(mc.get_meta("speed", v.speed)) / float(v.speed)
 	var run := ap.get_animation("run")
 	var base_path := String(run.track_get_path(0).get_concatenated_names())
 	# empuñadura y dedos de la guardia
@@ -249,9 +365,9 @@ static func build(sk: Skeleton3D, ap: AnimationPlayer, v: Dictionary) -> Animati
 	var d := _arm_dirs(-1.0, ar, deg_to_rad(float(ar[0])), deg_to_rad(float(ar[2])))
 	_arm(sk, "R", d[0], d[1], float(v.get("outR", 0.0)))
 	var held := ST._g(sk, "Hand.R").basis
-	var q := Quaternion((held * -ST.GA).normalized(), BLADE.normalized())
+	var q := Quaternion((held * -ST.GA).normalized(), (v.get("blade", BLADE) as Vector3).normalized())
 	if q.get_angle() > 0.001: # la muñeca dobla un poco (nunca gira) para acabar de echar la hoja atrás
-		held = Basis(q.get_axis().normalized(), minf(q.get_angle(), deg_to_rad(WRIST))) * held
+		held = Basis(q.get_axis().normalized(), minf(q.get_angle(), deg_to_rad(float(v.get("wrist", WRIST))))) * held
 	var held_at := ST._g(sk, "Hand.R").origin - ST._g(sk, "Hips").origin
 	var elbow := ST._g(sk, "Forearm.R").origin - ST._g(sk, "UpperArm.R").origin.lerp(ST._g(sk, "Hand.R").origin, 0.5)
 	var N := 36
@@ -261,21 +377,34 @@ static func build(sk: Skeleton3D, ap: AnimationPlayer, v: Dictionary) -> Animati
 		sk.reset_bone_poses()
 		var ankle := ST._rest(sk, "Foot.L").origin.y
 		var hr := ST._rest(sk, "Hips").origin
-		var comp := _torso(sk, v, ph, 1.0)
-		_leg(sk, "L", ph, v, ankle, hr.z)
-		_leg(sk, "R", fmod(ph + 0.5, 1.0), v, ankle, hr.z)
-		# brazo libre (izquierdo), contrario a su pierna: atrás cuando el pie izquierdo está delante
-		var al: Array = v.armL # [centro, amplitud, codo, extra_codo, abertura]
 		var swing := -cos(TAU * (ph - float(v.duty) * 0.3))
-		if ST._b(sk, "Shoulder.L") >= 0:
-			_rot(sk, "Shoulder.L", Vector3.UP, -float(v.clav) * swing)
-			_rot(sk, "Shoulder.L", Vector3.BACK, float(v.clav) * 0.4 * maxf(0.0, -comp))
 		var drag := -cos(TAU * (ph - float(v.duty) * 0.3 - 0.08))
-		var dl := _arm_dirs(1.0, al, deg_to_rad(float(al[0]) + float(al[1]) * swing), deg_to_rad(float(al[2]) + float(al[3]) * drag))
-		_arm(sk, "L", dl[0], dl[1])
-		# brazo de la espada: la mano, quieta
-		ST._ik(sk, "UpperArm.R", "Forearm.R", "Hand.R", ST._g(sk, "Hips").origin + held_at, elbow)
-		ST._turn_arm(sk, "R", held)
+		if mc != null:
+			_mocap_pose(sk, mc, ph, v)
+			if float(ar[1]) <= 0.0: # la muñeca de la espada va recta: gira el antebrazo (_turn_arm), no la mano
+				var hb := ST._b(sk, "Hand.R")
+				sk.set_bone_pose_rotation(hb, sk.get_bone_rest(hb).basis.get_rotation_quaternion())
+		else:
+			var comp := _torso(sk, v, ph, 1.0)
+			_leg(sk, "L", ph, v, ankle, hr.z)
+			_leg(sk, "R", fmod(ph + 0.5, 1.0), v, ankle, hr.z)
+			# brazo libre (izquierdo), contrario a su pierna: atrás cuando el pie izquierdo está delante
+			var al: Array = v.armL # [centro, amplitud, codo, extra_codo, abertura]
+			if ST._b(sk, "Shoulder.L") >= 0:
+				_rot(sk, "Shoulder.L", Vector3.UP, -float(v.clav) * swing)
+				_rot(sk, "Shoulder.L", Vector3.BACK, float(v.clav) * 0.4 * maxf(0.0, -comp))
+			var dl := _arm_dirs(1.0, al, deg_to_rad(float(al[0]) + float(al[1]) * swing), deg_to_rad(float(al[2]) + float(al[3]) * drag))
+			_arm(sk, "L", dl[0], dl[1])
+		if mc != null and float(ar[1]) > 0.0:
+			pass # sin espada: los dos brazos del clip
+		elif float(ar[1]) > 0.0: # sin espada: la derecha bracea, al revés que la izquierda
+			if ST._b(sk, "Shoulder.R") >= 0:
+				_rot(sk, "Shoulder.R", Vector3.UP, -float(v.clav) * swing)
+			var dr := _arm_dirs(-1.0, ar, deg_to_rad(float(ar[0]) - float(ar[1]) * swing), deg_to_rad(float(ar[2]) - float(ar[3]) * drag))
+			_arm(sk, "R", dr[0], dr[1], float(v.get("outR", 0.0)))
+		else: # brazo de la espada: la mano, quieta
+			ST._ik(sk, "UpperArm.R", "Forearm.R", "Hand.R", ST._g(sk, "Hips").origin + held_at, elbow)
+			ST._turn_arm(sk, "R", held)
 		for r in fingers:
 			sk.set_bone_pose_rotation(r, fingers[r][0])
 		_left_fist(sk, fingers)

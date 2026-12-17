@@ -1,14 +1,12 @@
 ## Free-running and the movement keys (not in the reference; user request: "Mayús agacharse, Espacio correr").
 ##
-## Keys (main.gd feeds them through read_keys / space_press / space_release / crouch_press):
-##   Espacio  tap (< TAP_MS) = jump (fired on release; in the air, flying or swimming it fires on press, so the
-##            double jump, the third press that takes off and the flying double tap keep their timing) ·
-##            held = sprint (w.input.run: on foot free-run, mounted gallop / war-boar charge, flying turbo while
-##            moving) and rise (w.input.up: hovering in flight, swimming).
-##   Mayús    crouch / sneak (P.sneak, npc_ai.gd perception; held, or a toggle in Opciones → Controles) and
-##            descend in flight (w.input.down, like Z).
+## Keys (main.gd feeds them through read_keys / space_press / crouch_press). On foot you walk by default:
+##   Mayús    held = run (w.input.run: on foot free-run, mounted gallop / war-boar charge, flying turbo while moving).
+##   Espacio  jump, on press (in the air: double jump, third press takes off) · held = rise (w.input.up: flight, swimming).
+##   Z        crouch / sneak (P.sneak, npc_ai.gd perception; held, or a toggle in Opciones → Controles) and
+##            descend in flight (w.input.down).
 ##   N        toggles the crouch too (alias).
-## Free-run (Space held, running into something; no extra key):
+## Free-run (Mayús held, running into something; no extra key):
 ##   vault   over low obstacles (rise <= VAULT_MAX, at most VAULT_DEPTH thick): built boxes, ruin blocks, rocks
 ##   mantle  onto ledges up to MANTLE_MAX (landmark terraces, raised built floors) without a jump
 ##   climb   short scramble up taller faces (<= CLIMB_MAX): landmark terraces, built walls (onto their top)
@@ -19,7 +17,7 @@
 ## stay clear of the geometry (over an obstacle the feet are above its top), checked against every circle,
 ## box and landmark ledge before the move starts (never into a wall, never ending inside one).
 ## Momentum: a sprint held for FR_T0 s builds up to FR_BONUS more speed; sprinting turns a little wider.
-## Not saved: P.sneak_lock, fr_t, leap_t, fr_roll and the Space state are transient (save_game.gd is untouched).
+## Not saved: P.sneak_lock, fr_t, leap_t and fr_roll are transient (save_game.gd is untouched).
 ## Co-op: each player runs their own movement (like the reference); the current move travels in the `st`
 ## message as fr (CODES) + fk (0..1 progress) so remote players see the vault / climb / leap / roll poses.
 extends RefCounted
@@ -27,7 +25,6 @@ extends RefCounted
 const JS := preload("res://scripts/core/jsmath.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
-const TAP_MS := 220.0 # Space released before this: a jump; held longer: sprint only
 const R := 0.38 # body radius (player_sim.gd push_out / push_boxes)
 const BODY_H := 1.6 # body height checked along a move path (tucked)
 const VAULT_MAX := 1.3
@@ -63,42 +60,21 @@ const NAMES := ["", "vault", "climb", "mantle", "leap", "roll"]
 # ---------------------------------------------------------------- keys
 ## Held keys → w.input (main.gd _read_keys every frame; tests call it directly).
 static func read_keys(w, space: bool, shift: bool, z: bool, toggle: bool) -> void:
-	w.input.run = space
+	w.input.run = shift
 	w.input.up = space
-	w.input.down = z or shift
-	w.input["crouch"] = shift and not toggle
+	w.input.down = z
+	w.input["crouch"] = z and not toggle
 
 
-## Space pressed. Moving on the ground the jump waits for the release (a tap, not a sprint); standing still,
-## airborne, flying or swimming it jumps at once.
+## Space pressed: jump at once.
 static func space_press(w, now_ms: float) -> void:
 	var P = w.P
-	P.sp_down = now_ms
-	P.sp_used = false
-	if not w.playing or P.dead > 0:
-		return
-	if P.mantle != null:
-		P.sp_used = true
-		return
-	var still: bool = absf(float(w.input.fw)) < 0.1 and absf(float(w.input.st)) < 0.1
-	if P.fly or P.swim or (P.mount == null and not P.on_ground and P.coyote <= 0) or still:
-		P.sp_used = true # standing still nothing waits for a sprint: jump at once (no release lag)
-		w.jump_press(now_ms)
-
-
-## Space released: a tap (shorter than TAP_MS, no free-run move in between) jumps.
-static func space_release(w, now_ms: float) -> void:
-	var P = w.P
-	if P.sp_down < 0:
-		return
-	var held: float = now_ms - P.sp_down
-	P.sp_down = -1.0
-	if P.sp_used or held >= TAP_MS or P.mantle != null:
+	if not w.playing or P.dead > 0 or P.mantle != null:
 		return
 	w.jump_press(now_ms)
 
 
-## Shift pressed: in toggle mode (Opciones) it flips the crouch; in hold mode crouch_tick follows the key.
+## Z pressed: in toggle mode (Opciones) it flips the crouch; in hold mode crouch_tick follows the key.
 static func crouch_press(w, toggle: bool) -> void:
 	if toggle:
 		toggle_crouch(w)
@@ -109,7 +85,7 @@ static func can_crouch(P) -> bool:
 		and String(P.cap) != "ko" and String(P.cap) != "drag"
 
 
-## N (and Shift in toggle mode): crouch on / off (npc_ai.gd: much harder to see and hear).
+## N (and Z in toggle mode): crouch on / off (npc_ai.gd: much harder to see and hear).
 static func toggle_crouch(w) -> void:
 	var P = w.P
 	if not can_crouch(P):
@@ -121,7 +97,7 @@ static func toggle_crouch(w) -> void:
 	w.msg("Te agachas: sigilo" if P.sneak else "Dejas de agacharte")
 
 
-## Every tick (player_sim.gd): held Shift crouches, letting go stands up unless the crouch is toggled on.
+## Every tick (player_sim.gd): held Z crouches, letting go stands up unless the crouch is toggled on.
 static func crouch_tick(w, ctl: bool) -> void:
 	var P = w.P
 	var held: bool = ctl and bool(w.input.get("crouch", false))
@@ -431,7 +407,6 @@ static func start(w, plan: Dictionary, d: Vector2) -> void:
 	P.roll_t = 0
 	P.fr_roll = 0
 	P.slide = false
-	P.sp_used = true
 	stand(P)
 	w.fx({"k": String(plan.k), "p": pts[-1]})
 
@@ -512,7 +487,6 @@ static func try_leap(w, dx: float, dz: float) -> bool:
 	P.jumps = 0
 	P.leap_t = tt + 0.25
 	P.st -= LEAP_ST
-	P.sp_used = true
 	P.face = atan2(d.x, d.y)
 	stand(P)
 	w.fx({"k": "leap", "p": P.pos})

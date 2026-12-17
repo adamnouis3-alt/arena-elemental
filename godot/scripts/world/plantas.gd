@@ -120,7 +120,7 @@ static func prompt(w) -> String:
 		return ""
 	var to := next_of(cur())
 	var verb := "Subir" if to > cur() else "Bajar"
-	return "[E] Gólem del portal: %s a la %s" % [verb.to_lower(), name_of(to)]
+	return "[E] Teletransporte: %s a la %s" % [verb.to_lower(), name_of(to)]
 
 
 ## [E] junto al gólem: pide el viaje (main.gd lo hace al final del frame). true si lo ha pedido.
