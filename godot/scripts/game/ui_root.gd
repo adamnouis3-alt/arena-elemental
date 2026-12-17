@@ -235,10 +235,16 @@ func _panel(width: float) -> PanelContainer:
 	p.offset_left = -width / 2
 	p.offset_right = width / 2
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var ps := Kit.panel(Color(0.08, 0.065, 0.18, 0.94), 16, 20) # panel anime: azul-violeta, borde dorado, halo
-	ps.shadow_size = 18
+	var ps := StyleBoxEmpty.new() # marco «crónica» (hud_style.gd): cuero, doble filete, filigrana y estrella
+	ps.content_margin_left = 30
+	ps.content_margin_right = 30
+	ps.content_margin_top = 24
+	ps.content_margin_bottom = 22
 	p.add_theme_stylebox_override("panel", ps)
-	Kit.ornate(p, 16) # esquinas doradas, degradado y filigrana
+	var St = load("res://scripts/game/hud_style.gd")
+	St.frame(p, 0.0, 14.0)
+	p.theme = Theme.new()
+	p.theme.default_font = St.font()
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.visible = false
 	add_child(p)
@@ -256,8 +262,11 @@ func _build_quest() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	quest.add_child(v)
-	v.add_child(Kit.label("Maestra Ilia", 26, Color("#ffe6a8"), true))
-	q_greet = _wrap(Kit.label("", 15, Color("#c8b8ff")))
+	var qn := Kit.label("Maestra Ilia", 24, Color("#e8c477"), true)
+	qn.add_theme_font_override("font", load("res://scripts/game/hud_style.gd").title_font())
+	qn.uppercase = true
+	v.add_child(qn)
+	q_greet = _wrap(Kit.label("", 15, Color("#d8cdb4")))
 	v.add_child(q_greet)
 	q_title = Kit.label("", 15, Color("#e9c46a"), true)
 	v.add_child(q_title)
@@ -276,7 +285,7 @@ func _build_quest() -> void:
 	q_done.name = "qdone"
 	q_done.pressed.connect(func(): Interact.quest_turn_in(w); _q_key = "")
 	row.add_child(q_done)
-	var qc := Kit.button("Cerrar", Color("#2a2e38"), Color("#363a46"), TXT, 15, 44)
+	var qc := Kit.button("Cerrar", Color("#3a2b1a"), Color("#6b5434"), TXT, 15, 44)
 	qc.name = "qclose"
 	qc.pressed.connect(close_panels)
 	row.add_child(qc)
@@ -289,13 +298,12 @@ func _build_adm() -> void:
 	adm.anchor_bottom = 0.0
 	adm.offset_top = 24
 	adm.grow_vertical = Control.GROW_DIRECTION_END
-	adm.add_theme_stylebox_override("panel", Kit.panel(Color(14 / 255.0, 10 / 255.0, 30 / 255.0, 0.95), 16, 14, Color("#8a6cc6")))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	adm.add_child(v)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	var t := Kit.label("Consola de administrador", 17, Color("#d8b8ff"), true)
+	var t := Kit.label("Consola de administrador", 17, Color("#e8c477"), true)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(t)
 	h.add_child(Kit.label("º / F2", 12, Color("#8a7ca4")))

@@ -7,7 +7,7 @@ var _t := 0
 var _step := 0
 var _wait := 0
 var _i := 0
-var views := ["play", "bag", "eq", "hab", "craft", "atr", "pets", "quest", "map", "radial"]
+var views := ["play", "bag", "eq", "hab", "craft", "atr", "pets", "mis", "quest", "map", "radial"]
 
 
 func _initialize() -> void:
@@ -61,8 +61,8 @@ func _process(_dt: float) -> bool:
 		var v: String = views[_i]
 		var w = main.world
 		match v:
-			"bag", "eq", "hab", "craft", "atr", "pets":
-				w.set_meta("iv_tab", "bag" if v == "bag" else v)
+			"bag", "eq", "hab", "craft", "atr", "pets", "mis":
+				w.set_meta("iv_tab", "quest" if v == "mis" else v) # «mis»: la pestaña Misiones del inventario
 				ui.open_inv()
 			"quest":
 				ui.close_panels()

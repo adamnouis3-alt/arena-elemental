@@ -56,6 +56,8 @@ var _gs: ScrollContainer = null # Inventario: la rejilla de objetos se desplaza 
 var _gs_v := 0 # posición de esa rejilla, que se conserva al elegir un objeto (el panel se rehace entero)
 const BAG_COLS := 11
 const BAG_ROWS := 4 # filas visibles sin desplazar
+const SORTS := [["", "Llegada"], ["rar", "Rareza"], ["nom", "Nombre"]]
+var sort_by := "" # orden de la rejilla (solo vista: no cambia la mochila)
 
 
 func _init() -> void:
@@ -236,7 +238,7 @@ func refresh_inv(w_) -> void:
 		"atr": _attr_tab()
 		"trade": _trade_tab()
 		_: _bag_tab()
-	_sig = "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
+	_sig = sort_by + "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s" % [tab(w), fil, sel, str(P.inv), str(P.eq), P.hand, P.lvl, P.xp, int(JS.js_round(P.hp)), int(JS.js_round(P.mp)),
 		str(P.fus), str(P.pets), Crafting.near_forge(w), Crafting.near_arcana(w), str(load("res://scripts/sim/elf_gear.gd").near_bench(w)) + str(P.adm.free) + str(P.sk) + str(P.at) + P.cls + str(Civs.trade_m(w).n if Civs.trade_m(w) != null else "") + _ce_sig() + _pets_sig()]
 
 
@@ -349,39 +351,40 @@ func _bag_tab() -> void:
 	body.add_child(row)
 	# equipment box
 	var left := _box()
-	left.custom_minimum_size.x = 250
+	left.custom_minimum_size.x = 292
 	row.add_child(left)
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 8)
 	left.add_child(lv)
-	lv.add_child(Kit.label("EQUIPO", 12, SEC, true))
-	# en mano: arma y báculo, grandes (X cambia entre ellos); armadura: 8 casillas pequeñas en dos filas.
-	# Se elige una casilla para ver la ficha abajo a la derecha, y desde ahí «Quitar».
+	var eh := HBoxContainer.new()
+	var et := Kit.label("EQUIPO", 12, SEC, true)
+	et.add_theme_font_override("font", St.title_font())
+	et.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	eh.add_child(et)
+	eh.add_child(Kit.label("X: arma ⇄ báculo", 11, Color("#a29884")))
+	lv.add_child(eh)
+	# figura con las 8 piezas alrededor, cada una unida por un hilo dorado a su sitio del cuerpo
+	lv.add_child(_doll())
+	# en mano: arma y báculo, grandes (X cambia entre ellos). Se elige una casilla para ver la ficha y «Quitar».
 	var hands := HBoxContainer.new()
 	hands.add_theme_constant_override("separation", 8)
+	hands.alignment = BoxContainer.ALIGNMENT_CENTER
 	lv.add_child(hands)
 	for s in ["arma", "baculo"]:
 		hands.add_child(_eq_slot(s, true))
-	var arm := GridContainer.new()
-	arm.columns = 4
-	arm.add_theme_constant_override("h_separation", 6)
-	arm.add_theme_constant_override("v_separation", 6)
-	for s in ["yelmo", "hombreras", "armadura", "brazales", "guantes", "quijotes", "grebas", "botas"]: # de la cabeza a los pies
-		arm.add_child(_eq_slot(s, false))
-	lv.add_child(arm)
 	# #ivstats
 	var stg := GridContainer.new()
 	stg.columns = 2
 	stg.name = "ivstats"
 	stg.add_theme_constant_override("h_separation", 6)
-	stg.add_theme_constant_override("v_separation", 6)
+	stg.add_theme_constant_override("v_separation", 4)
 	for st in Inv.stats(P):
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", Kit.box(Color(1, 1, 1, 0.03), Color(1, 1, 1, 0.05), 8, 1, 6))
+		p.add_theme_stylebox_override("panel", Kit.box(Color(0, 0, 0, 0.22), Color(0.886, 0.741, 0.439, 0.12), 4, 1, 5))
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 7)
-		h.add_child(Kit.icon_rect(Kit.ico_s(st[0], st[1], 32), 16))
+		h.add_theme_constant_override("separation", 6)
+		h.add_child(Kit.icon_rect(Kit.ico_s(st[0], st[1], 32), 15))
 		var n := Kit.label(st[2], 12, Color("#cac1ae"))
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(n)
@@ -391,10 +394,6 @@ func _bag_tab() -> void:
 		p.add_child(h)
 		stg.add_child(p)
 	lv.add_child(stg)
-	var hint := Kit.label("X cambia entre arma y báculo · la magia necesita el báculo en mano", 11, Color("#a29884"))
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size.x = 226
-	lv.add_child(hint)
 	# bag box
 	var right := _box()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -415,8 +414,23 @@ func _bag_tab() -> void:
 		b.pressed.connect(set_fil.bind(f[0]))
 		fl.add_child(b)
 	top.add_child(fl)
+	var si := 0
+	for i in SORTS.size():
+		if SORTS[i][0] == sort_by:
+			si = i
+	var sb := Kit.button("⇅ " + String(SORTS[si][1]), Color(1, 1, 1, 0.04), Color("#4a3c2c"), Color("#cac1ae"), 12, 30)
+	sb.name = "sort"
+	sb.tooltip_text = "Ordenar la rejilla: llegada, rareza o nombre"
+	sb.pressed.connect(func():
+		sort_by = String(SORTS[(si + 1) % SORTS.size()][0])
+		refresh_inv(w))
+	top.add_child(sb)
 	top.add_child(_load_box(P))
 	var list := Inv.bag(P, fil)
+	if sort_by == "rar":
+		list.sort_custom(func(x, y): return Inv.rar(x) > Inv.rar(y) if Inv.rar(x) != Inv.rar(y) else Ref.item_name(x) < Ref.item_name(y))
+	elif sort_by == "nom":
+		list.sort_custom(func(x, y): return Ref.item_name(x).naturalnocasecmp_to(Ref.item_name(y)) < 0)
 	if sel == null and list.size():
 		sel = list[0]
 	var grid := GridContainer.new()
@@ -448,6 +462,63 @@ func _bag_tab() -> void:
 	rv.add_child(_detail(sel))
 
 
+## Piezas de la figura: [ranura, lado (0 izq., 1 der.), fila, punto del cuerpo al que se une].
+const DOLL := [["yelmo", 0, 0, Vector2(132, 34)], ["hombreras", 0, 1, Vector2(110, 78)], ["brazales", 0, 2, Vector2(98, 140)], ["guantes", 0, 3, Vector2(92, 190)],
+	["armadura", 1, 0.5, Vector2(150, 108)], ["quijotes", 1, 1.5, Vector2(148, 196)], ["grebas", 1, 2.5, Vector2(148, 238)], ["botas", 1, 3.5, Vector2(150, 276)]]
+const DOLL_W := 280.0
+const DOLL_STEP := 66.0
+
+
+## Figura del personaje (silueta de cuero con filete dorado sobre un sello élfico) con las ocho casillas de armadura
+## alrededor; un hilo dorado une cada pieza puesta a su sitio del cuerpo.
+func _doll() -> Control:
+	var P = w.P
+	var d := Control.new()
+	d.name = "figura"
+	d.custom_minimum_size = Vector2(DOLL_W, DOLL_STEP * 3.5 + 62)
+	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var worn := {}
+	for e in DOLL:
+		worn[e[0]] = P.eq.get(e[0]) != null
+	d.draw.connect(func():
+		var cx := DOLL_W * 0.5
+		# sello de fondo: estrella élfica grande y dos aros
+		St.star(d, Vector2(cx, 140), 104, Color(St.GOLD, 0.05), 8, 0.62)
+		d.draw_arc(Vector2(cx, 140), 96, 0, TAU, 64, Color(St.GOLD, 0.12), 1.0, true)
+		d.draw_arc(Vector2(cx, 140), 70, 0, TAU, 64, Color(St.GOLD, 0.08), 1.0, true)
+		var fig := [ # cabeza, cuello, tronco, brazos, piernas (de pie, de frente)
+			PackedVector2Array([Vector2(cx - 18, 54), Vector2(cx - 8, 52), Vector2(cx - 6, 62), Vector2(cx + 6, 62), Vector2(cx + 8, 52), Vector2(cx + 18, 54), Vector2(cx + 30, 64), Vector2(cx + 26, 112), Vector2(cx + 20, 168), Vector2(cx - 20, 168), Vector2(cx - 26, 112), Vector2(cx - 30, 64)]),
+			PackedVector2Array([Vector2(cx - 30, 64), Vector2(cx - 22, 74), Vector2(cx - 30, 132), Vector2(cx - 36, 186), Vector2(cx - 46, 192), Vector2(cx - 48, 182), Vector2(cx - 42, 130), Vector2(cx - 38, 76)]),
+			PackedVector2Array([Vector2(cx + 30, 64), Vector2(cx + 22, 74), Vector2(cx + 30, 132), Vector2(cx + 36, 186), Vector2(cx + 46, 192), Vector2(cx + 48, 182), Vector2(cx + 42, 130), Vector2(cx + 38, 76)]),
+			PackedVector2Array([Vector2(cx - 20, 166), Vector2(cx - 2, 166), Vector2(cx - 4, 222), Vector2(cx - 6, 272), Vector2(cx - 4, 284), Vector2(cx - 22, 284), Vector2(cx - 20, 272), Vector2(cx - 22, 222)]),
+			PackedVector2Array([Vector2(cx + 20, 166), Vector2(cx + 2, 166), Vector2(cx + 4, 222), Vector2(cx + 6, 272), Vector2(cx + 4, 284), Vector2(cx + 22, 284), Vector2(cx + 20, 272), Vector2(cx + 22, 222)])]
+		for f in fig:
+			d.draw_colored_polygon(f, Color(0.16, 0.12, 0.08, 0.92))
+			var o: PackedVector2Array = f.duplicate()
+			o.append(f[0])
+			d.draw_polyline(o, Color(St.GOLD, 0.16), 4.0, true)
+			d.draw_polyline(o, Color(St.GOLD, 0.7), 1.2, true)
+		d.draw_circle(Vector2(cx, 34), 17, Color(0.16, 0.12, 0.08, 0.95))
+		d.draw_arc(Vector2(cx, 34), 17, 0, TAU, 32, Color(St.GOLD, 0.7), 1.2, true)
+		d.draw_line(Vector2(cx, 72), Vector2(cx, 160), Color(St.GOLD, 0.18), 1.0, true) # costura del jubón
+		# hilos de las piezas al cuerpo
+		for e in DOLL:
+			var side: int = e[1]
+			var y: float = float(e[2]) * DOLL_STEP + 30.0
+			var a := Vector2(56.0 if side == 0 else DOLL_W - 56.0, y)
+			var t: Vector2 = Vector2(e[3].x + (cx - 140.0), e[3].y)
+			var on: bool = worn[e[0]]
+			var mid := Vector2((a.x + t.x) * 0.5, a.y)
+			d.draw_polyline(PackedVector2Array([a, mid, t]), Color(St.GOLD, 0.75 if on else 0.18), 1.2 if on else 1.0, true)
+			St.diamond(d, t, 3.4 if on else 2.6, St.GOLD if on else Color(St.GOLD, 0.3)))
+	for e in DOLL:
+		var b := _eq_slot(String(e[0]), false)
+		b.position = Vector2(0.0 if int(e[1]) == 0 else DOLL_W - 56.0, float(e[2]) * DOLL_STEP)
+		b.size = Vector2(56, 60)
+		d.add_child(b)
+	return d
+
+
 ## Carga de la mochila (attributes.gd): pasar del máximo te frena, así que se ve junto a la rejilla.
 func _load_box(P) -> Control:
 	var ld: float = Attr.load_of(P)
@@ -456,7 +527,7 @@ func _load_box(P) -> Control:
 	var col := Color("#ff8a5a") if over else (Color("#e9c46a") if ld > cap * 0.85 else Color("#b7cbd8"))
 	var v := VBoxContainer.new()
 	v.name = "carga"
-	v.custom_minimum_size.x = 170
+	v.custom_minimum_size.x = 150
 	v.add_theme_constant_override("separation", 3)
 	v.tooltip_text = "Peso que llevas / carga máxima. Si te pasas vas más lento; sube «Peso» en Atributos (L)."
 	var l := Kit.label("Carga  %d / %d kg%s" % [int(ld), int(cap), "  · lento" if over else ""], 12, col, over)
@@ -484,12 +555,12 @@ func _eq_slot(s: String, big: bool) -> Button:
 	var cell := Button.new()
 	cell.name = "eqs_" + s
 	cell.focus_mode = Control.FOCUS_NONE
-	cell.custom_minimum_size = Vector2(112, 92) if big else Vector2(52, 66)
+	cell.custom_minimum_size = Vector2(128, 84) if big else Vector2(56, 60)
 	cell.tooltip_text = "%s: %s" % [spec[1], Ref.item_name(k) if k else ("Puños" if s == "arma" else "vacío")]
 	var border: Color = Kit.A_GOLD if hand else (Color.WHITE if on else (Kit.RB[r] if k and r > 0 else Color("#4a3c2c")))
 	var bg: Color = Color(0.081, 0.06, 0.037, 0.92).lerp(Kit.RB[r], 0.1 if r >= 2 else 0.0) if k else Color(0, 0, 0, 0.22)
 	for st in ["normal", "hover", "pressed"]:
-		var sb := Kit.box(bg.lightened(0.08) if st == "hover" else bg, PURPLE.lightened(0.2) if st == "hover" and not hand else border, 10, 2 if hand or on else 1, 3)
+		var sb := Kit.box(bg.lightened(0.08) if st == "hover" else bg, PURPLE.lightened(0.2) if st == "hover" and not hand else border, 5, 2 if hand or on else 1, 3)
 		if hand:
 			sb.shadow_color = Color(Kit.A_GOLD, 0.3)
 			sb.shadow_size = 6
@@ -506,14 +577,14 @@ func _eq_slot(s: String, big: bool) -> Button:
 		var lb := Kit.label(("EN MANO · " if hand else "") + String(spec[1]).to_upper(), 9, Kit.A_GOLD if hand else SUB, hand)
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cv.add_child(lb)
-	var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#ffffff22"), 36 if big else 30)
+	var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#e2bd7038"), 34 if big else 30)
 	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cv.add_child(ic)
 	var nm := Kit.label((Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío")) if big else String(spec[1]), 11 if big else 9, (Kit.RT[r] if k else Color("#766655")) if big else (SUB if k else Color("#625546")), big and k != null)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	nm.custom_minimum_size.x = 104 if big else 48
+	nm.custom_minimum_size.x = 120 if big else 52
 	nm.name = "name"
 	cv.add_child(nm)
 	if big and k and P.fus.has(k):
@@ -723,6 +794,12 @@ func _craft_tab() -> void:
 		["Legendarias", "Forja + trofeo de jefe", func(r): return r.get("st") == "forja" and not r.get("up", false) and Inv.rar(r.k) >= 4],
 		["Élfico", "Banco élfico: en el santuario élfico o junto a un mercader élfico", func(r): return r.get("st") == "elfica"]]
 	var ne: bool = load("res://scripts/sim/elf_gear.gd").near_bench(w)
+	var strip := HBoxContainer.new() # estaciones cerca: lo primero que hay que saber para fabricar
+	strip.add_theme_constant_override("separation", 8)
+	strip.add_child(_sec("Estaciones cerca"))
+	for stn in [["anvil", "Forja", nf], ["spark", "Mesa arcana", na], ["anvil", "Banco élfico", ne]]:
+		strip.add_child(_chip(Kit.ico_s(String(stn[0]), "#e2bd70" if stn[2] else "#6b5a44", 32), ("✓ " if stn[2] else "✗ ") + String(stn[1]), "ok" if stn[2] else "bad"))
+	body.add_child(strip)
 	for g in grp:
 		body.add_child(_sec(g[0], g[1]))
 		var gr := GridContainer.new()
@@ -751,7 +828,11 @@ func _craft_tab() -> void:
 func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, ok: bool, btn: Control = null) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size.x = 300
-	p.add_theme_stylebox_override("panel", Kit.box(Color(80 / 255.0, 160 / 255.0, 90 / 255.0, 0.12) if ok else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Color("#5a8a5a") if ok else Color("#433627"), 11, 1, 9))
+	var cb := Kit.box(Color(0.15, 0.112, 0.07, 0.85) if ok else Color(0.05, 0.036, 0.022, 0.7), Color(Kit.A_GOLD, 0.7) if ok else Color("#3a2e20"), 5, 1, 9)
+	if ok: # se puede hacer ya: filete dorado y un poco de luz de luna
+		cb.shadow_color = Color(St.VIOLET, 0.16)
+		cb.shadow_size = 5
+	p.add_theme_stylebox_override("panel", cb)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
@@ -1060,41 +1141,202 @@ func _build_tab() -> void:
 
 
 # ---------------- Habilidades (skills.gd; mundo.html renderSkills) ----------------
+## Glifo de cada habilidad (familia SVG de hud_style.gd).
+const SK_ICO := {"fue": "espadas", "vit": "salud", "agu": "aguante", "pie": "m_equipo", "eje": "exp", "arc": "luz", "men": "libro", "flu": "mana",
+	"fus": "fuego", "tor": "rayo", "sig": "luna", "agi": "viento", "rec": "m_bag", "ala": "viento", "reg": "salud", "dom": "m_pets"}
+
+
+## Efecto acumulado con los rangos que tienes: multiplica el primer número de la descripción («+6 % daño» con 2 rangos → «+12 % daño»).
+static func sk_total(d: String, rk: int) -> String:
+	var re := RegEx.create_from_string("(\\d+(?:,\\d+)?)")
+	var m := re.search(d)
+	if m == null or rk <= 0:
+		return ""
+	var v := float(m.get_string(1).replace(",", ".")) * rk
+	var t := (str(int(v)) if is_equal_approx(v, roundf(v)) else ("%.1f" % v).replace(".", ","))
+	return d.substr(0, m.get_start(1)) + t + d.substr(m.get_end(1))
+
+
+## Árbol de habilidades: tres ramas en columnas de medallones unidos por un hilo de luz (encendido hasta donde llegas),
+## con los rangos en rombos, el efecto que llevas acumulado y, a la derecha, los puntos libres y el reinicio.
 func _skills_tab() -> void:
 	var P = w.P
-	var head := _sec("Puntos libres: %d" % Skills.free_points(P), "Ganas 1 punto por nivel · reiniciar es gratis")
-	head.name = "sk_free"
-	body.add_child(head)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	body.add_child(row)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 10)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 12)
+	row.add_child(cols)
 	for b in Skills.SK:
-		var v := VBoxContainer.new()
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_theme_constant_override("separation", 7)
-		v.add_child(Kit.label(String(b.n).to_upper(), 13, Color(b.c), true))
-		for s in b.s:
-			var k: String = s.k
-			var rk: int = P.skv(k)
-			var why := Skills.why_not(P, k)
-			var btn := _act_button("+", "sk_" + k, _sk_up.bind(k))
-			btn.disabled = why != ""
-			btn.tooltip_text = why if why != "" else "Subir a rango %d" % (rk + 1)
-			btn.custom_minimum_size.x = 36
-			var card := _card(Kit.ico_s("spark", String(b.c), 32), 0, "%s  %d/%d" % [s.n, rk, Skills.MAX_RANK], String(s.d), [], rk > 0, btn)
-			card.custom_minimum_size.x = 250
-			var bar := Kit.bar(5, Color(b.c))
-			bar.value = rk / float(Skills.MAX_RANK)
-			card.get_child(0).get_child(1).add_child(bar)
-			v.add_child(card)
-		cols.add_child(v)
-	body.add_child(cols)
+		var bc := Color(b.c)
+		var fc: Array = _fcard("")
+		fc[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(fc[0])
+		var v: VBoxContainer = fc[1]
+		v.add_theme_constant_override("separation", 0)
+		# estandarte de la rama: nombre en mayúsculas romanas, puntos gastados y un filete del color de la rama
+		var bh := HBoxContainer.new()
+		var bn := Kit.label(String(b.n), 18, bc.lightened(0.25), true)
+		bn.add_theme_font_override("font", St.title_font())
+		bn.uppercase = true
+		bn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bh.add_child(bn)
+		var bsum := 0
+		for sk in b.s:
+			bsum += int(P.skv(sk.k))
+		bh.add_child(Kit.label("%d / %d" % [bsum, b.s.size() * Skills.MAX_RANK], 12, SUB))
+		v.add_child(bh)
+		var rl := Control.new()
+		rl.custom_minimum_size.y = 14
+		rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rl.draw.connect(func(): St.rule(rl, Vector2(0, 7), Vector2(rl.size.x, 7), Color(bc, 0.85), true))
+		v.add_child(rl)
+		for i in b.s.size():
+			var sk: Dictionary = b.s[i]
+			if i > 0: # hilo entre medallones: encendido si el de arriba ya tiene rango
+				v.add_child(_sk_link(bc, int(P.skv(b.s[i - 1].k)) > 0))
+			v.add_child(_sk_node(sk, bc))
+	# columna derecha: puntos, reparto y reinicio
+	var side: Array = _fcard("Puntos de habilidad", Vector2(250, 0))
+	row.add_child(side[0])
+	var sv: VBoxContainer = side[1]
+	var free := Skills.free_points(P)
+	var big := Control.new()
+	big.name = "sk_free"
+	big.custom_minimum_size = Vector2(0, 92)
+	big.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	big.draw.connect(func():
+		var c := Vector2(big.size.x * 0.5, 46)
+		if free > 0:
+			big.draw_texture_rect(St.glow_tex(), Rect2(c - Vector2(60, 60), Vector2(120, 120)), false, Color(St.VIOLET, 0.45))
+		big.draw_circle(c, 38, Color(0.07, 0.05, 0.03, 0.95))
+		big.draw_arc(c, 38, 0, TAU, 48, St.GOLD, 2.0, true)
+		big.draw_arc(c, 33, 0, TAU, 48, Color(St.GOLD, 0.35), 1.0, true)
+		for i in 8:
+			var a := i * TAU / 8.0
+			St.diamond(big, c + Vector2(cos(a), sin(a)) * 38, 3.0, St.GOLD)
+		var f := St.title_font()
+		var t := str(free)
+		var tw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+		big.draw_string(f, c + Vector2(-tw * 0.5, 12), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 34, St.GOLD if free > 0 else St.DIM))
+	sv.add_child(big)
+	var fl := Kit.label("libres" if free != 1 else "libre", 13, St.TXT)
+	fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sv.add_child(fl)
+	var tot: int = Skills.spent(P) + free
+	var gl := Kit.label("Gastados %d de %d · 1 por nivel" % [Skills.spent(P), tot], 12, SUB)
+	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sv.add_child(gl)
+	var sp := Control.new()
+	sp.custom_minimum_size.y = 6
+	sv.add_child(sp)
+	for b in Skills.SK: # reparto por rama
+		var n := 0
+		for sk in b.s:
+			n += int(P.skv(sk.k))
+		var hb := HBoxContainer.new()
+		var nl := Kit.label(String(b.n), 13, Color(b.c).lightened(0.2), true)
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(nl)
+		hb.add_child(Kit.label(str(n), 13, St.TXT, true))
+		sv.add_child(hb)
+		var br := Kit.bar(5, Color(b.c))
+		br.value = n / float(b.s.size() * Skills.MAX_RANK)
+		sv.add_child(br)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sv.add_child(gap)
 	var rb := _act_button("Reiniciar habilidades", "sk_reset", func(): Skills.reset(w); refresh_inv(w))
-	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	rb.disabled = Skills.spent(P) == 0
-	body.add_child(rb)
-	var h := Kit.label("Para subir una habilidad necesitas al menos 1 rango en la anterior de su rama. Pulsa K para abrir esta pestaña.", 12, Color("#a29884"))
+	rb.tooltip_text = "Devuelve todos los puntos. Es gratis."
+	sv.add_child(rb)
+	var h := Kit.label("Cada habilidad pide 1 rango en la de encima. K abre esta pestaña.", 11, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(h)
+	sv.add_child(h)
+
+
+## Hilo de luz entre dos medallones (alineado con su centro).
+func _sk_link(col: Color, lit: bool) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size.y = 12
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var x := 25.0
+		if lit:
+			c.draw_line(Vector2(x, -2), Vector2(x, c.size.y + 2), Color(col, 0.25), 7.0)
+			c.draw_line(Vector2(x, -2), Vector2(x, c.size.y + 2), col.lightened(0.3), 2.0)
+		else:
+			c.draw_dashed_line(Vector2(x, 0), Vector2(x, c.size.y), Color(St.GOLD, 0.28), 1.4, 3.0))
+	return c
+
+
+## Medallón de una habilidad: glifo dentro de un aro del color de la rama (apagado si no tiene rango), nombre, rangos en
+## rombos, lo que da ahora y el botón + (sk_<clave>; las pruebas lo pulsan).
+func _sk_node(sk: Dictionary, bc: Color) -> Control:
+	var P = w.P
+	var k: String = sk.k
+	var rk: int = P.skv(k)
+	var why := Skills.why_not(P, k)
+	var locked := rk == 0 and why != "" and Skills.free_points(P) > 0
+	var h := HBoxContainer.new()
+	h.name = "node_" + k
+	h.add_theme_constant_override("separation", 9)
+	h.tooltip_text = "%s · %s por rango" % [sk.n, sk.d]
+	h.mouse_filter = Control.MOUSE_FILTER_PASS
+	var med := Control.new()
+	med.custom_minimum_size = Vector2(50, 50)
+	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gtex: Texture2D = St.ico(String(SK_ICO.get(k, "rombo")), bc.lightened(0.35) if rk > 0 else Color(St.DIM, 0.7), 64)
+	med.draw.connect(func():
+		var c := Vector2(25, 25)
+		if rk > 0:
+			med.draw_texture_rect(St.glow_tex(), Rect2(c - Vector2(34, 34), Vector2(68, 68)), false, Color(bc, 0.35))
+		med.draw_circle(c, 23, Color(0.05, 0.036, 0.022, 0.96))
+		med.draw_circle(c, 20, Color(bc, 0.16 if rk > 0 else 0.04))
+		med.draw_arc(c, 23, 0, TAU, 40, Color(0, 0, 0, 0.6), 3.0, true)
+		med.draw_arc(c, 23, 0, TAU, 40, bc if rk > 0 else St.BRONZE, 2.0, true)
+		med.draw_arc(c, 19, 0, TAU, 40, Color(St.GOLD, 0.35 if rk > 0 else 0.12), 1.0, true)
+		if rk >= Skills.MAX_RANK: # dominada: corona de rombos dorados
+			for i in 6:
+				var a := -PI / 2.0 + i * TAU / 6.0
+				St.diamond(med, c + Vector2(cos(a), sin(a)) * 23, 2.6, St.GOLD)
+		if gtex != null:
+			med.draw_texture_rect(gtex, Rect2(c - Vector2(13, 13), Vector2(26, 26)), false))
+	h.add_child(med)
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 1)
+	tv.alignment = BoxContainer.ALIGNMENT_CENTER
+	tv.add_child(Kit.label(String(sk.n), 14, St.TXT if rk > 0 else Color(St.TXT, 0.8), true))
+	var pips := Control.new()
+	pips.custom_minimum_size = Vector2(0, 10)
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips.draw.connect(func():
+		for i in Skills.MAX_RANK:
+			var p := Vector2(5 + i * 13, 5)
+			St.diamond(pips, p, 4.6, Color(0, 0, 0, 0.6))
+			St.diamond(pips, p, 3.6, bc.lightened(0.2) if i < rk else Color(St.GOLD, 0.18)))
+	tv.add_child(pips)
+	var now := sk_total(String(sk.d), rk)
+	var dl := Kit.label(now if now != "" else String(sk.d) + ("" if String(sk.d).contains("por rango") else " por rango"), 11, (St.GOLD if now != "" else SUB))
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dl.custom_minimum_size.x = 120
+	tv.add_child(dl)
+	h.add_child(tv)
+	var btn := Kit.button("+", Color("#6e5029"), Kit.A_GOLD, Color("#fbefd2"), 16, 30)
+	btn.name = "sk_" + k
+	btn.custom_minimum_size = Vector2(30, 30)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.disabled = why != ""
+	btn.tooltip_text = why if why != "" else "Subir a rango %d" % (rk + 1)
+	btn.pressed.connect(_sk_up.bind(k))
+	if rk >= Skills.MAX_RANK:
+		btn.visible = false
+	h.add_child(btn)
+	if locked:
+		h.modulate = Color(1, 1, 1, 0.55)
+	return h
 
 
 func _sk_up(k: String) -> void:
@@ -1299,9 +1541,9 @@ func _tab_sep() -> Control:
 func _fcard(title: String, min_size: Vector2 = Vector2.ZERO) -> Array:
 	var p := PanelContainer.new()
 	var sb := StyleBoxEmpty.new()
-	sb.content_margin_left = 22 # deja sitio a la filigrana de las esquinas
-	sb.content_margin_right = 20
-	sb.content_margin_top = 12
+	sb.content_margin_left = 28 # deja sitio a la filigrana de las esquinas
+	sb.content_margin_right = 24
+	sb.content_margin_top = 16
 	sb.content_margin_bottom = 14
 	p.add_theme_stylebox_override("panel", sb)
 	p.custom_minimum_size = min_size
@@ -1632,37 +1874,100 @@ func _process(_dt: float) -> void:
 # ---------------- Misiones ----------------
 ## Todas las misiones de la historia: hechas (tachadas en verde), la actual con su barra de progreso y las que
 ## faltan, apagadas.
+## Crónica del viaje: a la izquierda el camino (hitos unidos por un hilo; estrella si está hecha, luna si es la de ahora,
+## rombo hueco si está por llegar) y a la derecha la misión actual en grande, con su progreso y su recompensa.
 func _quest_tab() -> void:
 	var P = w.P
 	var QS: Array = Ref.t("QUESTS")
 	var cur := int(P.q.i)
-	var c := _fcard("Historia · %d de %d" % [mini(cur, QS.size()), QS.size()])
-	body.add_child(c[0])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	body.add_child(row)
+	var c := _fcard("Crónica del viaje · %d de %d" % [mini(cur, QS.size()), QS.size()])
+	c[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(c[0])
 	var v: VBoxContainer = c[1]
+	v.add_theme_constant_override("separation", 0)
 	for i in QS.size():
 		var Q: Dictionary = QS[i]
 		var done := i < cur or (i == cur and bool(P.q.done))
 		var now := i == cur
-		var r := PanelContainer.new()
-		r.add_theme_stylebox_override("panel", Kit.box(Color(St.VIOLET, 0.16) if now else Color(0.087, 0.064, 0.037, 0.5), St.GOLD if now else Color(St.GOLD, 0.15), 6, 1, 10))
-		v.add_child(r)
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
-		r.add_child(h)
-		h.add_child(St.icon_rect("rombo_ok" if done else "rombo_g", Color("#b6d5e9") if done else (St.GOLD if now else Color("#766655")), 24))
-		var tv := VBoxContainer.new()
-		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tv.add_theme_constant_override("separation", 2)
-		h.add_child(tv)
-		tv.add_child(St.label(String(Q.t), 16, Color("#ffcf5a") if now else (St.TXT if done else Color("#a29884")), true))
-		tv.add_child(St.label(String(Q.d), 13, St.DIM if not done else Color("#a8c8a8")))
+		h.custom_minimum_size.y = 40
+		v.add_child(h)
+		var mk := Control.new() # hito y tramo del hilo
+		mk.custom_minimum_size = Vector2(28, 40)
+		mk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var first := i == 0
+		var last := i == QS.size() - 1
+		mk.draw.connect(func():
+			var m := Vector2(14, mk.size.y * 0.5)
+			var lit := Color(St.GOLD, 0.8)
+			var dim := Color(St.GOLD, 0.2)
+			if not first:
+				mk.draw_line(Vector2(14, 0), m, lit if (done or now) else dim, 2.0 if (done or now) else 1.0, true)
+			if not last:
+				mk.draw_line(m, Vector2(14, mk.size.y), lit if done else dim, 2.0 if done else 1.0, true)
+			if done:
+				St.star(mk, m, 9.0, Color(0.07, 0.05, 0.03, 1.0))
+				St.star(mk, m, 7.5, St.GOLD)
+			elif now:
+				mk.draw_texture_rect(St.glow_tex(), Rect2(m - Vector2(20, 20), Vector2(40, 40)), false, Color(St.VIOLET, 0.6))
+				mk.draw_circle(m, 8.0, Color(0.07, 0.05, 0.03, 1.0))
+				mk.draw_arc(m, 8.0, 0, TAU, 24, St.VIOLET, 2.0, true)
+				mk.draw_circle(m, 3.6, St.VIOLET)
+			else:
+				mk.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -6), m + Vector2(6, 0), m + Vector2(0, 6), m + Vector2(-6, 0)]), Color(0.07, 0.05, 0.03, 1.0))
+				mk.draw_polyline(PackedVector2Array([m + Vector2(0, -6), m + Vector2(6, 0), m + Vector2(0, 6), m + Vector2(-6, 0), m + Vector2(0, -6)]), dim.lightened(0.3), 1.2, true))
+		h.add_child(mk)
+		var tl := St.label(String(Q.t), 15 if now else 14, St.GOLD if now else (St.TXT if done else Color("#857a66")), now or done)
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(tl)
 		var n := int(Q.get("n", 0))
-		if now and n > 0:
-			var pb := Kit.bar(8, Color("#e9b44a"), 220)
-			pb.value = minf(1.0, float(P.q.n) / n)
-			tv.add_child(pb)
-		var pr := "✓" if done else ("%d / %d" % [int(P.q.n), n] if now and n > 0 else ("0 / %d" % n if n > 0 else ""))
-		h.add_child(St.label(pr, 15, Color("#b6d5e9") if done else St.TXT, true))
+		var pr := "hecha" if done else ("%d / %d" % [int(P.q.n), n] if now and n > 0 else "")
+		var pl := St.label(pr, 13, St.GOLD if now else SUB, now)
+		pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(pl)
+	# misión actual
+	var side := _fcard("Misión actual", Vector2(380, 0))
+	row.add_child(side[0])
+	var sv: VBoxContainer = side[1]
+	if cur >= QS.size():
+		sv.add_child(St.label("Has completado la crónica.", 16, St.GOLD, true))
+		return
+	var Qc: Dictionary = QS[cur]
+	var tt := St.label(String(Qc.t), 21, Color("#ffd98a"), true)
+	tt.add_theme_font_override("font", St.title_font())
+	tt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sv.add_child(tt)
+	var dd := St.label(String(Qc.d), 15, St.TXT)
+	dd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sv.add_child(dd)
+	var nn := int(Qc.get("n", 0))
+	if nn > 0:
+		var ph := HBoxContainer.new()
+		var pk := St.label("Progreso", 13, SUB)
+		pk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ph.add_child(pk)
+		ph.add_child(St.label("¡Hecha! Vuelve con la Maestra Ilia" if bool(P.q.done) else "%d / %d" % [int(P.q.n), nn], 13, St.GOLD, true))
+		sv.add_child(ph)
+		var pb := Kit.bar(9, Color("#d9a63e"))
+		pb.value = 1.0 if bool(P.q.done) else minf(1.0, float(P.q.n) / nn)
+		sv.add_child(pb)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 8
+	sv.add_child(gap)
+	sv.add_child(_sec("Recompensa"))
+	var rw: Array = []
+	if int(Qc.get("xp", 0)) > 0:
+		rw.append(_chip(St.ico("exp", St.GOLD, 32), "%d EXP" % int(Qc.xp)))
+	var rew: Dictionary = Qc.get("rew", {})
+	for k in rew:
+		rw.append(_chip(Kit.ico(String(k), 32), "%s × %d" % [Ref.item_name(String(k)), int(rew[k])]))
+	if rw.size():
+		sv.add_child(_chips(rw))
 
 
 # ---------------- Mapa ----------------

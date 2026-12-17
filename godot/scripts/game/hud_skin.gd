@@ -287,8 +287,8 @@ func _bars() -> void:
 	var x := 26.0
 	var y := 24 + MM_R * 2 + 26
 	var bw := 232.0 * BAR_S
-	var bh := 15.0 * BAR_S
-	var fs := int(11.0 * BAR_S)
+	var bh := 17.0 * BAR_S
+	var fs := int(11.5 * BAR_S)
 	var bx := x + 24 * BAR_S
 	var hp := float(P.hp)
 	var mh: float = P.mhp()
@@ -305,15 +305,20 @@ func _bars() -> void:
 	T.roundel(self, Vector2(x + 7 * BAR_S, y + bh * 0.5), 8.5 * BAR_S, str(P.lvl), int(10 * BAR_S))
 	T.text(self, "%d%%" % int(xf * 100.0), Vector2(bx + bw + 10, y + bh * 0.8), fs - 2, Color(T.GOLD, 0.9))
 	y += bh + 7.0
-	# aguante, comida y agua: líneas finas
+	# aguante, comida y agua: tres barras cortas con su icono, en una fila
 	var sc := Color("#ffd23a") if P.grd else (Color("#ff6a4a") if P.stun > 0 else Color("#7fb54a"))
-	T.bar(self, Rect2(bx, y, bw, 6.0 * BAR_S), P.st / P.mst(), sc)
-	T.bar(self, Rect2(bx, y + 10.0 * BAR_S, bw * 0.48, 5.0 * BAR_S), P.food / 100.0, Color("#d9822e"))
-	T.bar(self, Rect2(bx + bw * 0.52, y + 10.0 * BAR_S, bw * 0.48, 5.0 * BAR_S), P.water / 100.0, Color("#3ea6c8"))
+	var mini := [["aguante", P.st / P.mst(), sc], ["comida", P.food / 100.0, Color("#d9822e")], ["agua", P.water / 100.0, Color("#3ea6c8")]]
+	var cw := (bw + 24 * BAR_S) / 3.0
+	for i in 3:
+		var mx := x + i * cw
+		var ic: Texture2D = St.ico(String(mini[i][0]), Color(mini[i][2]).lightened(0.2), 32)
+		if ic != null:
+			draw_texture_rect(ic, Rect2(mx, y - 1, 16, 16), false)
+		T.bar(self, Rect2(mx + 20, y + 3, cw - 30, 8.0), mini[i][1], mini[i][2])
 
 
 func bars_bottom() -> float: # y virtual donde acaba el bloque de barras (el hud.gd coloca debajo la lista de recursos)
-	return 24 + MM_R * 2 + 26 + 21.0 * BAR_S * 2 + 15.0 * BAR_S + 7.0 + 10.0 * BAR_S + 5.0 * BAR_S
+	return 24 + MM_R * 2 + 26 + 21.0 * BAR_S * 2 + 17.0 * BAR_S + 7.0 + 16.0
 
 
 # ---------------- armas 1-3 ----------------
@@ -372,12 +377,6 @@ func _skillbar() -> void:
 		if f > 0.01:
 			_sweep(r, f)
 		T.roundel(self, Vector2(r.get_center().x, r.end.y + 4), 8.5, str(i + 1), 11, on, a)
-	# adornos a los lados: filete que se afina, hoja y estrella
-	for sg in [-1.0, 1.0]:
-		var ex: float = vs.x * 0.5 + sg * (tw * 0.5 + 22)
-		var yy := y0 + sw * 0.5
-		St.rule(self, Vector2(ex, yy), Vector2(ex + sg * 260, yy), Color(T.GOLD, 0.8 * a), false, 1.4)
-		St.star(self, Vector2(ex + sg * 8, yy), 6.0, Color(T.GOLD, 0.95 * a))
 
 
 ## Barrido de enfriamiento: una cuña oscura que se vacía en el sentido del reloj, recortada al cuadrado de la casilla.
@@ -398,9 +397,7 @@ func _sweep(r: Rect2, f: float) -> void:
 func _compass() -> void:
 	var P = w.P
 	var cx := vs.x * 0.5
-	var HudC = load("res://scripts/game/hud.gd")
-	var pw := minf(T.title_w(HudC.place_name(w), 21), vs.x * 0.5 - 178.0) + 28 + 24 # nombre del lugar, alineado a la derecha
-	var half := clampf(minf(270.0, vs.x - pw - cx), 120.0, 270.0)
+	var half := clampf(vs.x * 0.14, 150.0, 250.0) # el nombre del lugar va debajo: ya no compiten por el sitio
 	var hd := heading(P)
 	St.rule(self, Vector2(cx - half - 14, 30), Vector2(cx + half + 14, 30), Color(T.GOLD, 0.85), false, 1.3)
 	for i in 48: # marca cada 7,5°
@@ -439,7 +436,7 @@ func _boss_al() -> void:
 		return
 	var HudC = load("res://scripts/game/hud.gd")
 	var x = vs.x * 0.5 - 170.0
-	var y = 44.0
+	var y = 100.0 # debajo de la brújula y del nombre del lugar
 	var bo = HudC.boss_info(w)
 	if bo != null:
 		St.ornate_rect(self, Rect2(x, y, 340.0, 34.0), 0.0, 8.0, 0.92, false)
@@ -455,19 +452,13 @@ func _boss_al() -> void:
 
 
 # ---------------- lugar y reloj ----------------
+## Lugar y hora, centrados bajo la brújula.
 func _place() -> void:
 	var HudC = load("res://scripts/game/hud.gd")
 	var pn: String = HudC.place_name(w)
-	var x := vs.x - 28
-	var fs := 21 # si la pantalla es estrecha, el nombre encoge para no pisar la brújula
-	var room := vs.x - 28 - (vs.x * 0.5 + 150.0)
-	if T.title_w(pn, fs) > room:
-		fs = int(clampf(fs * room / T.title_w(pn, fs), 13.0, 21.0))
-	T.title(self, pn, Vector2(x, 36), fs, T.GOLD, 2)
-	var tw := T.title_w(pn, fs)
-	St.rule(self, Vector2(x - tw - 20, 47), Vector2(x + 6, 47), Color(T.GOLD, 0.8), false, 1.2)
-	St.star(self, Vector2(x - tw * 0.5, 47), 4.5, T.GOLD)
-	T.text(self, HudC.clock_text(w), Vector2(x, 68), 14, T.VIO_L, 2)
+	var cx := vs.x * 0.5
+	T.title(self, pn, Vector2(cx, 68), 16, T.GOLD, 1)
+	T.text(self, HudC.clock_text(w), Vector2(cx, 88), 13, Color(T.VIO_L, 0.85), 1)
 
 
 # ---------------- tarjeta de misión ----------------
@@ -482,7 +473,7 @@ func _quest() -> void:
 	var Q = Combat.cur_quest(w)
 	var cw := 318.0
 	var x := vs.x - 28 - cw
-	var y := 96.0
+	var y := 24.0
 	var desc := String(parts[1]) if parts.size() > 1 else ""
 	var done: bool = P.q.done
 	var dh := T.font().get_multiline_string_size(desc if done else String(Q.d), HORIZONTAL_ALIGNMENT_LEFT, cw - 70, 13).y
