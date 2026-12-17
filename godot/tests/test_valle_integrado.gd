@@ -33,7 +33,7 @@ func run_test() -> void:
 	var population: Dictionary=game.world.get_meta("poblacion_valle",{})
 	var base_fauna:=OS.get_cmdline_user_args().has("--fauna-valle-base")
 	var expanded_fauna:=not base_fauna and not OS.get_cmdline_user_args().has("--fauna-ampliada-base")
-	var expected_actors:=8 if base_fauna else (26 if expanded_fauna else 17)
+	var expected_actors:=8 if base_fauna else (26+int(population.get("adicionales",0)) if expanded_fauna else 17)
 	expect(game.world.ents.size()==expected_actors,"real creatures in the sim")
 	expect(not expanded_fauna or (int(population.get("ciervos",0))==6 and int(population.get("caballos_orientales",0))==3),"six native deer and three further horses in distinct habitats")
 	expect(base_fauna or (int(population.get("lobos",0))==4 and int(population.get("caballos",0))==4 and int(population.get("osos",0))==1),"native populations by habitat")

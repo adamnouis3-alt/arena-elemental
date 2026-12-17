@@ -21,7 +21,8 @@ func run() -> void:
 	var r:Dictionary=w.get_meta("poblacion_valle",{})
 	check(Dungeons.list(w).is_empty() and w.cols.caves.is_empty() and game.get_node_or_null("DungeonVisual")==null,"no hay cuevas ni mina en el arranque normal")
 	var extras:=int(r.get("ciervos",0))+int(r.get("caballos_orientales",0))
-	check(w.ents.size()==17+extras and not w.spawning,"fauna de colocación fija, sin enemigos al azar")
+	var more:=int(r.get("adicionales",0))
+	check(w.ents.size()==17+extras+more and not w.spawning,"fauna de colocación fija, sin enemigos al azar")
 	if not check(r.get("lobos")==4 and r.get("caballos")==4 and r.get("osos")==1,"cuatro lobos, cuatro caballos y un oso nuevos"):
 		quit(1)
 		return
@@ -32,7 +33,7 @@ func run() -> void:
 	var horses:Array=w.ents.filter(func(o): return o.get("herd","")==r.pradera)
 	var old:Array=w.ents.filter(func(o): return o.get("herd","")=="valle_pradera")
 	var bear:Dictionary=w.find_ent(r.oso)
-	check(added.size()==9+extras and pack.size()==4 and horses.size()==4 and old.size()==3 and bear.kind=="oso","fauna nativa por manada y hábitat")
+	check(added.size()==9+extras+more and pack.size()==4 and horses.size()==4 and old.size()==3 and bear.kind=="oso","fauna nativa por manada y hábitat")
 	var clear:=true
 	var safe_spawn:=true
 	for o:Dictionary in added:

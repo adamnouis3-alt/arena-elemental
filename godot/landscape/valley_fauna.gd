@@ -68,6 +68,11 @@ static func add(w) -> Dictionary:
 			if not group.is_empty(): out.grupos.append(group)
 		out.ciervos=int(lake.get("count",0))+int(woods.get("count",0))
 		out.caballos_orientales=int(levante.get("count",0))
+	out.adicionales=0
+	if expanded() and more_enabled():
+		var more:=add_more(w)
+		out.adicionales=int(more.count)
+		out.grupos_mas=more.groups
 	w.set_meta("poblacion_valle",out)
 	print("VALLE_FAUNA ",out)
 	return out
@@ -122,7 +127,7 @@ static func group_data(label:String,site:Vector2,animals:Array) -> Dictionary:
 
 static func baseline_intact(w) -> bool:
 	var data:Dictionary=w.get_meta("poblacion_valle",{})
-	var expected:=17+int(data.get("ciervos",0))+int(data.get("caballos_orientales",0))
+	var expected:=17+int(data.get("ciervos",0))+int(data.get("caballos_orientales",0))+int(data.get("adicionales",0))
 	return int(w.ents.size())==expected and not w.spawning and int(data.get("lobos",0))==4 and int(data.get("caballos",0))==4 and int(data.get("osos",0))==1
 
 static func flag(animal:Dictionary, region: String) -> void:
@@ -138,3 +143,72 @@ static func safe(w,p: Vector2, width: float, tall: float, grade: float) -> bool:
 	if Vector2(dx,dz).length()/2.6>grade: return false
 	if w.cols.blocked(p.x,p.y,width,y,tall): return false
 	return w.cols.push_boxes_xz(p.x,p.y,width,y,tall).distance_squared_to(p)<.00001
+
+
+# ---------------------------------------------------------------- fauna adicional
+## Más manadas por todo el valle: ciervos, caballos, dos manadas de lobos y dos osos. Se colocan con una búsqueda
+## sacudida con su propio generador (no toca `w.rnd`), lejos del inicio, de las sendas y entre sí.
+const MORE_SEED:=551207
+const MORE_PLAN:=[["ciervo",8,3,95.],["caballo",3,3,170.],["lobo",2,4,300.],["oso",2,1,300.]]
+static var _lane_pts:Array[Vector2]=[]
+
+static func more_enabled() -> bool:
+	return not OS.get_cmdline_user_args().has("--fauna-mas-base")
+
+static func lane_distance(p:Vector2) -> float:
+	if _lane_pts.is_empty():
+		var plan=JSON.parse_string(FileAccess.get_file_as_string("res://landscape/data/layout.json"))
+		if plan is Dictionary:
+			for lane in (plan.get("lanes",{}) as Dictionary).values():
+				for pt in lane: _lane_pts.append(Vector2(float(pt[0]),float(pt[1])))
+	var d:=1e9
+	for q in _lane_pts: d=minf(d,p.distance_to(q))
+	return d
+
+static func add_more(w) -> Dictionary:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=MORE_SEED
+	var out:={"count":0,"groups":[]}
+	var centers:Array[Vector2]=[]
+	for row:Array in MORE_PLAN:
+		var kind:String=row[0]
+		var made:=0
+		for tries in 900:
+			if made>=int(row[1]): break
+			var site:=Vector2(rng.randf_range(-740.,720.),rng.randf_range(-620.,640.))
+			if site.distance_to(Land.START)<float(row[3]) or lane_distance(site)<(60. if kind in ["ciervo","caballo"] else 140.): continue
+			var near:=false
+			for c in centers: if c.distance_to(site)<140.: near=true;break
+			if near: continue
+			var n:int=row[2]
+			var spots:Array[Vector2]=[]
+			var ok:=true
+			for i in n:
+				var p:=site+Vector2.from_angle(float(i)*TAU/float(n)+.6)*(2.8+float(i%2)*1.3)
+				spots.append(p)
+				var grade:=.36 if kind!="oso" else .55
+				ok=ok and safe(w,p,1.2 if kind!="oso" else 1.7,2.1 if kind!="oso" else 2.85,grade) and free_of_hunters(w,p,90.)
+				if kind=="caballo": ok=ok and Horses.grazing_ground(w,p.x,p.y)
+				if not ok: break
+			if not ok: continue
+			var animals:Array=[]
+			var label:="Fauna del valle"
+			match kind:
+				"ciervo": animals=Wildlife.spawn_herd(w,site.x,site.y,n,{"lvl":1,"rar":0})
+				"caballo":
+					var hid:="valle_caballos_"+str(made)
+					for p in spots:
+						var h:=Mobs.mk_mob(w,"caballo",p.x,p.y,null,{"lvl":1,"rar":0})
+						h.herd=hid
+						animals.append(h)
+				"lobo":
+					var first:int=w.ents.size()
+					Wildlife.spawn_pack(w,site.x,site.y,n,{"lvl":2+made,"rar":0})
+					for i in range(first,w.ents.size()): animals.append(w.ents[i])
+				"oso": animals=[Mobs.mk_mob(w,"oso",site.x,site.y,null,{"lvl":4+made,"rar":0})]
+			for a:Dictionary in animals: flag(a,label)
+			centers.append(site)
+			out.groups.append(group_data(label,site,animals))
+			out.count+=animals.size()
+			made+=1
+	return out
