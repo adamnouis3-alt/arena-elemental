@@ -117,7 +117,9 @@ void fragment(){
  limestone+=vec3(.056,.050,.037)*exposed;
  float upland=smoothstep(32.,98.,wp.y)*smoothstep(.29,.71,COLOR.b+patches*.26);
  vec3 mineral=earth*vec3(.84,.76,.63);
- grass=mix(grass,mineral,upland*.73);
+ // Prado alpino: la tierra mineral de altura es menos parda (más verde grisáceo) que antes.
+ mineral=mix(mineral,mineral*vec3(.86,.98,.86)+vec3(0.,.012,0.),.55);
+ grass=mix(grass,mineral,upland*.66);
  vec3 hillside=mix(grass,mix(rock*vec3(.62,.67,.59),limestone,exposed),
                    max(stone,smoothstep(.11,.76,exposed)*.88));
  if(den_zone){
@@ -195,6 +197,12 @@ void fragment(){
    vec3 sand=mix(earth*vec3(1.06,1.00,.84),gravel*vec3(1.03,.921,.74),(.22+.46*grit_patch));
    sand*=mix(vec3(1.),vec3(.61,.70,.70),sand_wet*.68);
    ALBEDO=mix(ALBEDO,sand,coast_blend*(1.-road_alpha));
+ }
+ // Nieve en las cimas del relieve nuevo (no en la caliza del paso norte): por encima de ~118 m, en laderas suaves.
+ {
+   float snow_line=118.+(patches-.5)*26.+(1.-n.y)*34.;
+   float snow=smoothstep(snow_line,snow_line+22.,wp.y)*smoothstep(.40,.74,n.y)*(1.-north)*(1.-road_alpha)*(1.-coast_blend);
+   ALBEDO=mix(ALBEDO,vec3(.86,.89,.93),snow*.88);
  }
 
  // Relieve de cerca: a más de 170 m (near_lod=0) ningún mapa de normales pesa.
