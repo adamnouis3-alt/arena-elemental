@@ -135,3 +135,4 @@
   360°, estocada con impulso, voltereta fuerte y combo de tres). `hero_clips.gd` AIR_SWING / AIR_COMBO; el golpe
   del clip coincide con el impacto de melee.gd; al acabar vuelve al vuelo. Estela de la hoja y ráfagas de viento
   (`anime_move_fx.gd`).
+- 2026-12-17 Claude (0.1.14): fusión del trabajo local (elfa nueva: cara, pelo, andares, espada) con main 0.1.13. Planta 2 rehecha: mapa básico de 640 m como la planta 1 con solo las tres ciudades japonesas (norte, este y oeste), sin mar, ríos ni territorios; cerezos y arces; sin la plaza europea. Teletransporte (`teleport_portal.gd`) en el centro de cada planta en lugar del gólem. Movimiento, andar y correr son los de la elfa (Mayús corre, Z agacha); menú del repo. Pendiente: pruebas de vuelo sin botas y escalón de 0,4 m.
