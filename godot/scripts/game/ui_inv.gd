@@ -20,11 +20,15 @@ const PetOrders := preload("res://scripts/sim/pet_orders.gd")
 const St := preload("res://scripts/game/hud_style.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 
-const TXT := Color("#ece4f6")
-const SUB := Color("#92b2a7")
-const SEC := Color("#83ccb1")
-const PURPLE := Color("#5dc09c")
-## Pestañas principales (grandes, a la izquierda) y las del resto de sistemas (pequeñas, a la derecha).
+const TXT := Color("#efe4c9")
+const SUB := Color("#b6aa92")
+const SEC := Color("#d6b46e")
+const PURPLE := Color("#94b4c8")
+## Pestañas en tres grupos (Personaje · Viaje · Oficios), separados por una estrella; Comercio se suma a Oficios junto
+## a un mercader. MAIN_TABS / EXTRA_TABS se conservan para quien las mire.
+const TAB_GROUPS := [[["bag", "Inventario"], ["eq", "Equipo"], ["atr", "Atributos"], ["hab", "Habilidades"]],
+	[["quest", "Misiones"], ["map", "Mapa"]], [["craft", "Fabricar"], ["build", "Construcción"], ["pets", "Mascotas"]]]
+const GROUP_NAMES := ["Personaje", "Viaje", "Oficios"]
 const MAIN_TABS := [["bag", "Inventario"], ["eq", "Equipo"], ["hab", "Habilidades"], ["quest", "Misiones"], ["map", "Mapa"]]
 const EXTRA_TABS := [["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Construcción"], ["atr", "Atributos"]]
 const TABS := MAIN_TABS + EXTRA_TABS
@@ -68,6 +72,8 @@ func _init() -> void:
 	var sb := StyleBoxEmpty.new()
 	add_theme_stylebox_override("panel", sb)
 	St.frame(self, 0.0, 18.0)
+	theme = Theme.new() # letra con serifa para todo lo de dentro (los rótulos de ui_kit no fijan ninguna)
+	theme.default_font = St.font()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
@@ -77,19 +83,21 @@ func _init() -> void:
 	head.add_theme_constant_override("separation", 16)
 	var hm := MarginContainer.new()
 	for s in ["left", "right"]:
-		hm.add_theme_constant_override("margin_" + s, 18)
-	hm.add_theme_constant_override("margin_top", 14)
+		hm.add_theme_constant_override("margin_" + s, 34) # sitio para la filigrana de las esquinas
+	hm.add_theme_constant_override("margin_top", 16)
 	hm.add_theme_constant_override("margin_bottom", 10)
 	hm.add_child(head)
 	v.add_child(hm)
-	title_l = St.label("Inventario", 26, St.GOLD, true)
-	title_l.custom_minimum_size.x = 170
+	title_l = St.label("Inventario", 25, St.GOLD, true)
+	title_l.add_theme_font_override("font", St.title_font())
+	title_l.uppercase = true
+	title_l.custom_minimum_size.x = 230
 	head.add_child(title_l)
 	lvinfo = HBoxContainer.new()
 	lvinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lvinfo.add_theme_constant_override("separation", 12)
 	head.add_child(lvinfo)
-	var x := Kit.button("✕", Color(0.058, 0.101, 0.086, 0.9), Color(St.GOLD, 0.7), St.TXT, 20, 40)
+	var x := Kit.button("✕", Color(0.096, 0.071, 0.042, 0.9), Color(St.GOLD, 0.7), St.TXT, 20, 40)
 	x.custom_minimum_size.x = 40
 	x.name = "inv_close"
 	x.tooltip_text = "Cerrar (I / Esc)"
@@ -159,7 +167,7 @@ func refresh_inv(w_) -> void:
 	lv.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lv.custom_minimum_size = Vector2(44, 44)
 	var lvp := PanelContainer.new()
-	lvp.add_theme_stylebox_override("panel", Kit.box(Color("#37584c"), Color("#c9a24a"), 22, 2, 0))
+	lvp.add_theme_stylebox_override("panel", Kit.box(Color("#54402a"), Color("#c9a24a"), 22, 2, 0))
 	lvp.tooltip_text = "Nivel"
 	lvp.add_child(lv)
 	lvinfo.add_child(lvp)
@@ -167,15 +175,15 @@ func refresh_inv(w_) -> void:
 	xv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	xv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var xh := HBoxContainer.new()
-	var l1 := Kit.label("Nivel %d" % P.lvl, 12, Color("#adc6bd"))
+	var l1 := Kit.label("Nivel %d" % P.lvl, 12, Color("#cac1ae"))
 	l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l1.name = "lv_text"
 	xh.add_child(l1)
-	var l2 := Kit.label("%d / %d XP" % [P.xp, need], 12, Color("#adc6bd"))
+	var l2 := Kit.label("%d / %d XP" % [P.xp, need], 12, Color("#cac1ae"))
 	l2.name = "xp_text"
 	xh.add_child(l2)
 	xv.add_child(xh)
-	var xb := Kit.bar(7, Color("#43ae87"))
+	var xb := Kit.bar(7, Color("#c99a3e"))
 	xb.value = minf(1.0, float(P.xp) / need)
 	xv.add_child(xb)
 	lvinfo.add_child(xv)
@@ -188,26 +196,22 @@ func refresh_inv(w_) -> void:
 			nok += 1
 	Civs.check_trade(w)
 	var tm = Civs.trade_m(w)
-	var tabs_now: Array = TABS.duplicate()
+	var groups: Array = TAB_GROUPS.duplicate(true)
 	if tm != null:
-		tabs_now.append(["trade", "Comercio"])
+		groups[2].append(["trade", "Comercio"])
 	elif t == "trade":
 		t = "bag"
 	var counts := {"trade": str(int(P.inv.get("moneda", 0))), "bag": str(have.size()), "craft": str(nok), "pets": "%d/%d" % [P.pets.size(), P.max_pets()], "build": "", "hab": (str(Skills.free_points(P)) if Skills.free_points(P) > 0 else ""), "atr": ("!" if P.cls == "" else (str(Attr.free_points(P)) if Attr.free_points(P) > 0 else "")),
 		"eq": "", "quest": "", "map": ""}
-	var main_ids: Array = MAIN_TABS.map(func(x): return x[0])
-	for tb in tabs_now:
-		if not main_ids.has(tb[0]) and tabs.get_child_count() == MAIN_TABS.size(): # hueco entre las dos filas
-			var sp := Control.new()
-			sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tabs.add_child(sp)
-		tabs.add_child(_tab_button(tb[0], tb[1], counts.get(tb[0], ""), t == tb[0], main_ids.has(tb[0])))
-	for tb in MAIN_TABS:
-		if tb[0] == t:
-			title_l.text = tb[1]
-	for tb in tabs_now:
-		if tb[0] == t and not main_ids.has(t):
-			title_l.text = tb[1]
+	for gi in groups.size():
+		if gi > 0: # estrella entre grupos
+			tabs.add_child(_tab_sep())
+		for tb in groups[gi]:
+			var b := _tab_button(tb[0], tb[1], counts.get(tb[0], ""), t == tb[0], true)
+			b.tooltip_text = "%s · %s" % [GROUP_NAMES[gi], tb[1]]
+			tabs.add_child(b)
+			if tb[0] == t:
+				title_l.text = tb[1]
 	# drop a selection that is no longer owned or worn
 	var worn: Array = []
 	for s in P.eq:
@@ -258,29 +262,31 @@ func select(k) -> void:
 # ---------------- small builders ----------------
 func _box(pad: int = 12) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Kit.box(Color(0.075, 0.129, 0.109, 0.72), Color(St.GOLD, 0.28), 8, 1, pad))
+	p.add_theme_stylebox_override("panel", Kit.box(Color(0.123, 0.091, 0.055, 0.72), Color(St.GOLD, 0.28), 8, 1, pad))
 	return p
 
 
 func _sec(t: String, sub: String = "") -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
-	h.add_child(Kit.label(t.to_upper(), 12, SEC, true))
+	var tl := Kit.label(t.to_upper(), 12, SEC, true)
+	tl.add_theme_font_override("font", St.title_font())
+	h.add_child(tl)
 	if sub != "":
-		h.add_child(Kit.label(sub, 12, Color("#849f95")))
+		h.add_child(Kit.label(sub, 12, Color("#a29884")))
 	return h
 
 
 ## const chip=(svg,txt,cls='',tt='')
 func _chip(tex: Texture2D, txt: String, cls: String = "", tt: String = "") -> PanelContainer:
 	var border := Color(1, 1, 1, 0.08)
-	var fg := Color("#cee1da")
+	var fg := Color("#e6ded0")
 	if cls == "bad":
 		border = Color(1, 80 / 255.0, 100 / 255.0, 0.5)
 		fg = Color("#ff9aa8")
 	elif cls == "ok":
 		border = Color(110 / 255.0, 220 / 255.0, 140 / 255.0, 0.4)
-		fg = Color("#a8f0bc")
+		fg = Color("#d4ebfa")
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", Kit.box(Color(1, 1, 1, 0.05), border, 7, 1, 3))
 	p.tooltip_text = tt
@@ -314,7 +320,7 @@ func _need_chips(need: Dictionary) -> Array:
 
 func _ivdi(tex: Texture2D, r: int, px: int) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Kit.box(Color(1, 1, 1, 0.06) if r < 2 else Kit.RB[r] * Color(1, 1, 1, 0.25), Kit.RB[r] if r > 0 else Color("#374e46"), 12, 1, 4))
+	p.add_theme_stylebox_override("panel", Kit.box(Color(1, 1, 1, 0.06) if r < 2 else Kit.RB[r] * Color(1, 1, 1, 0.25), Kit.RB[r] if r > 0 else Color("#4a3c2c"), 12, 1, 4))
 	p.custom_minimum_size = Vector2(px, px)
 	var ic := Kit.icon_rect(tex, int(px * 0.74))
 	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -324,7 +330,7 @@ func _ivdi(tex: Texture2D, r: int, px: int) -> PanelContainer:
 
 
 func _act_button(t: String, nm: String, cb: Callable) -> Button:
-	var b := Kit.button(t, Color("#359d77"), PURPLE, Color("#f1ece4"), 13, 36)
+	var b := Kit.button(t, Color("#6e5029"), Kit.A_GOLD, Color("#fbefd2"), 13, 36)
 	b.name = nm
 	b.pressed.connect(cb)
 	return b
@@ -376,7 +382,7 @@ func _bag_tab() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 7)
 		h.add_child(Kit.icon_rect(Kit.ico_s(st[0], st[1], 32), 16))
-		var n := Kit.label(st[2], 12, Color("#adc6bd"))
+		var n := Kit.label(st[2], 12, Color("#cac1ae"))
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(n)
 		var vl := Kit.label(str(st[3]), 13, Color.WHITE, true)
@@ -385,7 +391,7 @@ func _bag_tab() -> void:
 		p.add_child(h)
 		stg.add_child(p)
 	lv.add_child(stg)
-	var hint := Kit.label("X cambia entre arma y báculo · la magia necesita el báculo en mano", 11, Color("#849f95"))
+	var hint := Kit.label("X cambia entre arma y báculo · la magia necesita el báculo en mano", 11, Color("#a29884"))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = 226
 	lv.add_child(hint)
@@ -404,7 +410,7 @@ func _bag_tab() -> void:
 	fl.add_theme_constant_override("h_separation", 6)
 	for f in FILS:
 		var on: bool = fil == f[0]
-		var b := Kit.button(f[1], Color("#36a67d") if on else Color(1, 1, 1, 0.04), Color("#5dc09c") if on else Color("#374e46"), Color.WHITE if on else Color("#adc6bd"), 12, 30)
+		var b := Kit.button(f[1], Color("#5e4424") if on else Color(1, 1, 1, 0.04), Kit.A_GOLD if on else Color("#4a3c2c"), Color("#fbefd2") if on else Color("#cac1ae"), 12, 30)
 		b.name = "fil_" + f[0]
 		b.pressed.connect(set_fil.bind(f[0]))
 		fl.add_child(b)
@@ -423,7 +429,7 @@ func _bag_tab() -> void:
 	for i in maxi(BAG_COLS * BAG_ROWS, ceili(list.size() / float(BAG_COLS)) * BAG_COLS) - list.size(): # casillas vacías hasta llenar la fila
 		var e := Panel.new()
 		e.custom_minimum_size = Vector2(64, 64)
-		var es := Kit.box(Color(0, 0, 0, 0.22), Color(1, 1, 1, 0.05), 9, 1, 0)
+		var es := Kit.box(Color(0, 0, 0, 0.3), Color(0.886, 0.741, 0.439, 0.08), 5, 1, 0)
 		e.add_theme_stylebox_override("panel", es)
 		e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		grid.add_child(e)
@@ -447,7 +453,7 @@ func _load_box(P) -> Control:
 	var ld: float = Attr.load_of(P)
 	var cap: float = Attr.carry(P)
 	var over := ld > cap
-	var col := Color("#ff8a5a") if over else (Color("#e9c46a") if ld > cap * 0.85 else Color("#8fd0a0"))
+	var col := Color("#ff8a5a") if over else (Color("#e9c46a") if ld > cap * 0.85 else Color("#b7cbd8"))
 	var v := VBoxContainer.new()
 	v.name = "carga"
 	v.custom_minimum_size.x = 170
@@ -480,8 +486,8 @@ func _eq_slot(s: String, big: bool) -> Button:
 	cell.focus_mode = Control.FOCUS_NONE
 	cell.custom_minimum_size = Vector2(112, 92) if big else Vector2(52, 66)
 	cell.tooltip_text = "%s: %s" % [spec[1], Ref.item_name(k) if k else ("Puños" if s == "arma" else "vacío")]
-	var border: Color = Kit.A_GOLD if hand else (Color.WHITE if on else (Kit.RB[r] if k and r > 0 else Color("#374e46")))
-	var bg: Color = Color(0.05, 0.085, 0.075, 0.92).lerp(Kit.RB[r], 0.1 if r >= 2 else 0.0) if k else Color(0, 0, 0, 0.22)
+	var border: Color = Kit.A_GOLD if hand else (Color.WHITE if on else (Kit.RB[r] if k and r > 0 else Color("#4a3c2c")))
+	var bg: Color = Color(0.081, 0.06, 0.037, 0.92).lerp(Kit.RB[r], 0.1 if r >= 2 else 0.0) if k else Color(0, 0, 0, 0.22)
 	for st in ["normal", "hover", "pressed"]:
 		var sb := Kit.box(bg.lightened(0.08) if st == "hover" else bg, PURPLE.lightened(0.2) if st == "hover" and not hand else border, 10, 2 if hand or on else 1, 3)
 		if hand:
@@ -504,7 +510,7 @@ func _eq_slot(s: String, big: bool) -> Button:
 	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cv.add_child(ic)
-	var nm := Kit.label((Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío")) if big else String(spec[1]), 11 if big else 9, (Kit.RT[r] if k else Color("#647c73")) if big else (SUB if k else Color("#536760")), big and k != null)
+	var nm := Kit.label((Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío")) if big else String(spec[1]), 11 if big else 9, (Kit.RT[r] if k else Color("#766655")) if big else (SUB if k else Color("#625546")), big and k != null)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	nm.custom_minimum_size.x = 104 if big else 48
@@ -520,7 +526,7 @@ func _eq_slot(s: String, big: bool) -> Button:
 
 ## Caja de casilla: filete fino y una franja de 3 px abajo del mismo color (la rareza).
 func _tile_box(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
-	var sb := Kit.box(bg, border, 9, bw, 0)
+	var sb := Kit.box(bg, border, 5, bw, 0) # esquinas casi rectas: engaste, no botón
 	sb.border_width_bottom = 3
 	return sb
 
@@ -535,8 +541,8 @@ func _cell(k: String) -> Button:
 	b.custom_minimum_size = Vector2(64, 64)
 	# fondo oscuro igual para todas; la rareza va en el filete y en la franja de abajo (antes todo el fondo
 	# se teñía y la rejilla era un muro de colores)
-	var rc: Color = Kit.RB[r] if r > 0 else Color("#4a5a54")
-	var bg: Color = Color(0.05, 0.085, 0.075, 0.92).lerp(rc, 0.1 if r >= 2 else 0.0)
+	var rc: Color = Kit.RB[r] if r > 0 else Color("#564b3f")
+	var bg: Color = Color(0.081, 0.06, 0.037, 0.92).lerp(rc, 0.1 if r >= 2 else 0.0)
 	var nb := _tile_box(bg, Kit.A_GOLD if sel == k else Color(rc, 0.75), 2 if sel == k else 1)
 	if sel == k: # casilla elegida: borde dorado con halo
 		nb.shadow_color = Color(Kit.A_GOLD, 0.45)
@@ -585,7 +591,7 @@ func _cell_input(ev: InputEvent, k: String) -> void:
 func _detail(k) -> Control:
 	var P = w.P
 	if k == null:
-		var e := Kit.label("Toca un objeto para ver qué es y para qué sirve.", 13, Color("#749086"))
+		var e := Kit.label("Toca un objeto para ver qué es y para qué sirve.", 13, Color("#938873"))
 		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		e.custom_minimum_size.y = 120
 		e.name = "ivdet"
@@ -606,11 +612,11 @@ func _detail(k) -> Control:
 		st.append(_chip(Kit.ico_s("sword", "#ffd0a0", 32), "Daño %s" % _jsn(wd.dmg)))
 		st.append(_chip(Kit.ico_s("spear", "#a8c8ff", 32), "Alcance %s m" % _jsn(wd.reach)))
 		st.append(_chip(Kit.ico_s("feather", "#d8f0ff", 32), "%.1f golpes/s" % (1.0 / float(wd.cd))))
-		st.append(_chip(Kit.ico_s("drop", "#8ae0a0", 32), "Estamina %s" % _jsn(wd.st)))
+		st.append(_chip(Kit.ico_s("drop", "#bcd8e9", 32), "Estamina %s" % _jsn(wd.st)))
 	elif e != null and e.s == "baculo":
 		var s: Dictionary = Ref.t("STF")[k]
 		desc = "Permite lanzar magia mientras lo tienes en mano (X)."
-		st.append(_chip(Kit.ico_s("staff", "#7cccaf", 32), "Daño mágico +%d %%" % int(JS.js_round((float(s.mul) - 1) * 100))))
+		st.append(_chip(Kit.ico_s("staff", "#abc4d4", 32), "Daño mágico +%d %%" % int(JS.js_round((float(s.mul) - 1) * 100))))
 		st.append(_chip(Kit.ico_s("drop", "#5aa0ff", 32), ("Maná −%d %%" % int(JS.js_round((1 - float(s.cost)) * 100))) if float(s.cost) < 1 else "Maná normal"))
 	elif e != null:
 		desc = String(e.d)
@@ -639,7 +645,7 @@ func _detail(k) -> Control:
 	var ty := Kit.label(Inv.itipo(k) + ((" · tienes %d" % Inv.count(P, k)) if Inv.count(P, k) > 0 else "") + (" · equipado" if eqd else ""), 12, SUB)
 	v.add_child(ty)
 	lines.append(ty.text)
-	var dl := Kit.label(desc, 13, Color("#cee1da"))
+	var dl := Kit.label(desc, 13, Color("#e6ded0"))
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(dl)
 	lines.append(desc)
@@ -730,11 +736,11 @@ func _craft_tab() -> void:
 			var ok := Crafting.ok_r(w, r)
 			var chips := _need_chips(r.need)
 			if r.get("st") == "forja":
-				chips.append(_chip(Kit.ico_s("anvil", "#8ae0a0" if nf else "#ff9a5a", 32), "Forja cerca" if nf else "Falta forja", "ok" if nf else "bad"))
+				chips.append(_chip(Kit.ico_s("anvil", "#bcd8e9" if nf else "#ff9a5a", 32), "Forja cerca" if nf else "Falta forja", "ok" if nf else "bad"))
 			elif r.get("st") == "arcana":
-				chips.append(_chip(Kit.ico_s("spark", "#8ae0a0" if na else "#6acca8", 32), "Mesa arcana cerca" if na else "Falta mesa arcana", "ok" if na else "bad"))
+				chips.append(_chip(Kit.ico_s("spark", "#bcd8e9" if na else "#a1c1d4", 32), "Mesa arcana cerca" if na else "Falta mesa arcana", "ok" if na else "bad"))
 			elif r.get("st") == "elfica":
-				chips.append(_chip(Kit.ico_s("anvil", "#8ae0a0" if ne else "#9affd8", 32), "Banco élfico cerca" if ne else "Falta banco élfico", "ok" if ne else "bad"))
+				chips.append(_chip(Kit.ico_s("anvil", "#bcd8e9" if ne else "#ccecff", 32), "Banco élfico cerca" if ne else "Falta banco élfico", "ok" if ne else "bad"))
 			var b := _act_button("Fabricar", "craft_%d" % i, _craft.bind(i))
 			b.disabled = not ok
 			gr.add_child(_card(Kit.ico(r.k), Inv.rar(r.k), Ref.item_name(r.k), String(r.get("d", "")), chips, ok, b))
@@ -745,7 +751,7 @@ func _craft_tab() -> void:
 func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, ok: bool, btn: Control = null) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size.x = 300
-	p.add_theme_stylebox_override("panel", Kit.box(Color(80 / 255.0, 160 / 255.0, 90 / 255.0, 0.12) if ok else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Color("#5a8a5a") if ok else Color("#31473f"), 11, 1, 9))
+	p.add_theme_stylebox_override("panel", Kit.box(Color(80 / 255.0, 160 / 255.0, 90 / 255.0, 0.12) if ok else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Color("#5a8a5a") if ok else Color("#433627"), 11, 1, 9))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
@@ -793,7 +799,7 @@ func _pets_tab() -> void:
 	body.add_child(ga)
 	body.add_child(_sec("Tus mascotas · %d/%d" % [P.pets.size(), P.max_pets()], "pulsa una para darle órdenes solo a ella"))
 	if P.pets.is_empty():
-		var e := Kit.label("Aún no tienes mascotas.\nDebilita un lobo o un jabalí y pulsa E con comida para domarlo.", 13, Color("#749086"))
+		var e := Kit.label("Aún no tienes mascotas.\nDebilita un lobo o un jabalí y pulsa E con comida para domarlo.", 13, Color("#938873"))
 		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		body.add_child(e)
 	else:
@@ -806,7 +812,7 @@ func _pets_tab() -> void:
 		body.add_child(gr)
 	if sid != "":
 		_pet_detail(sid)
-	var h := Kit.label("P: abre este panel (eligiendo la mascota a la que apuntas). H: montar. Una mascota más cada 5 niveles.", 12, Color("#849f95"))
+	var h := Kit.label("P: abre este panel (eligiendo la mascota a la que apuntas). H: montar. Una mascota más cada 5 niveles.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
 
@@ -823,7 +829,7 @@ func _pet_card(id: String, on: bool) -> Control:
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(300, 84)
 	b.toggle_mode = false
-	var nb := Kit.box(Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.28) if on else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Kit.A_GOLD if on else Color("#31473f"), 11, 2 if on else 1, 9)
+	var nb := Kit.box(Color(226 / 255.0, 189 / 255.0, 112 / 255.0, 0.14) if on else Color(8 / 255.0, 6 / 255.0, 14 / 255.0, 0.55), Kit.A_GOLD if on else Color("#433627"), 11, 2 if on else 1, 9)
 	b.add_theme_stylebox_override("normal", nb)
 	b.add_theme_stylebox_override("hover", Kit.box(Color(150 / 255.0, 90 / 255.0, 230 / 255.0, 0.2), PURPLE, 11, 1, 9))
 	b.add_theme_stylebox_override("pressed", nb)
@@ -831,7 +837,7 @@ func _pet_card(id: String, on: bool) -> Control:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 9)
 	hb.add_theme_constant_override("separation", 10)
-	var ib := _ivdi(Kit.ico_s("paw", String(M.get("col", "#83ccb1"))), 0, 54)
+	var ib := _ivdi(Kit.ico_s("paw", String(M.get("col", "#aec6d4"))), 0, 54)
 	ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(ib)
@@ -842,7 +848,7 @@ func _pet_card(id: String, on: bool) -> Control:
 	v.add_child(Kit.label(String(I.nm), 14, Color.WHITE if on else TXT, true))
 	v.add_child(Kit.label(sm, 11, SUB))
 	if bool(I.here):
-		var bar := Kit.bar(7, Color("#5ac07a"))
+		var bar := Kit.bar(7, Color("#93b3c8"))
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.value = clampf(float(I.hp) / maxf(1.0, float(I.max)), 0.0, 1.0)
 		v.add_child(bar)
@@ -862,7 +868,7 @@ func _pet_detail(id: String) -> void:
 	var t := Kit.label(String(I.nm), 20, Color("#ffe6a8"), true)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
-	var x := Kit.button("Todas", Color(1, 1, 1, 0.05), Color("#336654"), Color("#d7f7eb"), 12, 30)
+	var x := Kit.button("Todas", Color(1, 1, 1, 0.05), Color("#614627"), Color("#fcf0d8"), 12, 30)
 	x.name = "pet_unpick"
 	x.tooltip_text = "Volver a dar órdenes a todas"
 	x.pressed.connect(_pick_pet.bind(""))
@@ -881,7 +887,7 @@ func _pet_detail(id: String) -> void:
 	for i in PetOrders.ORDERS.size():
 		var r: Array = PetOrders.ORDERS[i]
 		var cur: bool = String(r[0]) == String(I.ord)
-		var b := Kit.button("%d · %s" % [i + 1, r[1]], Color("#359d77") if not cur else Color("#5dc09c"), Kit.A_GOLD if cur else PURPLE, Color("#f1ece4"), 13, 34)
+		var b := Kit.button("%d · %s" % [i + 1, r[1]], Color("#3a2b1a") if not cur else Color("#6e5029"), Kit.A_GOLD if cur else Color("#6b5434"), Color("#f1ece4"), 13, 34)
 		b.name = "pord_one_" + String(r[0])
 		b.pressed.connect(_pet_order.bind(id, String(r[0])))
 		go.add_child(b)
@@ -895,7 +901,7 @@ func _pet_detail(id: String) -> void:
 		var mh := HBoxContainer.new()
 		mh.add_theme_constant_override("separation", 10)
 		mh.add_child(mb)
-		mh.add_child(Kit.label("También con H junto a ella", 12, Color("#849f95")))
+		mh.add_child(Kit.label("También con H junto a ella", 12, Color("#a29884")))
 		v.add_child(mh)
 	if bool(I.bag):
 		_pet_bag(v, id)
@@ -926,7 +932,7 @@ func _pet_bag(v: VBoxContainer, id: String) -> void:
 	for k in keys:
 		lf.add_child(_move_cell(String(k), int(bag[k]), "bagout_", _bag_move.bind(id, String(k), false), near))
 	if keys.is_empty():
-		lf.add_child(Kit.label("Vacías", 12, Color("#749086")))
+		lf.add_child(Kit.label("Vacías", 12, Color("#938873")))
 	left.add_child(lf)
 	cols.add_child(left)
 	var right := VBoxContainer.new()
@@ -965,7 +971,7 @@ func _move_cell(k: String, n: int, pre: String, cb: Callable, on: bool) -> Butto
 	b.add_theme_stylebox_override("normal", Kit.box(bg, Kit.RB[r], 10, 1, 0))
 	b.add_theme_stylebox_override("hover", Kit.box(bg.lightened(0.12), PURPLE.lightened(0.2), 10, 2, 0))
 	b.add_theme_stylebox_override("pressed", Kit.box(bg, Color.WHITE, 10, 2, 0))
-	b.add_theme_stylebox_override("disabled", Kit.box(Color(0, 0, 0, 0.3), Color("#31473f"), 10, 1, 0))
+	b.add_theme_stylebox_override("disabled", Kit.box(Color(0, 0, 0, 0.3), Color("#433627"), 10, 1, 0))
 	b.icon = Kit.ico(k)
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1048,7 +1054,7 @@ func _build_tab() -> void:
 		var b: Array = BI.get(p.id, ["plank", "#b07a45"])
 		gr.add_child(_card(Kit.ico_s(b[0], b[1]), 0, String(p.n), "", _need_chips(p.need), Building.can(P, p.need)))
 	body.add_child(gr)
-	var h := Kit.label("Pulsa B para entrar en modo construcción. La hoguera asa la carne, cura más rápido, aleja a las criaturas y marca tu punto de reaparición. La forja permite fabricar armas.", 12, Color("#849f95"))
+	var h := Kit.label("Pulsa B para entrar en modo construcción. La hoguera asa la carne, cura más rápido, aleja a las criaturas y marca tu punto de reaparición. La forja permite fabricar armas.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
 
@@ -1086,7 +1092,7 @@ func _skills_tab() -> void:
 	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	rb.disabled = Skills.spent(P) == 0
 	body.add_child(rb)
-	var h := Kit.label("Para subir una habilidad necesitas al menos 1 rango en la anterior de su rama. Pulsa K para abrir esta pestaña.", 12, Color("#849f95"))
+	var h := Kit.label("Para subir una habilidad necesitas al menos 1 rango en la anterior de su rama. Pulsa K para abrir esta pestaña.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
 
@@ -1123,7 +1129,7 @@ func _attr_tab() -> void:
 	body.add_child(head)
 	var ld := Attr.load_of(P)
 	var cap := Attr.carry(P)
-	var lb := Kit.label("Carga: %d / %d kg%s" % [int(ld), int(cap), "  · vas más lento" if ld > cap else ""], 13, Color("#ff8a5a") if ld > cap else Color("#bed9cf"))
+	var lb := Kit.label("Carga: %d / %d kg%s" % [int(ld), int(cap), "  · vas más lento" if ld > cap else ""], 13, Color("#ff8a5a") if ld > cap else Color("#ddd3bf"))
 	lb.name = "at_load"
 	body.add_child(lb) # arriba, junto a los puntos: al fondo quedaba cortada por el marco
 	var gr2 := GridContainer.new()
@@ -1166,7 +1172,7 @@ func _trade_tab() -> void:
 		return
 	var coins: int = int(P.inv.get("moneda", 0))
 	body.add_child(_sec(String(m.n), "%d monedas de oro" % coins))
-	body.add_child(Kit.label("Género nuevo cada amanecer", 12, Color("#92b2a7")))
+	body.add_child(Kit.label("Género nuevo cada amanecer", 12, Color("#b6aa92")))
 	var gr := GridContainer.new()
 	gr.columns = 3
 	gr.add_theme_constant_override("h_separation", 9)
@@ -1191,7 +1197,7 @@ func _trade_tab() -> void:
 			g2.add_child(_card(Kit.ico(k), Inv.rar(k), Ref.item_name(k), "Tienes %d · te dan %d" % [int(P.inv[k]), Civs.sell_price(k)], [], false, b))
 		body.add_child(g2)
 	else:
-		body.add_child(Kit.label("No tienes nada que vender.", 13, Color("#749086")))
+		body.add_child(Kit.label("No tienes nada que vender.", 13, Color("#938873")))
 	var CE = load("res://scripts/sim/captive_econ.gd")
 	var raw_c = m.get("captives", [])
 	var caps: Array = raw_c if raw_c is Array else []
@@ -1210,7 +1216,7 @@ func _trade_tab() -> void:
 			var bs := _act_button("Vender cautivo", "sell_captive", _sell_captive)
 			cg.add_child(_card(Kit.ico("scroll"), 0, "Vender cautivo", "Te dan %d monedas" % CE.SELL, [], true, bs))
 		body.add_child(cg)
-	var h := Kit.label("Las criaturas y los cofres dan monedas de oro. Los mercados son zona neutral: aquí nadie te ataca.", 12, Color("#849f95"))
+	var h := Kit.label("Las criaturas y los cofres dan monedas de oro. Los mercados son zona neutral: aquí nadie te ataca.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
 
@@ -1243,35 +1249,49 @@ func _ce_sig() -> String:
 const TAB_ICO := {"bag": "m_bag", "eq": "m_equipo", "hab": "m_hab", "quest": "m_mision", "map": "m_mapa", "craft": "m_fab", "pets": "m_pets", "build": "m_build", "atr": "m_pj", "trade": "m_coin"}
 
 
-## Pestaña: icono y texto sin caja; la activa, dorada con un subrayado dorado y un halo jade. Las principales, grandes.
-func _tab_button(id: String, text: String, count: String, on: bool, big: bool) -> Button:
+## Pestaña: icono grabado y texto, sin caja; la elegida, dorada, con un filete dorado abajo y luz de vela detrás.
+func _tab_button(id: String, text: String, count: String, on: bool, _big: bool) -> Button:
 	var b := Button.new()
 	b.name = "tab_" + id
 	if TAB_ICO.has(id):
-		b.icon = St.ico(TAB_ICO[id], St.GOLD if on else (Color("#bcd3c8") if big else St.DIM), 44)
-		b.add_theme_constant_override("icon_max_width", 20 if big else 15)
-		b.add_theme_constant_override("h_separation", 7 if big else 5)
+		b.icon = St.ico(TAB_ICO[id], St.GOLD if on else St.DIM, 44)
+		b.add_theme_constant_override("icon_max_width", 19)
+		b.add_theme_constant_override("h_separation", 6)
 	b.text = text + ("  " + count if count != "" else "")
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size.y = 40 if big else 34
+	b.custom_minimum_size.y = 40
 	b.add_theme_font_override("font", St.font(true))
-	b.add_theme_font_size_override("font_size", 16 if big else 12)
-	var fg: Color = St.GOLD if on else (St.TXT if big else St.DIM)
+	b.add_theme_font_size_override("font_size", 14)
+	var fg: Color = St.GOLD if on else St.TXT.darkened(0.12)
 	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
-		b.add_theme_color_override(c, fg if c != "font_hover_color" or on else Color.WHITE)
+		b.add_theme_color_override(c, fg if c != "font_hover_color" or on else St.TXT.lightened(0.3))
+	b.add_theme_color_override("icon_hover_color", St.TXT.lightened(0.3))
 	for st in ["normal", "hover", "pressed"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(St.VIOLET, 0.2) if on else (Color(1, 1, 1, 0.05) if st == "hover" else Color(0, 0, 0, 0))
-		sb.border_color = St.GOLD if on else Color(St.GOLD, 0.0)
+		sb.bg_color = Color(St.GOLD, 0.11) if on else (Color(St.GOLD, 0.05) if st == "hover" else Color(0, 0, 0, 0))
+		sb.border_color = St.GOLD if on else Color(St.GOLD, 0.35 if st == "hover" else 0.0)
 		sb.border_width_bottom = 2
-		sb.corner_radius_top_left = 6
-		sb.corner_radius_top_right = 6
-		sb.content_margin_left = 11 if big else 6 # con icono: márgenes cortos para que la fila quepa en 1200
-		sb.content_margin_right = 12 if big else 7
+		sb.corner_radius_top_left = 4
+		sb.corner_radius_top_right = 4
+		sb.content_margin_left = 8
+		sb.content_margin_right = 8
 		b.add_theme_stylebox_override(st, sb)
 	var tid := id
 	b.pressed.connect(func(): set_tab(tid))
 	return b
+
+
+## Separador entre grupos de pestañas: estrella élfica pequeña entre dos trazos.
+func _tab_sep() -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(20, 40)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var m := c.size * 0.5
+		c.draw_line(m + Vector2(0, -13), m + Vector2(0, -6), Color(St.GOLD, 0.45), 1.0, true)
+		c.draw_line(m + Vector2(0, 6), m + Vector2(0, 13), Color(St.GOLD, 0.45), 1.0, true)
+		St.star(c, m, 4.6, Color(St.GOLD, 0.85)))
+	return c
 
 
 ## Tarjeta con el marco del HUD y, si lleva título, una cabecera separada por la línea dorada del marco;
@@ -1279,9 +1299,9 @@ func _tab_button(id: String, text: String, count: String, on: bool, big: bool) -
 func _fcard(title: String, min_size: Vector2 = Vector2.ZERO) -> Array:
 	var p := PanelContainer.new()
 	var sb := StyleBoxEmpty.new()
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 10
+	sb.content_margin_left = 22 # deja sitio a la filigrana de las esquinas
+	sb.content_margin_right = 20
+	sb.content_margin_top = 12
 	sb.content_margin_bottom = 14
 	p.add_theme_stylebox_override("panel", sb)
 	p.custom_minimum_size = min_size
@@ -1320,7 +1340,7 @@ func _equip_tab() -> void:
 	lv.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lv.custom_minimum_size = Vector2(42, 42)
 	var lvp := PanelContainer.new()
-	lvp.add_theme_stylebox_override("panel", Kit.box(Color(0.162, 0.276, 0.234), St.GOLD, 21, 2, 0))
+	lvp.add_theme_stylebox_override("panel", Kit.box(Color(0.262, 0.195, 0.119), St.GOLD, 21, 2, 0))
 	lvp.add_child(lv)
 	lvr.add_child(lvp)
 	var lvv := VBoxContainer.new()
@@ -1329,7 +1349,7 @@ func _equip_tab() -> void:
 	lvr.add_child(lvv)
 	lvv.add_child(St.label("Nivel %d" % P.lvl + ((" · " + _cap(P.cls)) if P.cls != "" else ""), 14, St.TXT, true))
 	var need: int = P.xp_need(P.lvl)
-	var xb := Kit.bar(8, Color("#36cc95"))
+	var xb := Kit.bar(8, Color("#c99a3e"))
 	xb.value = minf(1.0, float(P.xp) / maxf(1.0, need))
 	lvv.add_child(xb)
 	lvv.add_child(St.label("%d / %d EXP" % [P.xp, need], 12, St.DIM))
@@ -1408,7 +1428,7 @@ func _eq_row(spec: Array) -> Control:
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, 46)
 	for st in ["normal", "hover", "pressed"]:
-		var sb := Kit.box(Color(St.VIOLET, 0.18) if (k and sel == k) else (Color(1, 1, 1, 0.06) if st == "hover" else Color(0.052, 0.092, 0.077, 0.6)),
+		var sb := Kit.box(Color(St.VIOLET, 0.18) if (k and sel == k) else (Color(1, 1, 1, 0.06) if st == "hover" else Color(0.087, 0.064, 0.037, 0.6)),
 			St.GOLD if hand else Color(St.GOLD, 0.22), 6, 1, 0)
 		b.add_theme_stylebox_override(st, sb)
 	if k:
@@ -1431,7 +1451,7 @@ func _eq_row(spec: Array) -> Control:
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(v)
 	v.add_child(St.label(String(spec[1]).to_upper() + ("  · EN MANO" if hand else ""), 11, St.GOLD if hand else St.DIM, true))
-	var nm := St.label(Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío"), 15, Kit.RT[r] if k else Color("#647c73"), k != null)
+	var nm := St.label(Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío"), 15, Kit.RT[r] if k else Color("#766655"), k != null)
 	nm.name = "name"
 	nm.clip_text = true
 	nm.custom_minimum_size.x = 150
@@ -1489,7 +1509,7 @@ func _sel_sheet(v: VBoxContainer) -> void:
 				if compare and cur != k:
 					rh.add_child(St.label(String(row[1]), 14, St.DIM))
 					rh.add_child(St.label("→", 13, St.GOLD))
-					var c: Color = St.TXT if row[3] == 0 else (Color("#7ee08f") if row[3] > 0 else Color("#ff7a86"))
+					var c: Color = St.TXT if row[3] == 0 else (Color("#b6d5e9") if row[3] > 0 else Color("#ff7a86"))
 					rh.add_child(St.label(String(row[2]), 14, c, true))
 				else:
 					rh.add_child(St.label(String(row[2]), 14, St.TXT, true))
@@ -1502,14 +1522,14 @@ func _sel_sheet(v: VBoxContainer) -> void:
 	var be := _act_button("Equipar", "eq_equip", func(): Inv.equip(w, String(k)); refresh_inv(w))
 	be.disabled = not can_eq
 	act.add_child(be)
-	var bc := Kit.button("Comparar", Color(St.VIOLET, 0.3) if compare else Color(0.058, 0.101, 0.086, 0.9), St.GOLD if compare else Color(St.GOLD, 0.45), St.TXT, 13, 36)
+	var bc := Kit.button("Comparar", Color(St.VIOLET, 0.3) if compare else Color(0.096, 0.071, 0.042, 0.9), St.GOLD if compare else Color(St.GOLD, 0.45), St.TXT, 13, 36)
 	bc.name = "eq_compare"
 	bc.disabled = k == null or _cmp_rows(k).is_empty()
 	bc.pressed.connect(func():
 		compare = not compare
 		refresh_inv(w))
 	act.add_child(bc)
-	var bx := Kit.button("Cerrar", Color(0.058, 0.101, 0.086, 0.9), Color(St.GOLD, 0.45), St.TXT, 13, 36)
+	var bx := Kit.button("Cerrar", Color(0.096, 0.071, 0.042, 0.9), Color(St.GOLD, 0.45), St.TXT, 13, 36)
 	bx.name = "eq_close"
 	bx.pressed.connect(func(): close_requested.emit())
 	act.add_child(bx)
@@ -1624,17 +1644,17 @@ func _quest_tab() -> void:
 		var done := i < cur or (i == cur and bool(P.q.done))
 		var now := i == cur
 		var r := PanelContainer.new()
-		r.add_theme_stylebox_override("panel", Kit.box(Color(St.VIOLET, 0.16) if now else Color(0.052, 0.092, 0.077, 0.5), St.GOLD if now else Color(St.GOLD, 0.15), 6, 1, 10))
+		r.add_theme_stylebox_override("panel", Kit.box(Color(St.VIOLET, 0.16) if now else Color(0.087, 0.064, 0.037, 0.5), St.GOLD if now else Color(St.GOLD, 0.15), 6, 1, 10))
 		v.add_child(r)
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
 		r.add_child(h)
-		h.add_child(St.icon_rect("rombo_ok" if done else "rombo_g", Color("#7ee08f") if done else (St.GOLD if now else Color("#647c73")), 24))
+		h.add_child(St.icon_rect("rombo_ok" if done else "rombo_g", Color("#b6d5e9") if done else (St.GOLD if now else Color("#766655")), 24))
 		var tv := VBoxContainer.new()
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tv.add_theme_constant_override("separation", 2)
 		h.add_child(tv)
-		tv.add_child(St.label(String(Q.t), 16, Color("#ffcf5a") if now else (St.TXT if done else Color("#849f95")), true))
+		tv.add_child(St.label(String(Q.t), 16, Color("#ffcf5a") if now else (St.TXT if done else Color("#a29884")), true))
 		tv.add_child(St.label(String(Q.d), 13, St.DIM if not done else Color("#a8c8a8")))
 		var n := int(Q.get("n", 0))
 		if now and n > 0:
@@ -1642,7 +1662,7 @@ func _quest_tab() -> void:
 			pb.value = minf(1.0, float(P.q.n) / n)
 			tv.add_child(pb)
 		var pr := "✓" if done else ("%d / %d" % [int(P.q.n), n] if now and n > 0 else ("0 / %d" % n if n > 0 else ""))
-		h.add_child(St.label(pr, 15, Color("#7ee08f") if done else St.TXT, true))
+		h.add_child(St.label(pr, 15, Color("#b6d5e9") if done else St.TXT, true))
 
 
 # ---------------- Mapa ----------------
@@ -1661,7 +1681,7 @@ func _map_tab() -> void:
 	c[1].add_child(m)
 	var Mini = load("res://scripts/game/hud_minimap.gd")
 	var tex: Texture2D = Mini._tex
-	var marks: Array = [[0.0, 0.0, "✦", Color("#7cccaf")]]
+	var marks: Array = [[0.0, 0.0, "✦", Color("#abc4d4")]]
 	for L in w.lairs:
 		marks.append([float(L.x), float(L.z), "☠", Color("#ff6a5a")])
 	if w.village != null:
@@ -1676,9 +1696,9 @@ func _map_tab() -> void:
 	m.draw.connect(func():
 		var sz := m.size
 		if tex != null:
-			m.draw_texture_rect(tex, Rect2(Vector2.ZERO, sz), false, Color(0.875, 0.97, 0.935))
+			m.draw_texture_rect(tex, Rect2(Vector2.ZERO, sz), false, Color(0.989, 0.954, 0.883))
 		else:
-			m.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.096, 0.147, 0.128))
+			m.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.14, 0.109, 0.075))
 			m.draw_string(f, Vector2(20, sz.y * 0.5), "Dibujando el mapa…", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, St.DIM)
 		m.draw_rect(Rect2(Vector2.ZERO, sz), Color(St.GOLD, 0.6), false, 1.0)
 		var k := sz.x / Terrain.S
@@ -1687,7 +1707,7 @@ func _map_tab() -> void:
 			var g: String = mk[2]
 			var ts := f.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 			var o := p + Vector2(-ts.x * 0.5, ts.y * 0.3)
-			m.draw_string_outline(f, o, g, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0.052, 0.092, 0.077, 0.9))
+			m.draw_string_outline(f, o, g, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0.087, 0.064, 0.037, 0.9))
 			m.draw_string(f, o, g, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, mk[3])
 		var c0 := Vector2(px + Terrain.HALF, pz + Terrain.HALF) * k
 		var fw := Vector2(sin(hd), -cos(hd))
@@ -1695,11 +1715,11 @@ func _map_tab() -> void:
 		var pts := PackedVector2Array([c0 + fw * 12.0, c0 - fw * 8.0 + sd * 8.0, c0 - fw * 4.0, c0 - fw * 8.0 - sd * 8.0])
 		m.draw_colored_polygon(pts, Color("#fff2c4"))
 		pts.append(pts[0])
-		m.draw_polyline(pts, Color(0.104, 0.184, 0.155), 1.5, true))
+		m.draw_polyline(pts, Color(0.175, 0.128, 0.075), 1.5, true))
 	var lc := _fcard("Leyenda", Vector2(300, 0))
 	lc[0].size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(lc[0])
-	for it in [["▲", "Tú", "#fff2c4"], ["✦", "Santuario de los Elementos", "#7cccaf"], ["⌂", "Aldea", "#ffe08a"], ["☠", "Guarida", "#ff6a5a"], ["⚔", "Campamento descubierto", "#9adf3a"]]:
+	for it in [["▲", "Tú", "#fff2c4"], ["✦", "Santuario de los Elementos", "#abc4d4"], ["⌂", "Aldea", "#ffe08a"], ["☠", "Guarida", "#ff6a5a"], ["⚔", "Campamento descubierto", "#9adf3a"]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
 		var g := St.label(it[0], 18, Color(it[2]), true)

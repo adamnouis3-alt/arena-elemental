@@ -45,7 +45,7 @@ const IDESC := {"madera": "Material básico. Tala árboles (E) para conseguirla.
 const TROF := ["nucleo", "colmillo", "pluma"]
 const SLOTN := {"arma": "Arma cuerpo a cuerpo", "baculo": "Báculo mágico", "armadura": "Armadura", "botas": "Botas", "yelmo": "Yelmo", "hombreras": "Hombreras", "brazales": "Brazales", "guantes": "Guantes", "quijotes": "Quijotes", "grebas": "Grebas"}
 ## refreshInv SL: slot order, label, empty-slot icon shape (mundo.html ~1762)
-const SLOTS := [["arma", "Arma", "sword"], ["baculo", "Báculo", "staff"], ["armadura", "Armadura", "armor"], ["botas", "Botas", "boots"], ["yelmo", "Yelmo", "armor"], ["hombreras", "Hombreras", "armor"], ["brazales", "Brazales", "armor"], ["guantes", "Guantes", "armor"], ["quijotes", "Quijotes", "armor"], ["grebas", "Grebas", "armor"]]
+const SLOTS := [["arma", "Arma", "sword"], ["baculo", "Báculo", "staff"], ["armadura", "Armadura", "armor"], ["botas", "Botas", "boots"], ["yelmo", "Yelmo", "helm"], ["hombreras", "Hombreras", "pauldron"], ["brazales", "Brazales", "bracer"], ["guantes", "Guantes", "gauntlet"], ["quijotes", "Quijotes", "cuisse"], ["grebas", "Grebas", "greaves"]]
 const ORD := {"eq": 0, "mag": 1, "con": 2, "mat": 3}
 
 

@@ -1,20 +1,24 @@
-## Estilo del HUD nuevo: paleta «bosque élfico» (pino, jade y oro viejo; los nombres VIO* se conservan por historia), ayudas de dibujo (rombos, anillos con brillo, marcos redondeados) e iconos
-## vectoriales hechos con _draw (sin imágenes). Los usan radial_menu.gd y hud_skin.gd.
+## Estilo del HUD nuevo: paleta «crónica» (cuero y umbra, pergamino, oro viejo y luz de luna para la magia; los nombres
+## VIO* se conservan por historia), letra con serifa, ayudas de dibujo (rombos, estrellas, filetes con remate, anillos
+## con brillo, marcos con filigrana) e iconos. Los usan radial_menu.gd y hud_skin.gd.
 class_name HudTheme
 
-const VIO := Color("#57cca1") # jade (línea fina, relleno del segmento activo)
-const VIO_L := Color("#cfe6da") # jade pálido (iconos, texto suave)
-const VIO_D := Color("#2e5849") # pino hondo (fondos)
-const BG := Color(0.056, 0.101, 0.084, 0.74) # panel translúcido oscuro
-const GOLD := Color("#f2cf74")
-const GOLD_OLD := Color("#c9a660") # oro viejo (filetes de barras y aros)
-const TXT := Color("#f3eee0") # pergamino
-const RED := Color("#ff4a5a")
-const BLUE := Color("#3fa0ff")
+const St := preload("res://scripts/game/hud_style.gd")
+
+const VIO := Color("#9cc8e2") # luz de luna (acento mágico: lo elegido, el brillo)
+const VIO_L := Color("#e6dcc4") # pergamino claro (iconos, texto suave)
+const VIO_D := Color("#3e2e1d") # cuero hondo (fondos)
+const BG := Color(0.086, 0.064, 0.042, 0.8) # panel translúcido oscuro
+const GOLD := Color("#e8c477")
+const GOLD_OLD := Color("#a8854c") # bronce (filetes de barras y aros)
+const TXT := Color("#f0e6cf") # pergamino
+const RED := Color("#d8414d")
+const BLUE := Color("#3f86e0")
+const INK := Color(0.055, 0.04, 0.025, 0.92) # cuero casi negro (fondos de casillas)
 
 
 static func font() -> Font:
-	return ThemeDB.fallback_font
+	return St.font(true)
 
 
 ## Texto con sombra suave (alineado: 0 izquierda, 1 centro, 2 derecha respecto a x).
@@ -70,30 +74,87 @@ static func card(c: CanvasItem, r: Rect2, bg: Color, border: Color, radius: floa
 	c.draw_style_box(sb, r)
 
 
-## Contorno de barra con las puntas en cuña (como las esquinas cortadas de los paneles).
-static func _wedge(r: Rect2) -> PackedVector2Array:
-	var e := minf(r.size.y * 0.5, r.size.x * 0.5)
+## Contorno de barra con las puntas en cuña poco marcada.
+static func _wedge(r: Rect2, k: float = 0.36) -> PackedVector2Array:
+	var e := minf(r.size.y * k, r.size.x * 0.5)
 	var m := r.position.y + r.size.y * 0.5
 	return PackedVector2Array([Vector2(r.position.x + e, r.position.y), Vector2(r.end.x - e, r.position.y), Vector2(r.end.x, m),
 		Vector2(r.end.x - e, r.end.y), Vector2(r.position.x + e, r.end.y), Vector2(r.position.x, m)])
 
 
-## Barra con puntas en cuña y filete de oro viejo (HP, maná, EXP, jefe, alarma).
+## Barra engastada (HP, maná, EXP, jefe, alarma): canal oscuro, relleno con volumen (claro arriba, hondo abajo),
+## filete de bronce con sombra y un remache dorado en cada punta.
 static func bar(c: CanvasItem, r: Rect2, f: float, col: Color) -> void:
 	var o := _wedge(r)
-	c.draw_colored_polygon(o, Color(0.02, 0.045, 0.036, 0.82))
+	c.draw_colored_polygon(o, Color(0.03, 0.022, 0.014, 0.86))
 	f = clampf(f, 0.0, 1.0)
 	if f > 0.002:
 		var ins := minf(2.0, r.size.y * 0.18)
 		var ir := r.grow(-ins)
 		var fr := Rect2(ir.position, Vector2(maxf(ir.size.y, ir.size.x * f), ir.size.y))
-		c.draw_colored_polygon(_wedge(fr), col)
-		var hi := _wedge(Rect2(fr.position + Vector2(fr.size.y * 0.25, 0), Vector2(maxf(fr.size.y, fr.size.x - fr.size.y * 0.5), fr.size.y * 0.38)))
-		c.draw_colored_polygon(hi, Color(1, 1, 1, 0.2)) # brillo arriba
+		var lt := col.lightened(0.28)
+		var dk := col.darkened(0.38)
+		c.draw_polygon(_wedge(fr), PackedColorArray([lt, lt, col, dk, dk, col]))
+		if fr.size.y > 6.0: # brillo fino arriba
+			c.draw_line(Vector2(fr.position.x + fr.size.y * 0.4, fr.position.y + 1.5), Vector2(fr.end.x - fr.size.y * 0.4, fr.position.y + 1.5), Color(1, 1, 1, 0.28), 1.0, true)
 		if f < 0.995: # filo claro donde acaba el relleno
-			c.draw_line(Vector2(fr.end.x - fr.size.y * 0.5, fr.position.y + 1), Vector2(fr.end.x - fr.size.y * 0.5, fr.end.y - 1), Color(col.lightened(0.6), 0.9), 1.2, true)
+			c.draw_line(Vector2(fr.end.x - fr.size.y * 0.36, fr.position.y + 1), Vector2(fr.end.x - fr.size.y * 0.36, fr.end.y - 1), Color(col.lightened(0.6), 0.9), 1.2, true)
 	o.append(o[0])
-	c.draw_polyline(o, Color(GOLD_OLD, 0.7), 1.1, true)
+	c.draw_polyline(o, Color(0, 0, 0, 0.5), 3.0, true)
+	c.draw_polyline(o, Color(GOLD_OLD, 0.95), 1.3, true)
+	if r.size.y >= 7.0:
+		var m := r.position.y + r.size.y * 0.5
+		var sr := clampf(r.size.y * 0.3, 2.5, 5.0)
+		for x in [r.position.x, r.end.x]:
+			diamond(c, Vector2(x, m), sr + 1.2, Color(0.03, 0.022, 0.014, 0.9))
+			diamond(c, Vector2(x, m), sr, GOLD)
+
+
+## Gema redonda engastada (vida, maná): aro de bronce, piedra con luz arriba a la izquierda.
+static func gem(c: CanvasItem, p: Vector2, r: float, col: Color) -> void:
+	c.draw_circle(p, r + 2.2, Color(0.03, 0.022, 0.014, 0.9))
+	c.draw_circle(p, r, col.darkened(0.35))
+	c.draw_circle(p + Vector2(0, r * 0.12), r * 0.78, col)
+	c.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Color(1, 1, 1, 0.55))
+	c.draw_arc(p, r + 0.8, 0, TAU, 24, GOLD_OLD, 1.6, true)
+
+
+## Medallón redondo con número (nivel, teclas): fondo de cuero, aro de oro y número con serifa.
+static func roundel(c: CanvasItem, p: Vector2, r: float, txt: String, size: int, on: bool = true, a: float = 1.0) -> void:
+	c.draw_circle(p, r + 1.5, Color(0, 0, 0, 0.55 * a))
+	c.draw_circle(p, r, Color(0.13, 0.095, 0.06, 0.95 * a))
+	c.draw_arc(p, r, 0, TAU, maxi(16, int(r * 2.0)), Color(GOLD if on else GOLD_OLD, a), 1.4, true)
+	if r >= 12.0:
+		c.draw_arc(p, r - 3.0, 0, TAU, maxi(16, int(r * 2.0)), Color(GOLD, 0.3 * a), 1.0, true)
+	text(c, txt, p + Vector2(0, size * 0.36), size, Color(TXT if not on else Color("#fff0c8"), a), 1)
+
+
+## Engaste para casillas (armas, runas de la barra de habilidades): hueco oscuro, filete de bronce (dorado y con luz
+## de vela si está elegido) y cuatro remaches en las esquinas.
+static func socket(c: CanvasItem, r: Rect2, on: bool, a: float = 1.0, tint: Color = Color(0, 0, 0, 0)) -> void:
+	if on:
+		card(c, r, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 5, 0.0, Color(GOLD, 0.35 * a))
+	card(c, r, Color(0.045, 0.033, 0.021, 0.9 * a), Color(0, 0, 0, 0.6 * a), 5, 2.0)
+	if tint.a > 0.0: # brillo del elemento dentro de la runa
+		card(c, r.grow(-3), Color(tint, tint.a * a), Color(0, 0, 0, 0), 4, 0.0)
+	card(c, r.grow(-1.5), Color(0, 0, 0, 0), Color(GOLD if on else GOLD_OLD, (1.0 if on else 0.8) * a), 4, 2.0 if on else 1.3)
+	card(c, r.grow(-5), Color(0, 0, 0, 0), Color(GOLD, (0.35 if on else 0.15) * a), 3, 1.0)
+	for q in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+		diamond(c, q + (r.get_center() - q).normalized() * 2.5, 2.6, Color(GOLD if on else GOLD_OLD, a))
+
+
+## Rótulo con la letra de títulos (mayúsculas romanas, algo espaciadas).
+static func title(c: CanvasItem, s: String, p: Vector2, size: int, col: Color = GOLD, align: int = 0) -> void:
+	var f := St.title_font()
+	var u := s.to_upper()
+	var tw := f.get_string_size(u, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var x := p.x - (tw * 0.5 if align == 1 else (tw if align == 2 else 0.0))
+	c.draw_string_outline(f, Vector2(x, p.y + 1), u, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0.05, 0.035, 0.02, 0.85 * col.a))
+	c.draw_string(f, Vector2(x, p.y), u, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+static func title_w(s: String, size: int) -> float:
+	return St.title_font().get_string_size(s.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
 # ---------------- iconos (coordenadas unitarias, r = radio en píxeles) ----------------
@@ -111,7 +172,6 @@ static func _pl(c: CanvasItem, pts: Array, p: Vector2, r: float, col: Color, w: 
 ## Iconos del anillo radial: bag, equipo, hab, mision, ajustes, mapa, fab, pj. Se dibujan con la familia SVG
 ## «m_*» de hud_style.gd (la misma de las pestañas del inventario); los trazos de abajo quedan de reserva.
 static func icon(c: CanvasItem, id: String, p: Vector2, r: float, col: Color, w: float = 2.2) -> void:
-	var St = load("res://scripts/game/hud_style.gd")
 	if St.ICO.has("m_" + id):
 		var tx: Texture2D = St.ico("m_" + id, Color(col, 1.0), int(clampf(r * 5.0, 32.0, 192.0)))
 		if tx != null:
