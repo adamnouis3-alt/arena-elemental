@@ -94,7 +94,7 @@ var over := false
 ## capture.gd: "" free, "ko" knocked out, "drag" being dragged, "jail" in a cell · door forcing progress (s)
 var cap := ""
 var esc_t := 0.0
-## sigilo (npc_ai.gd perception): agachado, más lento y mucho más difícil de ver y oír (Mayús; N alterna)
+## sigilo (npc_ai.gd perception): agachado, más lento y mucho más difícil de ver y oír (Z; N alterna)
 var sneak := false
 ## armas a distancia (projectiles.gd): segundos tensando el arco (-1 = sin tensar) · animación de lanzar
 var bow_t := -1.0
@@ -107,16 +107,16 @@ var slide := false
 var land_t := 0.0
 var land_k := 0.0
 var mantle = null
-## carrera libre y teclas (freerun.gd, no en la referencia; nada de esto se guarda): agachado fijado (N o Mayús en
-## modo alternar), Mayús pulsada el tick anterior, segundos esprintando, salto largo y voltereta al caer en curso,
-## y el Espacio (ms en que se pulsó, -1 = suelto; ya usado por un salto o un movimiento)
+## carrera libre y teclas (freerun.gd, no en la referencia; nada de esto se guarda): agachado fijado (N o Z en
+## modo alternar), Z pulsada el tick anterior, segundos esprintando, salto largo y voltereta al caer en curso,
+## velocidad angular del cuerpo al girar (player_sim.gd)
 var sneak_lock := false
 var crouch_prev := false
+var want_yaw := 0.0 # rumbo que pide el jugador
+var turn_v := 0.0 # rad/s con que el cuerpo gira hacia donde va
 var fr_t := 0.0
 var leap_t := 0.0
 var fr_roll := 0.0
-var sp_down := -1.0
-var sp_used := false
 var fr_tired := false # sprint ran the stamina out: walking until it recovers to Freerun.FR_REST
 ## Anime Dash (player_sim.gd dash, sustituye a la voltereta del esquive; no se guarda): segundos que quedan,
 ## dirección (x, z) y si empezó en el aire

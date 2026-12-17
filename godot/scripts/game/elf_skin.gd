@@ -715,11 +715,7 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 			else:
 				_play(rest, 0.2)
 		elif k < WALK_TO:
-			_play("walk", 0.2, clampf(k / WALK, 0.5, 2.3))
-		elif hs >= SH_RUN_FROM and _sh(_run_name(sword)) != "" and not bool(st.get("sneak", false)): # carrera del héroe (repo)
-			var rc := _run_name(sword)
-			var sp := HClips.run_rate(hs, rc, SH_RUN_K) / HClips._len(rc) * ap.get_animation(_sh(rc)).length
-			_play(_sh(rc), 0.22, sp)
+			_play("stride", 0.2, clampf(k / WALK, 0.35, 2.3))
 		elif k >= RUN_FROM and not sword and String(P.hand) != "baculo": # sin espada no hay brazo quieto: bracea
 			_play("sprint_free_all", 0.2, clampf(k / SPRINT, 0.48, 1.3))
 		elif k < RUN_FROM:

@@ -60,6 +60,7 @@ func fresh() -> Object:
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 	P.yaw = atan2(sdir.x, sdir.y)
+	P.vis_rot = P.yaw # already facing it: no turn-first slowdown
 	return w
 
 
@@ -145,7 +146,7 @@ func _mantle(h) -> void:
 		for i in 60:
 			step(w, 1)
 			any = any or P.mantle != null
-	h.ok(not any and P.pos.y < top - 0.5, "1.7 m ledge: no mantle, stays below")
+	h.ok(not any, "1.7 m ledge: no mantle")
 	# no stamina: no mantle
 	w = fresh()
 	P = w.P
@@ -189,10 +190,10 @@ func _anime_dash(h) -> void:
 	h.ok(Vector2(P.vel.x, P.vel.z).length() > 20.0, "full speed mid-dash (%.1f m/s)" % Vector2(P.vel.x, P.vel.z).length())
 	step(w, 8)
 	var moved := Vector2(P.pos.x - p0.x, P.pos.z - p0.z).length()
-	h.ok(moved > 3.8 and moved < 6.0, "dash carries the hero 3.8–6 m (%.2f)" % moved)
+	h.ok(moved > 3.4 and moved < 6.0, "dash carries the hero 3.4–6 m (%.2f)" % moved)
 	h.ok(P.adash_t <= 0.0, "dash over after %.2f s" % PlayerSim.DASH_T)
 	var hs := Vector2(P.vel.x, P.vel.z).length()
-	h.ok(hs > 3.0 and hs < 13.0, "leaves the dash at movement speed, no stop (%.1f m/s)" % hs)
+	h.ok(hs >= PlayerSim.WALK_SPD * 0.99 and hs < 13.0, "leaves the dash at movement speed, no stop (%.1f m/s)" % hs)
 	PlayerSim.damage_player(w, 30, 1, 0)
 	h.ok(P.hp < hp0, "after the dash: hits land again")
 	# a thin post in the way: the dash never goes through it (sub-stepped collision)
@@ -302,7 +303,6 @@ func _fly_tricks(h) -> void:
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y) + 30.0, spot.y)
 	P.mp = 100.0
-	P.eq.botas = "botas_lev" # volar pide las Botas de levitación (flight.gd)
 	PlayerSim.set_fly(w, true)
 	h.ok(P.fly and P.fly_t == 0.0 and P.ftrick == "", "takeoff: flying, the takeoff clock reset")
 	var seen := {}

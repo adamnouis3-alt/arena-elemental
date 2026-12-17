@@ -162,67 +162,47 @@ func _keys(h) -> void:
 	var w = fresh()
 	var P = w.P
 	Freerun.read_keys(w, true, false, false, false)
-	h.ok(w.input.run and w.input.up and not w.input.down and not w.input.crouch, "Space held: sprint (input.run) and rise (input.up)")
+	h.ok(w.input.up and not w.input.run and not w.input.down and not w.input.crouch, "Space held: rise only")
 	Freerun.read_keys(w, false, true, false, false)
-	h.ok(not w.input.run and w.input.crouch and w.input.down, "Shift held: crouch, and descend in flight; no sprint")
-	Freerun.read_keys(w, false, true, false, true)
-	h.ok(not w.input.crouch, "Shift in toggle mode: the press toggles, the held key does not crouch")
+	h.ok(w.input.run and not w.input.crouch and not w.input.down, "Shift held: run")
 	Freerun.read_keys(w, false, false, true, false)
-	h.ok(w.input.down and not w.input.crouch, "Z: descend only")
-	# tap = jump (on release)
+	h.ok(w.input.crouch and w.input.down and not w.input.run, "Z held: crouch, and descend in flight")
+	Freerun.read_keys(w, false, false, true, true)
+	h.ok(not w.input.crouch, "Z in toggle mode: the press toggles, the held key does not crouch")
+	# Space jumps on the press, moving or not
 	w.input.fw = 1.0
 	Freerun.space_press(w, 1000)
-	h.ok(P.on_ground and P.vel.y == 0.0, "Space down while moving: no jump yet (tap or hold?)")
-	Freerun.space_release(w, 1000 + Freerun.TAP_MS - 60)
-	h.near(P.vel.y, 7.8, 1e-6, "Space tap: jump 7.8")
+	h.near(P.vel.y, 7.8, 1e-6, "Space press while moving: jump 7.8 at once")
 	w.input.fw = 0.0
-	h.ok(not P.on_ground, "tap: airborne")
-	# airborne presses act at once: double jump, then take off
 	Freerun.space_press(w, 1300)
-	h.eq(P.jumps, 1, "second press in the air: double jump at once")
-	Freerun.space_release(w, 1350)
-	h.eq(P.jumps, 1, "its release does not jump again")
-	P.eq.botas = "botas_lev" # volar necesita las botas o el hechizo (flight.gd)
+	h.eq(P.jumps, 1, "second press in the air: double jump")
 	Freerun.space_press(w, 1600)
 	h.ok(P.fly, "third press: fly")
-	Freerun.space_release(w, 1650)
 	Freerun.space_press(w, 3000)
-	Freerun.space_release(w, 3050)
 	Freerun.space_press(w, 3200)
 	h.ok(not P.fly, "flying: double tap Space lets go")
-	# standing still: Space jumps on the press (nothing to sprint, no release lag)
-	w = fresh()
-	P = w.P
-	Freerun.space_press(w, 1000)
-	h.near(P.vel.y, 7.8, 1e-6, "standing still: Space press jumps at once")
-	Freerun.space_release(w, 1100)
-	h.eq(P.jumps, 0, "... and its release does not double jump")
-	# hold = sprint, release does not jump
+	# W alone walks; with Shift it runs
 	w = fresh()
 	P = w.P
 	w.input.fw = 1.0
-	Freerun.space_press(w, 1000)
-	Freerun.read_keys(w, true, false, false, false)
 	step(w, 40)
-	h.ok(P.hs > 9.5, "Space held + W: sprint (%.1f m/s)" % P.hs)
-	Freerun.space_release(w, 1700)
-	Freerun.read_keys(w, false, false, false, false)
-	step(w, 1)
-	h.ok(P.on_ground and P.vel.y <= 0.0, "releasing a held Space: no jump")
-	# main.gd wiring (source): Space → Freerun press/release + held keys, Shift no longer runs, N alias
+	h.near(P.hs, PlayerSim.WALK_SPD, 0.01, "W: walk")
+	Freerun.read_keys(w, false, true, false, false)
+	step(w, 40)
+	h.ok(P.hs > 9.5, "Shift held + W: sprint (%.1f m/s)" % P.hs)
+	# main.gd wiring (source)
 	var src := FileAccess.get_file_as_string("res://scripts/game/main.gd")
-	h.ok(src.count("KEY_SPACE: Freerun.space_press(") == 2, "main.gd: Space press → Freerun.space_press (play and build mode)")
-	h.ok(src.contains("Freerun.space_release(world"), "main.gd: Space release → Freerun.space_release")
+	h.ok(src.count("Freerun.space_press(world") == 2, "main.gd: Space press → Freerun.space_press (play and build mode)")
 	h.ok(src.contains("Freerun.read_keys(world, Input.is_physical_key_pressed(KEY_SPACE), Input.is_physical_key_pressed(KEY_SHIFT)"), "main.gd: held Space / Shift → read_keys")
-	h.ok(not src.contains("input.run = Input.is_physical_key_pressed(KEY_SHIFT)"), "main.gd: Shift is not run any more")
 	h.ok(src.contains("KEY_N: load(\"res://scripts/sim/player_sim.gd\").toggle_sneak(world)"), "main.gd: N still toggles the crouch")
-	h.ok(src.contains("Freerun.crouch_press(world"), "main.gd: Shift press → crouch toggle mode")
+	h.ok(src.contains("if e.physical_keycode == KEY_Z:") and src.contains("Freerun.crouch_press(world"), "main.gd: Z press → crouch toggle mode")
 	# menu key table and settings
 	var keys: Dictionary = {}
 	for kv in load("res://scripts/game/main_menu.gd").KEYS:
 		keys[kv[0]] = kv[1]
-	h.ok(keys.has("Mayús") and String(keys["Mayús"]).contains("Agacharse"), "key table: Mayús agacharse")
-	h.ok(keys.has("Espacio") and String(keys["Espacio"]).contains("esprintar") and String(keys["Espacio"]).contains("galopar"), "key table: Espacio saltar / esprintar / galopar")
+	h.ok(keys.has("Z") and String(keys["Z"]).contains("Agacharse"), "key table: Z agacharse")
+	h.ok(keys.has("Mayús") and String(keys["Mayús"]).contains("Correr") and String(keys["Mayús"]).contains("galopar"), "key table: Mayús correr / galopar")
+	h.ok(keys.has("Espacio") and String(keys["Espacio"]).contains("Saltar"), "key table: Espacio saltar")
 	h.ok(Settings.SCHEMA.has("crouch_toggle") and Settings.defaults().crouch_toggle == false, "Opciones: crouch_toggle (hold by default)")
 	h.eq(Settings.sanitize({"crouch_toggle": true}).crouch_toggle, true, "crouch_toggle saved / loaded")
 
@@ -234,17 +214,17 @@ func _crouch(h) -> void:
 	w.input.crouch = true
 	w.input.fw = 1.0
 	step(w, 90)
-	h.ok(P.sneak, "Shift held: crouched (P.sneak)")
-	h.near(P.hs, 5.4 * PlayerSim.SNEAK_SPD, 1e-3, "crouched walk: half speed")
+	h.ok(P.sneak, "Z held: crouched (P.sneak)")
+	h.near(P.hs, PlayerSim.WALK_SPD * PlayerSim.SNEAK_SPD, 1e-3, "crouched walk: slower")
 	var q := {"local": true}
 	h.near(NpcAI.stealth_mul(w, q), NpcAI.SNEAK_MUL, 1e-9, "crouched: npc_ai.gd sees the sneak (stealth_mul)")
 	h.near(NpcAI.noise_r(w, q), NpcAI.NOISE.sneak, 1e-9, "crouched: npc_ai.gd hears the sneak (noise)")
 	h.ok(bool(Protocol.st(P, "A", true).a & Protocol.F_SNEAK), "crouched: co-op sneak flag")
 	w.input.crouch = false
 	step(w, 1)
-	h.ok(not P.sneak, "Shift released: stands up")
+	h.ok(not P.sneak, "Z released: stands up")
 	step(w, 60)
-	h.near(P.hs, 5.4, 1e-3, "walking again: 5.4")
+	h.near(P.hs, PlayerSim.WALK_SPD, 1e-3, "walking again")
 	# toggle (N, or Shift in toggle mode)
 	PlayerSim.toggle_sneak(w)
 	step(w, 30)
@@ -497,7 +477,7 @@ func _leap_roll(h) -> void:
 	w.input.fw = 1.0
 	var rolled2 := false
 	var dipped2 := false
-	for i in 220:
+	for i in 340: # walking: it takes longer to reach the edge
 		step(w, 1)
 		rolled2 = rolled2 or P.fr_roll > 0
 		dipped2 = dipped2 or P.land_t > 0
@@ -533,47 +513,45 @@ func _mounted(h) -> void:
 		var w = fresh()
 		var P = w.P
 		P.mount = {"id": "m1", "kind": kind}
-		Freerun.read_keys(w, true, false, false, false)
+		Freerun.read_keys(w, false, true, false, false)
 		w.input.fw = 1.0
 		step(w, 75)
-		h.near(P.hs, float(M.run), 0.05, "%s: Space held gallops (MOUNT.run %s)" % [kind, str(M.run)])
+		h.near(P.hs, float(M.run), 0.05, "%s: Shift held gallops (MOUNT.run %s)" % [kind, str(M.run)])
 		h.ok(P.mantle == null and P.leap_t == 0.0, "%s: no free-run moves mounted" % kind)
-		Freerun.read_keys(w, false, true, false, false)
+		Freerun.read_keys(w, false, false, false, false)
 		P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 		step(w, 75)
-		h.near(P.hs, float(M.spd), 0.05, "%s: Shift does not gallop (MOUNT.spd %s)" % [kind, str(M.spd)])
+		h.near(P.hs, float(M.spd), 0.05, "%s: without Shift no gallop (MOUNT.spd %s)" % [kind, str(M.spd)])
 		h.ok(not P.sneak, "%s: no crouch mounted" % kind)
 		Freerun.read_keys(w, false, false, false, false)
 		w.input.fw = 0.0
 		step(w, 30)
 		Freerun.space_press(w, 5000)
-		Freerun.space_release(w, 5080)
-		h.near(P.vel.y, float(M.jump), 1e-6, "%s: Space tap jumps (MOUNT.jump)" % kind)
+		h.near(P.vel.y, float(M.jump), 1e-6, "%s: Space jumps (MOUNT.jump)" % kind)
 
 
 # ---------------------------------------------------------------- fly / swim
 func _fly_swim(h) -> void:
 	var w = fresh()
 	var P = w.P
-	P.eq.botas = "botas_lev" # volar necesita las botas o el hechizo (flight.gd)
 	PlayerSim.set_fly(w, true)
 	h.ok(P.fly, "flying")
-	h.eq(w.last_msg(), "¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja", "flight tip names the new keys")
+	h.eq(w.last_msg(), "¡Vuelas! Espacio sube · Mayús: turbo · Z baja", "flight tip names the new keys")
 	Freerun.read_keys(w, true, false, false, false)
 	step(w, 400)
 	h.near(P.vel.y, 9.6, 1e-3, "flying, Space held (hovering): rise")
 	h.ok(P.hs < 0.1, "hovering: no turbo drift")
-	Freerun.read_keys(w, false, true, false, false)
+	Freerun.read_keys(w, false, false, true, false)
 	P.mp = 100.0
 	step(w, 240)
-	h.near(P.vel.y, -9.6, 2e-3, "flying, Shift: descend")
-	h.ok(P.fly and not P.sneak, "Shift in flight: no crouch")
-	Freerun.read_keys(w, true, false, false, false)
+	h.near(P.vel.y, -9.6, 2e-3, "flying, Z: descend")
+	h.ok(P.fly and not P.sneak, "Z in flight: no crouch")
+	Freerun.read_keys(w, false, true, false, false)
 	w.input.fw = 1.0
 	P.mp = 100.0
 	P.pos.y += 60.0
 	step(w, 400)
-	h.near(P.hs, 22.0, 1e-2, "flying forward with Space: turbo 22")
+	h.near(P.hs, 22.0, 1e-2, "flying forward with Shift: turbo 22")
 	w.input.fw = 0.0
 	Freerun.read_keys(w, false, false, false, false)
 	# swimming: Space rises
@@ -605,14 +583,13 @@ func _fly_swim(h) -> void:
 	h.ok(P.vel.y > 0, "swimming, Space held: rise")
 	w.input.fw = 1.0
 	step(w, 60)
-	h.near(P.hs, 3.4, 1e-2, "swimming with Space: swim speed, no sprint")
+	h.near(P.hs, 3.4, 1e-2, "swimming: swim speed, no sprint")
 	h.ok(P.mantle == null and P.leap_t == 0.0, "no free-run in water")
 	Freerun.space_press(w, 9000)
-	Freerun.space_release(w, 9050)
 	h.ok(P.swim, "Space tap in water: still swimming")
-	Freerun.read_keys(w, false, true, false, false)
+	Freerun.read_keys(w, false, false, true, false)
 	step(w, 3)
-	h.ok(not P.sneak, "Shift in water: no crouch")
+	h.ok(not P.sneak, "Z in water: no crouch")
 
 
 # ---------------------------------------------------------------- sprint feel

@@ -59,6 +59,7 @@ func fresh() -> Object:
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 	P.yaw = atan2(sdir.x, sdir.y) # wishDir forward = (sin yaw, cos yaw) = sdir
+	P.vis_rot = P.yaw # already facing it: no turn-first slowdown
 	return w
 
 
@@ -73,14 +74,14 @@ func _ground_under(w) -> float:
 
 # ---------------------------------------------------------------- walk / run / stamina
 func _walk_run(h) -> void:
-	# walk: speed (wantRun?10:5.4)*spdMul()*atk factor, lerp k=min(1,dt*10) on ground
+	# walk: speed (wantRun?RUN_SPD:WALK_SPD)*spdMul()*atk factor, lerp k=min(1,dt*10) on ground
 	var w = fresh()
 	var P = w.P
 	w.input.fw = 1.0
 	step(w, 1)
-	h.near(P.hs, 5.4 * DT * 10, 1e-5, "walk: first frame vel = lerp(0,5.4,dt*10)")
+	h.near(P.hs, PlayerSim.WALK_SPD * DT * 10, 1e-5, "walk: first frame vel = lerp(0,WALK_SPD,dt*10)")
 	step(w, 119)
-	h.near(P.hs, 5.4, 1e-4, "walk speed 5.4")
+	h.near(P.hs, PlayerSim.WALK_SPD, 1e-4, "walk speed")
 	h.near(Vector2(P.vel.x, P.vel.z).normalized().dot(sdir), 1.0, 1e-6, "walk follows wishDir (sin yaw, cos yaw)")
 	h.eq(P.st, 100.0, "walking does not use stamina")
 	h.ok(P.on_ground and not P.climb and not P.swim, "walking on flat ground: onGround, no climb/swim")
@@ -112,7 +113,7 @@ func _walk_run(h) -> void:
 	w.input.run = true
 	step(w, 1)
 	h.near(P.st, 2.0 + 22.0 * DT, 1e-5, "st=2: wantRun false, stamina regenerates")
-	h.near(P.hs, 5.4 * DT * 10, 1e-5, "st=2: walk speed target 5.4, not 10")
+	h.near(P.hs, PlayerSim.WALK_SPD * DT * 10, 1e-5, "st=2: walk speed target, not the sprint")
 	# P.run (auto-run toggle) counts as shift
 	w = fresh()
 	P = w.P
@@ -126,7 +127,7 @@ func _walk_run(h) -> void:
 	P.eq.botas = "botas"
 	w.input.fw = 1.0
 	step(w, 120)
-	h.near(P.hs, 5.4 * 1.15, 1e-4, "boots: walk 5.4*1.15")
+	h.near(P.hs, PlayerSim.WALK_SPD * 1.15, 1e-4, "boots: walk x1.15")
 	w.input.run = true
 	step(w, 120)
 	h.near(P.hs, PlayerSim.RUN_SPD * 1.15, 1e-4, "boots: run speed x1.15")
@@ -137,7 +138,7 @@ func _walk_run(h) -> void:
 		P.atk = {"w": pair[0], "id": pair[0], "t": 0.0, "dur": 1000.0, "p": 0.0, "hits": [], "big": false, "side": 1, "q": 0}
 		w.input.fw = 1.0
 		step(w, 120)
-		h.near(P.hs, 5.4 * float(pair[1]), 1e-4, "walking while attacking with %s x%s" % [pair[0], str(pair[1])])
+		h.near(P.hs, PlayerSim.WALK_SPD * float(pair[1]), 1e-4, "walking while attacking with %s x%s" % [pair[0], str(pair[1])])
 	# airborne stamina regen 10/s (in a fall, no stamina use)
 	w = fresh()
 	P = w.P
@@ -192,7 +193,6 @@ func _jump(h) -> void:
 func _double_jump_and_fly(h) -> void:
 	var w = fresh()
 	var P = w.P
-	P.eq.botas = "botas_lev" # volar necesita Botas de levitación o el Hechizo de vuelo (flight.gd)
 	w.jump_press(1000)
 	step(w, 10)
 	w.jump_press(1500)
@@ -206,7 +206,7 @@ func _double_jump_and_fly(h) -> void:
 	h.eq(P.jumps, 2, "setFly: jumps=2")
 	h.ok(P.vel.y >= 5.0, "setFly: vel.y >= 5")
 	h.eq(P.fly_tip, true, "flyTip set")
-	h.eq(w.last_msg(), "¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja", "first flight tip message")
+	h.eq(w.last_msg(), "¡Vuelas! Espacio sube · Mayús: turbo · Z baja", "first flight tip message")
 	# second flight in the same session: no tip again
 	PlayerSim.set_fly(w, false)
 	var nm: int = w.msgs.size()
@@ -215,7 +215,6 @@ func _double_jump_and_fly(h) -> void:
 	# double jump needs st>=10, otherwise the air press goes straight to flight
 	w = fresh()
 	P = w.P
-	P.eq.botas = "botas_lev"
 	P.st = 9.0
 	w.jump_press(1000)
 	step(w, 5)
@@ -225,7 +224,6 @@ func _double_jump_and_fly(h) -> void:
 	# flight needs 8 mana
 	w = fresh()
 	P = w.P
-	P.eq.botas = "botas_lev"
 	P.mp = 7.9
 	PlayerSim.set_fly(w, true)
 	h.eq(P.fly, false, "mp<8: no flight")
@@ -244,7 +242,6 @@ func _double_jump_and_fly(h) -> void:
 func _flight(h) -> void:
 	var w = fresh()
 	var P = w.P
-	P.eq.botas = "botas_lev"
 	P.pos.y += 100.0
 	PlayerSim.set_fly(w, true)
 	P.vel = Vector3.ZERO
@@ -303,7 +300,6 @@ func _flight(h) -> void:
 	# double-tap Space (<320 ms) while flying stops the flight; slower taps keep it
 	w = fresh()
 	P = w.P
-	P.eq.botas = "botas_lev"
 	P.pos.y += 20.0
 	PlayerSim.set_fly(w, true)
 	w.jump_press(5000)
@@ -314,7 +310,6 @@ func _flight(h) -> void:
 	# landing while flying: pos.y<=g, no Space, vel.y<=.5 -> walk
 	w = fresh()
 	P = w.P
-	P.eq.botas = "botas_lev"
 	PlayerSim.set_fly(w, true)
 	P.pos.y = Terrain.ground(P.pos.x, P.pos.z) + 0.05
 	P.vel = Vector3(0, -3, 0)
@@ -524,7 +519,6 @@ func _dash(h) -> void:
 	w = fresh()
 	P = w.P
 	P.pos.y += 20.0
-	P.eq.botas = "botas_lev"
 	PlayerSim.set_fly(w, true)
 	w.dash()
 	h.near(JS.hypot(P.vel.x, P.vel.z), 30.0, 1e-5, "flying dash: speed 30")
@@ -571,8 +565,7 @@ func _survival(h) -> void:
 	w.fires.append({"x": P.pos.x + 4.6, "y": P.pos.y, "z": P.pos.z})
 	step(w, 60)
 	h.near(P.hp, 51.5, 1e-6, "fire at 4.6: no warmth")
-	# la referencia no tenía daño por caída; ahora sí (player_sim.gd fall_damage, test_physics.gd):
-	# 60 m ≈ 51 m/s al llegar → (51 - 15) × 4 ≈ 145 de daño: mata
+	# no fall damage in the reference
 	w = fresh()
 	P = w.P
 	P.hp = 60.0
@@ -585,8 +578,8 @@ func _survival(h) -> void:
 		if P.on_ground:
 			landed = true
 			break
-	h.ok(landed or P.dead > 0, "fell 60 m and landed")
-	h.ok(P.dead > 0, "a 60 m fall kills (fall damage)")
+	h.ok(landed, "fell 60 m and landed")
+	h.eq(P.hp, 60.0, "no fall damage")
 
 
 # ---------------------------------------------------------------- death / respawn
