@@ -96,10 +96,12 @@ static func cell_color(x: float, z: float) -> Color:
 				c = Color(0.74, 0.82, 0.9)
 			_:
 				c = Color(0.2, 0.42, 0.25)
+		var rock := Color("#86765e") if Terrain.valley else Color(0.5, 0.48, 0.56) # el valle no tiene nieve: riscos de arenisca
+		var top := Color("#c8b07e") if Terrain.valley else Color(0.78, 0.8, 0.94)
 		if h > 18.0:
-			c = c.lerp(Color(0.5, 0.48, 0.56), clampf((h - 18.0) / 12.0, 0.0, 0.85))
+			c = c.lerp(rock, clampf((h - 18.0) / 12.0, 0.0, 0.85))
 		if h > 40.0:
-			c = c.lerp(Color(0.78, 0.8, 0.94), clampf((h - 40.0) / 20.0, 0.0, 1.0))
+			c = c.lerp(top, clampf((h - 40.0) / 20.0, 0.0, 1.0))
 		c = Color(c.r, c.g, c.b) * (0.78 + clampf(h / 50.0, 0.0, 0.3))
 		c.a = 1.0
 	if Terrain.valley:
@@ -494,6 +496,22 @@ func _quest() -> void:
 
 
 # ---------------- mapa grande ----------------
+## Parajes con nombre del Valle de la Puerta: [x, z, nombre, (nombre debajo del punto)] (los mismos que da hud.gd place_name al pisarlos).
+static func place_labels() -> Array:
+	if not Terrain.valley:
+		return []
+	var TP = preload("res://landscape/trail_plan.gd")
+	var out: Array = [[TP.OVERLOOK.x, TP.OVERLOOK.y, "Mirador del Pinar"], [TP.CASCADE.x, TP.CASCADE.y, "Barranco del Agua", true],
+		[TP.BEAR.x, TP.BEAR.y, "Ladera del oso"], [TP.PACK.x, TP.PACK.y, "Claro de la manada"]]
+	var lake = preload("res://landscape/valley_lake.gd")
+	if lake.enabled():
+		out.append([lake.BOUNDS.get_center().x, lake.BOUNDS.get_center().y, "Lago del Aliso"])
+	var coast = preload("res://landscape/valley_coast.gd")
+	if coast.enabled():
+		out.append([coast.shoreline(500.0) - 30.0, 500.0, "Playa de Levante"])
+	return out
+
+
 func _big_map() -> void:
 	var P = w.P
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.1, 0.03, 0.26, 0.55))
@@ -512,6 +530,12 @@ func _big_map() -> void:
 		else:
 			T.diamond(self, q, 5.0, Color(0, 0, 0, 0.6))
 			T.diamond(self, q, 3.8, p[2])
+	for L in place_labels(): # nombres de los parajes (solo en el valle)
+		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
+		draw_circle(q, 3.2, Color(0.05, 0.02, 0.13, 0.85))
+		draw_circle(q, 2.0, T.GOLD)
+		var hx := T.text_w(L[2], 13) * 0.5 + 6 # el nombre no se sale del mapa
+		T.text(self, L[2], Vector2(clampf(q.x, r.position.x + hx, r.end.x - hx), q.y + (18 if L.size() > 3 else -8)), 13, T.TXT, 1) # el Barranco, debajo: está pegado al Mirador
 	var hd := heading(P)
 	var c := o + Vector2(P.pos.x, P.pos.z) * sc
 	var f := Vector2(sin(hd), -cos(hd))
