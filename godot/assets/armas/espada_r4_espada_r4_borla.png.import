@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dp3q26841j2xm"
+uid="uid://u4kxv2aa5rlh"
 path="res://.godot/imported/espada_r4_espada_r4_borla.png-308d6d814dbdf536af7c87788b7e9ffd.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "516f4602a5f75c72eb978e06b07535f6"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

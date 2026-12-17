@@ -13,11 +13,33 @@ extends RefCounted
 const LIB := "res://assets/anim/hero_clips.res"
 const FADE := 0.16 # s crossfade between clips
 const LAYER_IN := 10.0 # layer weight rate (1/s)
-const WALK_V := 1.5 # m/s the clips cover at speed 1 (by eye: foot plant on the ground)
-const JOG_V := 4.2
+const WALK_V := 1.15 # m/s que recorre el pie apoyado a velocidad 1 (medido con tests/probe_stride.gd)
+const JOG_V := 5.27
 const SPRINT_V := 8.0
 const WALK_MAX := 2.8
 const JOG_MAX := 8.6
+## Carreras de guerrero (tools/blender/hero_moves.py, 2026-12-10; sustituyen a la ninja y a la de espadachín):
+## sin arma en la mano (RUN_FREE), con katana o daga desenvainada (RUN_KATANA: la hoja atrás y abajo, SAO) y con
+## cualquier otra hoja o arma de asta (RUN_SWORD: la hoja baja hacia delante, aventurero medieval). Cada estilo tiene
+## dos ciclos con los apoyos en los mismos instantes, carrera (RUN_PAIR_V.x m/s) y esprint (RUN_PAIR_V.y m/s, más
+## zancada y tronco más echado: RUN_PAIRS), que se mezclan por la velocidad (run_mix) en la misma fase; la fase avanza
+## por la distancia recorrida (hs / metros por ciclo de la mezcla), así la zancada se alarga y el pie apoyado no resbala.
+## Al desenvainar o guardar corriendo cambian los brazos y las piernas siguen en su fase (STEP_PHASE).
+const RUN_FREE := "run_warrior"
+const RUN_KATANA := "run_katana"
+const RUN_SWORD := "run_sword"
+const RUN_PAIRS := {"run_warrior": "run_warrior_fast", "run_katana": "run_katana_fast", "run_sword": "run_sword_fast"}
+const KATANA_STYLE := ["katana", "daga"] # hojas ligeras: carrera de katana; el resto de armas desenvainadas, de espada
+const RUN_PAIR_V := Vector2(5.5, 12.5) # hero_moves.py RUN_PAIR_V
+## m por ciclo que recorre el pie apoyado ya en el VRM del héroe, [carrera, esprint] (medido con tests/probe_stride.gd:
+## el retargeting y la escala del VRM lo dejan algo por debajo del diseño RUN_PAIR_V · RUN_PAIR_T de hero_moves.py)
+const RUN_D := {"run_warrior": Vector2(3.41, 6.02), "run_katana": Vector2(3.41, 6.02), "run_sword": Vector2(3.42, 5.96)}
+const RUN_FROM := 4.5 # por debajo, el trote del paquete (jog): la carrera a 2-4 m/s daría pasos de gigante lentos
+const RUN_SWAP_FADE := 0.32
+## Fase del paso de cada ciclo de marcha: instante (0..1) en que el pie izquierdo va más adelantado (tests/probe_stride.gd
+## FASE). Al cambiar de ciclo se conserva el pie, no la fracción: sin esto, en el fundido las piernas se cruzan.
+const STEP_PHASE := {"walk": 0.0, "jog": 0.958, "sprint": 0.85, "crouch_walk": 0.0, "run_warrior": 0.842,
+	"run_katana": 0.842, "run_sword": 0.846}
 ## procedural states that keep the layer off
 const OFF_KEYS := ["cast", "ride", "fly", "dead"]
 ## Movimiento anime con pose propia (hero_model.gd; el paquete no trae clips de dash ni de acrobacias): Anime Dash,
@@ -127,6 +149,17 @@ static func lib() -> AnimationLibrary:
 	return _lib
 
 
+## hueso + "@p" (posición) o "@r" (giro) -> pista del clip nm (para mezclar dos clips sin buscar cada fotograma)
+static var _tmaps := {}
+static func _track_map(nm: String) -> Dictionary:
+	if not _tmaps.has(nm):
+		var d := {}
+		for tr in _tr(nm):
+			d[String(tr[1]) + ("@p" if tr[2] else "@r")] = tr[0]
+		_tmaps[nm] = d
+	return _tmaps[nm]
+
+
 static func _tr(nm: String) -> Array:
 	if not _tracks.has(nm):
 		var a: Animation = lib().get_animation(nm)
@@ -205,10 +238,49 @@ static func pick(s: Dictionary) -> Array:
 	if hs < 0.3: # quieto sin arma desenvainada: el reposo relajado (hero_moves.py), si está horneado
 		return ["idle_relaxed" if _has("idle_relaxed") else "idle", 1.0, -1.0]
 	if hs < WALK_MAX:
-		return ["walk", clampf(hs / WALK_V, 0.5, 2.0), -1.0]
+		return ["walk", clampf(hs / WALK_V, 0.5, 2.5), -1.0]
+	var rc := run_clip(s)
+	if rc != "" and hs >= RUN_FROM:
+		return [rc, run_rate(hs, rc), -1.0]
 	if hs < JOG_MAX:
-		return ["jog", clampf(hs / JOG_V, 0.8, 1.9), -1.0]
+		return ["jog", clampf(hs / JOG_V, 0.5, 1.9), -1.0]
 	return ["sprint", clampf(hs / SPRINT_V, 1.0, 1.8), -1.0]
+
+
+## Fracción del ciclo `want` con el mismo pie delante que la fracción `ph` del ciclo `from` (STEP_PHASE).
+static func step_phase(from: String, ph: float, want: String) -> float:
+	return fposmod(ph - float(STEP_PHASE.get(from, 0.0)) + float(STEP_PHASE.get(want, 0.0)), 1.0)
+
+
+## La carrera para el estado: de katana o de espada con una hoja (o arma de asta) desenvainada en la mano, libre si
+## no (envainada a la espalda, báculo, puños, arco); "" si la biblioteca no las tiene (se usan jog / sprint del paquete).
+static func run_clip(s: Dictionary) -> String:
+	var gw = s.get("gw")
+	var nm := RUN_FREE
+	if _on(s.get("drawn")) and gw != null and _blades().has(String(gw)):
+		nm = RUN_KATANA if KATANA_STYLE.has(String(gw)) else RUN_SWORD
+	return nm if _has(nm) else ""
+
+
+## Peso del esprint en la carrera `clip` (0 = carrera, 1 = esprint) para la velocidad hs.
+static func run_mix(hs: float, clip := RUN_FREE) -> float:
+	if not RUN_PAIRS.has(clip) or not _has(String(RUN_PAIRS[clip])):
+		return 0.0
+	return smoothstep(RUN_PAIR_V.x, RUN_PAIR_V.y, hs)
+
+
+## Segundos del clip de carrera por segundo: un ciclo por cada «metros por ciclo» de la mezcla recorridos. k escala
+## esos metros para otro cuerpo (el elfo de shared_anim: elf_skin.gd SH_RUN_K).
+static func run_rate(hs: float, clip := RUN_FREE, k := 1.0) -> float:
+	var dd: Vector2 = RUN_D.get(clip, RUN_D[RUN_FREE])
+	var d := lerpf(dd.x, dd.y, run_mix(hs, clip)) * k
+	return _len(clip) * clampf(hs, 0.0, 40.0) / d
+
+
+## La postura de reposo con el arma (guardia baja) no se pone encima de la carrera de espadachín: el clip ya lleva
+## el brazo de la espada; los golpes, la guardia alzada, paradas y amagos sí.
+static func _rest_upper(nm: String) -> bool:
+	return nm == "armed_idle" or nm == "sword_idle" or nm.ends_with("guard")
 
 
 ## Clip de vuelo para el estado (hero_visual.gd: fto despegue 0..1+, fbrk frenada, fh altura sobre el suelo, fvy
@@ -450,6 +522,8 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var up := combat(s) if String(p[0]) != String(combat(s)[0]) and _overlay_ok(s) else ["", 1.0, -1.0]
 	if String(up[0]) == "armed_idle" and (not bool(s.get("ground", true)) or String(p[0]) == "jump_land"):
 		up = ["", 1.0, -1.0] # saltando y al caer los brazos siguen el salto (la guardia vuelve al estar de pie)
+	if (String(p[0]) == RUN_SWORD or String(p[0]) == RUN_KATANA) and _rest_upper(String(up[0])) and not _on(s.get("guard")) and float(s.get("feint", -1.0)) < 0.0:
+		up = ["", 1.0, -1.0] # corriendo con la hoja: los brazos del propio clip
 	if bool(hm.get("first_person")):
 		p = ["", 1.0, -1.0] # legs: hidden under the view
 		up = combat(s)
@@ -474,15 +548,19 @@ func update(hm, s: Dictionary, dt: float) -> void:
 		fast = fast or (s.has(k) and s.get(k) != null and not (s.get(k) is bool and not s.get(k)))
 	w = move_toward(w, 1.0 if want != "" else 0.0, dt * (OFF_FAST if fast else LAYER_IN))
 	if want != "" and want != cur:
-		var loco := ["walk", "jog", "sprint", "crouch_walk"]
+		var loco := ["walk", "jog", "sprint", "crouch_walk", RUN_FREE, RUN_KATANA, RUN_SWORD]
 		var keep := loco.has(want) and loco.has(cur) # keep the step phase walk ↔ jog ↔ sprint
 		var ph := fmod(cur_t, _len(cur)) / _len(cur) if keep and cur != "" else 0.0
+		if keep and cur != "":
+			ph = step_phase(cur, ph, want)
 		prev = cur
 		prev_t = cur_t
 		cur = want
 		cur_t = ph * _len(want)
 		fade = 0.0 if prev != "" else 1.0
 		_fade_len = FLY_FADE if (cur.begins_with("fly_") and (prev.begins_with("f") or prev.begins_with("air_"))) 			or (prev.begins_with("fly_") and cur.begins_with("f")) else FADE
+		if RUN_PAIRS.has(cur) and RUN_PAIRS.has(prev):
+			_fade_len = RUN_SWAP_FADE # desenvainar / guardar corriendo: los brazos cambian despacio, las piernas siguen
 	_gw = String(s.get("gw", "")) if s.get("gw") != null else ""
 	var rh := 0.0 if _gw == "arco" or _gw == "" else 1.0 # melee weapons always sit in the right hand (the bow: left)
 	if cur == "" and uw <= 0.001:
@@ -518,23 +596,43 @@ func update(hm, s: Dictionary, dt: float) -> void:
 	var b: Animation = lib().get_animation(prev) if prev != "" and fade < 1.0 and lib().has_animation(prev) else null
 	var ta := _time(a, cur_t)
 	var tb := _time(b, prev_t) if b != null else 0.0
+	var nm := run_mix(float(s.get("hs", 0.0))) # esprint encima de la carrera de su estilo, en la misma fase
+	var fa: Animation = lib().get_animation(RUN_PAIRS[cur]) if nm > 0.001 and RUN_PAIRS.has(cur) and _has(RUN_PAIRS[cur]) else null
+	var fb: Animation = lib().get_animation(RUN_PAIRS[prev]) if nm > 0.001 and b != null and RUN_PAIRS.has(prev) and _has(RUN_PAIRS[prev]) else null
+	var fta := ta / a.length * fa.length if fa != null else 0.0
+	var ftb := tb / b.length * fb.length if fb != null else 0.0
+	var fi := _track_map(RUN_PAIRS[cur]) if fa != null else {} # pistas del esprint de cada lado (mismos huesos)
+	var fib := _track_map(RUN_PAIRS[prev]) if fb != null else {}
 	for tr in _tr(cur):
 		var bi: int = _bi.get(tr[1], -1)
 		if bi < 0:
 			continue
+		var fk: int = fi.get(String(tr[1]) + ("@p" if tr[2] else "@r"), -1)
 		if tr[2]:
 			var pa: Vector3 = a.position_track_interpolate(tr[0], ta)
+			if fa != null and fk >= 0:
+				pa = pa.lerp(fa.position_track_interpolate(fk, fta), nm)
 			if b != null:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_POSITION_3D)
 				if tb_i >= 0:
-					pa = b.position_track_interpolate(tb_i, tb).lerp(pa, fade)
+					var pb: Vector3 = b.position_track_interpolate(tb_i, tb)
+					var fkb: int = fib.get(String(tr[1]) + "@p", -1)
+					if fb != null and fkb >= 0:
+						pb = pb.lerp(fb.position_track_interpolate(fkb, ftb), nm)
+					pa = pb.lerp(pa, fade)
 			sk.set_bone_pose_position(bi, sk.get_bone_pose_position(bi).lerp(pa, w))
 		else:
 			var qa: Quaternion = a.rotation_track_interpolate(tr[0], ta)
+			if fa != null and fk >= 0:
+				qa = qa.slerp(fa.rotation_track_interpolate(fk, fta), nm)
 			if b != null:
 				var tb_i := b.find_track(a.track_get_path(tr[0]), Animation.TYPE_ROTATION_3D)
 				if tb_i >= 0:
-					qa = b.rotation_track_interpolate(tb_i, tb).slerp(qa, fade)
+					var qb: Quaternion = b.rotation_track_interpolate(tb_i, tb)
+					var fkb: int = fib.get(String(tr[1]) + "@r", -1)
+					if fb != null and fkb >= 0:
+						qb = qb.slerp(fb.rotation_track_interpolate(fkb, ftb), nm)
+					qa = qb.slerp(qa, fade)
 			sk.set_bone_pose_rotation(bi, sk.get_bone_pose_rotation(bi).slerp(qa, w))
 	_apply_upper(sk)
 	_fly_lean(sk, s, dt)
@@ -782,7 +880,7 @@ func _follow_hands(sk: Skeleton3D, hands: Array, k: float) -> void:
 
 var _gw := ""
 ## Clips en los que la mano izquierda va libre aunque el arma sea a dos manos.
-const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed"]
+const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed", RUN_FREE, RUN_KATANA, RUN_SWORD]
 const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
 var _th := 0.0 # peso de la mano izquierda en el mango
 var _dt := 0.016

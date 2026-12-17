@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://mpccj6aj7j42"
+uid="uid://wdbj2vkt0qxf"
 path="res://.godot/imported/daga_r2_daga_r2_hoja_e.png-4d685eaa0fd0d64ea5f0f072aed20c41.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "83fb5cfc03f92114e7de71203b0c6b05"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

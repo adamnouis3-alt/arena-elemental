@@ -1,0 +1,17 @@
+Texturas de foto del kit de edificios japoneses (artwork/edificios/scripts/japones.py).
+
+Origen: ambientCG (https://ambientcg.com), licencia CC0 1.0 (dominio público): se pueden usar, cambiar y
+redistribuir sin pedir permiso ni citar.
+
+De cada paquete 2K-JPG solo se guardan tres mapas: _Color, _NormalGL y _Roughness.
+
+Wood049           madera de vigas y pilares (teñida con el color de cada clan; el Este, lacada en rojo)
+Planks037A        tablones de suelos, galerías, escaleras y puente
+Plaster001        yeso de los muros (y caballetes del tejado, teñido oscuro)
+PavingStones153   piedra apilada de las bases y murallas
+RoofingTiles014A  tejas
+Bamboo001A        cañas de la valla
+Rope001           cuerdas
+Fabric061         estandartes, cortinas y cojines
+Paper001          papel de las celosías y de los avisos
+Tatami001         esteras de tatami

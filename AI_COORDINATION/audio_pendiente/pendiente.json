@@ -1,0 +1,683 @@
+[
+ {
+  "out": "sfx/movement/step_grass_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on grass, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/step_grass_3",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on grass, close, variation 4"
+ },
+ {
+  "out": "sfx/movement/step_stone_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on stone, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/step_stone_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on stone, close, variation 2"
+ },
+ {
+  "out": "sfx/movement/step_stone_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on stone, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/step_stone_3",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a leather boot on stone, close, variation 4"
+ },
+ {
+  "out": "sfx/movement/step_wood_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a boot on wooden planks, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/step_wood_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a boot on wooden planks, close, variation 2"
+ },
+ {
+  "out": "sfx/movement/step_wood_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep of a boot on wooden planks, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/step_sand_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep on soft sand, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/step_sand_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep on soft sand, close, variation 2"
+ },
+ {
+  "out": "sfx/movement/step_sand_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single footstep on soft sand, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/hoof_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on dirt, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/hoof_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on dirt, close, variation 2"
+ },
+ {
+  "out": "sfx/movement/hoof_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on dirt, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/hoof_3",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on dirt, close, variation 4"
+ },
+ {
+  "out": "sfx/movement/hoof_soft_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on grass, soft, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/hoof_soft_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on grass, soft, close, variation 2"
+ },
+ {
+  "out": "sfx/movement/hoof_soft_2",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, single horse hoof step on grass, soft, close, variation 3"
+ },
+ {
+  "out": "sfx/movement/paw_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, soft animal paw step on dirt, close, variation 1"
+ },
+ {
+  "out": "sfx/movement/paw_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, soft animal paw step on dirt, close, variation 2"
+ },
+ {
+  "out": "sfx/survival/trap_click_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, pressure plate trap clicking, mechanical click"
+ },
+ {
+  "out": "sfx/creatures/flame_1",
+  "kind": "sfx",
+  "dur": 2.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dragon breathing a stream of fire, roaring flamethrower, variation 2"
+ },
+ {
+  "out": "sfx/creatures/bite_0",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant dragon jaws snapping shut, heavy bite, variation 1"
+ },
+ {
+  "out": "sfx/creatures/bite_1",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant dragon jaws snapping shut, heavy bite, variation 2"
+ },
+ {
+  "out": "sfx/creatures/wyvern_screech_0",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, wyvern screeching, piercing reptilian bird-like cry, variation 1"
+ },
+ {
+  "out": "sfx/creatures/wyvern_screech_1",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, wyvern screeching, piercing reptilian bird-like cry, variation 2"
+ },
+ {
+  "out": "sfx/creatures/spider_hiss_0",
+  "kind": "sfx",
+  "dur": 1.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant spider hissing aggressively, variation 1"
+ },
+ {
+  "out": "sfx/creatures/spider_hiss_1",
+  "kind": "sfx",
+  "dur": 1.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant spider hissing aggressively, variation 2"
+ },
+ {
+  "out": "sfx/creatures/spider_chitter_0",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant spider chittering clicks, variation 1"
+ },
+ {
+  "out": "sfx/creatures/spider_chitter_1",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, giant spider chittering clicks, variation 2"
+ },
+ {
+  "out": "sfx/creatures/goblin_grunt_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, small goblin creature grunting while attacking, raspy, variation 2"
+ },
+ {
+  "out": "sfx/creatures/goblin_grunt_2",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, small goblin creature grunting while attacking, raspy, variation 3"
+ },
+ {
+  "out": "sfx/creatures/goblin_cry_0",
+  "kind": "sfx",
+  "dur": 1.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, goblin war cry shriek, nasty and high pitched, variation 1"
+ },
+ {
+  "out": "sfx/creatures/goblin_cry_1",
+  "kind": "sfx",
+  "dur": 1.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, goblin war cry shriek, nasty and high pitched, variation 2"
+ },
+ {
+  "out": "sfx/creatures/goblin_hurt_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, goblin squeal of pain, variation 1"
+ },
+ {
+  "out": "sfx/creatures/goblin_hurt_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, goblin squeal of pain, variation 2"
+ },
+ {
+  "out": "sfx/creatures/goblin_death_0",
+  "kind": "sfx",
+  "dur": 1.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, goblin dying screech"
+ },
+ {
+  "out": "sfx/creatures/golem_rumble_0",
+  "kind": "sfx",
+  "dur": 1.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, stone golem moving, deep grinding rock rumble, variation 1"
+ },
+ {
+  "out": "sfx/creatures/golem_rumble_1",
+  "kind": "sfx",
+  "dur": 1.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, stone golem moving, deep grinding rock rumble, variation 2"
+ },
+ {
+  "out": "sfx/creatures/spectral_wail_0",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, ghostly spectral wail, eerie haunting moan, variation 1"
+ },
+ {
+  "out": "sfx/creatures/spectral_wail_1",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, ghostly spectral wail, eerie haunting moan, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_pain0_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior grunt of pain, no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_pain0_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior grunt of pain, no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_pain0_2",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior grunt of pain, no words, variation 3"
+ },
+ {
+  "out": "sfx/creatures/v_pain_big0_0",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior loud cry of pain from a heavy hit, no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_pain_big0_1",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior loud cry of pain from a heavy hit, no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_death0_0",
+  "kind": "sfx",
+  "dur": 1.3,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior dying groan, no words"
+ },
+ {
+  "out": "sfx/creatures/v_effort0_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior short effort grunt, no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_effort0_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior short effort grunt, no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_attack0_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior attack shout 'hah', no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_attack0_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior attack shout 'hah', no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_cry0_0",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, young male warrior battle cry, no words"
+ },
+ {
+  "out": "sfx/creatures/v_pain1_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier grunt of pain, no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_pain1_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier grunt of pain, no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_pain_big1_0",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier loud cry of pain, no words"
+ },
+ {
+  "out": "sfx/creatures/v_death1_0",
+  "kind": "sfx",
+  "dur": 1.3,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier dying groan, no words"
+ },
+ {
+  "out": "sfx/creatures/v_effort1_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier effort grunt, no words"
+ },
+ {
+  "out": "sfx/creatures/v_attack1_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier attack shout, no words, variation 1"
+ },
+ {
+  "out": "sfx/creatures/v_attack1_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier attack shout, no words, variation 2"
+ },
+ {
+  "out": "sfx/creatures/v_cry1_0",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, adult male soldier battle cry, no words"
+ },
+ {
+  "out": "ambience/bird_chirp_0",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "single small forest bird chirp, distant, outdoors, variation 1"
+ },
+ {
+  "out": "ambience/bird_chirp_1",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "single small forest bird chirp, distant, outdoors, variation 2"
+ },
+ {
+  "out": "ambience/bird_chirp_2",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "single small forest bird chirp, distant, outdoors, variation 3"
+ },
+ {
+  "out": "ambience/bird_trill_0",
+  "kind": "sfx",
+  "dur": 1.8,
+  "influence": 0.6,
+  "prompt": "songbird trill in a forest, distant, outdoors, variation 1"
+ },
+ {
+  "out": "ambience/bird_trill_1",
+  "kind": "sfx",
+  "dur": 1.8,
+  "influence": 0.6,
+  "prompt": "songbird trill in a forest, distant, outdoors, variation 2"
+ },
+ {
+  "out": "ambience/owl_0",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "owl hooting at night in a forest, distant"
+ },
+ {
+  "out": "ambience/drip_0",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "single water drop dripping in a cave, echo, variation 1"
+ },
+ {
+  "out": "ambience/drip_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "single water drop dripping in a cave, echo, variation 2"
+ },
+ {
+  "out": "ambience/thunder_0",
+  "kind": "sfx",
+  "dur": 5.0,
+  "influence": 0.6,
+  "prompt": "distant rolling thunder rumble during a storm, variation 1"
+ },
+ {
+  "out": "ambience/thunder_1",
+  "kind": "sfx",
+  "dur": 5.0,
+  "influence": 0.6,
+  "prompt": "distant rolling thunder rumble during a storm, variation 2"
+ },
+ {
+  "out": "sfx/ui/ui_click_1",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dark fantasy MMORPG button press, short stone tick with a soft low arcane ping, close, clear and audible, variation 2"
+ },
+ {
+  "out": "sfx/ui/ui_click_2",
+  "kind": "sfx",
+  "dur": 0.6,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dark fantasy MMORPG button press, short stone tick with a soft low arcane ping, close, clear and audible, variation 3"
+ },
+ {
+  "out": "sfx/ui/ui_hover_0",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dark fantasy MMORPG menu navigation tick, tiny soft rune tap, clear and audible, variation 1"
+ },
+ {
+  "out": "sfx/ui/ui_hover_1",
+  "kind": "sfx",
+  "dur": 0.5,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dark fantasy MMORPG menu navigation tick, tiny soft rune tap, clear and audible, variation 2"
+ },
+ {
+  "out": "sfx/ui/ui_open_0",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, opening a dark fantasy game menu panel, soft arcane whoosh with a rune shimmer, clear, variation 1"
+ },
+ {
+  "out": "sfx/ui/ui_open_1",
+  "kind": "sfx",
+  "dur": 0.8,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, opening a dark fantasy game menu panel, soft arcane whoosh with a rune shimmer, clear, variation 2"
+ },
+ {
+  "out": "sfx/ui/ui_close_0",
+  "kind": "sfx",
+  "dur": 0.7,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, closing a dark fantasy game menu panel, reverse arcane whoosh settling, clear, variation 1"
+ },
+ {
+  "out": "sfx/ui/ui_close_1",
+  "kind": "sfx",
+  "dur": 0.7,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, closing a dark fantasy game menu panel, reverse arcane whoosh settling, clear, variation 2"
+ },
+ {
+  "out": "sfx/ui/ui_confirm_1",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, dark fantasy RPG interface confirm sound, deep runic stone chime with a resonant low bell and a glowing arcane whoosh, variation 2"
+ },
+ {
+  "out": "sfx/ui/radial_open_0",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, radial ring menu opening, holographic arcane rune circle spinning up with crystal shimmer"
+ },
+ {
+  "out": "sfx/ui/equip_0",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, equipping armor or weapon in inventory, metal and leather clank with a rune glow, variation 1"
+ },
+ {
+  "out": "sfx/ui/equip_1",
+  "kind": "sfx",
+  "dur": 0.9,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, equipping armor or weapon in inventory, metal and leather clank with a rune glow, variation 2"
+ },
+ {
+  "out": "sfx/ui/mail_0",
+  "kind": "sfx",
+  "dur": 1.2,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, new mail notification, wax seal letter rustle with a soft magical chime"
+ },
+ {
+  "out": "sfx/ui/quest_complete_0",
+  "kind": "sfx",
+  "dur": 3.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, quest completed, epic dark fantasy MMORPG fanfare stinger with deep choir, bronze bell and arcane sparkle"
+ },
+ {
+  "out": "sfx/ui/skill_unlock_0",
+  "kind": "sfx",
+  "dur": 2.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, new skill unlocked, rising arcane rune energy with a resonant crystal bell"
+ },
+ {
+  "out": "sfx/ui/world_enter_0",
+  "kind": "sfx",
+  "dur": 4.0,
+  "influence": 0.6,
+  "prompt": "dark fantasy MMORPG game sound effect, entering a fantasy virtual world, deep magical portal whoosh rising into a bright crystal shimmer and soft choir"
+ },
+ {
+  "out": "ambience/amb_wind",
+  "kind": "sfx",
+  "dur": 20,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, gentle wind blowing through open grassland and trees, calm, steady, no music"
+ },
+ {
+  "out": "ambience/amb_wind_cold",
+  "kind": "sfx",
+  "dur": 20,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, cold howling wind on a frozen tundra, whistling, steady, no music"
+ },
+ {
+  "out": "ambience/amb_wind_desert",
+  "kind": "sfx",
+  "dur": 20,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, dry desert wind with blowing sand hiss, steady, no music"
+ },
+ {
+  "out": "ambience/amb_crickets",
+  "kind": "sfx",
+  "dur": 15,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, night insects and crickets chirping in a forest, steady, no music"
+ },
+ {
+  "out": "ambience/amb_water",
+  "kind": "sfx",
+  "dur": 15,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, gentle forest river stream flowing over rocks, steady, no music"
+ },
+ {
+  "out": "ambience/amb_sea",
+  "kind": "sfx",
+  "dur": 20,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, calm sea waves washing on a shore, steady, no music"
+ },
+ {
+  "out": "ambience/amb_fire",
+  "kind": "sfx",
+  "dur": 10,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, crackling campfire, close, steady, no music"
+ },
+ {
+  "out": "ambience/amb_cave",
+  "kind": "sfx",
+  "dur": 20,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, dark cave ambience, low hollow drone with distant drips, steady, no music"
+ },
+ {
+  "out": "ambience/amb_rain",
+  "kind": "sfx",
+  "dur": 15,
+  "influence": 0.5,
+  "loop": true,
+  "prompt": "seamless ambient background loop, steady rain falling on leaves and ground, steady, no music"
+ }
+]

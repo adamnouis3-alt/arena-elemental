@@ -26,6 +26,52 @@ const WALK_TO := 2.4 # a partir de aquí trota; y de RUN_FROM, corre
 const RUN_FROM := 6.0
 const LOOPS := ["idle", "walk", "stride", "jog", "run", "sprint", "sprint_all", "sprint_free_all", "guard", "turn_l", "turn_r"]
 const STOWED := ["idle", "walk", "stride", "jog", "run", "sprint", "sprint_all", "sprint_free_all", "turn_l", "turn_r"] # clips con la espada en la vaina
+## Fase del paso de los ciclos del elfo tras elf_walk.gd y elf_run.gd: instante (0..1) con el pie izquierdo más adelantado.
+const STEP_PHASE := {"walk": 0.02, "jog": 0.885, "run": 0.875, "sh/run_warrior": 0.842, "sh/run_sword": 0.846,
+	"sh/run_warrior_fast": 0.867, "sh/run_sword_fast": 0.867}
+## Carreras del héroe (hero_moves.py) llevadas al elfo por shared_anim: libre, o de espada con la hoja en la mano,
+## y su esprint mezclado por velocidad en la misma fase (_run_mix). SH_RUN_FROM: m/s desde los que se usan (por
+## debajo, andar y el trote propio). SH_RUN_K: metros por ciclo del elfo respecto a los del héroe (HClips.RUN_D),
+## medido en el juego con tools/shot_carrera.gd -- elfo (pie apoyado quieto).
+const SH_RUN_FROM := 4.5
+const SH_RUN_K := 1.1
+const RUN_BLADE := Vector3(-0.14, -0.32, -0.94) # hoja en la carrera de espada (hero_moves.py SWORD_ARM wR)
+
+
+## Carrera compartida para el elfo: de espada con la hoja en la mano, libre si no.
+static func _run_name(sword: bool) -> String:
+	return HClips.RUN_SWORD if sword else HClips.RUN_FREE
+
+
+## Mezcla el esprint (sh/<carrera>_fast) encima de la carrera que suena, en la misma fase, según la velocidad
+## (HClips.run_mix): la zancada se alarga sin cambiar de clip, como en el héroe. El peso sigue a la velocidad a
+## RUN_MIX_RATE por segundo, para que un cambio brusco de velocidad no dé un salto de pose.
+const RUN_MIX_RATE := 2.5
+var _rmix := 0.0
+
+
+func _run_mix(hs: float, dt: float) -> void:
+	if not cur.begins_with("sh/run_") or ap.current_animation != cur:
+		_rmix = 0.0
+		return
+	var rc := cur.trim_prefix("sh/")
+	_rmix = move_toward(_rmix, HClips.run_mix(hs, rc), dt * RUN_MIX_RATE)
+	var m := _rmix
+	var fn := _sh(String(HClips.RUN_PAIRS.get(rc, ""))) if m > 0.001 else ""
+	if fn == "":
+		return
+	var a := ap.get_animation(cur)
+	var fa := ap.get_animation(fn)
+	var ft := ap.current_animation_position / a.length * fa.length
+	for i in fa.get_track_count():
+		var bi := skel.find_bone(String(fa.track_get_path(i).get_subname(0)))
+		if bi < 0:
+			continue
+		match fa.track_get_type(i):
+			Animation.TYPE_POSITION_3D:
+				skel.set_bone_pose_position(bi, skel.get_bone_pose_position(bi).lerp(fa.position_track_interpolate(i, ft), m))
+			Animation.TYPE_ROTATION_3D:
+				skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi).slerp(fa.rotation_track_interpolate(i, ft), m))
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
 const SWINGS := [["attack", 0.09, 0.28], ["attack2", 0.11, 0.28], ["attack3", 0.14, 0.34]]
@@ -41,6 +87,9 @@ const Joints := preload("res://scripts/game/elf_joints.gd")
 const Feet := preload("res://scripts/game/elf_feet.gd")
 const Stance := preload("res://scripts/game/elf_stance.gd")
 const HipPlates := preload("res://scripts/game/elf_hip_plates.gd") # las dos placas de cadera cuelgan y se mueven
+const Shared := preload("res://scripts/game/shared_anim.gd") # clips del héroe llevados a este esqueleto
+const HClips := preload("res://scripts/game/hero_clips.gd")
+const SHARED_WARM := ["jump_start", "jump_loop", "jump_land", "roll"] # se convierten al construir (el primer salto no tira)
 const REST_AFTER := 4.0 # segundos quieto con la espada fuera antes de clavarla (elf_stance.gd)
 const GRIP_C := Vector3(0.030, 0.072, -0.0014)
 const GRIP_AXIS := Vector3(0.0512, 0.5634, -0.8246)
@@ -84,6 +133,10 @@ var _feet := Feet.new()
 var _turnw := 1.0 # cuánto gira la muñeca para bajar la hoja (0 en trote y carrera)
 var _tilt := {} # inclinación al girar y acelerar (elf_run.gd)
 var _stw := 0.0 # cuánto lleva ya de la postura de guardián (0..1)
+var shared := true # salto, caída, aterrizaje, voltereta y vuelo con los clips compartidos (la vista de Personajes no los pide)
+var _land_t := -1.0 # s dentro de jump_land (-1 = sin aterrizaje), como hero_clips.gd _landing
+var _was_ground := true
+var _fly_tilt := Vector2.ZERO # cabeceo y alabeo en vuelo (como hero_clips.gd _fly_lean)
 var _helm := true
 var _fp := false
 var _fp_tilt := Vector3.ZERO
@@ -233,6 +286,9 @@ func build(want: String) -> void:
 				if bl >= 0:
 					var q: Quaternion = _fingers[b]
 					_rider.grip_l[bl] = Quaternion(q.x, -q.y, -q.z, q.w)
+	if shared:
+		for c in SHARED_WARM:
+			Shared.ensure(ap, skel, c)
 	_play("idle", 0.0)
 	_rng.randomize()
 	_make_lids()
@@ -378,10 +434,37 @@ func _show(prefix: String, on: bool) -> void:
 		mi.visible = on
 
 
+## Reloj del aterrizaje (hero_clips.gd _landing): empieza al tocar suelo tras una caída que hunde el cuerpo y se corta
+## al moverse, al atacar o al volver al aire.
+func _landing(st: Dictionary, hs: float, A, dt: float) -> void:
+	var ground := bool(st.get("ground", true))
+	var lk := float(st.get("land", 0.0)) if st.get("land") != null else 0.0
+	if ground and not _was_ground and lk > 0.0 and shared and not _fp:
+		_land_t = HClips.LAND_FROM
+	_was_ground = ground
+	if _land_t < 0.0:
+		return
+	_land_t += dt * HClips.LAND_RATE * (1.0 - 0.2 * clampf(lk, 0.0, 1.0))
+	if not ground or _land_t >= HClips.LAND_END or hs > 0.3 or A != null:
+		_land_t = -1.0
+
+
+## Nombre del clip compartido en este AnimationPlayer ("" si no se usan o no está).
+func _sh(clip: String) -> String:
+	return Shared.ensure(ap, skel, clip) if shared and ap != null else ""
+
+
 func _play(n: String, blend := 0.18, speed := 1.0) -> void:
 	if cur != n:
+		# entre ciclos de marcha se conserva el pie adelantado (STEP_PHASE); si no, el clip nuevo empieza en 0 y en el
+		# fundido las piernas se cruzan
+		var ph := -1.0
+		if STEP_PHASE.has(cur) and STEP_PHASE.has(n) and ap.current_animation == cur and ap.current_animation_length > 0.0:
+			ph = fposmod(ap.current_animation_position / ap.current_animation_length - float(STEP_PHASE[cur]) + float(STEP_PHASE[n]), 1.0)
 		cur = n
 		ap.play(n, blend)
+		if ph >= 0.0:
+			ap.seek(ph * ap.current_animation_length, false)
 	ap.speed_scale = speed
 
 
@@ -558,12 +641,31 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		xf.origin.y = hip - HIP * SCALE - 0.24 # sentado en la silla, no encima
 		if A != null:
 			_swing_to(A, dt, true)
+	elif st.has("roll") and _sh("roll") != "": # la voltereta del héroe (el giro va en la cadera del clip)
+		var rc := _sh("roll")
+		_drive(rc, clampf(float(st.roll), 0.0, 1.0) * (ap.get_animation(rc).length - 0.01), dt, 0.06)
 	elif st.has("roll"):
 		_play("jog", 0.05)
 		ap.advance(dt)
 		pose = "tuck"
 		var c := Vector3(0, 0.62, 0)
 		xf = Transform3D(Basis(), c) * Transform3D(Basis(Vector3.RIGHT, TAU * float(st.roll)), Vector3.ZERO) * Transform3D(Basis(), -c) * Transform3D(xf.basis, Vector3(0, -0.28, 0))
+	elif bool(st.get("fly", false)) and A == null and not bool(st.get("guard", false)) and not bool(st.get("cast", false)) and _sh("fly_hover") != "":
+		var fc := HClips.fly_clip(st) # el mismo reparto de clips de vuelo que el héroe
+		var fn := _sh(String(fc[0]))
+		if fn == "":
+			fn = _sh("fly_hover")
+		if float(fc[2]) >= 0.0:
+			_drive(fn, float(fc[2]) * (ap.get_animation(fn).length - 0.01), dt, HClips.FLY_FADE)
+		else:
+			_play(fn, HClips.FLY_FADE, float(fc[1]))
+			ap.advance(dt)
+		var tk := fn.ends_with("fly_takeoff") or fn.ends_with("fly_land")
+		var want := Vector2(0.0 if tk else clampf(-float(st.get("fvy", 0.0)) * HClips.PITCH_K, -HClips.PITCH_MAX, HClips.PITCH_MAX),
+			clampf(-float(st.get("turn", 0.0)) * HClips.BANK_K, -HClips.BANK_MAX, HClips.BANK_MAX))
+		_fly_tilt = _fly_tilt.lerp(want, 1.0 - exp(-dt * 5.0))
+		var c := Vector3(0, HIP * SCALE, 0)
+		xf = Transform3D(Basis(), c) * Transform3D(Basis.from_euler(Vector3(_fly_tilt.x, 0.0, _fly_tilt.y)), Vector3.ZERO) * Transform3D(Basis(), -c) * xf
 	elif A != null:
 		_swing_to(A, dt)
 		lunge = true
@@ -590,14 +692,25 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		_play("guard", 0.12)
 		ap.advance(dt)
 	elif not bool(st.get("ground", true)) and not bool(st.get("fly", false)) and not bool(st.get("climb", false)):
-		_drive("run", 0.16 if float(st.get("vy", 0.0)) > 0.0 else 0.30, dt, 0.12)
+		var vy := float(st.get("vy", 0.0)) if st.get("vy") != null else 0.0
+		var js := _sh("leap_air") if bool(st.get("leap", false)) else _sh("jump_start" if vy > 1.5 else "jump_loop")
+		if js.ends_with("jump_start"): # subiendo: el impulso, sostenido en su punto alto (como el héroe)
+			_drive(js, clampf(0.55 + 0.1 * vy / 8.0, 0.35, 0.65) * ap.get_animation(js).length, dt, 0.12)
+		elif js != "":
+			_play(js, 0.22)
+			ap.advance(dt)
+		else:
+			_drive("run", 0.16 if vy > 0.0 else 0.30, dt, 0.12)
 	else:
 		var k := hs / SCALE
 		if hs <= 0.3:
 			var turn := float(st.get("turn", 0.0))
 			var rest := "turn_l" if turn > 1.4 else ("turn_r" if turn < -1.4 else "idle")
 			calm = rest == "idle" and sword and not _fp and A == null and not bool(st.get("sneak", false)) and ap.has_animation(Stance.SWAN_CLIP)
-			if calm and _still > REST_AFTER:
+			if _land_t >= 0.0 and _sh("jump_land") != "": # recién caído y quieto: el aterrizaje del héroe
+				pose = "land"
+				_drive(_sh("jump_land"), _land_t, dt, 0.08)
+			elif calm and _still > REST_AFTER:
 				_play(Stance.SWAN_CLIP, 0.8)
 			else:
 				_play(rest, 0.2)
@@ -612,9 +725,11 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		else:
 			_play("sprint_all", 0.2, clampf(k / SPRINT, 0.7, 1.3))
 		ap.advance(dt)
+		_run_mix(hs, dt)
 		if bool(st.get("sneak", false)):
 			pose = "sneak"
 	_still = _still + dt if calm else 0.0
+	_landing(st, hs, A, dt)
 	if lunge:
 		var h := skel.get_bone_global_pose(_bone("Hips")).origin
 		xf.origin -= Vector3(h.x - 0.01, 0.0, h.z + 0.07) * SCALE * 0.8
@@ -622,7 +737,9 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	var tilt := Run.lean(_tilt, float(st.get("hs", 0.0)), float(st.get("turn", 0.0)), dt, on_foot)
 	if on_foot:
 		xf = Transform3D(Basis.from_euler(Vector3(tilt.x, 0.0, tilt.y))) * xf
-	if st.has("land") and A == null and pose == "": # aterrizaje: el cuerpo se hunde y se encoge, más cuanto más alta la caída
+	if pose == "land": # el clip ya agacha el cuerpo
+		pose = ""
+	elif st.has("land") and A == null and pose == "": # aterrizaje: el cuerpo se hunde y se encoge, más cuanto más alta la caída
 		xf.origin.y -= float(st.land) * 0.20 * SCALE
 	model.transform = xf
 	_run_feel(st, dt)
@@ -638,18 +755,20 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		_feet.reset()
 	var posed := cur == Stance.SWAN_CLIP
 	_stw = move_toward(_stw, 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
-	if (posed or STOWED.has(cur)) and (drawn or String(P.hand) == "baculo"):
+	var shrun := cur.begins_with("sh/run_")
+	if (posed or STOWED.has(cur) or shrun) and (drawn or String(P.hand) == "baculo"):
 		var staff_hand := String(P.hand) == "baculo"
 		var ran := (cur == "jog" or cur == "run" or cur == "sprint" or cur == "sprint_all") and not staff_hand and not _fp
 		_turnw = move_toward(_turnw, 0.0 if ran else 1.0, dt / 0.22)
-		_carry(staff_hand, minf(_turnw, 1.0 - _stw))
+		# en la carrera de espada compartida, la hoja baja hacia delante por fuera de la pierna (como el héroe)
+		_carry(staff_hand, minf(_turnw, 1.0 - _stw), RUN_BLADE if shrun and not staff_hand and not _fp else Vector3.ZERO)
 		if sword:
 			_sword_in_hand(0.0 if staff_hand else 1.0 - _turnw)
 			Stance.plant(skel, ap, Stance.SWAN_CLIP, _stw)
 	else:
 		_turnw = 1.0 # un tajo la devuelve a la empuñadura normal
 	if _swan:
-		var sheathed: bool = STOWED.has(cur) and not sword
+		var sheathed: bool = (STOWED.has(cur) or shrun) and not sword
 		_swan.visible = _own and not sheathed
 		if _swan_b:
 			_swan_b.visible = _own and sheathed
@@ -932,12 +1051,14 @@ func _close_hand() -> void:
 
 
 ## Cierra el puño y gira la muñeca: la hoja baja hacia delante (el báculo, casi derecho).
-func _carry(staff: bool, turn_w := 1.0) -> void:
+func _carry(staff: bool, turn_w := 1.0, axis := Vector3.ZERO) -> void:
 	_close_hand()
 	var h := _bone("Hand.R")
 	var G := skel.get_bone_global_pose(h)
 	var now := (G.basis * GRIP_AXIS).normalized()
 	var want := Vector3(-0.10, 0.92, 0.38).normalized() if staff else Vector3(-0.18, -0.60, 0.78).normalized()
+	if axis != Vector3.ZERO:
+		want = axis.normalized()
 	if _fp and _fpw > 0.5:
 		want = Vector3(0.18 + _fp_tilt.x * 1.2, 0.62 + _fp_tilt.y * 1.5, 0.76).normalized() if not staff else Vector3(0.05, 0.95, 0.3).normalized() # a la vista: la hoja arriba y al frente
 	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(now, want), turn_w))

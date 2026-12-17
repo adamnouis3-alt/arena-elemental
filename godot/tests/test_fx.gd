@@ -243,6 +243,7 @@ func _test_spells(h, w, fx) -> void:
 	# escudo (burbuja) y carga (círculo a los pies) del jugador local
 	P.mp = 100.0
 	P.cd.poderoso = 0.0
+	load("res://scripts/sim/grimoire.gd").unlock_all(P) # el poderoso necesita su tomo y su núcleo (grimoire.gd)
 	Spells.cast(w, 1)
 	frame(h, w, fx, DT, "carga")
 	h.ok(fx.spells._charge_node != null and fx.spells._charge_node.is_inside_tree(), "círculo de carga visible")

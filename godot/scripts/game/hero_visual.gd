@@ -56,7 +56,8 @@ static func state_of(P) -> Dictionary:
 		"guard": P.grd, "kick": (1.0 - P.kick_t / 0.7) if P.kick_t > 0 else -1.0, # duel.gd KICK_DUR
 		"stun": P.stun > 0 or float(P.get("stg") if P.get("stg") != null else 0.0) > 0, # guard broken / reeling (melee.gd)
 		"feint": float(P.get("fnt_t")) / 0.3 if P.get("fnt_t") != null and float(P.get("fnt_t")) > 0 else -1.0, # Q feint (melee.gd)
-		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false}
+		"sneak": bool(P.get("sneak")) if P.get("sneak") != null else false,
+		"sheath": bool(P.get("sheath")) if P.get("sheath") != null else false} # báculo a la espalda (sheath.gd)
 	if held_drawn(P):
 		st.drawn = true
 	var tk: Array = load("res://scripts/sim/takedowns.gd").pose_state(P) # stealth kill / execution pose (freerun_pose.gd)
@@ -138,6 +139,8 @@ func anim(P, t: float, _dt: float) -> void:
 		model.set_el(Magic.color(Magic.elem(P.el)))
 	if P.dead <= 0:
 		model.set_gear(P.eq.arma, P.eq.baculo, P.hand)
+		if P.get("nuc") != null and P.eq.baculo != null: # gemas de los núcleos (grimoire.gd)
+			model.set_cores(P.nuc.get(String(P.eq.baculo), []))
 		load("res://scripts/game/elf_gear_models.gd").dress_hero(model, P.eq.get("armadura")) # armadura élfica
 	var st := state_of(P)
 	var vr = P.get("vis_rot")
@@ -161,12 +164,18 @@ func anim(P, t: float, _dt: float) -> void:
 			st.blk = _blk
 		if _pry > 0:
 			st.pry = _pry
+	if _sh_k > 0.0: # gesto de envainar / desenvainar (sheath.gd): la mano va al hombro y vuelve
+		st.sheath_k = 1.0 - _sh_k
+		st.sheath_out = _sh_out # true = desenvaina (hero_clips.gd elige la animación)
+		_sh_k = maxf(0.0, _sh_k - _dt / SHEATH_T)
 	if P is Object and not model.first_person: # inclinación, escalón y mirada: para el héroe y el elfo (move_feel.gd)
 		_mf.update(float(P.pos.y), st, _dt)
 		var elf := ElfSkin.choice() != "" # el elfo ya se inclina solo (elf_run.gd Run.lean): no doblar
-		rotation.x = 0.0 if elf else _mf.lean_f
+		# dash: el elfo no tiene pose de dash propia (toda la inclinación va al nodo); el héroe ya se lanza en
+		# hero_model.gd y aquí solo recibe parte. El asentamiento al terminar es para los dos.
+		rotation.x = (0.0 if elf else _mf.lean_f) + _mf.dash_lean * (1.0 if elf else 0.45) + _mf.settle_lean
 		rotation.z = 0.0 if elf else -_mf.bank
-		position.y += _mf.step_dy
+		position.y += _mf.step_dy + _mf.settle_dy
 		st.lean_f = _mf.lean_f
 		st.look_h = _mf.head_yaw
 	else:
@@ -184,7 +193,8 @@ func anim(P, t: float, _dt: float) -> void:
 		var fr := float(vr)
 		st.mv = Vector2(v.x * sin(fr) + v.z * cos(fr), v.x * cos(fr) - v.z * sin(fr))
 	st.gw = load("res://scripts/data/ref_data.gd").wpn(P.held_w()).get("t", "") if P.hand == "arma" else "" # guard clip (hero_clips.gd)
-	_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
+	if model.get("vrm") == null or model.vrm.clips == null: # el joven de la catana lleva sus propios clips (catana_clips.gd)
+		_clips.update(model, st, _dt) # keyframed clips on the anime hero (hero_clips.gd)
 	_clips.back_gear(model, global_transform.basis if is_inside_tree() else transform.basis) # back weapons against the back (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
@@ -204,7 +214,14 @@ func _fp_guard(dt: float) -> void:
 
 ## Reacts to this frame's sim events (main.gd, before they are cleared): a blow stopped on the hero's
 ## guard rocks the arms back, a parry sweeps the blade.
+const SHEATH_T := 0.35
+var _sh_k := 0.0
+var _sh_out := false
 func feel(events: Array, P) -> void:
+	for ev in events:
+		if not ev.get("_net", false) and (ev.k == "sheathe" or ev.k == "unsheathe"):
+			_sh_k = 1.0
+			_sh_out = ev.k == "unsheathe"
 	if not P.grd:
 		return
 	for ev in events:

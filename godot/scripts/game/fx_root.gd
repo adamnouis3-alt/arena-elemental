@@ -502,16 +502,18 @@ func _event(w, ev: Dictionary) -> void:
 		"vault", "climb", "leap", "droll": # free-run (freerun.gd): a puff of dust where the move starts / lands
 			var p: Vector3 = ev.p
 			parts.burst(p + Vector3(0, 0.15, 0), K.hdr("#b9ae9a", 0.5), 12 if ev.k == "climb" else 16, 2.2, 0.28, 0.4)
-		"dash": # Anime Dash (player_sim.gd): anillo de viento detrás y chispas que salen hacia atrás
+		"dash": # dash (player_sim.gd): sobrio. El jugador local saca polvo u hojas del suelo en dash_fx.gd; aquí solo
+			# un soplo de aire tenue hacia atrás (y, para los compañeros del cooperativo, algo de polvo apagado)
 			var p: Vector3 = ev.p
 			var dd: Vector3 = ev.get("d", Vector3.ZERO)
-			parts.burst(p + Vector3(0, 0.9, 0), K.hdr("#e6fff8", 0.6), 14, 3, 0.25, 0.3)
+			var air := bool(ev.get("air", false))
 			if dd != Vector3.ZERO:
-				for i in 18:
-					var v := -dd * rng.randf_range(6.0, 12.0) + Vector3(rng.randf_range(-1.5, 1.5), rng.randf_range(-0.5, 1.5), rng.randf_range(-1.5, 1.5))
-					parts.emit(p + Vector3(0, rng.randf_range(0.3, 1.5), 0), v, rng.randf_range(0.2, 0.35), K.hdr("#bfefff", 0.9), 0.3, 0.0, 4)
-				shockwave(p + Vector3(0, 0.15 if not bool(ev.get("air", false)) else 0.9, 0), "#d9f4ff", 1.8, 0.22)
-			add_shake(0.08)
+				for i in 4:
+					var v := -dd * rng.randf_range(2.5, 4.5) + Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0.0, 0.6), rng.randf_range(-0.6, 0.6))
+					parts.emit(p + Vector3(0, rng.randf_range(0.4, 1.3), 0), v, rng.randf_range(0.16, 0.24), Color(0.16, 0.17, 0.18), 0.22, 0.0, 4)
+			if ev.get("_net", false) and not air:
+				parts.burst(p + Vector3(0, 0.15, 0), Color(0.13, 0.12, 0.1), 6, 1.6, 0.45, 0.45, -0.5, 5)
+			add_shake(0.025)
 		"dashstop": # el dash choca con una criatura: chispazo corto
 			parts.burst(ev.p, K.hdr("#ffffff", 1.2), 12, 4, 0.25, 0.25)
 			add_shake(0.15)

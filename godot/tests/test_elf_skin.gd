@@ -2,6 +2,7 @@
 extends RefCounted
 
 const ES := preload("res://scripts/game/elf_skin.gd")
+const HC := preload("res://scripts/game/hero_clips.gd")
 const HeroVisual := preload("res://scripts/game/hero_visual.gd")
 
 
@@ -28,6 +29,10 @@ func run(t) -> void:
 			s.merge(c[0], true)
 			ES.sync(hv, P, s, 0.03)
 			t.eq(n.cur, c[1], "estado " + str(c[0].keys()))
+		var run_st: Dictionary = st.duplicate()
+		run_st.hs = 9.0
+		ES.sync(hv, P, run_st, 0.03)
+		t.ok(String(n.cur).begins_with("sh/run_") if n.shared else n.cur == "run", "corriendo: la carrera de guerrero del héroe (%s)" % n.cur)
 		t.eq(n._lids.size(), 2, "dos párpados")
 		var arm := n.model.find_child("elf_armor", true, false) as MeshInstance3D
 		var legs := {}

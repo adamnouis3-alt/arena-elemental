@@ -214,7 +214,7 @@ func _steps(h) -> void:
 	for i in 150:
 		w.sim(DT)
 		maxy = maxf(maxy, P.pos.y - g0)
-		if P.hs < PlayerSim.WALK_SPD * 0.5 and i > 30:
+		if P.hs < 2.0 and i > 30:
 			t_stop += DT
 	h.ok(maxy > 0.35 and P.pos.y - g0 > 0.3, "escalón de 0,4 m: se sube andando (altura alcanzada %.2f)" % (P.pos.y - g0))
 	h.ok(t_stop < 0.05, "y sin pararse en el escalón (%.2f s lento)" % t_stop)
@@ -311,7 +311,7 @@ func _camera(h) -> void:
 	var n := 0
 	for i in 330:
 		_key(KEY_W, i < 270) # main._read_keys lee el teclado cada fotograma: se pulsan teclas de verdad
-		_key(KEY_SHIFT, i >= 50 and i < 200) # Mayús mantenida = esprintar
+		_key(KEY_SPACE, i >= 50 and i < 200) # Espacio mantenido = esprintar
 		if i >= 130 and i < 190:
 			P.yaw += 0.8 * DT
 		if i == 215:
@@ -336,6 +336,6 @@ func _camera(h) -> void:
 	h.ok(worst_fov < 60.0, "el FOV cambia con suavidad (%.0f °/s)" % worst_fov)
 	h.ok(fov_max > float(main.ui.settings.fov) + 3.0, "al esprintar el FOV se abre (%.1f)" % fov_max)
 	_key(KEY_W, false)
-	_key(KEY_SHIFT, false)
+	_key(KEY_SPACE, false)
 	h.tree.root.remove_child(main)
 	main.queue_free()

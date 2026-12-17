@@ -6,10 +6,27 @@ extends RefCounted
 
 const JS := preload("res://scripts/core/jsmath.gd")
 
-const S := 640.0
-const HALF := S / 2.0
+const S1 := 640.0 # lado del mapa de la planta 1 (el de la referencia)
 const PLAZA := 26.0
 const PLAZA_Y := 2.35
+const Planta2 := preload("res://scripts/world/plantas/planta2.gd")
+
+## Lado del mapa (m) y su mitad: cambian con la planta (la 2 es más grande, plantas/planta2.gd S_MAP).
+static var S := S1
+static var HALF := S1 / 2.0
+
+## Planta (piso) del mundo que se está jugando (plantas.gd). La 1 es la del navegador y no cambia;
+## las demás tienen su propio terreno en scripts/world/plantas/. Se fija antes de generar el mundo.
+static var planta := 1:
+	set(v):
+		planta = v
+		S = Planta2.S_MAP if v == 2 else S1
+		HALF = S / 2.0
+
+
+## Cuánto más ancho es el mapa que el de la planta 1 (1 en la planta 1): worldgen.gd reparte con esto.
+static func map_k() -> float:
+	return S / S1
 
 
 ## function hash(i,j){let h=(imul(i,374761393)+imul(j,668265263))|0;h=imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296}
@@ -78,6 +95,8 @@ static func ridge(x: float, y: float) -> float:
 
 
 static func temp(x: float, z: float) -> float:
+	if planta == 2:
+		return Planta2.temp(x, z)
 	return fbm(x / 280.0 + 3.1, z / 280.0 + 9.7, 3) * 1.7 + z / 1400.0
 
 
@@ -104,6 +123,8 @@ static func biome(x: float, z: float) -> String:
 
 ## Terrain height H(x,z).
 static func height(x: float, z: float) -> float:
+	if planta == 2:
+		return Planta2.height(x, z)
 	var d := JS.hypot(x, z)
 	var dw := des_w(x, z)
 	var h := fbm(x / 160.0, z / 160.0) * 16.0 + 6.0
@@ -115,6 +136,12 @@ static func height(x: float, z: float) -> float:
 	var e := maxf(absf(x), absf(z))
 	h += JS.smooth(HALF - 70.0, HALF - 5.0, e) * 70.0
 	return h
+
+
+## Terreno reservado (ciudades de la planta 2, plantas/planta2.gd): worldgen.gd no pone nada a menos de m metros.
+## En la planta 1 siempre es false, así que su generación no cambia.
+static func reserved(x: float, z: float, m: float) -> bool:
+	return planta == 2 and Planta2.in_city(x, z, m)
 
 
 ## const ground=(x,z)=>Math.hypot(x,z)<PLAZA?PLAZA_Y:H(x,z)

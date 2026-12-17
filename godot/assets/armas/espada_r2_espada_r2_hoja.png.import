@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://judk3qx4drt1"
+uid="uid://cbflfgs1lrc4x"
 path="res://.godot/imported/espada_r2_espada_r2_hoja.png-37549a1a888d116153ea23772d0b3654.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "7fe6d422e5bac2fa4d7262437548f78a"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

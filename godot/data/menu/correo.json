@@ -1,0 +1,45 @@
+{
+	"_ayuda": "Buzón del menú principal (scripts/game/menu_mail.gd). Categorías: recibidos | recompensas | avisos | eventos. recompensa: {\"item\": clave de inventario, \"n\": cantidad} o null. prueba: true = mensaje de ejemplo (se marca como tal y reclamarlo no entrega nada). Lo leído y lo reclamado se guarda en user://correo.cfg.",
+	"correo": [
+		{
+			"id": "bienvenida",
+			"cat": "recibidos",
+			"de": "Equipo de Mundo Elemental",
+			"asunto": "Bienvenida (prueba)",
+			"cuerpo": "Mensaje de prueba del buzón. Aquí llegarán los mensajes del equipo cuando el sistema definitivo esté listo.",
+			"fecha": "2026-12-09",
+			"recompensa": null,
+			"prueba": true
+		},
+		{
+			"id": "recompensa_prueba",
+			"cat": "recompensas",
+			"de": "Sistema",
+			"asunto": "Recompensa de prueba",
+			"cuerpo": "Ejemplo de mensaje con recompensa para probar el botón Reclamar. Es un dato de prueba: no entrega objetos.",
+			"fecha": "2026-12-09",
+			"recompensa": {"item": "pocion", "n": 1},
+			"prueba": true
+		},
+		{
+			"id": "aviso_prueba",
+			"cat": "avisos",
+			"de": "Sistema",
+			"asunto": "Aviso de prueba",
+			"cuerpo": "Ejemplo de aviso importante. No hay mantenimientos programados.",
+			"fecha": "2026-12-08",
+			"recompensa": null,
+			"prueba": true
+		},
+		{
+			"id": "evento_prueba",
+			"cat": "eventos",
+			"de": "Sistema",
+			"asunto": "Evento de prueba",
+			"cuerpo": "Ejemplo de mensaje de evento. No hay eventos activos.",
+			"fecha": "2026-12-06",
+			"recompensa": null,
+			"prueba": true
+		}
+	]
+}

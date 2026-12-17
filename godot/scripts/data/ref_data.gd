@@ -58,6 +58,8 @@ static func tables() -> Dictionary:
 		load("res://scripts/data/men_kinds.gd").install(_t)
 		load("res://scripts/data/animal_taming.gd").install(_t)
 		load("res://scripts/data/weapon_tiers.gd").install(_t) # armas por rareza (Normal … Mítico)
+		load("res://scripts/sim/flight.gd").install(_t) # Botas de levitación y Hechizo de vuelo (volar ya no es libre)
+		load("res://scripts/sim/grimoire.gd").install(_t) # tomos de hechizos, núcleos de elemento y báculos por rareza
 	return _t
 
 

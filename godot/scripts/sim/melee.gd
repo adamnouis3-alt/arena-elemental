@@ -364,7 +364,9 @@ static func tick(w, dt: float) -> void:
 	var P = w.P
 	P.atk_cd = maxf(0, P.atk_cd - dt)
 	P.draw_t = maxf(0, P.draw_t - dt)
-	P.stg = maxf(0.0, float(P.stg) - dt)
+	if P.armed: # desenvainada con Z (sheath.gd): no vuelve sola a la espalda
+		P.draw_t = maxf(P.draw_t, 0.5)
+	P.stg =maxf(0.0, float(P.stg) - dt)
 	P.fnt_t = maxf(0.0, float(P.fnt_t) - dt)
 	var A = P.atk
 	if A == null:

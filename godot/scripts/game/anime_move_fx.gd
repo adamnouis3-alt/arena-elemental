@@ -7,10 +7,14 @@
 extends Node3D
 
 ## Imágenes residuales que deja un dash (cuantas más, más horneados de malla por dash: ~1 ms cada uno).
-@export var ghosts := 3
+## Dash sobrio (2026-12-10): dos residuales tenues, del color del aire y con mezcla normal, que duran muy poco;
+## nada de neón. El polvo u hojas del suelo y la bocanada al frenar están en dash_fx.gd.
+@export var ghosts := 2
 ## Segundos que tarda en desvanecerse cada imagen residual.
-@export var ghost_life := 0.28
-@export var ghost_color := Color(0.55, 0.85, 1.0, 0.4)
+@export var ghost_life := 0.17
+@export var ghost_color := Color(0.9, 0.93, 0.97, 0.2)
+## Desenfoque radial en los bordes de la pantalla durante el dash (0 = nada; 1 = el previsto, muy suave).
+@export var dash_blur := 1.0
 ## Intensidad máxima de las líneas de velocidad (0 = desactivadas).
 @export var lines_max := 0.85
 ## A partir de esta velocidad (m/s) aparecen líneas de velocidad suaves al esprintar.
@@ -36,18 +40,21 @@ var _lines_target := 0.0
 var _next_ghost := 0.0
 var _ghost_i := 0
 var _was_dash := false
+var _blur := 0.0
+var dfx # dash_fx.gd: polvo / hojas del suelo y bocanada al frenar
 ## Recuentos para pruebas.
 var stats := {"ghosts": 0, "trail": 0, "land": 0, "blade": 0, "wind": 0}
 
 const GHOST_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
-uniform vec4 tint : source_color = vec4(0.55, 0.85, 1.0, 0.55);
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled;
+uniform vec4 tint : source_color = vec4(0.9, 0.93, 0.97, 0.2);
 uniform float fade = 1.0;
 void fragment() {
+	// silueta de aire: casi transparente en el centro, algo más en el contorno; se apaga con fade al cuadrado
 	float rim = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float a = (0.25 + 0.75 * pow(rim, 1.6)) * tint.a * fade;
-	ALBEDO = tint.rgb * a * 2.0;
+	ALBEDO = tint.rgb;
+	ALPHA = (0.35 + 0.65 * pow(rim, 1.4)) * tint.a * fade * fade;
 }
 """
 
@@ -65,6 +72,8 @@ const LINES_SHADER := """
 shader_type canvas_item;
 uniform float amount = 0.0;
 uniform float t = 0.0;
+uniform float blur = 0.0; // desenfoque radial suave del dash (solo bordes; el centro queda nítido)
+uniform sampler2D scr : hint_screen_texture, filter_linear;
 float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 void fragment() {
 	vec2 p = (UV - 0.5) * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
@@ -77,7 +86,17 @@ void fragment() {
 	float line = smoothstep(0.5 - 0.06 * rnd, 0.5, w) * smoothstep(0.5 + 0.06 * rnd, 0.5, w);
 	float start = 0.32 + 0.22 * rnd; // las líneas nacen lejos del centro: el personaje queda limpio
 	float m = smoothstep(start, start + 0.18, r) * step(0.45, rnd);
-	COLOR = vec4(1.0, 1.0, 1.0, line * m * amount * 0.55);
+	float la = line * m * amount * 0.55;
+	float bm = smoothstep(0.32, 0.75, r) * blur;
+	vec3 acc = vec3(0.0);
+	if (bm > 0.002) {
+		vec2 dir = (UV - 0.5) * 0.011 * bm; // hacia el centro: 6 muestras a lo largo del radio
+		for (int i = 0; i < 6; i++) acc += texture(scr, SCREEN_UV - dir * float(i) / 5.0).rgb;
+		acc /= 6.0;
+	}
+	float ba = clamp(bm * 1.2, 0.0, 1.0);
+	float ca = max(ba, la);
+	COLOR = vec4(mix(acc, vec3(1.0), ca > 0.0 ? la / max(ca, 1e-4) : 0.0), ca);
 }
 """
 
@@ -96,6 +115,9 @@ func _ready() -> void:
 	_rect.material = sm
 	_rect.visible = false
 	_layer.add_child(_rect)
+	dfx = load("res://scripts/game/dash_fx.gd").new()
+	dfx.name = "DashFx"
+	add_child(dfx)
 	_mat = ShaderMaterial.new()
 	var gs := Shader.new()
 	gs.code = GHOST_SHADER
@@ -177,12 +199,17 @@ func update(w, hero, fx, dt: float) -> void:
 			_ensure_pool(hero.model.vrm.root)
 		if not _was_dash:
 			_next_ghost = 0.05 # la primera, cuando la pose del dash ya ha entrado
+			var ad = P.get("adash_dir")
+			dfx.start(P.pos, Vector3(ad.x, 0, ad.y) if ad is Vector2 else Vector3.ZERO, bool(P.get("adash_air")))
 		_next_ghost -= dt
 		if _next_ghost <= 0.0 and not P.get("cam") == "1p":
 			_spawn_ghost()
-			_next_ghost = 0.055
-		_trail(fx, P, 6)
+			_next_ghost = 0.075
+		dfx.kick(P, dt)
+	elif _was_dash:
+		dfx.finish(P)
 	_was_dash = dash
+	dfx.step(dt)
 	_blade(w, hero, fx, dt)
 	if String(P.get("trick") if P.get("trick") != null else "") == "estela" and not P.on_ground: # impulso aéreo con estela
 		_trail(fx, P, 3)
@@ -193,7 +220,7 @@ func update(w, hero, fx, dt: float) -> void:
 	# líneas de velocidad: fuertes en el dash, suaves esprintando, también en caída libre larga
 	_lines_target = 0.0
 	if dash:
-		_lines_target = lines_max
+		_lines_target = 0.0 # el dash ya no pinta líneas de velocidad: solo el desenfoque suave de los bordes
 	elif P.on_ground and hs > lines_sprint_hs:
 		_lines_target = lines_max * 0.35 * clampf((hs - lines_sprint_hs) / 4.0, 0.0, 1.0)
 	elif not P.on_ground and not P.fly and float(P.vel.y) < -14.0:
@@ -203,10 +230,14 @@ func update(w, hero, fx, dt: float) -> void:
 	# sube deprisa y baja suave, independiente de los FPS
 	var k := 1.0 - exp(-dt * (30.0 if _lines_target > _lines else 6.0))
 	_lines = lerpf(_lines, _lines_target, k)
-	_rect.visible = _lines > 0.01
+	# desenfoque del dash: entra en ~0,05 s y sale en ~0,2 s (sin cortes); menos en primera persona
+	var bt := dash_blur * (0.6 if P.get("cam") == "1p" else 1.0) if dash else 0.0
+	_blur = lerpf(_blur, bt, 1.0 - exp(-dt * (40.0 if bt > _blur else 12.0)))
+	_rect.visible = _lines > 0.01 or _blur > 0.01
 	if _rect.visible:
 		var sm := _rect.material as ShaderMaterial
 		sm.set_shader_parameter("amount", _lines)
+		sm.set_shader_parameter("blur", _blur)
 		sm.set_shader_parameter("t", float(w.T))
 
 

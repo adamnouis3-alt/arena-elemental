@@ -1,0 +1,65 @@
+{
+	"_ayuda": "Noticias del menú principal (scripts/game/menu_news.gd). Para añadir una, copia una entrada: id único, tipo (actualizacion | contenido | evento | novedad | parche), etiqueta, titulo, resumen (1-2 líneas), cuerpo (texto completo, admite saltos de línea), fecha AAAA-MM-DD, destacada (sale en el carrusel), imagen (res://… opcional) y prueba (true = dato de ejemplo, se marca como tal).",
+	"noticias": [
+		{
+			"id": "v0110",
+			"tipo": "actualizacion",
+			"etiqueta": "Nueva actualización",
+			"titulo": "Versión 0.1.10",
+			"resumen": "IA de guerra y diplomacia, razas neutrales, HUD nuevo, voces y andares.",
+			"cuerpo": "Los ejércitos de cada raza deciden ahora cuándo atacar, pactar o retirarse, y las razas neutrales tienen su propio territorio.\nNuevo HUD, voces para los personajes y andares propios para cada raza.",
+			"fecha": "2026-12-09",
+			"destacada": true,
+			"imagen": "",
+			"prueba": false
+		},
+		{
+			"id": "vuelo_anime",
+			"tipo": "contenido",
+			"etiqueta": "Nuevo contenido",
+			"titulo": "Vuelo y combate aéreo",
+			"resumen": "Despegue, vuelo lento y rápido, acrobacias y siete golpes con la hoja en el aire.",
+			"cuerpo": "El vuelo tiene animaciones propias: despegue, estacionario, lento, rápido, frenada y llegada al suelo. El cuerpo se inclina en los giros.\nEn el aire puedes atacar con la hoja: tajos, giro de 360°, estocada con impulso y un combo de tres golpes.",
+			"fecha": "2026-12-09",
+			"destacada": true,
+			"imagen": "",
+			"prueba": false
+		},
+		{
+			"id": "carreras_anime",
+			"tipo": "novedad",
+			"etiqueta": "Novedad",
+			"titulo": "Carreras nuevas",
+			"resumen": "Carrera ninja con la espada guardada y de espadachín con la hoja desenvainada.",
+			"cuerpo": "Al correr sin arma en la mano el héroe se lanza hacia delante con los brazos atrás. Con la katana desenvainada corre con la hoja hacia atrás siguiendo el brazo. Al desenvainar o guardar corriendo solo cambian los brazos.",
+			"fecha": "2026-12-09",
+			"destacada": true,
+			"imagen": "",
+			"prueba": false
+		},
+		{
+			"id": "parche_dash",
+			"tipo": "parche",
+			"etiqueta": "Notas de parche",
+			"titulo": "Dash, cámara y guardia",
+			"resumen": "Dash en lugar de la voltereta, cámara más suave y guardia con katana corregida.",
+			"cuerpo": "· Dash (C): invulnerable mientras dura y no atraviesa muros ni criaturas.\n· Cámara: seguimiento suave, FOV al esprintar y hundimiento al aterrizar.\n· Guardia con el arma en la mano corregida.\n· Reposo relajado sin arma.",
+			"fecha": "2026-12-08",
+			"destacada": false,
+			"imagen": "",
+			"prueba": false
+		},
+		{
+			"id": "evento_prueba",
+			"tipo": "evento",
+			"etiqueta": "Evento (prueba)",
+			"titulo": "Evento de ejemplo",
+			"resumen": "Entrada de prueba para ver cómo se muestran los eventos. No hay eventos activos.",
+			"cuerpo": "Esta entrada es un dato de prueba del sistema de noticias. Todavía no hay eventos reales ni recompensas de evento.",
+			"fecha": "2026-12-07",
+			"destacada": false,
+			"imagen": "",
+			"prueba": true
+		}
+	]
+}
