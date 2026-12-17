@@ -101,7 +101,47 @@ static func ico(k: String, px: int = 64) -> Texture2D:
 		sh = "tome" if k.begins_with("tomo_") else "core"
 	if sh == null: # armas por rareza (katana_r3…): la forma de su arma básica
 		sh = ISH.get(load("res://scripts/data/weapon_tiers.gd").base_of(k), "gem")
-	return ico_s(String(sh), String(it.c) if it != null else "#aaa", px)
+	var col := String(it.c) if it != null else "#aaa"
+	var own := PAINTED_DIR + k + ".png" # icono propio del objeto (la armadura y la espada de la elfa)
+	if ResourceLoader.exists(own):
+		return load(own)
+	var pt := painted(String(sh), col)
+	return pt if pt != null else ico_s(String(sh), col, px)
+
+
+## Icono pintado (assets/ui/items/<forma>.png, láminas generadas con IA y recortadas con tools/iconos_ia.py).
+## Las formas de TINT llevan el líquido, la gema o el brillo en magenta puro: se cambia por el color del objeto
+## conservando luz y sombra. Sin imagen devuelve null y se usa el icono vectorial de ICO.
+const PAINTED_DIR := "res://assets/ui/items/"
+const TINT := ["staff", "flask", "drop", "scroll", "tome", "core", "gem", "orb", "spark", "berry", "ingot"]
+static var _paint := {}
+
+
+static func painted(shape: String, col: String) -> Texture2D:
+	var key := shape + "|" + (col if shape in TINT else "")
+	if _paint.has(key):
+		return _paint[key]
+	var path := PAINTED_DIR + shape + ".png"
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path)
+		if tex != null and shape in TINT:
+			var img: Image = tex.get_image()
+			img.decompress()
+			img.convert(Image.FORMAT_RGBA8)
+			var tc := Color(col)
+			for y in img.get_height():
+				for x in img.get_width():
+					var c := img.get_pixel(x, y)
+					if c.a < 0.02 or c.s < 0.3:
+						continue
+					var dh := absf(c.h - 0.8333)
+					if minf(dh, 1.0 - dh) > 0.08: # solo los tonos magenta
+						continue
+					img.set_pixel(x, y, Color.from_hsv(tc.h, c.s * tc.s, c.v * maxf(tc.v, 0.75), c.a))
+			tex = ImageTexture.create_from_image(img)
+	_paint[key] = tex
+	return tex
 
 
 # ---------------- Control helpers ----------------

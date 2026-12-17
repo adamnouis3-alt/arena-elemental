@@ -372,6 +372,9 @@ func _bag_tab() -> void:
 	lv.add_child(hands)
 	for s in ["arma", "baculo"]:
 		hands.add_child(_eq_slot(s, true))
+	var outfit := _outfit()
+	if outfit != null:
+		lv.add_child(outfit)
 	# #ivstats
 	var stg := GridContainer.new()
 	stg.columns = 2
@@ -460,6 +463,42 @@ func _bag_tab() -> void:
 		vb.changed.connect(func(): vb.value = want, CONNECT_ONE_SHOT)
 	rv.add_child(_hline())
 	rv.add_child(_detail(sel))
+
+
+## Lo que lleva la elfa del vestido (elf_preview/avatar.gd, F10): no son objetos de la mochila, solo se enseñan.
+const OUTFIT := [["vestido", "Vestido de seda marfil con enredaderas"], ["manto", "Manto de gasa verde salvia"], ["diadema", "Diadema de hojas con esmeralda"],
+	["pendientes", "Pendientes de hojas"], ["collar", "Collar con esmeralda"], ["brazalete", "Brazalete de rama dorada"]]
+
+
+func _outfit() -> Control:
+	var el = null
+	for m in Engine.get_main_loop().root.get_children(): # main.gd (también cuando lo carga una herramienta)
+		if m.get("planta_elf") != null:
+			el = m.get("planta_elf")
+	if el == null or not bool(el.get("selected")):
+		return null
+	var v := VBoxContainer.new()
+	v.name = "atuendo"
+	v.add_theme_constant_override("separation", 4)
+	var t := Kit.label("ATUENDO DE LA ELFA", 11, SEC, true)
+	t.add_theme_font_override("font", St.title_font())
+	v.add_child(t)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(h)
+	for o in OUTFIT:
+		var path := "res://assets/ui/items/elfa/%s.png" % o[0]
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", _tile_box(Color(0.081, 0.06, 0.037, 0.92), Color(Kit.A_GOLD, 0.6), 1))
+		p.tooltip_text = String(o[1])
+		p.custom_minimum_size = Vector2(42, 42)
+		if ResourceLoader.exists(path):
+			var ic := Kit.icon_rect(load(path), 36)
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			p.add_child(ic)
+		h.add_child(p)
+	return v
 
 
 ## Piezas de la figura: [ranura, lado (0 izq., 1 der.), fila, punto del cuerpo al que se une].
