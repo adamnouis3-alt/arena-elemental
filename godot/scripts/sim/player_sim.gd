@@ -11,10 +11,19 @@ const Duel := preload("res://scripts/sim/duel.gd")
 const Freerun := preload("res://scripts/sim/freerun.gd") # Espacio esprint / carrera libre, Mayús agacharse
 
 static var _last_space := -1e9
-const SNEAK_SPD := 0.5 # sneaking (P.sneak, Shift held / N toggles: freerun.gd): half walking speed
+const SNEAK_SPD := 0.65 # sneaking (P.sneak, Z held / N toggles: freerun.gd): share of the walking speed
 ## Mobility (not in the reference; the reference speeds, jump, dash and stamina costs are unchanged):
-const TURN_RATE := 11.0 # rad/s: while running on the ground the heading swings toward the input (no snap)
-const TURN_MIN_HS := 2.0 # below this speed (or reversing) the reference's direct lerp applies
+## Turning: the heading swings toward the input (wider arcs the faster you go), you slow down into a sharp turn,
+## and the body turns after it easing in and out (never a snap).
+const TURN_RATE := 3.2 # rad/s of heading when walking: slow enough to step round (90° in half a second)
+const TURN_RATE_RUN := 3.0 # rad/s at full sprint: an arc, not a pivot
+const TURN_RATE_MOUNT := Vector2(8.0, 5.5) # mounted: walking and sprinting, as before
+const TURN_MIN_HS := 0.35 # below this speed the reference's direct lerp applies
+const TURN_SLOW := 0.4 # share of the speed lost turning right around
+const BRAKE_RUN := 5.0 # 1/s: slowing from a sprint (10, the reference, otherwise)
+const BODY_SPRING := 16.0 # 1/s: how fast the body catches up with the heading
+const BODY_SPRING_MOUNT := 8.0
+const BODY_RATE := 10.0 # rad/s at most
 const ROLL_T := 0.5 # dodge roll after a ground dash (C): visual roll + momentum
 const ROLL_IFRAME := 0.3 # i-frames from the start of a ground roll (the dash's .2 s, a bit longer)
 const SLIDE_SLOPE := 1.0 # terrain steeper than this (rise/run ≈ 45°) slides you down unless you climb
@@ -119,16 +128,19 @@ static func update_player(w, dt: float, _t: float) -> void:
 	var wl := JS.hypot(wx, wz)
 	var dx := wx / wl if wl > 1 else wx
 	var dz := wz / wl if wl > 1 else wz
+	P.want_yaw = atan2(dx, dz) if wl > 0.1 else P.face # where the player asks to go: head and shoulders lead
 	var dx_in := dx # stick, before the momentum turn bends it (wall glide must follow the stick)
 	var dz_in := dz
 	var hv := Vector2(P.vel.x, P.vel.z)
-	if wl > 0.1 and P.on_ground and not P.fly and not P.swim and P.dash_t <= 0 and hv.length() > TURN_MIN_HS:
+	if wl > 0.1 and P.on_ground and not P.slide and not P.fly and not P.swim and P.dash_t <= 0 and hv.length() > TURN_MIN_HS:
 		# swing the heading toward the input at TURN_RATE, including a full reversal: skidding through 0
 		# there made a 180° turn feel like the character had stopped and stopped answering
 		var cur := hv.angle()
 		var want := Vector2(dx, dz).angle()
 		var da := wrapf(want - cur, -PI, PI)
-		var mx := Freerun.turn_rate(P, TURN_RATE) * dt * (1.0 if P.mount == null else 0.7)
+		var rates := Vector2(TURN_RATE, TURN_RATE_RUN) if P.mount == null else TURN_RATE_MOUNT
+		var base := lerpf(rates.x, rates.y, smoothstep(WALK_SPD, RUN_SPD, hv.length()))
+		var mx := Freerun.turn_rate(P, base) * dt * (1.0 if P.mount == null else 0.7)
 		var rot := clampf(da, -mx, mx)
 		var ang := cur + rot
 		var m := Vector2(dx, dz).length()
@@ -141,7 +153,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 	var shift: bool = (ctl and w.input.run) or P.run
 	var up: bool = ctl and w.input.up
 	var down: bool = ctl and w.input.down
-	Freerun.crouch_tick(w, ctl) # Shift held: crouch (freerun.gd)
+	Freerun.crouch_tick(w, ctl) # Z held: crouch (freerun.gd)
 	if ctl and shift and wl > 0.1 and P.st > 2 and Freerun.try_move(w, dx, dz): # sprinting into an obstacle: vault / climb
 		Duel.tick_player(w, dt)
 		Combat.update_atk(w, dt)
@@ -158,10 +170,10 @@ static func update_player(w, dt: float, _t: float) -> void:
 		var pt: float = P.pitch - 0.18
 		var cp := cos(pt)
 		var spt := sin(pt)
-		var boost: bool = shift and P.mp > 1 and wl > 0.1 # Space held while moving: turbo (hovering: Space rises)
+		var boost: bool = shift and P.mp > 1 and wl > 0.1 # Mayús held while moving: turbo (Space rises)
 		var spd := 22.0 if boost else 12.0
 		var vx := sin(a) * cp * fw - cos(a) * st
-		var vy := -spt * fw + (1.0 if up and not boost else 0.0) - (1.0 if down else 0.0)
+		var vy := -spt * fw + (1.0 if up else 0.0) - (1.0 if down else 0.0)
 		var vz := cos(a) * cp * fw + sin(a) * st
 		var l := JS.hypot3(vx, vy, vz)
 		if l > 1:
@@ -199,9 +211,13 @@ static func update_player(w, dt: float, _t: float) -> void:
 			if want_run or P.swim or P.fly or P.mount != null:
 				Freerun.stand(P) # running / swimming / riding ends the sneak
 			var fr_mul := Freerun.sprint_mul(P, dt, want_run) # a held sprint builds momentum (freerun.gd)
-			speed = (RUN_SPD * fr_mul if want_run else (5.4 * SNEAK_SPD if P.sneak else 5.4)) * P.spd_mul() * atk_mul * Duel.move_mul(P)
+			speed = (RUN_SPD * fr_mul if want_run else (WALK_SPD * SNEAK_SPD if P.sneak else WALK_SPD)) * P.spd_mul() * atk_mul * Duel.move_mul(P)
 			if P.chan != null: # cargando un hechizo (spells.gd): media velocidad
 				speed *= 0.5
+		# turn first, then go: a body still facing elsewhere (sharp turn, setting off backwards) moves slower
+		if wl > 0.1 and P.on_ground and P.mount == null and not P.swim and P.cam != "1p" and P.face_t <= 0:
+			var off := absf(JS.wrap_a(atan2(dx_in, dz_in) - P.vis_rot))
+			speed *= 1.0 - TURN_SLOW * smoothstep(PI / 3.0, PI, off)
 		P.climb = false
 		if wl > 0.1 and P.on_ground and not P.swim and w.cols.cave_at(P.pos.x, P.pos.z, P.pos.y) == null: # not in a dungeon (dungeons.gd)
 			var nx: float = P.pos.x + dx * 0.6
@@ -239,14 +255,16 @@ static func update_player(w, dt: float, _t: float) -> void:
 				vel.x *= SLIDE_MAX / hl
 				vel.z *= SLIDE_MAX / hl
 		elif P.dash_t <= 0:
-			var k2 := minf(1, dt * (10.0 if (P.on_ground or P.swim) else 2.5))
+			var grip := 10.0
+			if Vector2(vel.x, vel.z).length() > maxf(speed, WALK_SPD) + 1.0:
+				grip = BRAKE_RUN # coming off a sprint the stride runs out instead of stopping dead
+			var k2 := minf(1, dt * (grip if (P.on_ground or P.swim) else 2.5))
 			vel.x = JS.lerp_js(vel.x, dx * speed, k2)
 			vel.z = JS.lerp_js(vel.z, dz * speed, k2)
 		elif P.adash_t > 0:
 			vel = _dash_vel(P, vel, speed if wl > 0.1 else 0.0)
 		if P.swim:
-			# Space held rises to the surface and stays there (it is also the sprint key now: no bobbing out of the
-			# water and back at running speed)
+			# Space held rises to the surface and stays there
 			vel.y = JS.lerp_js(vel.y, 3.0 if up and P.pos.y < -0.7 else (-0.75 - P.pos.y) * 3, minf(1, dt * 4))
 		else:
 			vel.y -= (8.0 if P.dash_t > 0 else 22.0) * dt
@@ -357,7 +375,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 		P.face = atan2(P.vel.x, P.vel.z)
 	elif P.fly:
 		P.face = P.yaw
-	P.vis_rot += JS.wrap_a(P.face - P.vis_rot) * minf(1, dt * (7.0 if P.mount != null else 12.0))
+	_turn_body(P, dt)
 	Duel.tick_player(w, dt)
 	Combat.update_atk(w, dt)
 
@@ -422,7 +440,7 @@ static func set_fly(w, on: bool) -> void:
 		P.vel.y = maxf(P.vel.y, 5)
 		if not P.fly_tip:
 			P.fly_tip = true
-			w.msg("¡Vuelas! Espacio sube (avanzando: turbo) · Mayús o Z baja")
+			w.msg("¡Vuelas! Espacio sube · Mayús: turbo · Z baja")
 	else:
 		P.fly = false
 
@@ -609,8 +627,9 @@ static func pick_trick(w, P, dbl: bool) -> void:
 ## function damagePlayer(d,kx=0,kz=0)
 ## Returns the guard outcome (duel.gd): "" (ignored), "hit", "parry", "perfect", "block" or "break".
 ## Runs on co-op clients too (coop.gd "dmg"), so a client's own guard works there.
-## Sprint speed on foot (Space held), before momentum (freerun.gd sprint_mul); walking is 5.4.
-const RUN_SPD := 12.5
+## Speeds on foot: walking by default, sprinting with Mayús held (before momentum, freerun.gd sprint_mul).
+const WALK_SPD := 1.15
+const RUN_SPD := 10.3
 
 
 static func damage_player(w, d: float, kx: float = 0, kz: float = 0, e: String = "") -> String:
@@ -847,3 +866,19 @@ static func _mantle_tick(w, dt: float) -> void:
 		P.jumps = 0
 		P.coyote = 0
 		P.mantle = null
+
+
+## The body turns after the heading on a critically damped spring (eases in and out); attacking, casting and
+## first person keep the quick follow of the reference (the swing has to go where you aim).
+static func _turn_body(P, dt: float) -> void:
+	if P.cam == "1p" or P.face_t > 0:
+		P.turn_v = 0.0
+		P.vis_rot += JS.wrap_a(P.face - P.vis_rot) * minf(1, dt * 12.0)
+		return
+	var k := BODY_SPRING_MOUNT if P.mount != null else BODY_SPRING
+	var x := JS.wrap_a(P.vis_rot - P.face)
+	var tmp: float = (P.turn_v + k * x) * dt
+	var e := exp(-k * dt)
+	var step := clampf((x + tmp) * e - x, -BODY_RATE * dt, BODY_RATE * dt)
+	P.turn_v = clampf((P.turn_v - k * tmp) * e, -BODY_RATE, BODY_RATE)
+	P.vis_rot += step

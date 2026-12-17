@@ -66,10 +66,10 @@ const KEYS := [
 	["F", "Con espada: golpe potente. Con báculo: escudo del elemento (2 s, 20 de maná)"],
 	["Clic derecho (mantener)", "Con espada: guardia (parada justo antes del golpe y abre un contraataque; mantenida, bloqueo). Durante la carga del golpe: finta a la guardia. Con báculo: ataque poderoso (3 s, 33 de maná)"],
 	["Alt / botón central", "Patada: rompe la guardia del enemigo"],
-	["Rueda (con espada)", "Arriba: golpe descendente (más fuerte) · Abajo: estocada (más alcance). Durante la carga: cambia el golpe; durante el golpe: combo"], ["Q (con espada)", "Finta: cancela la carga del golpe (12 de estamina)"], ["Espacio", "Tocar: saltar (tres veces: volar) · Mantener: esprintar y carrera libre (salta vallas y muros bajos, trepa salientes y paredes, salta huecos, rueda al caer) · A caballo: galopar"],
-	["Mayús", "Agacharse / sigilo (mantener; en Opciones: alternar)"],
+	["Rueda (con espada)", "Arriba: golpe descendente (más fuerte) · Abajo: estocada (más alcance). Durante la carga: cambia el golpe; durante el golpe: combo"], ["Q (con espada)", "Finta: cancela la carga del golpe (12 de estamina)"], ["Mayús", "Correr (mantener; sin ella andas) y carrera libre: salta vallas y muros bajos, trepa salientes y paredes, salta huecos, rueda al caer · A caballo: galopar"],
+	["Espacio", "Saltar (tres veces: volar)"], ["Z", "Agacharse / sigilo (mantener; en Opciones: alternar)"],
 	["C", "Esquivar"], ["E", "Usar, recoger, domar, hablar (mantener: forzar o abrir una celda)"], ["N", "Alternar agacharse"], ["H", "Montar / bajar"], ["G", "Volar"],
-	["Z / Mayús", "Bajar en vuelo (Espacio: subir; avanzando, turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
+	["Z (volando)", "Bajar (Espacio: subir · Mayús avanzando: turbo)"], ["1 – 8", "Elegir elemento"], ["Q / rueda (con báculo)", "Siguiente elemento"],
 	["J", "Lanzar arma (la de la mano; recógela con E)"], ["U", "Lanzar arrojadiza (jabalina, hacha o cuchillo)"],
 	["X", "Arma / báculo"], ["R", "Con báculo: ulti (10 s, todo el maná, mínimo 100)"], ["Y", "Comer"], ["L", "Atributos y clase"], ["T", "Poción"], ["9", "Cuerno: llama a tus mascotas y hombres, y asusta a los enemigos débiles (20 s)"], ["V", "Primera / tercera persona"],
 	["B", "Construir (1-6 pieza, R girar, clic colocar, X quitar)"],
@@ -1243,7 +1243,7 @@ func _build_options() -> void:
 	var c := _opt_page("controles", v)
 	_slider(c, "mouse_sens", "Sensibilidad del ratón", 20, 300, 5, 100.0, "%d %%")
 	_check(c, "invert_y", "Invertir eje Y")
-	_check(c, "crouch_toggle", "Mayús alterna agacharse (en vez de mantener)")
+	_check(c, "crouch_toggle", "Z alterna agacharse (en vez de mantener)")
 	_check(c, "unseen", "Los enemigos no me ven")
 	_char_opt = OptionButton.new()
 	_char_opt.name = "opt_personaje"

@@ -22,7 +22,7 @@ const Freerun := preload("res://scripts/sim/freerun.gd")
 
 const DT := 1.0 / 60.0
 const LEG := 25.0 # metres per leg, 8 legs per gait
-const WALK := 5.4
+const WALK := preload("res://scripts/sim/player_sim.gd").WALK_SPD
 const SPRINT := preload("res://scripts/sim/player_sim.gd").RUN_SPD
 
 
@@ -131,7 +131,7 @@ func _route(h, w, legs: Array, sprint: bool) -> void:
 		var blocked_t := 0
 		var since := 0 # frames since the leg start / last steer (acceleration)
 		var prev: Vector3 = P.pos
-		for f in 600:
+		for f in (600 if sprint else 1200): # walking takes longer to cover a leg
 			if sprint:
 				P.st = P.mst() # the stamina budget is _winded's business
 			w.sim(DT)
@@ -286,7 +286,7 @@ func _slide_across(h) -> void:
 	for i in 60:
 		w.sim(DT)
 	var moved := Vector2(P.pos.x - p0.x, P.pos.z - p0.z).dot(across)
-	h.ok(moved > 2.0, "walks off along the slope: %.2f m in 1 s" % moved)
+	h.ok(moved > WALK * 0.6, "walks off along the slope: %.2f m in 1 s" % moved)
 
 
 func _climb_rest(h) -> void:
@@ -400,5 +400,5 @@ func _reverse(h) -> void:
 		P.st = P.mst()
 		w.sim(DT)
 		low = minf(low, P.hs)
-	h.ok(low > PlayerSim.RUN_SPD * 0.75, "180° turn keeps the sprint (lowest %.1f)" % low)
+	h.ok(low > PlayerSim.RUN_SPD * 0.4, "180° turn slows into the turn but keeps going (lowest %.1f)" % low)
 

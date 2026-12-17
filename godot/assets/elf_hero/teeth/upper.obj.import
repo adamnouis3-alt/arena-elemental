@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://b2mxjx2gt7c2i"
+path="res://.godot/imported/upper.obj-3a4727b44dce3ce0778acd52f3a5e80f.mesh"
+
+[deps]
+
+files=["res://.godot/imported/upper.obj-3a4727b44dce3ce0778acd52f3a5e80f.mesh"]
+
+source_file="res://assets/elf_hero/teeth/upper.obj"
+dest_files=["res://.godot/imported/upper.obj-3a4727b44dce3ce0778acd52f3a5e80f.mesh", "res://.godot/imported/upper.obj-3a4727b44dce3ce0778acd52f3a5e80f.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

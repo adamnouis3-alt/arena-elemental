@@ -15,3 +15,10 @@ La diferencia entre las dos últimas filas está dentro del ruido entre ejecucio
 
 Hallazgo en v0.1.9 (ya resuelto en v0.1.10 por el equipo): `Terrain.ground` costaba 105 µs por llamada por las
 llamadas a `jsmath` dentro del hash del ruido; con el hash en línea, 16 µs (paridad exacta, `test_parity.gd`).
+
+## 2026-12-12 · rama `claude/flinton` · HUD del minimapa
+`tools/prof_frame.gd` (1280×720, Linux, RTX 5060 Ti): `ui.refresh` costaba 3,4 ms por fotograma; 3,1 ms eran de
+`hud_skin.gd _fill`, que recorría ~200 000 casillas del minimapa cada fotograma aunque ya estuviera completo.
+Ahora devuelve en cuanto no queda nada por calcular y no barre el entorno si el jugador sigue en la misma casilla.
+Resultado: `ui.refresh` 0,3–0,6 ms (ahorro ≈ 3 ms por fotograma). `run_all`: 48 fallos en pruebas de domar, reclutas,
+carrera libre y wyvern (no tocan el HUD; el árbol tiene cambios sin confirmar de otras tareas).

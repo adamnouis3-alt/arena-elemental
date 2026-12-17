@@ -33,6 +33,11 @@ const GRIP := {
 }
 const Run := preload("res://scripts/game/elf_run.gd")
 const Stance := preload("res://scripts/game/elf_stance.gd")
+## Hechicera: mismos golpes de espada que el elfo del jugador (elf_skin.gd SW), horneados sobre su esqueleto (tools/bake_sorc_sword.gd).
+## clip, fracción del clip hasta donde se deja correr tras el golpe
+const SORC_LIB := "res://assets/anim/sorc_sword.res"
+const SORC_SW := [["sw_slash", 0.75], ["sw_slash_b", 0.67], ["sw_over", 0.77], ["sw_thrust", 0.9], ["sw_heavy", 1.0]]
+const SORC_GUARD := 0.32 # s de sw_block: la hoja cruzada delante del cuerpo
 const STOWED := ["idle", "walk", "jog", "run", "turn_l", "turn_r"] # clips del guerrero con la espada en la vaina
 
 ## Rasgos de combate de un elfo, puros (mismo id → mismos rasgos en anfitrión e invitados). r(i) en [0,1).
@@ -139,6 +144,7 @@ static func build(cv: Node3D, k: String, role := "") -> Node3D:
 			Stance.add(ap, skel, Stance.NPC_CLIP, Stance.skin_points(st.sword as MeshInstance3D, skel))
 	else:
 		st.sword = _attach_staff(skel, String(cfg.staff))
+		_add_sorc_clips(ap, skel)
 	ap.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	ap.play("idle")
 	ap.seek(randf() * ap.get_animation("idle").length, true)
@@ -325,7 +331,7 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 		s.pend = float(s.pend) - dt
 		if float(s.pend) < 0.0:
 			_play(s, s.pend_clip, 0.08, float(s.swing_speed), float(s.pend_from))
-			s.action = (ap.get_animation(s.cur).length - float(s.pend_from)) / maxf(0.1, float(s.swing_speed))
+			s.action = (ap.get_animation(s.cur).length * float(s.get("keep", 1.0)) - float(s.pend_from)) / maxf(0.1, float(s.swing_speed))
 			s.hold = -1.0
 	if swing:
 		# qué tajo: cada elfo tiene su orden y a veces se sale de él; el ritmo y el retardo también son suyos
@@ -336,6 +342,11 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 			pick = absi(("%s_%d" % [o.get("id", ""), n]).hash()) % 3
 		var clip: String = SWINGS[pick] if float(s.hold) < WINDUP_AT - 0.01 else "attack"
 		var from := WINDUP_AT if clip == "attack" and float(s.hold) >= WINDUP_AT - 0.01 else 0.0
+		s.keep = 1.0
+		if k == "sorc" and ap.has_animation("sw_slash") and from == 0.0: # los golpes del elfo: tres tajos y, de vez en cuando, el pesado
+			var sw: Array = SORC_SW[4 if n % 5 == 4 else (pick if pick < 3 else 0)]
+			clip = sw[0]
+			s.keep = float(sw[1])
 		s.swing = int(s.swing) + 1
 		s.swing_speed = float(tr.tempo) * (1.0 + 0.1 * sin(float(n) * 2.3))
 		s.pend_clip = clip
@@ -346,7 +357,10 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 		s.action = float(tr.lag) + 0.2
 		s.hold = -1.0
 	elif hold == GUARD_AT:
-		_play(s, "guard", 0.15, 1.0)
+		if k == "sorc" and ap.has_animation("sw_block"):
+			_play(s, "sw_block", 0.15, 0.0, SORC_GUARD if s.cur != "sw_block" else -1.0)
+		else:
+			_play(s, "guard", 0.15, 1.0)
 		s.hold = hold
 		s.action = 0.0
 	elif hold >= 0.0:
@@ -395,6 +409,20 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, dt: float, af := 0) ->
 		Stance.plant(s.skel, ap, Stance.NPC_CLIP, float(s.stw))
 	else:
 		s.turnw = 1.0 # un tajo la devuelve a la empuñadura normal
+
+
+## Añade a la hechicera los golpes de espada del elfo (pistas "Skeleton3D:<hueso>" → ruta real del esqueleto).
+static func _add_sorc_clips(ap: AnimationPlayer, skel: Skeleton3D) -> void:
+	if not ResourceLoader.exists(SORC_LIB):
+		return
+	var lib := load(SORC_LIB) as AnimationLibrary
+	var path := String(ap.get_node(ap.root_node).get_path_to(skel))
+	var dst := ap.get_animation_library(ap.get_animation_library_list()[0])
+	for n in lib.get_animation_list():
+		var an := lib.get_animation(n).duplicate() as Animation
+		for i in an.get_track_count():
+			an.track_set_path(i, NodePath(path + ":" + String(an.track_get_path(i)).get_slice(":", 1)))
+		dst.add_animation(n, an)
 
 
 ## Más lejos que HAIR_FAR el pelo no tiene física; más lejos que CARDS_FAR se ocultan las tiras.

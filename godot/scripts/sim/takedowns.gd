@@ -4,7 +4,7 @@
 ## Asesinato sigiloso: behind a creature that has not noticed you (npc_ai.gd awareness o.aws < 2, not chasing
 ## you), within TK_R m and inside its back cone (TK_BACK), the attack click grabs it and stabs: a TK_DUR s move
 ## that holds you both in place and kills it at TK_KILL of the way, quietly (no alarm, no horn; a body that others
-## see still makes them suspicious, npc_ai.gd on_death). Sneaking (Mayús) is not required, it only keeps you unseen.
+## see still makes them suspicious, npc_ai.gd on_death). Sneaking (Z) is not required, it only keeps you unseen.
 ## Ejecución: land EXEC_N blows in a row (each within COMBO_GAP s of the last, without being hit) and the next
 ## heavy attack (right click) on a creature in front of you (EXEC_R m, EXEC_CONE) is a finisher: EX_DUR s, a
 ## short slow motion around the blow (Engine.time_scale SLOW_K), the head comes off with a blade (dismember.gd).

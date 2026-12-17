@@ -14,6 +14,8 @@ static func noble(ap: AnimationPlayer, sk: Skeleton3D) -> void:
 	var anim := ap.get_animation("walk")
 	if anim.has_meta("noble"):
 		return
+	# el andar original, guardado antes de rehacerlo: de él sale el andar del jugador (elf_joints.gd)
+	ap.get_animation_library(ap.get_animation_library_list()[0]).add_animation("walk_glb", anim.duplicate(true))
 	anim.set_meta("noble", true)
 	var l := sk.find_bone("UpperArm.L")
 	var r := sk.find_bone("UpperArm.R")

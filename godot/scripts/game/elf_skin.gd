@@ -7,27 +7,40 @@ extends Node3D
 
 const MoveFeel := preload("res://scripts/game/move_feel.gd")
 const PATH := "res://assets/elf_hero/elfo.glb"
+## la armadura de la elfa (piezas Hunyuan) ajustada al elfo y sin pecho: ~/models/pipeline/elf_armor_parts/elfo/vestir_elfo.py.
+## Mismo esqueleto; cambian elf_armor (placas) y elf_helm. Con armor_hy = false vuelve la armadura de antes.
+const PATH_HY := "res://assets/elf_hero/elfo_hy.glb"
+static var armor_hy := true
 const DIR := "res://assets/elf_hero/"
 const CFG := "user://aspecto.cfg"
 const SKINS := ["", "negro", "oro", "plata"] # "" = el héroe de siempre
 const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · verde y oro", "plata": "Elfo · verde y plata"}
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
-const WALK := 0.75 # andar noble (elf_walk.gd)
+const WALK := Joints.WALK # andar: clip "stride" (elf_joints.gd)
 const JOG := 5.4 # trote cazador, carrera de carga y a tope (elf_run.gd)
 const RUN := 8.0
 const SPRINT := 12.5
-const SPRINT_FROM := 10.5
-const WALK_TO := 1.8 # a partir de aquí trota; y de RUN_FROM, corre (a velocidad normal trota, corriendo carga)
+const SPRINT_FROM := 9.0
+const WALK_TO := 2.4 # a partir de aquí trota; y de RUN_FROM, corre
 const RUN_FROM := 6.0
-const LOOPS := ["idle", "walk", "jog", "run", "sprint", "guard", "turn_l", "turn_r"]
-const STOWED := ["idle", "walk", "jog", "run", "sprint", "turn_l", "turn_r"] # clips con la espada en la vaina
+const LOOPS := ["idle", "walk", "stride", "jog", "run", "sprint", "sprint_all", "sprint_free_all", "guard", "turn_l", "turn_r"]
+const STOWED := ["idle", "walk", "stride", "jog", "run", "sprint", "sprint_all", "sprint_free_all", "turn_l", "turn_r"] # clips con la espada en la vaina
 const SWORDS := ["espada", "elfica"] # con estas se usa su propia espada
 ## tajo: clip, fracción del clip donde acaba la preparación y donde acaba el golpe
 const SWINGS := [["attack", 0.09, 0.28], ["attack2", 0.11, 0.28], ["attack3", 0.14, 0.34]]
+## Golpes de espada a una mano de la Universal Animation Library de Quaternius (CC0), pasados al elfo (tools/bake_elf_sword.gd).
+## golpe -> [clip, fracción donde acaba la preparación, donde acaba el corte, hasta dónde vuelve a la guardia]
+const SWORD_LIB := "res://assets/anim/elf_sword.res"
+const SW := {"slash": ["sw_slash", 0.22, 0.33, 0.75], "slash_b": ["sw_slash_b", 0.08, 0.23, 0.67], "over": ["sw_over", 0.06, 0.29, 0.77],
+	"thrust": ["sw_thrust", 0.12, 0.42, 1.0], "heavy": ["sw_heavy", 0.42, 0.65, 1.0]}
+const SW_GUARD := 0.32 # s de sw_block (1,23 s): la hoja cruzada delante del cuerpo
 ## empuñadura en el espacio de Hand.R (v2/anim_report.json del elfo)
 const Run := preload("res://scripts/game/elf_run.gd")
+const Joints := preload("res://scripts/game/elf_joints.gd")
+const Feet := preload("res://scripts/game/elf_feet.gd")
 const Stance := preload("res://scripts/game/elf_stance.gd")
+const HipPlates := preload("res://scripts/game/elf_hip_plates.gd") # las dos placas de cadera cuelgan y se mueven
 const REST_AFTER := 4.0 # segundos quieto con la espada fuera antes de clavarla (elf_stance.gd)
 const GRIP_C := Vector3(0.030, 0.072, -0.0014)
 const GRIP_AXIS := Vector3(0.0512, 0.5634, -0.8246)
@@ -65,6 +78,9 @@ var skel: Skeleton3D
 var ap: AnimationPlayer
 var cur := ""
 var _still := 0.0
+var _lead_c := 0.0 # giro de hombros y cabeza por delante del cuerpo (rad)
+var _lead_h := 0.0
+var _feet := Feet.new()
 var _turnw := 1.0 # cuánto gira la muñeca para bajar la hoja (0 en trote y carrera)
 var _tilt := {} # inclinación al girar y acelerar (elf_run.gd)
 var _stw := 0.0 # cuánto lleva ya de la postura de guardián (0..1)
@@ -169,13 +185,24 @@ static func sync(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 
 func build(want: String) -> void:
 	skin = want
-	model = (load(PATH) as PackedScene).instantiate()
+	var hy := armor_hy and ResourceLoader.exists(PATH_HY)
+	model = (load(PATH_HY if hy else PATH) as PackedScene).instantiate()
 	model.scale = Vector3.ONE * SCALE
 	add_child(model)
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	ap = model.find_children("*", "AnimationPlayer", true, false)[0]
 	load("res://scripts/game/elf_walk.gd").noble(ap, model.find_children("*", "Skeleton3D", true, false)[0])
 	Run.apply(ap, model.find_children("*", "Skeleton3D", true, false)[0])
+	Joints.player(ap, skel)
+	if ResourceLoader.exists(SWORD_LIB):
+		var sl := load(SWORD_LIB) as AnimationLibrary
+		var sk_path := String(ap.get_node(ap.root_node).get_path_to(skel))
+		for n in sl.get_animation_list():
+			var an := sl.get_animation(n).duplicate() as Animation
+			for i in an.get_track_count(): # las pistas se hornearon como "Skeleton3D:<hueso>": a la ruta real del esqueleto
+				an.track_set_path(i, NodePath(sk_path + ":" + String(an.track_get_path(i)).get_slice(":", 1)))
+			ap.get_animation_library(ap.get_animation_library_list()[0]).add_animation(n, an)
+			Run.drape(ap, skel, n)
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for a in LOOPS:
 		ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
@@ -209,7 +236,9 @@ func build(want: String) -> void:
 	_play("idle", 0.0)
 	_rng.randomize()
 	_make_lids()
-	_fix_knees()
+	if not hy: # rodilleras y escarcelas de la armadura vieja
+		_fix_knees()
+		_hip_plates()
 	_make_swan()
 
 
@@ -243,6 +272,10 @@ func _dye() -> void:
 				own.albedo_color *= WARM
 				own.metallic *= 0.72
 				own.roughness = minf(1.0, own.roughness * 1.12)
+			if key == "elf_armor" and ResourceLoader.exists(DIR + "elfo_armor_normal.png"): # ranuras grabadas y relieve del filo (se hornea con tools/armor_bake)
+				own.normal_enabled = true
+				own.normal_texture = load(DIR + "elfo_armor_normal.png")
+				own.normal_scale = 1.0
 			mi.set_surface_override_material(i, own)
 
 
@@ -524,7 +557,7 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		var hip: float = hv.to_local(hv.model.body.global_position).y if hv.is_inside_tree() else HIP * SCALE
 		xf.origin.y = hip - HIP * SCALE - 0.24 # sentado en la silla, no encima
 		if A != null:
-			_swing_to(A, dt)
+			_swing_to(A, dt, true)
 	elif st.has("roll"):
 		_play("jog", 0.05)
 		ap.advance(dt)
@@ -551,6 +584,8 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	elif bool(st.get("stun", false)) or float(st.get("hurt", 0.0)) > 0.55:
 		_play("hit", 0.06)
 		ap.advance(dt)
+	elif bool(st.get("guard", false)) and ap.has_animation("sw_block"):
+		_drive("sw_block", SW_GUARD, dt, 0.12)
 	elif bool(st.get("guard", false)) or bool(st.get("cast", false)):
 		_play("guard", 0.12)
 		ap.advance(dt)
@@ -567,13 +602,15 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 			else:
 				_play(rest, 0.2)
 		elif k < WALK_TO:
-			_play("walk", 0.2, clampf(k / WALK, 0.5, 2.3))
+			_play("stride", 0.2, clampf(k / WALK, 0.35, 2.3))
+		elif k >= RUN_FROM and not sword and String(P.hand) != "baculo": # sin espada no hay brazo quieto: bracea
+			_play("sprint_free_all", 0.2, clampf(k / SPRINT, 0.48, 1.3))
 		elif k < RUN_FROM:
 			_play("jog", 0.2, clampf(k / JOG, 0.6, 1.4))
 		elif k < SPRINT_FROM:
 			_play("run", 0.2, clampf(k / RUN, 0.75, 1.4))
 		else:
-			_play("sprint", 0.2, clampf(k / SPRINT, 0.85, 1.3))
+			_play("sprint_all", 0.2, clampf(k / SPRINT, 0.7, 1.3))
 		ap.advance(dt)
 		if bool(st.get("sneak", false)):
 			pose = "sneak"
@@ -595,11 +632,15 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	_life(dt, st, A)
 	if _fp and not bool(st.get("dead", false)) and not bool(st.get("swim", false)):
 		_fp_arms(P, Afp, dt)
+	if on_foot and pose == "" and not st.has("land") and cur in ["idle", "turn_l", "turn_r", "stride", "jog", "run", "sprint_all", "sprint_free_all"]:
+		_feet.apply(skel, dt) # el pie apoyado no gira ni resbala con el cuerpo
+	else:
+		_feet.reset()
 	var posed := cur == Stance.SWAN_CLIP
 	_stw = move_toward(_stw, 1.0 if posed else 0.0, dt / (0.8 if posed else 0.22))
 	if (posed or STOWED.has(cur)) and (drawn or String(P.hand) == "baculo"):
 		var staff_hand := String(P.hand) == "baculo"
-		var ran := (cur == "jog" or cur == "run" or cur == "sprint") and not staff_hand and not _fp
+		var ran := (cur == "jog" or cur == "run" or cur == "sprint" or cur == "sprint_all") and not staff_hand and not _fp
 		_turnw = move_toward(_turnw, 0.0 if ran else 1.0, dt / 0.22)
 		_carry(staff_hand, minf(_turnw, 1.0 - _stw))
 		if sword:
@@ -621,7 +662,12 @@ func _run_feel(st: Dictionary, dt: float) -> void:
 	var lf := float(st.get("lean_f", 0.0))
 	_turn_bone("Spine", Vector3.RIGHT, lf * 0.45)
 	_turn_bone("Neck", Vector3.RIGHT, -lf * 0.30)
-	var hy := float(st.get("look_h", 0.0)) # la cabeza se adelanta a la curva (+ = izquierda)
+	# al girar, la cabeza mira primero a donde se quiere ir, luego van los hombros y al final la cadera
+	var k := minf(1.0, dt * 11.0)
+	_lead_c = lerpf(_lead_c, float(st.get("lead_c", 0.0)), k)
+	_lead_h = lerpf(_lead_h, float(st.get("lead_h", st.get("look_h", 0.0))), k)
+	_turn_bone("Chest", Vector3.UP, _lead_c)
+	var hy := _lead_h
 	_turn_bone("Neck", Vector3.UP, hy * 0.45)
 	_turn_bone("Head", Vector3.UP, hy * 0.55)
 	model.rotation.z = 0.0
@@ -635,12 +681,20 @@ func _run_feel(st: Dictionary, dt: float) -> void:
 
 
 ## El tajo sigue el reloj del golpe del juego: preparación, golpe y recuperación.
-func _swing_to(A: Dictionary, dt: float) -> void:
+func _swing_to(A: Dictionary, dt: float, mounted := false) -> void: # a caballo siguen los tajos de antes (los clips nuevos se hicieron de pie)
 	if _last_atk == null or float(A.t) < float(_last_atk):
 		_swing = 2 if bool(A.get("big", false)) else ((_swing + 1) % 3 if _last_atk != null else 0)
 	_last_atk = float(A.t)
-	var S: Array = SWINGS[_swing]
 	var t := float(A.t)
+	var key := ""
+	if ap.has_animation("sw_slash") and not mounted:
+		if bool(A.get("big", false)): key = "heavy"
+		else:
+			match String(A.get("ty", "sl")):
+				"ov": key = "over"
+				"pk": key = "thrust"
+				_: key = "slash_b" if int(A.get("side", 1)) < 0 else "slash"
+	var S: Array = SW[key] if key != "" else SWINGS[_swing]
 	var wu := maxf(0.001, float(A.get("wu", float(A.dur) * 0.35)))
 	var rl := maxf(0.001, float(A.get("rl", float(A.dur) * 0.3)))
 	var rc := maxf(0.001, float(A.get("rc", float(A.dur) - wu - rl)))
@@ -650,7 +704,7 @@ func _swing_to(A: Dictionary, dt: float) -> void:
 	elif t < wu + rl:
 		f = lerpf(float(S[1]), float(S[2]), (t - wu) / rl)
 	else:
-		f = lerpf(float(S[2]), 0.85, minf(1.0, (t - wu - rl) / rc))
+		f = lerpf(float(S[2]), float(S[3]) if S.size() > 3 else 0.85, minf(1.0, (t - wu - rl) / rc))
 	_drive(S[0], f * ap.get_animation(S[0]).length, dt, 0.08)
 
 
@@ -741,6 +795,12 @@ func _fix_knees() -> void:
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
 	am.surface_set_material(0, old.surface_get_material(0))
 	mi.mesh = am
+
+
+func _hip_plates() -> void:
+	var mi := model.find_child("elf_armor", true, false) as MeshInstance3D
+	if HipPlates.rig(mi, skel) > 0:
+		skel.add_child(HipPlates.new())
 
 
 func _make_lids() -> void:
