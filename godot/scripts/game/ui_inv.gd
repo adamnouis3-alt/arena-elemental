@@ -577,7 +577,7 @@ func _eq_slot(s: String, big: bool) -> Button:
 		var lb := Kit.label(("EN MANO · " if hand else "") + String(spec[1]).to_upper(), 9, Kit.A_GOLD if hand else SUB, hand)
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cv.add_child(lb)
-	var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#e2bd7038"), 34 if big else 30)
+	var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#e2bd7038"), 44 if big else 38)
 	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cv.add_child(ic)
@@ -627,7 +627,7 @@ func _cell(k: String) -> Button:
 	b.icon = Kit.ico(k)
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	b.add_theme_constant_override("icon_max_width", 40)
+	b.add_theme_constant_override("icon_max_width", 54) # icono grande: se ve el volumen
 	var n := Kit.label(str(Inv.count(P, k)), 12, Color.WHITE, true)
 	n.anchor_left = 1.0
 	n.anchor_right = 1.0

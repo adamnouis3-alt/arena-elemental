@@ -61,7 +61,7 @@ func _process(_dt: float) -> bool:
 		var v: String = views[_i]
 		var w = main.world
 		match v:
-			"bag", "eq", "hab", "craft", "atr", "pets", "mis":
+			"bag", "eq", "hab", "craft", "atr", "pets", "mis", "build":
 				w.set_meta("iv_tab", "quest" if v == "mis" else v) # «mis»: la pestaña Misiones del inventario
 				ui.open_inv()
 			"quest":
