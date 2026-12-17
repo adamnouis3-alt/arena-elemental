@@ -352,7 +352,8 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
   - `height` y `temp`, a las que llama `terrain.gd`;
   - `place(w)`, el contenido propio, después de `worldgen.gd`. Usa su propio generador, **nunca `w.rnd`**.
   - Civilizaciones, hitos, guarida del dragón y mazmorras son solo de la planta 1.
-- **Gólem del portal:** en el centro de cada planta (`plantas.gd golem_at`; en la planta 1, a 24 m al norte del monumento de la plaza de inicio), visual en `game/portal_golem.gd`.
+- **Teletransporte** (`game/teleport_portal.gd`, antes un gólem; solo vista): arco con disco de luz y haz en el centro de cada planta, azul si sube y ámbar si baja. En la planta 2 no se dibuja la ciudad europea de inicio.
+- **Gólem del portal (posición y [E]):** en el centro de cada planta (`plantas.gd golem_at`; en la planta 1, a 24 m al norte del monumento de la plaza de inicio), visual en `game/portal_golem.gd`.
   - No se mueve.
   - Con **E** lleva a la planta siguiente; desde la última, a la 1.
   - `/planta N` en la consola hace lo mismo.

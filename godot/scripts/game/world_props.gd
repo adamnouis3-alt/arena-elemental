@@ -268,14 +268,15 @@ func _plaza() -> void:
 	if Toon.active(): # anime: toon propio sin borde de luz (en un suelo enorme visto de lado el rim lo blanqueaba)
 		pl.material_override = Toon.mat(Color("#8f8376"), {"rim_k": 0.0, "spec_k": 0.0})
 	add_child(pl)
-	town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
-	town.name = "PlazaInicio"
-	add_child(town)
-	town.build(pl)
-	town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
-	town.houses.name = "Casas"
-	town.add_child(town.houses)
-	town.houses.build(_w)
+	if Terrain.planta == 1: # la ciudad europea de inicio solo está en la planta 1 (la 2 es de edificios japoneses)
+		town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
+		town.name = "PlazaInicio"
+		add_child(town)
+		town.build(pl)
+		town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
+		town.houses.name = "Casas"
+		town.add_child(town.houses)
+		town.houses.build(_w)
 	var keys: Array = Ref.t("KEYS")
 	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():

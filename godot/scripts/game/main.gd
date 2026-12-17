@@ -237,7 +237,7 @@ func finish_world(wait: bool) -> void:
 	props = WorldProps.new()
 	add_child(props)
 	props.build(world)
-	add_child(load("res://scripts/game/portal_golem.gd").build(world)) # gólem del portal (plantas.gd)
+	add_child(load("res://scripts/game/teleport_portal.gd").build(world)) # teletransporte entre plantas (plantas.gd)
 	if world.has_meta("ciudad_casas"): # ciudades de los clanes (planta 2, plantas/ciudades.gd)
 		add_child(load("res://scripts/game/ciudad_visual.gd").build(world))
 	add_child(load("res://scripts/game/market_visual.gd").build(world)) # market stalls + merchants (teammate, civs.gd); markets come from civs_gen.gd
