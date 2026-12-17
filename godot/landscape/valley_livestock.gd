@@ -21,6 +21,16 @@ const KIND := {
 	"carnero": {"walk": .85, "run": 4.2, "body": .6, "fear": 9.5, "len": .7, "walk_clip": .85, "run_clip": 3.8, "turn": 2.4},
 	"cabra": {"walk": .95, "run": 5.4, "body": .6, "fear": 16.0, "len": .85, "walk_clip": 1.0, "run_clip": 4.4, "turn": 3.0},
 }
+# Ganadería: bayas para domar, cubo para ordeñar, cuerda para llevarlos (valley_livestock: ver prompt() y key()).
+const HUSB := {
+	"vaca": {"art": "la", "name": "vaca", "feed": 3, "milk": 3, "every": 50.0, "neck": 1.15},
+	"oveja": {"art": "la", "name": "oveja", "feed": 2, "milk": 2, "every": 40.0, "neck": .78},
+	"carnero": {"art": "el", "name": "carnero", "feed": 3, "milk": 0, "every": 1.0, "neck": .85},
+	"cabra": {"art": "la", "name": "cabra", "feed": 3, "milk": 2, "every": 45.0, "neck": .85},
+}
+const REACH := 3.4 # a esta distancia se doma, ordeña o ata
+const ROPE_MAX := 24.0 # más lejos se suelta la cuerda
+const ROPE_SEGS := 8
 const HERDS := [
 	{"label": "Vacas de la Pradera de la Loma", "home": Vector2(29., 341.), "radius": 11.0, "members": ["vaca", "vaca", "vaca"], "rock": false},
 	{"label": "Rebaño de la Pradera de la Loma", "home": Vector2(46., 337.), "radius": 9.0, "members": ["oveja", "oveja", "oveja", "oveja", "oveja", "carnero"], "rock": false},
@@ -33,6 +43,7 @@ var _herds: Array[Dictionary] = []
 var _scenes := {}
 var _frame := 0
 var _uid := 0
+var _own: Array[Dictionary] = [] # animales domados (salen del rebaño y ya no huyen)
 
 
 static func enabled() -> bool:
@@ -117,6 +128,8 @@ func update_view(player: Vector3, camera: Vector3, on: bool, dt: float) -> void:
 			spawned = _spawn(h)
 		if h.near and not h.animals.is_empty():
 			_think_herd(h, player, camera, dt)
+	for a: Dictionary in _own:
+		_think_own(a, player, camera, dt)
 
 
 func _spawn(h: Dictionary) -> bool:
@@ -157,6 +170,7 @@ func _spawn(h: Dictionary) -> bool:
 		"pos": Vector3(spot.x, Land.ground(spot.x, spot.y), spot.y), "yaw": rng.randf() * TAU, "speed": 0.0,
 		"state": "graze" if rng.randf() < .6 else "idle", "t": rng.randf_range(2.0, 9.0), "target": spot,
 		"clip": "", "shadow": false, "acc": 0.0, "pitch": 0.0, "rng": rng, "scale": rng.randf_range(.93, 1.07),
+		"tamed": false, "trust": 0, "leash": false, "milk": 0.0, "rock": h.def.rock, "home": Vector2.ZERO, "rope": null,
 	}
 	node.scale = Vector3.ONE * float(a.scale)
 	h.animals.append(a)
@@ -203,6 +217,7 @@ func _think_herd(h: Dictionary, player: Vector3, camera: Vector3, dt: float) -> 
 		# Miedo al jugador: lo nota antes si corre, mucho después agachado o metido en la maleza.
 		var k: Dictionary = a.k
 		var fear: float = float(k.fear) * (1.35 if running else 1.0) * (.5 if sneaking else 1.0) * (.6 if hidden else 1.0)
+		if sneaking and P != null and int(P.inv.get("bayas", 0)) > 0: fear *= .15 # agachado y con bayas se dejan acercar
 		var pd := Vector2(player.x - a.pos.x, player.z - a.pos.z).length()
 		if P != null and P.dead <= 0.0 and not P.fly:
 			if pd < fear:
@@ -352,6 +367,8 @@ func actors() -> Array:
 	for h: Dictionary in _herds:
 		for a: Dictionary in h.animals:
 			out.append([a.id, a.pos, float(a.k.body) * .7])
+	for a: Dictionary in _own:
+		out.append([a.id, a.pos, float(a.k.body) * .7])
 	return out
 
 
@@ -385,3 +402,265 @@ func review_spots() -> Array:
 		out.append({"name": "rebano_huyendo", "player": start, "walk": home + Vector2(4, -2), "walk_frames": 200,
 			"cam": Vector3(camp.x, Land.ground(camp.x, camp.y) + 4.0, camp.y), "at": Vector3(home.x + 6, Land.ground(home.x, home.y) + .5, home.y - 4), "wait": 140})
 	return out
+
+
+# ---------------------------------------------------------------- ganadería: domar, ordeñar, atar
+func _inv():
+	return load("res://scripts/sim/inventory_ops.gd")
+
+
+func _nearest(pos: Vector3, r: float) -> Dictionary:
+	var best := {}
+	var bd := r
+	for h: Dictionary in _herds:
+		for a: Dictionary in h.animals:
+			var d := Vector2(a.pos.x - pos.x, a.pos.z - pos.z).length()
+			if d < bd:
+				bd = d; best = {"a": a, "h": h}
+	for a: Dictionary in _own:
+		var d := Vector2(a.pos.x - pos.x, a.pos.z - pos.z).length()
+		if d < bd:
+			bd = d; best = {"a": a, "h": null}
+	return best
+
+
+func _label(a: Dictionary) -> String:
+	var u: Dictionary = HUSB[a.kind]
+	return "%s %s" % [u.art, u.name]
+
+
+## Texto del aviso de interacción ("" si no hay ningún animal cerca).
+func prompt() -> String:
+	if _world == null or _world.P == null or _world.P.dead > 0.0:
+		return ""
+	var P = _world.P
+	var n := _nearest(P.pos, REACH)
+	var bayas := int(P.inv.get("bayas", 0))
+	if n.is_empty():
+		var far := _nearest(P.pos, 11.0)
+		if not far.is_empty() and not far.a.tamed and bayas > 0:
+			return "Agáchate [Z] y acércate despacio para domar %s" % _label(far.a) if not P.sneak else "Acércate despacio con las bayas…"
+		return ""
+	var a: Dictionary = n.a
+	var u: Dictionary = HUSB[a.kind]
+	if not a.tamed:
+		if bayas < 1:
+			return "Necesitas bayas para domar %s" % _label(a)
+		return "[E] Dar bayas a %s (%d/%d)" % [_label(a), int(a.trust), int(u.feed)]
+	var parts: Array[String] = []
+	if int(u.milk) > 0:
+		if float(a.milk) < 1.0:
+			parts.append("sin leche por ahora")
+		elif int(P.inv.get("cubo", 0)) > 0:
+			parts.append("[E] Ordeñar")
+		else:
+			parts.append("Necesitas un cubo para ordeñar")
+	if a.leash:
+		parts.append("[H] Soltar la cuerda")
+	elif int(P.inv.get("cuerda", 0)) > 0:
+		parts.append("[H] Atar con la cuerda")
+	else:
+		parts.append("Necesitas una cuerda para llevarla")
+	return " · ".join(parts)
+
+
+## E o H pulsada: devuelve true si se ha usado (para que la tecla no haga nada más).
+func key(code: int) -> bool:
+	if _world == null or _world.P == null or _world.P.dead > 0.0:
+		return false
+	var P = _world.P
+	var n := _nearest(P.pos, REACH)
+	if n.is_empty():
+		return false
+	var a: Dictionary = n.a
+	var u: Dictionary = HUSB[a.kind]
+	var inv = _inv()
+	if code == KEY_E:
+		if not a.tamed:
+			if not inv.remove(P, "bayas", 1):
+				_world.msg("Necesitas bayas para domar %s" % _label(a))
+				return true
+			a.trust = int(a.trust) + 1
+			_world.fx({"k": "burst", "p": a.pos + Vector3(0, float(u.neck), 0), "c": "#e0365f"})
+			if int(a.trust) >= int(u.feed):
+				_tame(a, n.h)
+			else:
+				_world.msg("%s te mira con confianza (%d/%d)" % [_label(a).capitalize(), int(a.trust), int(u.feed)])
+			return true
+		if int(u.milk) > 0:
+			if float(a.milk) < 1.0:
+				_world.msg("%s no tiene leche ahora: vuelve en un rato" % _label(a).capitalize())
+			elif not inv.remove(P, "cubo", 1):
+				_world.msg("Necesitas un cubo para ordeñar (fabrícalo con madera)")
+			else:
+				a.milk = float(a.milk) - 1.0
+				inv.add(P, "cubo_leche", 1)
+				_world.fx({"k": "burst", "p": a.pos + Vector3(0, .6, 0), "c": "#f4f1e6"})
+				_world.msg("Ordeñas %s: +1 cubo de leche (quedan %d)" % [_label(a), int(floor(float(a.milk)))])
+			return true
+		return false
+	if code == KEY_H and a.tamed:
+		if a.leash:
+			_release(a)
+			_world.msg("Sueltas a %s: se queda pastando aquí" % _label(a))
+		elif int(P.inv.get("cuerda", 0)) < 1:
+			_world.msg("Necesitas una cuerda para atar %s (fabrícala con cuero)" % _label(a))
+		else:
+			a.leash = true
+			a.state = "walk"
+			_rope_make(a)
+			_world.msg("Atas una cuerda al cuello de %s: te seguirá. [H] para soltarla" % _label(a))
+		return true
+	return false
+
+
+func _tame(a: Dictionary, h) -> void:
+	if h != null:
+		(h.animals as Array).erase(a)
+	a.tamed = true
+	a.home = Vector2(a.pos.x, a.pos.z)
+	a.milk = float(HUSB[a.kind].milk)
+	a.state = "idle"
+	a.t = 3.0
+	_own.append(a)
+	_world.msg("¡Has domado %s! Ordéñala con un cubo (E) o átala con una cuerda (H)" % _label(a))
+
+
+func _release(a: Dictionary) -> void:
+	a.leash = false
+	a.home = Vector2(a.pos.x, a.pos.z)
+	a.state = "graze"
+	a.t = 8.0
+	if a.rope != null:
+		(a.rope as Node3D).queue_free()
+		a.rope = null
+
+
+func _think_own(a: Dictionary, player: Vector3, camera: Vector3, dt: float) -> void:
+	var node: Node3D = a.node
+	var cam_d := camera.distance_to(a.pos)
+	var active: bool = a.leash or cam_d < UNLOAD_DISTANCE
+	node.visible = active and visible
+	if not active:
+		return
+	var k: Dictionary = a.k
+	var u: Dictionary = HUSB[a.kind]
+	var rng: RandomNumberGenerator = a.rng
+	if int(u.milk) > 0:
+		a.milk = minf(float(u.milk), float(a.milk) + dt / float(u.every))
+	var here := Vector2(a.pos.x, a.pos.z)
+	var want := 0.0
+	var dir := Vector2.ZERO
+	var pp := Vector2(player.x, player.z)
+	a.t = float(a.t) - dt
+	if a.leash:
+		var d := here.distance_to(pp)
+		if d > ROPE_MAX:
+			_release(a)
+			_world.msg("Se suelta la cuerda: te has alejado demasiado")
+			return
+		if d > 3.3:
+			dir = (pp - here).normalized()
+			want = clampf((d - 2.4) * 1.3, float(k.walk), float(k.run) * .9)
+			a.state = "flee" if want > float(k.walk) * 1.7 else "walk"
+		else:
+			a.state = "idle"
+			var look := pp - here
+			if look.length() > .1:
+				a.yaw = lerp_angle(float(a.yaw), atan2(-look.x, -look.y), 1.0 - exp(-dt * 2.0))
+	else:
+		match String(a.state):
+			"walk":
+				var to: Vector2 = (a.target as Vector2) - here
+				if to.length() < .6 or a.t <= 0.0:
+					a.state = "graze" if rng.randf() < .7 else "idle"
+					a.t = rng.randf_range(6.0, 14.0)
+				else:
+					dir = to.normalized()
+					want = float(k.walk) * .8
+			_:
+				if a.t <= 0.0:
+					if rng.randf() < .45:
+						a.state = "walk"
+						a.t = 12.0
+						a.target = _own_target(a)
+					else:
+						a.state = "graze" if a.state == "idle" else "idle"
+						a.t = rng.randf_range(5.0, 12.0)
+	# no se meten en el jugador ni unos en otros
+	var off := here - pp
+	if off.length() < float(k.body) + .8 and off.length() > .001:
+		dir += off.normalized() * 2.0
+		want = maxf(want, float(k.walk))
+	a.speed = move_toward(float(a.speed), want, dt * 2.5)
+	if dir.length() > .01 and float(a.speed) > .02:
+		dir = dir.normalized()
+		a.yaw = _turn_to(float(a.yaw), atan2(-dir.x, -dir.y), float(k.turn) * dt * (1.5 if a.state == "flee" else 1.0))
+		var fwd := Vector2(-sin(float(a.yaw)), -cos(float(a.yaw)))
+		var next := here + fwd * float(a.speed) * dt
+		if walkable(next, a.rock) and not _world.cols.blocked(next.x, next.y, float(k.body) * .6):
+			here = next
+		else:
+			a.yaw = float(a.yaw) + 3.0 * dt
+			a.speed = float(a.speed) * .5
+			if a.state == "walk": a.target = _own_target(a)
+	a.pos = Vector3(here.x, Land.ground(here.x, here.y), here.y)
+	_pose(a, dt)
+	_animate(a, cam_d, dt)
+	if a.leash:
+		_rope_update(a)
+
+
+func _own_target(a: Dictionary) -> Vector2:
+	var rng: RandomNumberGenerator = a.rng
+	for tries in 10:
+		var q: Vector2 = (a.home as Vector2) + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, 7.0)
+		if walkable(q, a.rock):
+			return q
+	return a.home
+
+
+# La cuerda: ROPE_SEGS cilindros finos que cuelgan en curva entre la mano y el cuello.
+func _rope_make(a: Dictionary) -> void:
+	var rope := Node3D.new()
+	rope.name = "Cuerda"
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(.62, .5, .3)
+	mat.roughness = 1.0
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = .022
+	cyl.bottom_radius = .022
+	cyl.height = 1.0
+	cyl.radial_segments = 5
+	cyl.rings = 1
+	cyl.material = mat
+	for i in ROPE_SEGS:
+		var m := MeshInstance3D.new()
+		m.mesh = cyl
+		m.set_meta("no_toon", true)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rope.add_child(m)
+	add_child(rope)
+	a.rope = rope
+
+
+func _rope_update(a: Dictionary) -> void:
+	var rope: Node3D = a.rope
+	if rope == null:
+		return
+	var P = _world.P
+	var hand: Vector3 = P.pos + Vector3(0, 1.0, 0)
+	var fwd := Vector3(-sin(float(a.yaw)), 0, -cos(float(a.yaw)))
+	var neck: Vector3 = a.pos + fwd * float(a.k.len) * float(a.scale) * .85 + Vector3(0, float(HUSB[a.kind].neck) * float(a.scale), 0)
+	var sag := maxf(0.0, 4.6 - hand.distance_to(neck)) * .22 # floja si está cerca, tensa si está lejos
+	var prev := hand
+	for i in ROPE_SEGS:
+		var t := float(i + 1) / float(ROPE_SEGS)
+		var q := hand.lerp(neck, t) + Vector3(0, -sag * 4.0 * t * (1.0 - t), 0)
+		var seg := q - prev
+		var len := maxf(seg.length(), .001)
+		var y := seg / len
+		var x := y.cross(Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < .95 else Vector3.FORWARD).normalized()
+		var z := x.cross(y)
+		(rope.get_child(i) as Node3D).transform = Transform3D(Basis(x, y * len, z), (prev + q) * .5)
+		prev = q

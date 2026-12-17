@@ -171,6 +171,11 @@ static func _apply(w, k: String) -> String:
 		"bayas":
 			P.food += 10
 			P.water += 5
+		"cubo_leche": # leche del ganado del valle: se devuelve el cubo vacío
+			P.food += 30
+			P.water += 40
+			P.hp += 12
+			add(P, "cubo", 1)
 		"carne":
 			P.food += 22
 			P.hp += 4

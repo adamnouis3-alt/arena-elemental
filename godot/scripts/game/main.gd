@@ -451,6 +451,10 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if is_instance_valid(valley_livestock) and world != null and ui != null and not ui.blocks_game() and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_E,KEY_H]:
+		if valley_livestock.key(e.physical_keycode): # domar, ordeñar y atar al ganado (valley_livestock.gd)
+			get_viewport().set_input_as_handled()
+			return
 	if planta_elf != null and world != null and ui != null and ui.started and e is InputEventKey and e.pressed and not e.echo:
 		if e.physical_keycode == KEY_F10 or (planta_elf.menu_open and e.physical_keycode == KEY_ESCAPE):
 			planta_elf.menu(not planta_elf.menu_open, ui, world)
@@ -1643,6 +1647,9 @@ func _prompt() -> String:
 	var tkp: String = load("res://scripts/sim/takedowns.gd").prompt(world) # stealth kill / execution (takedowns.gd)
 	if tkp != "":
 		return tkp
+	if is_instance_valid(valley_livestock):
+		var lsp: String = valley_livestock.prompt()
+		if lsp != "": return lsp
 	var pr := Interact.prompt_for(world)
 	if pr != "":
 		return pr
