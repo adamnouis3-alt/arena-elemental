@@ -198,18 +198,26 @@ func _draw() -> void:
 
 
 # ---------------- minimapa ----------------
-func _poi_list() -> Array: # [x, z, color, forma]
+func _poi_list() -> Array: # [x, z, color, forma, icono pintado]
 	var out: Array = []
 	for L in w.lairs:
-		out.append([L.x, L.z, T.RED, "d"])
+		out.append([L.x, L.z, T.RED, "d", "guarida"])
 	for c in w.camps:
-		out.append([c.x, c.z, Color("#9be05a") if not c.get("civ") else Color("#ffb04a"), "d"])
+		out.append([c.x, c.z, Color("#9be05a") if not c.get("civ") else Color("#ffb04a"), "d", "fortaleza" if c.get("civ") else "campamento"])
 	if w.village != null:
-		out.append([w.village.x, w.village.z, T.GOLD, "s"])
+		out.append([w.village.x, w.village.z, T.GOLD, "s", "aldea"])
 	for m in w.get_meta("markets", []):
 		if m is Dictionary and m.has("x"):
-			out.append([m.x, m.z, Color("#6ee0ff"), "s"])
+			out.append([m.x, m.z, Color("#6ee0ff"), "s", "mercado"])
 	return out
+
+
+## Imagen pintada (IA) de assets/ui/magia o assets/ui/mapa; null si no existe (se dibuja la forma vectorial).
+static var _pics := {}
+static func pic(path: String) -> Texture2D:
+	if not _pics.has(path):
+		_pics[path] = load(path) if ResourceLoader.exists(path) else null
+	return _pics[path]
 
 
 func _minimap() -> void: # fondo del minimapa (el mapa va encima, como TextureRect; las marcas, en _mm_over)
@@ -245,6 +253,8 @@ func _mm_over(ci: CanvasItem) -> void:
 		if dl > MM_R - 8: # fuera del mapa: marca pegada al borde
 			d = d / dl * (MM_R - 8)
 			T.diamond(ci, c + d, 3.6, Color(p[2], 0.7))
+		elif pic("res://assets/ui/mapa/%s.png" % p[4]) != null:
+			ci.draw_texture_rect(pic("res://assets/ui/mapa/%s.png" % p[4]), Rect2(c + d - Vector2(12, 12), Vector2(24, 24)), false)
 		elif p[3] == "s":
 			ci.draw_rect(Rect2(c + d - Vector2(4.5, 4.5), Vector2(9, 9)), p[2])
 			ci.draw_rect(Rect2(c + d - Vector2(4.5, 4.5), Vector2(9, 9)), Color(0, 0, 0, 0.6), false, 1.0)
@@ -370,7 +380,11 @@ func _skillbar() -> void:
 		if on: # halo de luz de luna sobre la runa elegida
 			draw_texture_rect(St.glow_tex(), r.grow(16), false, Color(col.lerp(T.VIO, 0.4), 0.45 * a))
 		T.socket(self, r, on, a, Color(col, 0.2 if on else 0.1))
-		T.elem(self, ek, r.get_center(), sw * 0.3, Color(col, a * (0.7 if dim else 1.0)))
+		var ep := pic("res://assets/ui/magia/%s.png" % ek)
+		if ep != null: # emblema pintado del elemento
+			draw_texture_rect(ep, r.grow(-4), false, Color(1, 1, 1, a * (0.6 if dim else 1.0)))
+		else:
+			T.elem(self, ek, r.get_center(), sw * 0.3, Color(col, a * (0.7 if dim else 1.0)))
 		var f := cdp
 		if charge >= 0.0 and on:
 			f = 1.0 - charge
@@ -524,15 +538,22 @@ func _big_map() -> void:
 	var o := r.position + hw * sc
 	for p in _poi_list():
 		var q := o + Vector2(p[0], p[1]) * sc
-		if p[3] == "s":
+		var mp := pic("res://assets/ui/mapa/%s.png" % p[4])
+		if mp != null:
+			draw_texture_rect(mp, Rect2(q - Vector2(17, 17), Vector2(34, 34)), false)
+		elif p[3] == "s":
 			draw_rect(Rect2(q - Vector2(4, 4), Vector2(8, 8)), p[2])
 		else:
 			T.diamond(self, q, 5.0, Color(0, 0, 0, 0.6))
 			T.diamond(self, q, 3.8, p[2])
 	for L in place_labels(): # nombres de los parajes (solo en el valle)
 		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
-		draw_circle(q, 3.2, Color(0.114, 0.082, 0.046, 0.85))
-		draw_circle(q, 2.0, T.GOLD)
+		var pj := pic("res://assets/ui/mapa/paraje.png")
+		if pj != null:
+			draw_texture_rect(pj, Rect2(q - Vector2(15, 15), Vector2(30, 30)), false)
+		else:
+			draw_circle(q, 3.2, Color(0.114, 0.082, 0.046, 0.85))
+			draw_circle(q, 2.0, T.GOLD)
 		var hx := T.text_w(L[2], 13) * 0.5 + 6 # el nombre no se sale del mapa
 		T.text(self, L[2], Vector2(clampf(q.x, r.position.x + hx, r.end.x - hx), q.y + (18 if L.size() > 3 else -8)), 13, T.TXT, 1) # el Barranco, debajo: está pegado al Mirador
 	var hd := heading(P)
