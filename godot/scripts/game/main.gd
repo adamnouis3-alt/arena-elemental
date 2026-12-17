@@ -335,6 +335,7 @@ func finish_world(wait: bool) -> void:
 	var dv = load("res://scripts/game/dungeon_visual.gd").new() # dungeon entrances + interiors (dungeon_visual.gd)
 	add_child(dv)
 	dv.setup(self)
+		preload("res://landscape/valley_blizzard.gd").install(self,world) # ventisca en las cumbres
 	var rwv = load("res://scripts/game/race_wars_visual.gd") # speech lines, camp banners, O: mando + mapa de guerra
 	if rwv != null:
 		add_child(rwv.new(self))

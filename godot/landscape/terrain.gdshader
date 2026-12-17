@@ -200,7 +200,9 @@ void fragment(){
  }
  // Nieve en las cimas del relieve nuevo (no en la caliza del paso norte): por encima de ~118 m, en laderas suaves.
  {
-   float snow_line=118.+(patches-.5)*26.+(1.-n.y)*34.;
+   // Algunos macizos son nevados (línea a ~86 m) y otros solo tienen cimas blancas (~140 m).
+   float massif=smoothstep(.40,.60,cloud(uv*.0042));
+   float snow_line=mix(140.,86.,massif)+(patches-.5)*22.+(1.-n.y)*30.;
    float snow=smoothstep(snow_line,snow_line+22.,wp.y)*smoothstep(.40,.74,n.y)*(1.-north)*(1.-road_alpha)*(1.-coast_blend);
    ALBEDO=mix(ALBEDO,vec3(.86,.89,.93),snow*.88);
  }
