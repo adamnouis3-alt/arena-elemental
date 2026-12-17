@@ -21,7 +21,7 @@ const ICO := {
 	"feather": '<path d="M26 3C15 5 8 13 7 24l3.5-1.5C13 14 18 9 26 3z" fill="$c"/><path d="M26 3c-1 9-6 15-15.5 19.5" fill="#fff3"/><path d="M5 29L25 4" stroke="#fffa" stroke-width="1.2"/>',
 	"staff": '<path d="M7 29L21 11" stroke="#8a6040" stroke-width="2.8" stroke-linecap="round"/><path d="M19 9.5l4.5 3.5" stroke="#c9a24a" stroke-width="2"/><circle cx="23.5" cy="7.5" r="5" fill="$c"/><circle cx="22" cy="6" r="1.8" fill="#fffa"/>',
 	"sword": '<path d="M24.5 3.5H28.5V7.5L15 21l-4-4z" fill="$c"/><path d="M26 6L14 18" stroke="#fff6" stroke-width="1"/><path d="M8 16l8 8" stroke="#c9a24a" stroke-width="2.6" stroke-linecap="round"/><path d="M11.5 20.5L5.5 26.5" stroke="#5a3a2a" stroke-width="3" stroke-linecap="round"/><circle cx="4.5" cy="27.5" r="2" fill="#c9a24a"/>',
-	"katana": '<path d="M28.5 3C25 10 19 16 13 20l-2-2C17 13 23 7.5 28.5 3z" fill="$c"/><path d="M27 5C23 10 18 14.5 12.5 18.5" stroke="#fff7" stroke-width=".9" fill="none"/><ellipse cx="11.5" cy="20.5" rx="3" ry="1.4" transform="rotate(45 11.5 20.5)" fill="#2a2a30" stroke="#c9a24a" stroke-width=".8"/><path d="M10 22L4.5 27.5" stroke="#1a1a22" stroke-width="3.2" stroke-linecap="round"/><path d="M9 23l-1 1M7 25l-1 1" stroke="#e8e0f0" stroke-width="1"/>',
+	"katana": '<path d="M28.5 3C25 10 19 16 13 20l-2-2C17 13 23 7.5 28.5 3z" fill="$c"/><path d="M27 5C23 10 18 14.5 12.5 18.5" stroke="#fff7" stroke-width=".9" fill="none"/><ellipse cx="11.5" cy="20.5" rx="3" ry="1.4" transform="rotate(45 11.5 20.5)" fill="#292c2b" stroke="#c9a24a" stroke-width=".8"/><path d="M10 22L4.5 27.5" stroke="#1b1f1e" stroke-width="3.2" stroke-linecap="round"/><path d="M9 23l-1 1M7 25l-1 1" stroke="#e8e0f0" stroke-width="1"/>',
 	"dagger": '<path d="M17 4h3v3l-6.5 6.5-3-3z" fill="$c"/><path d="M8.5 9.5l5.5 5.5" stroke="#c9a24a" stroke-width="2" stroke-linecap="round"/><path d="M11 12.5L6 17.5" stroke="#5a3a2a" stroke-width="2.6" stroke-linecap="round"/><path d="M27 15h-3v3l6.5 6.5" fill="none"/><path d="M25 14h3v3l-6.5 6.5-3-3z" fill="$c"/><path d="M16.5 19.5l5.5 5.5" stroke="#c9a24a" stroke-width="2" stroke-linecap="round"/><path d="M19 22.5l-5 5" stroke="#5a3a2a" stroke-width="2.6" stroke-linecap="round"/>',
 	"great": '<path d="M23 2h7v7L15.5 23.5l-7-7z" fill="$c"/><path d="M27 5L13 19" stroke="#fff6" stroke-width="1.2"/><path d="M6 15l11 11" stroke="#c9a24a" stroke-width="3" stroke-linecap="round"/><path d="M11 21L4.5 27.5" stroke="#3a2a2a" stroke-width="3.4" stroke-linecap="round"/>',
 	"spear": '<path d="M5 27L21 11" stroke="#8a6040" stroke-width="2.6" stroke-linecap="round"/><path d="M29 3l-3 10-3.5-3.5-3.5-3.5z" fill="$c"/><path d="M19.5 10.5l2 2" stroke="#c9a24a" stroke-width="2.4"/>',
@@ -88,18 +88,18 @@ static func ico(k: String, px: int = 64) -> Texture2D:
 
 
 # ---------------- Control helpers ----------------
-# Paleta de la interfaz estilo anime: fondos azul-violeta translúcidos, borde dorado fino, brillo suave.
-const A_BG := Color(0.075, 0.07, 0.17, 0.86) # fondo de panel (azul-violeta noche)
-const A_BG2 := Color(0.12, 0.1, 0.25, 0.9) # fondo más claro (tarjetas, casillas)
+# Paleta de la interfaz estilo anime: fondos de pino translúcidos, borde dorado fino, brillo suave.
+const A_BG := Color(0.099, 0.156, 0.135, 0.86) # fondo de panel (pino oscuro)
+const A_BG2 := Color(0.144, 0.23, 0.199, 0.9) # fondo más claro (tarjetas, casillas)
 const A_GOLD := Color("#f0cf7a") # borde dorado
-const A_GLOW := Color(0.55, 0.42, 1.0, 0.28) # halo violeta
-const A_INK := Color(0.06, 0.035, 0.14, 0.92) # contorno de los textos
+const A_GLOW := Color(0.313, 0.8, 0.621, 0.28) # halo jade
+const A_INK := Color(0.069, 0.129, 0.107, 0.92) # contorno de los textos
 
-## Neutros oscuros (grises casi negros del diseño antiguo) → azul-violeta; los colores vivos no cambian.
+## Neutros oscuros (grises casi negros del diseño antiguo) → pino oscuro; los colores vivos no cambian.
 static func _tint(c: Color) -> Color:
 	if c.a <= 0.0 or c.s > 0.35 or c.v > 0.32:
 		return c
-	return Color.from_hsv(0.7, 0.5, maxf(c.v, 0.06) * 1.2 + 0.02, c.a)
+	return Color.from_hsv(0.44, 0.34, maxf(c.v, 0.06) * 1.15 + 0.02, c.a) # pino (antes 0.7: violeta)
 
 
 static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, bw: int = 1, pad: int = 8) -> StyleBoxFlat:
@@ -113,7 +113,7 @@ static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 10, 
 	return s
 
 
-## Panel de RPG anime: fondo azul-violeta translúcido, borde dorado fino y halo suave alrededor.
+## Panel de RPG anime: fondo de pino translúcido, borde dorado fino y halo suave alrededor.
 static func panel(bg: Color = A_BG, radius: int = 14, pad: int = 10, border: Color = Color(A_GOLD, 0.6), glow: Color = A_GLOW) -> StyleBoxFlat:
 	var s := box(bg, border, radius, 1, pad)
 	s.shadow_color = glow
@@ -146,7 +146,7 @@ static func _draw_ornate(c: Control, radius: float, filigree: bool, gold: Color)
 			var p: Vector2 = ctrs[i] + Vector2(cos(a), sin(a)) * rr
 			pts.append(p)
 			var f := p.y / s.y
-			cols.append(Color(0.62, 0.5, 1.0, 0.14 * (1.0 - f / 0.5)) if f < 0.5 else Color(0.0, 0.0, 0.04, 0.24 * (f - 0.5) / 0.5))
+			cols.append(Color(0.38, 0.8, 0.646, 0.14 * (1.0 - f / 0.5)) if f < 0.5 else Color(0.014, 0.037, 0.028, 0.24 * (f - 0.5) / 0.5))
 	c.draw_polygon(pts, cols)
 	# 2) filigrana: rejilla en rombo de destellos diminutos (una sola llamada)
 	if filigree and s.y > 60.0:
@@ -202,7 +202,7 @@ static func label(text: String, size: int = 15, col: Color = Color("#f1ece4"), b
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.02, 0.1, 0.75))
+	l.add_theme_color_override("font_shadow_color", Color(0.046, 0.092, 0.075, 0.75))
 	l.add_theme_constant_override("shadow_offset_y", 1)
 	if bold: # contorno de cómic: oscuro y grueso en los rótulos grandes
 		outline(l, 3 if size < 14 else (4 if size < 20 else 6))
@@ -229,7 +229,7 @@ static func button(text: String, bg: Color = Color("#2a2e38"), border: Color = C
 	var nb := box(bg, border, 10, 1, 6)
 	if bg.a > 0.05: # relieve suave: borde inferior más grueso y sombra corta debajo
 		nb.border_width_bottom = 2
-		nb.shadow_color = Color(0.02, 0.0, 0.08, 0.35)
+		nb.shadow_color = Color(0.028, 0.074, 0.057, 0.35)
 		nb.shadow_size = 2
 		nb.shadow_offset = Vector2(0, 2)
 	b.add_theme_stylebox_override("normal", nb)
@@ -265,7 +265,7 @@ static func bar(h: int, fill: Color, w: int = 0) -> ProgressBar:
 	pb.custom_minimum_size = Vector2(w, h)
 	var r := int(ceil(h / 2.0))
 	# vaina: azul-violeta oscuro con borde dorado fino
-	var bg := box(Color(0.03, 0.02, 0.08, 0.7), Color(A_GOLD, 0.45 if h >= 8 else 0.3), r, 1, 0)
+	var bg := box(Color(0.039, 0.074, 0.061, 0.7), Color(A_GOLD, 0.45 if h >= 8 else 0.3), r, 1, 0)
 	bg.shadow_color = Color(0, 0, 0, 0.35)
 	bg.shadow_size = 3
 	pb.add_theme_stylebox_override("background", bg)

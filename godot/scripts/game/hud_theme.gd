@@ -1,13 +1,14 @@
-## Estilo del HUD nuevo: paleta violeta, ayudas de dibujo (rombos, anillos con brillo, marcos redondeados) e iconos
+## Estilo del HUD nuevo: paleta «bosque élfico» (pino, jade y oro viejo; los nombres VIO* se conservan por historia), ayudas de dibujo (rombos, anillos con brillo, marcos redondeados) e iconos
 ## vectoriales hechos con _draw (sin imágenes). Los usan radial_menu.gd y hud_skin.gd.
 class_name HudTheme
 
-const VIO := Color("#a874ff") # violeta vivo (línea fina, relleno del segmento activo)
-const VIO_L := Color("#d9c4ff") # violeta claro (iconos, texto suave)
-const VIO_D := Color("#2a1560") # violeta hondo (fondos)
-const BG := Color(0.045, 0.03, 0.11, 0.74) # panel translúcido oscuro
+const VIO := Color("#57cca1") # jade (línea fina, relleno del segmento activo)
+const VIO_L := Color("#cfe6da") # jade pálido (iconos, texto suave)
+const VIO_D := Color("#2e5849") # pino hondo (fondos)
+const BG := Color(0.056, 0.101, 0.084, 0.74) # panel translúcido oscuro
 const GOLD := Color("#f2cf74")
-const TXT := Color("#f4efff")
+const GOLD_OLD := Color("#c9a660") # oro viejo (filetes de barras y aros)
+const TXT := Color("#f3eee0") # pergamino
 const RED := Color("#ff4a5a")
 const BLUE := Color("#3fa0ff")
 
@@ -69,14 +70,30 @@ static func card(c: CanvasItem, r: Rect2, bg: Color, border: Color, radius: floa
 	c.draw_style_box(sb, r)
 
 
-## Barra fina redondeada con borde (HP, maná, EXP).
+## Contorno de barra con las puntas en cuña (como las esquinas cortadas de los paneles).
+static func _wedge(r: Rect2) -> PackedVector2Array:
+	var e := minf(r.size.y * 0.5, r.size.x * 0.5)
+	var m := r.position.y + r.size.y * 0.5
+	return PackedVector2Array([Vector2(r.position.x + e, r.position.y), Vector2(r.end.x - e, r.position.y), Vector2(r.end.x, m),
+		Vector2(r.end.x - e, r.end.y), Vector2(r.position.x + e, r.end.y), Vector2(r.position.x, m)])
+
+
+## Barra con puntas en cuña y filete de oro viejo (HP, maná, EXP, jefe, alarma).
 static func bar(c: CanvasItem, r: Rect2, f: float, col: Color) -> void:
-	card(c, r, Color(0.02, 0.01, 0.06, 0.78), Color(VIO_L, 0.35), r.size.y * 0.5, 1.0)
+	var o := _wedge(r)
+	c.draw_colored_polygon(o, Color(0.02, 0.045, 0.036, 0.82))
 	f = clampf(f, 0.0, 1.0)
 	if f > 0.002:
-		var fr := Rect2(r.position + Vector2(1.5, 1.5), Vector2(maxf(r.size.y - 3, (r.size.x - 3) * f), r.size.y - 3))
-		card(c, fr, col, Color(col.lightened(0.45), 0.9), (r.size.y - 3) * 0.5, 1.0)
-		card(c, Rect2(fr.position + Vector2(3, 1), Vector2(maxf(0, fr.size.x - 6), fr.size.y * 0.32)), Color(1, 1, 1, 0.22), Color(0, 0, 0, 0), 2.0, 0.0)
+		var ins := minf(2.0, r.size.y * 0.18)
+		var ir := r.grow(-ins)
+		var fr := Rect2(ir.position, Vector2(maxf(ir.size.y, ir.size.x * f), ir.size.y))
+		c.draw_colored_polygon(_wedge(fr), col)
+		var hi := _wedge(Rect2(fr.position + Vector2(fr.size.y * 0.25, 0), Vector2(maxf(fr.size.y, fr.size.x - fr.size.y * 0.5), fr.size.y * 0.38)))
+		c.draw_colored_polygon(hi, Color(1, 1, 1, 0.2)) # brillo arriba
+		if f < 0.995: # filo claro donde acaba el relleno
+			c.draw_line(Vector2(fr.end.x - fr.size.y * 0.5, fr.position.y + 1), Vector2(fr.end.x - fr.size.y * 0.5, fr.end.y - 1), Color(col.lightened(0.6), 0.9), 1.2, true)
+	o.append(o[0])
+	c.draw_polyline(o, Color(GOLD_OLD, 0.7), 1.1, true)
 
 
 # ---------------- iconos (coordenadas unitarias, r = radio en píxeles) ----------------
@@ -91,8 +108,15 @@ static func _pl(c: CanvasItem, pts: Array, p: Vector2, r: float, col: Color, w: 
 	c.draw_polyline(a, col, w, true)
 
 
-## Iconos del anillo radial: bag, equipo, hab, mision, ajustes, mapa, fab, pj.
+## Iconos del anillo radial: bag, equipo, hab, mision, ajustes, mapa, fab, pj. Se dibujan con la familia SVG
+## «m_*» de hud_style.gd (la misma de las pestañas del inventario); los trazos de abajo quedan de reserva.
 static func icon(c: CanvasItem, id: String, p: Vector2, r: float, col: Color, w: float = 2.2) -> void:
+	var St = load("res://scripts/game/hud_style.gd")
+	if St.ICO.has("m_" + id):
+		var tx: Texture2D = St.ico("m_" + id, Color(col, 1.0), int(clampf(r * 5.0, 32.0, 192.0)))
+		if tx != null:
+			c.draw_texture_rect(tx, Rect2(p - Vector2(r, r) * 1.2, Vector2(r, r) * 2.4), false, Color(1, 1, 1, col.a))
+			return
 	match id:
 		"bag":
 			_pl(c, [Vector2(-0.62, -0.1), Vector2(-0.5, 0.8), Vector2(0.5, 0.8), Vector2(0.62, -0.1), Vector2(0.4, -0.55), Vector2(-0.4, -0.55)], p, r, col, w, true, 0.22)

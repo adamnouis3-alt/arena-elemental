@@ -1,4 +1,4 @@
-## Menú radial del HUD nuevo (Tab): anillo con 8 segmentos, el activo se rellena de violeta. Abre los paneles que ya existen
+## Menú radial del HUD nuevo (Tab): anillo con 8 segmentos, el activo se rellena de jade. Abre los paneles que ya existen
 ## (ui_inv.gd, misión, mapa, ajustes) y no los sustituye: las teclas I, K, L y P siguen abriendo las suyas.
 ## Ratón: pasar y clic eligen; Esc o Tab cierran. Aparece con escala y fundido de 0,15 s; el brillo del segmento sube suave.
 extends Control
@@ -117,17 +117,17 @@ func _draw() -> void:
 	var ro: float = g.ro * lerpf(0.88, 1.0, e)
 	var ri: float = g.ri * lerpf(0.88, 1.0, e)
 	var k: float = ro / 400.0 # tamaño de fuente e iconos según el anillo
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.12, 0.03, 0.3, 0.46 * e)) # el mundo, atenuado y violeta
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.06, 0.05, 0.52 * e)) # el mundo, atenuado hacia el pino oscuro
 	for i in 5: # viñeta: más oscuro hacia los bordes
-		draw_circle(c, ro * (2.4 - i * 0.28), Color(0.06, 0.02, 0.16, 0.05 * e))
+		draw_circle(c, ro * (2.4 - i * 0.28), Color(0.067, 0.147, 0.118, 0.05 * e))
 	# aro exterior fino con rombos en los puntos cardinales
-	T.halo(self, c, ro + 22 * k, T.VIO, 46 * k, e) # halo violeta suave alrededor de todo el anillo
+	T.halo(self, c, ro + 22 * k, T.VIO, 46 * k, e) # halo jade suave alrededor de todo el anillo
 	T.glow_arc(self, c, ro + 22 * k, 0, TAU, Color(T.VIO_L, 0.9 * e), 1.6, 1.4 * e)
 	for i in 4:
 		var a := i * PI / 2.0
 		T.diamond(self, c + Vector2(cos(a), sin(a)) * (ro + 22 * k), 7 * k, Color(T.VIO_L, e))
 	# disco interior: oscuro y translúcido, deja ver al personaje del centro
-	draw_circle(c, ri, Color(0.03, 0.01, 0.09, 0.20 * e))
+	draw_circle(c, ri, Color(0.037, 0.083, 0.066, 0.20 * e))
 	T.halo(self, c, ri, T.VIO_L, 20 * k, 0.7 * e) # el aro interior también brilla
 	T.glow_arc(self, c, ri, 0, TAU, Color(T.VIO, 0.95 * e), 1.8, 1.6 * e)
 	T.glow_arc(self, c, ri * 0.94, 0, TAU, Color(T.VIO_L, 0.38 * e), 1.2, 0.5 * e)
@@ -142,21 +142,23 @@ func _draw() -> void:
 		if h > 0.02: # brillo exterior del segmento activo
 			for j in 4:
 				draw_colored_polygon(sector(c, ri + 3 - (4 - j) * 2, ro + (4 - j) * 7, a0, a1), Color(T.VIO, 0.055 * h * e))
-		var base := Color(0.07, 0.04, 0.17, 0.62 * e)
-		var hot := Color(0.68, 0.40, 1.0, 0.97 * e)
+		var base := Color(0.082, 0.156, 0.129, 0.62 * e)
+		var hot := Color(0.11, 0.36, 0.28, 0.94 * e) # jade hondo: el icono y el filete dorado destacan encima
 		draw_colored_polygon(poly, base.lerp(hot, h))
+		if h > 0.02: # luz del segmento activo: más clara hacia fuera
+			draw_colored_polygon(sector(c, lerpf(ri, ro, 0.55), ro, a0, a1), Color(T.VIO, 0.22 * h * e))
 		var edge := poly.duplicate()
 		edge.append(poly[0])
 		draw_polyline(edge, Color(T.VIO_L, (0.42 + 0.5 * h) * e), 1.2 + h * 0.8, true)
 		if h > 0.02: # borde claro del segmento elegido
 			var lit := poly.duplicate()
 			lit.append(poly[0])
-			draw_polyline(lit, Color(1.0, 0.97, 1.0, 0.9 * h * e), 2.4, true)
+			draw_polyline(lit, Color(T.GOLD, 0.95 * h * e), 2.4, true) # filete dorado del elegido
 		# icono y texto
 		var rm := (ri + ro) * 0.5
 		var dir := Vector2(cos(am), sin(am))
 		var ic := c + dir * rm - Vector2(0, 12 * k)
-		var col := Color(T.VIO_L, e).lerp(Color(1, 1, 1, e), h)
+		var col := Color(T.VIO_L, e).lerp(Color(T.GOLD, e), h)
 		T.icon(self, SEGS[i][2], ic, 26 * k * (1.0 + 0.08 * h), col, 2.4 * maxf(0.8, k))
 		T.text(self, String(SEGS[i][1]), c + dir * rm + Vector2(0, 38 * k), int(17 * maxf(0.8, k)), Color(T.TXT, e), 1)
 		if h > 0.4: # rombo del borde interior del segmento activo
@@ -173,11 +175,11 @@ func _key_hint(p: Vector2, key: String, label: String, e: float, mouse: bool = f
 	T.text(self, label, Vector2(x, p.y), 16, Color(T.TXT, e))
 	if mouse: # icono de ratón
 		var r := Rect2(x - 28, p.y - 18, 17, 24)
-		T.card(self, r, Color(0.05, 0.03, 0.12, 0.7 * e), Color(T.VIO_L, 0.9 * e), 8, 1.2)
+		T.card(self, r, Color(0.059, 0.11, 0.092, 0.7 * e), Color(T.VIO_L, 0.9 * e), 8, 1.2)
 		draw_line(r.position + Vector2(8.5, 0), r.position + Vector2(8.5, 9), Color(T.VIO_L, e), 1.0)
 		draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(7, 8)), Color(T.VIO, 0.9 * e))
 	else:
 		var kw := T.text_w(key, 14) + 14
 		var r := Rect2(x - kw - 10, p.y - 18, kw, 24)
-		T.card(self, r, Color(0.05, 0.03, 0.12, 0.7 * e), Color(T.VIO_L, 0.9 * e), 5, 1.2)
+		T.card(self, r, Color(0.059, 0.11, 0.092, 0.7 * e), Color(T.VIO_L, 0.9 * e), 5, 1.2)
 		T.text(self, key, Vector2(r.position.x + kw * 0.5, p.y - 1), 14, Color(T.TXT, e), 1)

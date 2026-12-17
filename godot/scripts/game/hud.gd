@@ -151,7 +151,7 @@ func _build_bars() -> void:
 	St.restyle(lvl_label, 14, St.TXT)
 	# salud y maná: icono y barra gruesa con «actual / máximo» dentro; experiencia: «EXP», barra con el nivel
 	# dentro y el tanto por ciento a la derecha
-	for spec in [["hp", "salud", "#e8344f", "#ff5a6e"], ["mp", "mana", "#2f6dff", "#6fa2ff"], ["xp", "", "#7b3cff", "#b48cff"]]:
+	for spec in [["hp", "salud", "#e8344f", "#ff5a6e"], ["mp", "mana", "#2f6dff", "#6fa2ff"], ["xp", "", "#28cc90", "#6bcca9"]]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -176,7 +176,7 @@ func _build_bars() -> void:
 		inner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		inner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		inner.add_theme_constant_override("outline_size", 5)
-		inner.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.08, 0.95))
+		inner.add_theme_color_override("font_outline_color", Color(0.039, 0.074, 0.061, 0.95))
 		pb.add_child(inner)
 		if spec[0] == "xp":
 			var pc := St.label("", 13, St.TXT, true)
@@ -353,7 +353,7 @@ func _build_center() -> void:
 	add_child(hurt)
 	move_child(hurt, 0)
 	ko_dim = ColorRect.new()
-	ko_dim.color = Color(0.02, 0.02, 0.05, 0.0)
+	ko_dim.color = Color(0.029, 0.046, 0.04, 0.0)
 	ko_dim.anchor_right = 1.0
 	ko_dim.anchor_bottom = 1.0
 	ko_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -394,7 +394,7 @@ func _build_right() -> void:
 	info_box.add_theme_constant_override("separation", 8)
 	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_panel.add_child(info_box)
-	info_icon = St.icon_rect("luna", Color("#c9b8ff"), 22)
+	info_icon = St.icon_rect("luna", Color("#c7f7e6"), 22)
 	info_box.add_child(info_icon)
 	info_time = St.label("", 19, St.TXT, true)
 	info_box.add_child(info_time)
@@ -410,7 +410,7 @@ func _build_right() -> void:
 	pb.add_theme_constant_override("separation", 10)
 	pb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	place_panel.add_child(pb)
-	pb.add_child(St.icon_rect("luna", Color("#9a6cff"), 24))
+	pb.add_child(St.icon_rect("luna", Color("#51cc9f"), 24))
 	info_place = St.label("", 18, St.TXT, true)
 	pb.add_child(info_place)
 	var cbox := VBoxContainer.new()
@@ -437,7 +437,7 @@ func _build_right() -> void:
 	em.draw.connect(func():
 		var c := Vector2(22, 22)
 		var pts := PackedVector2Array([c + Vector2(0, -21), c + Vector2(21, 0), c + Vector2(0, 21), c + Vector2(-21, 0)])
-		em.draw_colored_polygon(pts, Color(0.09, 0.06, 0.18, 1.0))
+		em.draw_colored_polygon(pts, Color(0.097, 0.166, 0.141, 1.0))
 		pts.append(pts[0])
 		em.draw_polyline(pts, St.GOLD, 1.6, true)
 		var inn := PackedVector2Array([c + Vector2(0, -16), c + Vector2(16, 0), c + Vector2(0, 16), c + Vector2(-16, 0), c + Vector2(0, -16)])
@@ -465,7 +465,7 @@ func _build_right() -> void:
 	quest_min.add_theme_font_size_override("font_size", 16)
 	quest_min.add_theme_color_override("font_color", St.TXT)
 	for st in ["normal", "hover", "pressed"]:
-		quest_min.add_theme_stylebox_override(st, Kit.box(Color(0.06, 0.04, 0.12, 0.9) if st != "hover" else Color(0.2, 0.13, 0.36, 0.95), St.GOLD, 4, 1, 0))
+		quest_min.add_theme_stylebox_override(st, Kit.box(Color(0.065, 0.11, 0.094, 0.9) if st != "hover" else Color(0.2, 0.331, 0.283, 0.95), St.GOLD, 4, 1, 0))
 	quest_min.pressed.connect(func():
 		quest_folded = not quest_folded
 		quest_min.text = "+" if quest_folded else "−")
@@ -518,7 +518,7 @@ func _build_right() -> void:
 	nx.add_theme_constant_override("separation", 10)
 	nx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	quest_box.add_child(nx)
-	var d2 := St.icon_rect("rombo_g", Color("#a77bff"), 22)
+	var d2 := St.icon_rect("rombo_g", Color("#5dcca3"), 22)
 	d2.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	nx.add_child(d2)
 	quest_next = VBoxContainer.new()
@@ -594,7 +594,7 @@ func _build_bottom() -> void:
 		nl.visible = false
 		p.add_child(nl)
 		var cd := Panel.new() # sombra de carga / enfriamiento
-		var cds := Kit.box(Color(0.02, 0.0, 0.06, 0.62), Color(0, 0, 0, 0), 0, 0, 0)
+		var cds := Kit.box(Color(0.021, 0.055, 0.043, 0.62), Color(0, 0, 0, 0), 0, 0, 0)
 		cds.corner_radius_bottom_left = 8
 		cds.corner_radius_bottom_right = 8
 		cd.add_theme_stylebox_override("panel", cds)
@@ -607,7 +607,7 @@ func _build_bottom() -> void:
 		var key := Panel.new() # tecla: plaquita oscura con filete dorado bajo la casilla
 		key.position = Vector2(SLOT / 2.0 - 12, SLOT - 4)
 		key.size = Vector2(24, 24)
-		var ks := Kit.box(Color(0.05, 0.035, 0.11, 0.97), Color(St.GOLD, 0.85), 4, 1, 0)
+		var ks := Kit.box(Color(0.058, 0.101, 0.086, 0.97), Color(St.GOLD, 0.85), 4, 1, 0)
 		key.add_theme_stylebox_override("panel", ks)
 		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(key)
@@ -664,7 +664,7 @@ func _style_slots(sel: int) -> void:
 		var on := i == sel
 		var c: Color = slots[i].col
 		# casilla oscura con borde del color de su elemento; la elegida: borde dorado grueso y halo del elemento
-		var sb := Kit.box(Color(0.05, 0.035, 0.11, 0.94).lerp(c.darkened(0.55), 0.35 if on else 0.12), St.GOLD if on else Color(c.lerp(St.GOLD, 0.35), 0.7), 9, 2 if on else 1, 0)
+		var sb := Kit.box(Color(0.058, 0.101, 0.086, 0.94).lerp(c.darkened(0.55), 0.35 if on else 0.12), St.GOLD if on else Color(c.lerp(St.GOLD, 0.35), 0.7), 9, 2 if on else 1, 0)
 		sb.shadow_color = Color(c, 0.6) if on else Color(0, 0, 0, 0.4)
 		sb.shadow_size = 14 if on else 4
 		slots[i].panel.add_theme_stylebox_override("panel", sb)
@@ -992,7 +992,7 @@ func _info(w, place: String) -> void:
 	var night: bool = w.is_night()
 	if not info_icon.has_meta("night") or info_icon.get_meta("night") != night:
 		info_icon.set_meta("night", night)
-		info_icon.texture = St.ico("luna" if night else "luz", Color("#c9b8ff") if night else Color("#ffd98a"), 44)
+		info_icon.texture = St.ico("luna" if night else "luz", Color("#c7f7e6") if night else Color("#ffd98a"), 44)
 	if info_place.text != place:
 		info_place.text = place
 	var tw: float = info_box.get_combined_minimum_size().x + 44.0
@@ -1058,7 +1058,7 @@ func _weap_row(id: String, sub: String, main_w: bool, n: int = 1) -> Control:
 	var nb := Panel.new()
 	nb.position = Vector2(0, 6)
 	nb.size = Vector2(22, 24)
-	nb.add_theme_stylebox_override("panel", Kit.box(Color(0.05, 0.035, 0.11, 0.95), Color(St.GOLD, 0.8), 3, 1, 0))
+	nb.add_theme_stylebox_override("panel", Kit.box(Color(0.058, 0.101, 0.086, 0.95), Color(St.GOLD, 0.8), 3, 1, 0))
 	nb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(nb)
 	var nl := St.label(str(n), 14, St.TXT, true)
@@ -1071,7 +1071,7 @@ func _weap_row(id: String, sub: String, main_w: bool, n: int = 1) -> Control:
 	ib.position = Vector2(28, 0)
 	ib.size = Vector2(S, S)
 	ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ibs := Kit.box(Color(0.06, 0.045, 0.13, 0.9), St.GOLD if main_w else Color(St.GOLD, 0.35), 6, 2 if main_w else 1, 0)
+	var ibs := Kit.box(Color(0.071, 0.12, 0.102, 0.9), St.GOLD if main_w else Color(St.GOLD, 0.35), 6, 2 if main_w else 1, 0)
 	ibs.shadow_color = Color(St.GOLD, 0.35) if main_w else Color(0, 0, 0, 0.4)
 	ibs.shadow_size = 8 if main_w else 3
 	ib.add_theme_stylebox_override("panel", ibs)
@@ -1106,7 +1106,7 @@ func _draw_hot_wings() -> void:
 		var chev2 := PackedVector2Array([back + Vector2(-sx * 6.0, -10), tip - Vector2(sx * 8.0, 0), back + Vector2(-sx * 6.0, 10)])
 		hot_frame.draw_polyline(chev2, Color(St.GOLD, 0.55), 1.2, true)
 		St._diamond(hot_frame, back - Vector2(sx * 10.0, 0), 5.0, St.GOLD)
-		St._diamond(hot_frame, back - Vector2(sx * 10.0, 0), 2.2, Color(0.08, 0.05, 0.16))
+		St._diamond(hot_frame, back - Vector2(sx * 10.0, 0), 2.2, Color(0.084, 0.147, 0.124))
 		var l0 := back - Vector2(sx * 16.0, 0)
 		var l1 := Vector2(4.0 if sx < 0 else s.x - 4.0, y)
 		hot_frame.draw_polyline_colors(PackedVector2Array([l0, l1]), PackedColorArray([Color(St.GOLD, 0.9), Color(St.GOLD, 0.0)]), 1.4, true)
@@ -1120,7 +1120,7 @@ func _draw_compass_deco() -> void:
 	var x0 := 110.0
 	var x1 := s.x - 110.0
 	var pts := PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1 + 12, y), Vector2(x1, s.y), Vector2(x0, s.y), Vector2(x0 - 12, y)])
-	compass_deco.draw_colored_polygon(pts, Color(0.05, 0.04, 0.12, 0.8))
+	compass_deco.draw_colored_polygon(pts, Color(0.065, 0.11, 0.094, 0.8))
 	pts.append(pts[0])
 	compass_deco.draw_polyline(pts, Color(St.GOLD, 0.85), 1.3, true)
 	for sx in [-1.0, 1.0]:
@@ -1128,7 +1128,7 @@ func _draw_compass_deco() -> void:
 		var far := Vector2(6.0 if sx < 0 else s.x - 6.0, y)
 		compass_deco.draw_polyline_colors(PackedVector2Array([e, far]), PackedColorArray([Color(St.GOLD, 0.9), Color(St.GOLD, 0.0)]), 1.2, true)
 		St._diamond(compass_deco, e + Vector2(sx * 26.0, 0), 4.0, St.GOLD)
-		St._diamond(compass_deco, e + Vector2(sx * 26.0, 0), 1.6, Color(0.08, 0.05, 0.16))
+		St._diamond(compass_deco, e + Vector2(sx * 26.0, 0), 1.6, Color(0.084, 0.147, 0.124))
 
 
 func _sel_slot() -> int:
@@ -1326,7 +1326,7 @@ func _compass(w) -> void:
 		_place_mark(l, cw, r, c.get("found", false) and absf(r) < 1.25 and d > 30)
 	var mk: Array = load("res://scripts/sim/dungeon_sim.gd").marks(w) # [x, z, symbol, colour, min distance]
 	while dng_labels.size() < mk.size():
-		var l := Kit.label("", 12, Color("#e0a0ff"), true)
+		var l := Kit.label("", 12, Color("#7cccaf"), true)
 		l.position.y = 5
 		compass.add_child(l)
 		dng_labels.append(l)

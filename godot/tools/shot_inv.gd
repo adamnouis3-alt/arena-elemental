@@ -7,13 +7,15 @@ var _t := 0
 var _step := 0
 var _wait := 0
 var _i := 0
-var views := ["play", "bag", "eq", "hab", "craft", "atr", "pets", "quest", "map"]
+var views := ["play", "bag", "eq", "hab", "craft", "atr", "pets", "quest", "map", "radial"]
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("out="):
 			out = a.substr(4)
+		elif a.begins_with("vistas="): # p. ej. vistas=bag,radial
+			views = Array(a.substr(7).split(","))
 	DirAccess.make_dir_recursive_absolute(out)
 	main = load("res://scenes/main.tscn").instantiate()
 	main.saves_enabled = false
@@ -69,6 +71,12 @@ func _process(_dt: float) -> bool:
 				ui.close_panels()
 				w.set_meta("ui", "map")
 				w.ui_open = true
+			"radial":
+				ui.close_panels()
+				w.ui_open = false
+				w.set_meta("ui", "")
+				ui.open_radial()
+				ui.radial.pin = 2
 		_step = 3
 		_wait = 30
 		return false

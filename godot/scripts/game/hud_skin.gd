@@ -58,7 +58,7 @@ func _init() -> void:
 		_left = N * N
 	cell=Terrain.map_side()/float(N)
 	img = Image.create(N, N, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.1, 0.06, 0.2, 0.0))
+	img.fill(Color(0.104, 0.184, 0.155, 0.0))
 	known.resize(N * N)
 	tex = ImageTexture.create_from_image(img)
 	mm = TextureRect.new()
@@ -80,7 +80,7 @@ func _init() -> void:
 
 
 # ---------------- mapa (casillas calculadas poco a poco) ----------------
-## Color de una casilla del mundo: agua, bioma y altura, con un matiz violeta suave.
+## Color de una casilla del mundo: agua, bioma y altura, con un matiz suave.
 static func cell_color(x: float, z: float) -> Color:
 	if Terrain.valley and (absf(x)>Terrain.half_x() or absf(z)>Terrain.half_z()):
 		return Color("#1c1729")
@@ -213,7 +213,7 @@ func _poi_list() -> Array: # [x, z, color, forma]
 
 func _minimap() -> void: # fondo del minimapa (el mapa va encima, como TextureRect; las marcas, en _mm_over)
 	var c := Vector2(24 + MM_R, 24 + MM_R)
-	draw_circle(c, MM_R + 6, Color(0.03, 0.015, 0.08, 0.55))
+	draw_circle(c, MM_R + 6, Color(0.037, 0.074, 0.06, 0.55))
 
 
 ## Aro, puntos de interés, flecha y N E S O: se dibujan en `ov`, encima del mapa.
@@ -223,7 +223,7 @@ func _mm_over(ci: CanvasItem) -> void:
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	var P = w.P
 	var c := Vector2(24 + MM_R, 24 + MM_R)
-	T.glow_arc(ci, c, MM_R + 1, 0, TAU, T.VIO, 1.6)
+	T.glow_arc(ci, c, MM_R + 1, 0, TAU, T.GOLD_OLD, 2.0, 0.6) # aro de oro viejo; el halo jade va por fuera
 	T.glow_arc(ci, c, MM_R + 7, 0, TAU, Color(T.VIO_L, 0.3), 1.0, 0.0)
 	var hd := heading(P)
 	var sc := MM_R * 2.0 / MM_VIEW # px por metro
@@ -244,7 +244,7 @@ func _mm_over(ci: CanvasItem) -> void:
 	var s := Vector2(-f.y, f.x)
 	var ar := PackedVector2Array([c + f * 17, c - f * 12 + s * 11, c - f * 5.5, c - f * 12 - s * 11])
 	var ao := PackedVector2Array([c + f * 21, c - f * 16 + s * 14, c - f * 5.5, c - f * 16 - s * 14])
-	ci.draw_colored_polygon(ao, Color(0.05, 0.02, 0.13, 0.75)) # contorno oscuro: se lee sobre cualquier terreno
+	ci.draw_colored_polygon(ao, Color(0.057, 0.12, 0.097, 0.75)) # contorno oscuro: se lee sobre cualquier terreno
 	ci.draw_colored_polygon(ar, Color(1, 1, 1, 0.98))
 	ar.append(ar[0])
 	ci.draw_polyline(ar, Color(T.VIO, 0.95), 1.6, true)
@@ -252,7 +252,7 @@ func _mm_over(ci: CanvasItem) -> void:
 	for i in 4:
 		var a := -PI / 2.0 + i * PI / 2.0
 		var q := c + Vector2(cos(a), sin(a)) * (MM_R + 1)
-		ci.draw_circle(q, 10, Color(0.05, 0.02, 0.13, 0.92))
+		ci.draw_circle(q, 10, Color(0.057, 0.12, 0.097, 0.92))
 		T.glow_arc(ci, q, 10, 0, TAU, Color(T.VIO, 0.8), 1.2, 0.0)
 		T.text(ci, ["N", "E", "S", "O"][i], q + Vector2(0, 5), 13, T.TXT if i > 0 else T.GOLD, 1)
 	for i in 12: # marcas finas cada 30°
@@ -292,7 +292,7 @@ func _bars() -> void:
 	y += 21.0 * BAR_S
 	var xf: float = float(P.xp) / P.xp_need(P.lvl)
 	T.text(self, "EXP", Vector2(x - 2, y + bh * 0.8), fs, T.VIO_L)
-	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, bh), xf, Color("#9a5af0"))
+	T.bar(self, Rect2(x + 22 * BAR_S, y, bw, bh), xf, Color("#42c092"))
 	T.text(self, "Lv. %d" % P.lvl, Vector2(x + 22 * BAR_S + bw * 0.5, y + bh * 0.8), fs, T.TXT, 1)
 	T.text(self, "(%d%%)" % int(xf * 100.0), Vector2(x + 22 * BAR_S + bw + 8, y + bh * 0.8), fs, T.VIO_L)
 	y += bh + 7.0
@@ -317,14 +317,14 @@ func _weapons() -> void:
 		var r := Rect2(x, y + i * 70, 62, 62)
 		var on: bool = items[i][1]
 		var it: String = items[i][0]
-		T.card(self, r, Color(0.07, 0.04, 0.16, 0.82) if not on else Color(0.2, 0.12, 0.3, 0.9), T.GOLD if on else Color(T.VIO_L, 0.45), 10, 2.0 if on else 1.2, Color(T.GOLD, 0.28) if on else Color(0, 0, 0, 0))
+		T.card(self, r, Color(0.079, 0.147, 0.122, 0.82) if not on else Color(0.173, 0.276, 0.238, 0.9), T.GOLD if on else Color(T.VIO_L, 0.45), 10, 2.0 if on else 1.2, Color(T.GOLD, 0.28) if on else Color(0, 0, 0, 0))
 		if it != "":
 			var tx: Texture2D = _ico(it)
 			if tx != null:
 				draw_texture_rect(tx, Rect2(r.position + Vector2(9, 9), Vector2(44, 44)), false, Color(1, 1, 1, 1.0 if on else 0.8))
 		if i == 2:
 			T.text(self, str(int(P.inv.get("pocion", 0))), r.position + Vector2(56, 58), 12, T.TXT, 2)
-		T.card(self, Rect2(r.position + Vector2(-4, -4), Vector2(17, 15)), Color(0.05, 0.03, 0.12, 0.92), T.GOLD if on else Color(T.VIO_L, 0.6), 4, 1.0)
+		T.card(self, Rect2(r.position + Vector2(-4, -4), Vector2(17, 15)), Color(0.059, 0.11, 0.092, 0.92), T.GOLD if on else Color(T.VIO_L, 0.6), 4, 1.0)
 		T.text(self, items[i][2], r.position + Vector2(4.5, 8), 10, T.TXT, 1)
 
 
@@ -363,7 +363,7 @@ func _skillbar() -> void:
 		# pestaña bajo el icono con la tecla del elemento (como en la referencia)
 		var tb := Rect2(r.position.x + sw * 0.5 - 12, r.end.y - 1, 24, 19)
 		var tc := Color(T.GOLD, a) if on else Color(T.VIO_L, 0.75 * a)
-		T.card(self, tb, Color(0.05, 0.03, 0.12, 0.95 * a), tc, 6, 1.2)
+		T.card(self, tb, Color(0.059, 0.11, 0.092, 0.95 * a), tc, 6, 1.2)
 		T.diamond(self, Vector2(tb.get_center().x, tb.position.y + 1), 4.0, tc) # muesca que la une a la casilla
 		T.text(self, str(i + 1), Vector2(tb.get_center().x, tb.position.y + 14), 12, T.TXT, 1)
 	# adornos a los lados: línea fina con rombos
@@ -387,7 +387,7 @@ func _sweep(r: Rect2, f: float) -> void:
 		var a := a0 + TAU * f * i / steps
 		var d := Vector2(cos(a), sin(a))
 		pts.append(c + d * (hw / maxf(absf(d.x), absf(d.y))))
-	draw_colored_polygon(pts, Color(0.02, 0.0, 0.06, 0.66))
+	draw_colored_polygon(pts, Color(0.021, 0.055, 0.043, 0.66))
 
 
 # ---------------- brújula superior ----------------
@@ -436,14 +436,14 @@ func _boss_al() -> void:
 	var y = 44.0
 	var bo = HudC.boss_info(w)
 	if bo != null:
-		T.card(self, Rect2(x, y, 340.0, 32.0), Color(0.05, 0.03, 0.12, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
+		T.card(self, Rect2(x, y, 340.0, 32.0), Color(0.059, 0.11, 0.092, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
 		T.text(self, bo.text, Vector2(x + 12, y + 15), 16, T.TXT, 1)
 		T.bar(self, Rect2(x + 12, y + 26, 316.0, 5.0), bo.pct / 100.0, Color("#ff3b4e"))
 	var al = HudC.alarm_info(w)
 	if al != null:
 		var x2 = x
 		var y2 = y + 52.0
-		T.card(self, Rect2(x2, y2, 340.0, 32.0), Color(0.05, 0.03, 0.12, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
+		T.card(self, Rect2(x2, y2, 340.0, 32.0), Color(0.059, 0.11, 0.092, 0.85), Color(T.VIO_L, 0.6), 8, 1.2)
 		T.text(self, al.text, Vector2(x2 + 12, y2 + 15), 16, Color("#ff4a2a") if al.hot else Color("#ffb070"), 1)
 		T.bar(self, Rect2(x2 + 12, y2 + 26, 316.0, 5.0), al.pct / 100.0, Color("#ff4a2a") if al.hot else Color("#ff7a1d"))
 
@@ -477,10 +477,10 @@ func _quest() -> void:
 	var done: bool = P.q.done
 	var dh := T.font().get_multiline_string_size(desc if done else String(Q.d), HORIZONTAL_ALIGNMENT_LEFT, cw - 70, 13).y
 	var ch := 52 + 24 + dh + 14
-	T.card(self, Rect2(x, y, cw, ch), Color(0.05, 0.03, 0.12, 0.72), Color(T.VIO, 0.75), 10, 1.2, Color(T.VIO, 0.16))
+	T.card(self, Rect2(x, y, cw, ch), Color(0.059, 0.11, 0.092, 0.72), Color(T.VIO, 0.75), 10, 1.2, Color(T.VIO, 0.16))
 	# cabecera: insignia redonda + «Misiones»
 	var bc := Vector2(x + 24, y + 26)
-	draw_circle(bc, 14, Color(0.08, 0.04, 0.2, 0.95))
+	draw_circle(bc, 14, Color(0.093, 0.184, 0.151, 0.95))
 	T.glow_arc(self, bc, 14, 0, TAU, T.VIO_L, 1.2, 0.6)
 	T.icon(self, "mision", bc, 7.5, T.VIO_L, 1.4)
 	T.text(self, "Misiones", Vector2(x + 48, y + 32), 19, T.TXT)
@@ -514,12 +514,12 @@ static func place_labels() -> Array:
 
 func _big_map() -> void:
 	var P = w.P
-	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.1, 0.03, 0.26, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.108, 0.239, 0.191, 0.55))
 	# solo la parte jugable del mundo (el valle no es cuadrado: antes salían franjas negras arriba y abajo)
 	var hw := Vector2(Terrain.half_x(), Terrain.half_z())
 	var sc := minf((vs.x - 160.0) / (hw.x * 2.0), minf(vs.y - 150.0, 860.0) / (hw.y * 2.0))
 	var r := Rect2(vs * 0.5 - hw * sc, hw * 2.0 * sc)
-	T.card(self, r.grow(10), Color(0.04, 0.02, 0.1, 0.85), Color(T.VIO, 0.9), 12, 1.6, Color(T.VIO, 0.25))
+	T.card(self, r.grow(10), Color(0.046, 0.092, 0.075, 0.85), Color(T.VIO, 0.9), 12, 1.6, Color(T.VIO, 0.25))
 	var ms := Terrain.map_side()
 	draw_texture_rect_region(tex, r, Rect2((Vector2(ms, ms) * 0.5 - hw) / cell, hw * 2.0 / cell))
 	var o := r.position + hw * sc
@@ -532,7 +532,7 @@ func _big_map() -> void:
 			T.diamond(self, q, 3.8, p[2])
 	for L in place_labels(): # nombres de los parajes (solo en el valle)
 		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
-		draw_circle(q, 3.2, Color(0.05, 0.02, 0.13, 0.85))
+		draw_circle(q, 3.2, Color(0.057, 0.12, 0.097, 0.85))
 		draw_circle(q, 2.0, T.GOLD)
 		var hx := T.text_w(L[2], 13) * 0.5 + 6 # el nombre no se sale del mapa
 		T.text(self, L[2], Vector2(clampf(q.x, r.position.x + hx, r.end.x - hx), q.y + (18 if L.size() > 3 else -8)), 13, T.TXT, 1) # el Barranco, debajo: está pegado al Mirador
@@ -550,7 +550,7 @@ func _big_map() -> void:
 	var kw := T.text_w("Esc", 14) + 14
 	T.text(self, "Cerrar", hp, 16, T.TXT, 2)
 	var kr := Rect2(hp.x - T.text_w("Cerrar", 16) - kw - 10, hp.y - 18, kw, 24)
-	T.card(self, kr, Color(0.05, 0.03, 0.12, 0.7), Color(T.VIO_L, 0.9), 5, 1.2)
+	T.card(self, kr, Color(0.059, 0.11, 0.092, 0.7), Color(T.VIO_L, 0.9), 5, 1.2)
 	T.text(self, "Esc", Vector2(kr.get_center().x, hp.y - 1), 14, T.TXT, 1)
 	# leyenda: solo lo que hay en esta planta (en el valle no hay campamentos ni guaridas)
 	var leg: Array = []
