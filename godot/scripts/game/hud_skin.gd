@@ -11,7 +11,7 @@ const Kit := preload("res://scripts/game/ui_kit.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 
 var cell := 4.0 # metros por casilla del mapa
-const N := 160 # 640 m / 4 m
+var N := 160 # casillas por lado: 640 m / 4 m (en el valle, 1600 m / 4 m: ver _init)
 const MM_R := 112.0 # radio del minimapa (px virtuales; 30 % más grande que antes)
 const MM_VIEW := 230.0 # metros que abarca el diámetro del minimapa
 const BAR_S := 1.4 # barras de vida/maná/EXP: 40 % más grandes, con números legibles
@@ -53,6 +53,9 @@ func _init() -> void:
 	name = "hud_skin"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if Terrain.valley:
+		N = 400 # 4 m por casilla también en el valle (con 160 eran 10 m y el minimapa se veía borroso)
+		_left = N * N
 	cell=Terrain.map_side()/float(N)
 	img = Image.create(N, N, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.1, 0.06, 0.2, 0.0))
@@ -148,7 +151,7 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	k = clampf(size.y / 1080.0, 0.6, 2.2)
 	vs = size / k
 	if w.P != null:
-		_fill(w.P.pos.x, w.P.pos.z, 260 if big else 160)
+		_fill(w.P.pos.x, w.P.pos.z, 4000 if big else 800) # ~0,4 µs por casilla: el mapa grande se llena en menos de 1 s
 	if _dirty:
 		_dirty = false
 		tex.update(img)
@@ -158,9 +161,14 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	mm.position = Vector2(24, 24) * k
 	mm_mat.set_shader_parameter("ctr", Vector2((P.pos.x + (Terrain.map_side()*.5)) / Terrain.map_side(), (P.pos.z + (Terrain.map_side()*.5)) / Terrain.map_side()))
 	mm_mat.set_shader_parameter("zoom", MM_VIEW / Terrain.map_side())
-	mm.visible = visible and not big
+	mm.visible = visible and not big and not _panel(w)
 	queue_redraw()
 	ov.queue_redraw()
+
+
+## Hay un panel abierto encima (no el anillo radial ni el mapa, que ya se tratan aparte).
+static func _panel(w) -> bool:
+	return w != null and w.ui_open and not String(w.get_meta("ui", "")) in ["radial", "map"]
 
 
 static func heading(P) -> float:
@@ -174,6 +182,8 @@ func _draw() -> void:
 	if big:
 		_big_map()
 		return
+	if _panel(w):
+		return # con un panel abierto (inventario, misiones…) el HUD no asoma por detrás
 	_minimap()
 	_bars()
 	_weapons()
@@ -206,7 +216,7 @@ func _minimap() -> void: # fondo del minimapa (el mapa va encima, como TextureRe
 
 ## Aro, puntos de interés, flecha y N E S O: se dibujan en `ov`, encima del mapa.
 func _mm_over(ci: CanvasItem) -> void:
-	if w == null or w.P == null or not visible or big or not w.playing:
+	if w == null or w.P == null or not visible or big or not w.playing or _panel(w):
 		return
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	var P = w.P
@@ -332,7 +342,8 @@ func _skillbar() -> void:
 	var tw := n * sw + (n - 1) * gap
 	var x0 := vs.x * 0.5 - tw * 0.5
 	var y0 := vs.y - 82.0
-	var a := hot_alpha
+	var a := maxf(hot_alpha, 0.72) # sin báculo (0,4) se atenúa, pero casillas y teclas siguen legibles
+	var dim := hot_alpha < 0.99
 	var sel := int(P.el)
 	for i in n:
 		var ek: String = Magic.ELEMS[i]
@@ -341,7 +352,7 @@ func _skillbar() -> void:
 		var r := Rect2(x0 + i * (sw + gap), y0 - (7 if on else 0), sw, sw)
 		T.card(self, r, Color(col.darkened(0.62), 0.92 * a), Color(T.GOLD, a) if on else Color(T.VIO_L, 0.5 * a), 10, 2.2 if on else 1.2, Color(col, 0.42 * a) if on else Color(0, 0, 0, 0))
 		T.card(self, Rect2(r.position + Vector2(3, 3), r.size - Vector2(6, 6)), Color(col, 0.16 * a), Color(0, 0, 0, 0), 8, 0.0)
-		T.elem(self, ek, r.get_center(), sw * 0.3, Color(col, a))
+		T.elem(self, ek, r.get_center(), sw * 0.3, Color(col, a * (0.7 if dim else 1.0)))
 		var f := cdp
 		if charge >= 0.0 and on:
 			f = 1.0 - charge
@@ -352,7 +363,7 @@ func _skillbar() -> void:
 		var tc := Color(T.GOLD, a) if on else Color(T.VIO_L, 0.75 * a)
 		T.card(self, tb, Color(0.05, 0.03, 0.12, 0.95 * a), tc, 6, 1.2)
 		T.diamond(self, Vector2(tb.get_center().x, tb.position.y + 1), 4.0, tc) # muesca que la une a la casilla
-		T.text(self, str(i + 1), Vector2(tb.get_center().x, tb.position.y + 14), 12, Color(T.TXT, a), 1)
+		T.text(self, str(i + 1), Vector2(tb.get_center().x, tb.position.y + 14), 12, T.TXT, 1)
 	# adornos a los lados: línea fina con rombos
 	for s in [-1.0, 1.0]:
 		var ex: float = vs.x * 0.5 + s * (tw * 0.5 + 18)
@@ -381,7 +392,9 @@ func _sweep(r: Rect2, f: float) -> void:
 func _compass() -> void:
 	var P = w.P
 	var cx := vs.x * 0.5
-	var half := 270.0
+	var HudC = load("res://scripts/game/hud.gd")
+	var pw := T.text_w(HudC.place_name(w), 22) + 28 + 24 # nombre del lugar, alineado a la derecha
+	var half := clampf(minf(270.0, vs.x - pw - cx), 120.0, 270.0)
 	var hd := heading(P)
 	draw_line(Vector2(cx - half, 30), Vector2(cx + half, 30), Color(T.VIO_L, 0.5), 1.2, true)
 	for i in 48: # marca cada 7,5°
@@ -484,12 +497,14 @@ func _quest() -> void:
 func _big_map() -> void:
 	var P = w.P
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0.1, 0.03, 0.26, 0.55))
-	var side := minf(vs.y - 150.0, 760.0)
-	var r := Rect2(vs * 0.5 - Vector2(side, side) * 0.5, Vector2(side, side))
+	# solo la parte jugable del mundo (el valle no es cuadrado: antes salían franjas negras arriba y abajo)
+	var hw := Vector2(Terrain.half_x(), Terrain.half_z())
+	var sc := minf((vs.x - 160.0) / (hw.x * 2.0), minf(vs.y - 150.0, 860.0) / (hw.y * 2.0))
+	var r := Rect2(vs * 0.5 - hw * sc, hw * 2.0 * sc)
 	T.card(self, r.grow(10), Color(0.04, 0.02, 0.1, 0.85), Color(T.VIO, 0.9), 12, 1.6, Color(T.VIO, 0.25))
-	draw_texture_rect(tex, r, false)
-	var sc := side / Terrain.map_side()
-	var o := r.position + Vector2((Terrain.map_side()*.5), (Terrain.map_side()*.5)) * sc
+	var ms := Terrain.map_side()
+	draw_texture_rect_region(tex, r, Rect2((Vector2(ms, ms) * 0.5 - hw) / cell, hw * 2.0 / cell))
+	var o := r.position + hw * sc
 	for p in _poi_list():
 		var q := o + Vector2(p[0], p[1]) * sc
 		if p[3] == "s":
@@ -513,4 +528,13 @@ func _big_map() -> void:
 	var kr := Rect2(hp.x - T.text_w("Cerrar", 16) - kw - 10, hp.y - 18, kw, 24)
 	T.card(self, kr, Color(0.05, 0.03, 0.12, 0.7), Color(T.VIO_L, 0.9), 5, 1.2)
 	T.text(self, "Esc", Vector2(kr.get_center().x, hp.y - 1), 14, T.TXT, 1)
-	T.text(self, "◆ campamentos   ◆ guaridas   ■ aldeas y mercados", Vector2(vs.x * 0.5, r.end.y + 34), 13, Color(T.TXT, 0.7), 1)
+	# leyenda: solo lo que hay en esta planta (en el valle no hay campamentos ni guaridas)
+	var leg: Array = []
+	if not w.camps.is_empty():
+		leg.append("◆ campamentos")
+	if not w.lairs.is_empty():
+		leg.append("◆ guaridas")
+	if w.village != null or not w.get_meta("markets", []).is_empty():
+		leg.append("■ aldeas y mercados")
+	if not leg.is_empty():
+		T.text(self, "   ".join(PackedStringArray(leg)), Vector2(vs.x * 0.5, r.end.y + 34), 13, Color(T.TXT, 0.7), 1)
