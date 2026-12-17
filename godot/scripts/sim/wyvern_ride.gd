@@ -1,6 +1,6 @@
 ## Montar el wyvern gris (petición del usuario, no está en la referencia). Se doma con carne (pets.gd, TAME) y se monta
-## con H como cualquier montura. En el suelo corre (MOUNT.spd; Mayús: run). Espacio despega (el salto de la montura) y, con
-## Espacio apretado, sigue subiendo; Z baja; sin tocar nada se queda en el aire. Al llegar al suelo, vuelve a andar.
+## con H como cualquier montura. En el suelo corre (MOUNT.spd / run). Espacio despega (el salto de la montura) y, con
+## Espacio apretado, sigue subiendo; Z o Mayús bajan; sin tocar nada se queda en el aire. Al llegar al suelo, vuelve a andar.
 ## tick(w, dt): lo llama horses.gd tick cada paso, después de la simulación del jugador, así que aquí se fija la
 ## velocidad vertical que esa simulación integrará en el paso siguiente (la gravedad no actúa mientras vuela).
 ## La gravedad de la simulación (22 m/s², player_sim.gd) se compensa con 22·dt para que no se hunda. Solo el jugador local. Sin tiradas de w.rnd.

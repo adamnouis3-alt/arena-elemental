@@ -59,7 +59,7 @@ const SCHEMA := {
 	"modelo": ["graficos", "heroe"], # modelo VRM del héroe (CHARACTERS, hero_vrm.gd CHARS); el elfo se elige aparte (ElfSkin)
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
-	"crouch_toggle": ["controles", false], # Z: mantener para agacharse (false) o alternar (true) (freerun.gd)
+	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
 	"unseen": ["controles", false], # los enemigos no te ven (world.gd unseen)
 	"volume": ["sonido", 1.0],
 	# buses de scripts/audio/sfx.gd (bajo Master); 0 = silencio

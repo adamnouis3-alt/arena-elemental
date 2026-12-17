@@ -738,9 +738,7 @@ static func place_name(w) -> String:
 	var V = w.village
 	if V != null and JS.hypot(V.x - x, V.z - z) < 20:
 		return "Aldea de Ilia"
-	if Terrain.planta == 2: # territorios de los clanes (plantas/planta2.gd)
-		if h < 0.5:
-			return "Mar" if Terrain.Planta2.coast_d(x, z) < 0.0 else "Río"
+	if Terrain.planta == 2: # ciudades de los clanes (plantas/planta2.gd)
 		var rn: String = Terrain.Planta2.region_name(x, z)
 		if rn != "":
 			return rn

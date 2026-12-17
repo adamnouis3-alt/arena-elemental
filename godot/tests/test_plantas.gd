@@ -35,30 +35,21 @@ func _terrain(h) -> void:
 			diff += 1
 	h.ok(diff >= 4, "la planta 2 tiene otro terreno (%d de %d puntos distintos)" % [diff, PTS.size()])
 	h.near(Terrain.ground(3, 4), Terrain.PLAZA_Y, 1e-6, "planta 2: plaza plana en el centro")
-	var K: float = Terrain.Planta2.SC # el mapa de la planta 2 es el dibujo estirado SC veces
-	h.ok(Terrain.height(305 * K, -305 * K) < -3 and Terrain.height(-305 * K, 305 * K) < -3, "planta 2: es una isla, con mar en las esquinas")
 	var P2 = Terrain.Planta2
-	var peak := -100.0
-	for i in 30:
-		peak = maxf(peak, Terrain.height((-60 + i * 4) * K, -150 * K))
-	h.ok(peak > 40, "planta 2: montañas al norte (%.0f m)" % peak)
-	h.eq(Terrain.biome(0, -190), "tundra", "planta 2: el norte es nevado")
-	h.eq(P2.region_name(200, 10), "Territorio del Clan del Este", "planta 2: clan del este al este")
-	h.eq(P2.region_name(-200, 10), "Territorio del Clan del Oeste", "planta 2: clan del oeste al oeste")
-	h.eq(P2.region_name(0, 180), "Tierra Maldita", "planta 2: tierra maldita al sur")
-	var rv: Vector2 = P2._w(300, 440)
-	h.ok(Terrain.height(rv.x, rv.y) < 0.0, "planta 2: los ríos llevan agua (%.1f m)" % Terrain.height(rv.x, rv.y))
-	h.ok(P2.river_d(0, 0) > 30, "planta 2: ningún río cruza la plaza")
-	var cold := 0
-	var hot := 0
+	h.eq(Terrain.S, 640.0, "planta 2: el mapa mide 640 m, como la planta 1")
+	h.ok(Terrain.height(300, -300) > 20 and Terrain.height(-300, 300) > 20, "planta 2: el borde del mapa sube (no hay mar)")
+	for c in P2.CITIES:
+		h.near(Terrain.height(float(c.x), float(c.z)), float(c.y), 1e-6, "planta 2: ciudad %s llana" % c.clan)
+	h.eq(P2.region_name(180, 70), "Ciudad del Clan del Este", "planta 2: ciudad del este")
+	h.eq(P2.region_name(-180, 70), "Ciudad del Clan del Oeste", "planta 2: ciudad del oeste")
+	h.eq(P2.region_name(0, -170), "Ciudad del Clan del Norte", "planta 2: ciudad del norte")
+	h.eq(P2.region_name(0, 100), "", "planta 2: fuera de las murallas no hay región")
+	var odd := 0
 	for i in 400:
 		var x := -300.0 + (i % 20) * 30.0
 		var z := -300.0 + int(i / 20) * 30.0
-		var b := Terrain.biome(x, z)
-		cold += 1 if b == "tundra" else 0
-		hot += 1 if b == "desierto" else 0
-	h.ok(cold > 100, "planta 2: mucha tundra (%d / 400)" % cold)
-	h.eq(hot, 0, "planta 2: sin desierto")
+		odd += 1 if Terrain.biome(x, z) != "pradera" else 0
+	h.eq(odd, 0, "planta 2: solo pradera, sin tundra ni desierto")
 	Terrain.planta = 1
 	for i in PTS.size():
 		h.near(Terrain.height(PTS[i].x, PTS[i].y), float(h1[i]), 1e-9, "volver a la planta 1 deja su terreno igual (%d)" % i)

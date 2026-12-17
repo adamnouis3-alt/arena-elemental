@@ -23,7 +23,7 @@ func run(t) -> void:
 		for a in ["idle", "walk", "jog", "run", "guard", "block", "sw_slash", "sw_slash_b", "sw_over", "sw_thrust", "sw_heavy", "sw_block", "attack", "attack2", "attack3", "hit", "death"]:
 			t.ok(n.ap.has_animation(a), "clip " + a)
 		t.eq(n.cur, "idle", "quieto")
-		for c in [[{"hs": 2.0}, "stride"], [{"hs": 8.0}, "run"], [{"guard": true}, "sw_block"], [{"dead": true, "dead_t": 1.0}, "death"],
+		for c in [[{"hs": 2.0}, "walk"], [{"hs": 8.0}, "sh/run_sword"], [{"guard": true}, "sw_block"], [{"dead": true, "dead_t": 1.0}, "death"],
 				[{"atk": {"t": 0.2, "dur": 0.9, "wu": 0.4, "rl": 0.2, "rc": 0.3, "side": 1, "big": false}}, "sw_slash"], [{"ride": "caballo"}, "idle"]]:
 			var s: Dictionary = st.duplicate()
 			s.merge(c[0], true)
@@ -84,7 +84,12 @@ func run(t) -> void:
 			ES.sync(hv, P, gait, 1.0 / 60.0)
 			var gait_pose: Quaternion = n.skel.get_bone_pose_rotation(n._bone("Hips"))
 			t.ok(prev_pose.angle_to(gait_pose) < 0.25, "el fundido locomotor evita un salto de pose al cambiar velocidad %.1f" % speed)
-			var stride_speed: float = {"stride": ES.WALK, "jog": ES.JOG, "run": ES.RUN, "sprint": ES.SPRINT, "sprint_all": ES.SPRINT, "sprint_free_all": ES.SPRINT}[n.cur] * n.ap.speed_scale * ES.SCALE
+			if String(n.cur).begins_with("sh/run_"): # carreras del héroe (shared_anim): un ciclo por cada metros por ciclo del elfo
+				var rc := String(n.cur).trim_prefix("sh/")
+				t.near(n.ap.speed_scale, HC.run_rate(speed, rc, ES.SH_RUN_K) / HC._len(rc) * n.ap.current_animation_length, 1e-3, "carrera compartida a %.1f m/s: ritmo por distancia" % speed)
+				prev_pose = gait_pose
+				continue
+			var stride_speed: float = {"walk": ES.WALK, "stride": ES.WALK, "jog": ES.JOG, "run": ES.RUN, "sprint": ES.SPRINT, "sprint_all": ES.SPRINT, "sprint_free_all": ES.SPRINT}[n.cur] * n.ap.speed_scale * ES.SCALE
 			if speed != 2.4: # 2,4 m/s cae en el tramo bajo del trote cazador (elf_run.gd), que no baja de 0,6×: algo de deslizamiento aceptado
 				t.near(stride_speed, speed, 0.05, "cadencia del elfo acompasa %.1f m/s sin limitar la carrera" % speed)
 			prev_pose = gait_pose

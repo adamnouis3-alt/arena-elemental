@@ -527,7 +527,9 @@ func _trees(w) -> void:
 		var v: int = vars[i]
 		var mm: MultiMesh = trees_mm[v]
 		var c: Color = t.c
-		if nice and v == 4:
+		if Terrain.planta == 2 and nice and (v == 2 or v == 4): # estilo japonés: cerezos en flor y arces rojos
+			c = Color(0.95, 0.6, 0.72) if i % 3 != 0 else Color(0.78, 0.26, 0.14)
+		elif nice and v == 4:
 			c = c.lerp(Color(0.2, 0.26, 0.17), 0.55) # olive: grey-green leaves
 		elif nice and (v == 1 or v == 3):
 			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green

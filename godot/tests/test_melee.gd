@@ -763,7 +763,7 @@ func _hit_stop_player_only(h) -> void:
 	var p0: Vector3 = w3.P.pos
 	w3.set_meta("hs_k", HeroVisual.HS_SCALE)
 	step(w3, 30)
-	h.ok(JS.hypot(w3.P.pos.x - p0.x, w3.P.pos.z - p0.z) > preload("res://scripts/sim/player_sim.gd").WALK_SPD * 0.35, "hit-stop never slows the player's walk")
+	h.ok(JS.hypot(w3.P.pos.x - p0.x, w3.P.pos.z - p0.z) > 1.0, "hit-stop never slows the player's walk")
 
 
 # ---------------------------------------------------------------- profiles

@@ -1,7 +1,7 @@
 ## Main scene glue: owns the headless World sim, maps keyboard/mouse to the reference controls,
 ## mirrors sim state into nodes (terrain, hero, creatures, loot), camera (updateCam) and HUD.
 ## Controls (from the reference's "entrada"): WASD/flechas mover · ratón mirar · clic atacar ·
-## clic derecho mantener guardia/parada (duel.gd) · F golpe potente · Espacio saltar (x3 volar) · Mayús correr / carrera libre (freerun.gd) · Z agacharse · C esquivar · E usar/domar ·
+## clic derecho mantener guardia/parada (duel.gd) · F golpe potente · Espacio tocar saltar (x3 volar), mantener esprintar / carrera libre (freerun.gd) · Mayús agacharse · C esquivar · E usar/domar ·
 ## H montar/bajar · G volar · Z bajar (vuelo) · Esc soltar el ratón.
 ## Armas a distancia (projectiles.gd): J lanzar el arma de la mano · U lanzar una arrojadiza · con arco: mantener
 ## el clic tensa, soltar dispara (clic derecho destensa).
@@ -402,7 +402,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and not e.pressed and e.physical_keycode == KEY_SPACE:
 		Freerun.space_release(world, Time.get_ticks_msec()) # a tap jumps (freerun.gd)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		if e.physical_keycode == KEY_Z: # crouch toggle mode (Opciones); held mode reads the key (_read_keys)
+		if e.physical_keycode == KEY_SHIFT: # crouch toggle mode (Opciones); held mode reads the key (_read_keys)
 			Freerun.crouch_press(world, bool(ui.settings.get("crouch_toggle", false)))
 		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
 			if Builders.key(world, e.physical_keycode, _aim_plan()): # P plano, N plantilla, K constructores
@@ -432,7 +432,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_E: world.interact()
 			KEY_J: Projectiles.throw_weapon(world, cam.global_position, -cam.global_transform.basis.z) # lanzar el arma de la mano
 			KEY_U: Projectiles.throw_item(world, cam.global_position, -cam.global_transform.basis.z) # lanzar una arrojadiza
-			KEY_N: load("res://scripts/sim/player_sim.gd").toggle_sneak(world) # alternar agacharse (Z mantener)
+			KEY_N: load("res://scripts/sim/player_sim.gd").toggle_sneak(world) # alternar agacharse (Mayús mantener)
 			KEY_F: # con báculo: escudo del elemento; con espada: golpe potente
 				if sword_in_hand():
 					world.attack(true)
@@ -606,7 +606,7 @@ func _read_keys() -> void:
 		st = 0.0
 	world.input.fw = fw
 	world.input.st = st
-	# Mayús mantenida: correr (a caballo galopar, volando turbo) · Espacio: subir (volando / nadando) · Z: agacharse, bajar
+	# Espacio mantenido: esprintar (a caballo galopar) y subir (volando / nadando) · Mayús: agacharse, bajar en vuelo
 	Freerun.read_keys(world, Input.is_physical_key_pressed(KEY_SPACE), Input.is_physical_key_pressed(KEY_SHIFT),
 		Input.is_physical_key_pressed(KEY_Z), bool(ui.settings.get("crouch_toggle", false)))
 	world.input["use"] = Input.is_physical_key_pressed(KEY_E) # held E: force / open a prison cell (capture.gd)
@@ -1452,7 +1452,7 @@ func _prompt() -> String:
 		if np != null:
 			return "[H] Montar a tu " + String(Ref.mob(np.kind).n).to_lower()
 	if P.fly:
-		return "Volando · [Espacio] subir · [Mayús] turbo · [Z] bajar · doble [Espacio] soltarte"
+		return "Volando · [Espacio] subir (avanzando: turbo) · [Mayús]/[Z] bajar · doble [Espacio] soltarte"
 	if P.food < 20 or P.water < 20:
 		return "Tienes hambre: [Y] comer" if P.food < P.water else "Tienes sed: busca agua"
 	return ""

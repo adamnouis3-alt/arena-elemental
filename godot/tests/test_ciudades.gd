@@ -181,10 +181,10 @@ func _variantes(h) -> void:
 		h.near(P.pos.y, esc.y, 0.08, "%s: y se vuelve a bajar (y %.2f)" % [v, P.pos.y])
 
 
-## Las tres ciudades de verdad (planta2.gd CITIES) en el mapa grande: cuántas casas, nada encima de nada,
+## Las tres ciudades de verdad (planta2.gd CITIES) en el mapa básico: cuántas casas, nada encima de nada,
 ## se entra por la puerta, la muralla no se atraviesa y se sube por la escalera del castillo.
 func _ciudades(h) -> void:
-	h.eq(Terrain.S, 1280.0, "la planta 2 mide 1280 m de lado")
+	h.eq(Terrain.S, 640.0, "la planta 2 mide 640 m de lado")
 	var P2 = Terrain.Planta2
 	var w = World.new(Plantas.seed_of(2), true)
 	P2.place(w)

@@ -360,12 +360,12 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
   1. guarda la partida de la planta de salida;
   2. copia lo del jugador (`plantas.gd CARRY`: inventario, nivel, equipo, misiones…) a la partida de la planta de llegada;
   3. recarga la escena. Construcciones, cofres y cama se quedan en su planta.
-- **Planta 2 · Isla de los Cuatro Clanes** (`planta2.gd`), sacada del mapa dibujado (norte = -Z):
-  - isla con islotes (`COAST`, `ISLETS`, en píxeles del dibujo) y mar alrededor;
-  - norte nevado y montañoso (Clan del Norte), oeste dorado y llano (Clan del Oeste), este rosado (Clan del Este) y sur de ceniza morada con vetas rojas (Tierra Maldita); `clans(x, z)` da el peso de cada uno;
-  - ríos (`RIVERS`) que bajan del norte y se juntan cerca de la capital (el centro);
-  - el color de cada clan lo pone `tint`, que llama `terrain_mesh.gd`, y el HUD nombra el territorio con `region_name`;
-  - ya están las ciudades de los clanes del norte, el este y el oeste (ver más abajo); la capital, sus habitantes (mercaderes, guardias) y las criaturas propias aún no existen.
+- **Planta 2 · Ciudades de los clanes** (`planta2.gd`): mapa básico de 640 m como la planta 1 (mismos colores de suelo, hierba y árboles), sin mar, ríos, montes ni territorios de colores.
+  - Se quitó el mapa grande de 1280 m (isla, costa, ríos, clanes de colores, Tierra Maldita); solo quedan los edificios japoneses.
+  - Tres ciudades amuralladas en `CITIES`: norte (0, -170), este (180, 70) y oeste (-180, 70), sobre suelo llano; el resto es pradera de colinas suaves con el borde subido como en la planta 1.
+  - `tint` solo pinta las calles y plazas de las ciudades y `region_name` da «Ciudad del Clan del …» dentro de las murallas.
+  - Árboles al estilo japonés (`world_props.gd _trees`, solo planta 2): cerezos en flor rosas y arces rojos en lugar de robles y olivos; los pinos se quedan.
+  - Aún sin capital, habitantes (mercaderes, guardias) ni criaturas propias.
 - **Cooperativo:** de momento solo en la planta 1. `coop.gd` no deja crear ni unirse a una sala en otra planta, y el gólem no funciona dentro de una sala.
 - Pruebas en `tests/test_plantas.gd`. Para verlo: `tools/planta_shot.gd -- planta=2`.
 - **Kit de edificios japoneses de los clanes** (Blender, aún no está en el juego): `artwork/edificios/scripts/japones.py`.
