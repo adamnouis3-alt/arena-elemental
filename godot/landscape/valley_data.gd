@@ -7,6 +7,7 @@ const Highland:=preload("res://landscape/valley_highland_sculpt.gd")
 const Coast:=preload("res://landscape/valley_coast.gd")
 const Lake:=preload("res://landscape/valley_lake.gd")
 const LevanteTrail:=preload("res://landscape/valley_coast_trail.gd")
+const Relief:=preload("res://landscape/valley_relief.gd")
 const WATER_LEVEL:=4.35
 const START:=Vector2(7.5,333.)
 const SIZE:=Vector2(1600.,1400.)
@@ -53,9 +54,11 @@ static func init_grid() -> bool:
 	if Tributary.enabled(): samples=Tributary.sculpt(xs,zs,samples,WATER_LEVEL)
 	if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
 		samples=DenMountain.sculpt(xs,zs,samples)
+	if Relief.enabled(): samples=Relief.sculpt(xs,zs,samples,plan,WATER_LEVEL)
 	if Coast.enabled(): samples=Coast.sculpt(xs,zs,samples,WATER_LEVEL)
 	if LevanteTrail.enabled(): samples=LevanteTrail.sculpt(xs,zs,samples,WATER_LEVEL)
 	if Lake.enabled(): samples=Lake.sculpt(xs,zs,samples,WATER_LEVEL)
+	preload("res://landscape/loma_layout.gd").shape(xs,zs,samples,WATER_LEVEL)
 	return true
 
 static func lower_index(axis:PackedFloat32Array,v:float) -> int:

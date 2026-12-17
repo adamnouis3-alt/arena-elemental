@@ -6,6 +6,7 @@ const Flora := preload("res://landscape/foliage_placement.gd")
 const Pine := preload("res://landscape/foliage_pine.gd")
 const Plant := preload("res://landscape/foliage_ground.gd")
 const Ravine := preload("res://landscape/ravine_plan.gd")
+const ExtraGroves := preload("res://landscape/valley_extra_groves.gd")
 const CoreFill := preload("res://landscape/valley_core_vegetation.gd")
 
 # Punto, radio de copa de la arboleda, cantidad de árboles, proporción de encinas.
@@ -86,8 +87,10 @@ func install(pines: Pine, valley: Node3D, flora: Flora) -> void:
 		add_child(core)
 		core.install(pines,valley,self,oak_mat)
 	rng.seed = 614735
-	for grove_idx in range(GROVES.size()):
-		var grove: Array = GROVES[grove_idx]
+	var groves: Array = GROVES.duplicate()
+	if ExtraGroves.enabled(): groves.append_array(ExtraGroves.groves(GROVES))
+	for grove_idx in range(groves.size()):
+		var grove: Array = groves[grove_idx]
 		var batches := {}
 		var before := tree_rows.size()
 		for j in range(int(grove[2])*9):
