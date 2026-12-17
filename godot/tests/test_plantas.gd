@@ -131,7 +131,7 @@ func _scene(h) -> void:
 	h.ok(main.world.generated, "planta 2: mundo generado en la escena")
 	h.eq(Plantas.arriving, 0, "la llegada se consume")
 	h.ok(main.ui.started, "al llegar por el gólem se juega sin pasar por el menú")
-	h.ok(main.get_node_or_null("GolemPortal") != null, "el gólem del portal está en la escena")
+	h.ok(main.get_node_or_null("TeleportPortal") != null, "el teletransporte está en la escena")
 	if main.terrain_node:
 		var verts: PackedVector3Array = main.terrain_node.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var v: Vector3 = verts[257 * 60 + 200]

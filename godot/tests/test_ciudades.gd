@@ -48,7 +48,7 @@ func _mundo(k: int) -> Array:
 ## Anda hacia `to` (solo en horizontal) hasta llegar o hasta `secs`. Devuelve la distancia que queda.
 func _walk(w, to: Vector3, secs: float) -> float:
 	var P = w.P
-	for i in int(secs / DT):
+	for i in int(secs * 5.0 / DT): # a pie se anda despacio (1,15 m/s): cinco veces más tiempo
 		var d := Vector2(to.x - P.pos.x, to.z - P.pos.z)
 		if d.length() < 0.35:
 			break
