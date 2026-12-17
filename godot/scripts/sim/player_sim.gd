@@ -233,6 +233,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 				Freerun.stand(P) # running / swimming / riding ends the sneak
 			var fr_mul := Freerun.sprint_mul(P, dt, want_run) # a held sprint builds momentum (freerun.gd)
 			speed = (RUN_SPD * fr_mul if want_run else (WALK_SPD * SNEAK_SPD if P.sneak else WALK_SPD)) * P.spd_mul() * atk_mul * Duel.move_mul(P)
+			var elf_stride := float(w.input.get("elf_stride",0.0)) # la elfa del vestido (elf_preview/avatar.gd): su paso por animación
+			if ctl and elf_stride > 0.0 and not P.fly and P.cam != "1p":
+				speed = (0.81 if P.sneak else elf_stride) * P.spd_mul() * atk_mul * Duel.move_mul(P)
 			if P.chan != null: # cargando un hechizo (spells.gd): media velocidad
 				speed *= 0.5
 		# turn first, then go: a body still facing elsewhere (sharp turn, setting off backwards) moves slower

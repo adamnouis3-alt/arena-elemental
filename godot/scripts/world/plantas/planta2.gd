@@ -130,6 +130,26 @@ static func region_name(x: float, z: float) -> String:
 
 ## Contenido propio de la planta 2, después de worldgen.gd. Vacío de momento: añadid aquí lo nuevo
 ## (capital, clanes, criaturas propias, jefes…) con `rr`, nunca con w.rnd.
+## Planta 2 sin criaturas ni estructuras de la planta 1 (ruinas, guaridas, aldea, cofres, campamentos, túneles, gólems):
+## solo quedan el paisaje, los árboles, las ciudades japonesas y el portal. Se llama justo después de generate().
+## Los choques sin etiqueta son los de esas estructuras (árboles, rocas, arbustos y cactus llevan la suya).
+static func strip(w) -> void:
+	for arr in w.cols.grid.values():
+		for q in arr:
+			if q.get("t") == null:
+				q.off = true
+	w.ents.clear()
+	w.ruins.clear()
+	w.golem_spots.clear()
+	w.lairs.clear()
+	w.chests.clear()
+	w.camps.clear()
+	w.tunnels.clear()
+	w.traps.clear()
+	w.village = null
+	w.spawning = false
+
+
 static func place(w) -> void:
 	var rr = JS.mulberry(SEED + 1)
 	w.set_meta("planta2_rr", rr)

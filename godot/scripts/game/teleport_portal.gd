@@ -1,5 +1,5 @@
 ## Teletransporte entre plantas (plantas.gd): arco de piedra con un disco de luz que gira, runas en el suelo y un haz
-## hacia arriba, en el centro de cada planta (planta 1: junto al monumento de la plaza). Solo vista: el [E], la colisión
+## hacia arriba (sin bolas ni chispas), en el centro de cada planta (planta 1: junto al monumento de la plaza). Solo vista: el [E], la colisión
 ## y el viaje están en plantas.gd. Azul: sube a la planta siguiente · ámbar: baja (desde la última, a la 1).
 extends Node3D
 
@@ -21,9 +21,9 @@ void fragment() {
 	float rings = 0.5 + 0.5 * sin(r * 18.0 - TIME * 3.0);
 	float edge = smoothstep(1.0, 0.82, r);
 	float core = smoothstep(0.5, 0.0, r);
-	float v = (arms * 0.55 + rings * 0.25 + core * 0.9) * edge;
-	ALBEDO = col * (0.35 + v * 1.6);
-	ALPHA = clamp(v * 0.9 + 0.12, 0.0, 1.0) * edge;
+	float v = (arms * 0.55 + rings * 0.25) * edge; // sin foco central: no es una bola de luz
+	ALBEDO = col * (0.3 + v * 0.9);
+	ALPHA = clamp(v * 0.5 + 0.08, 0.0, 0.6) * edge;
 }
 """
 const BEAM := """
@@ -40,7 +40,6 @@ void fragment() {
 
 var _disc: MeshInstance3D
 var _ring: Node3D
-var _sparks: CPUParticles3D
 var _t := 0.0
 
 
@@ -119,14 +118,6 @@ func _make(up: bool) -> void:
 	_box(Vector3(6.4, 0.55, 0.8), Vector3(0, 6.55, 0), st)
 	_box(Vector3(5.4, 0.3, 0.9), Vector3(0, 7.0, 0), sd)
 	_box(Vector3(6.6, 0.12, 0.95), Vector3(0, 6.2, 0), gold)
-	var orb := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.4
-	sm.height = 0.8
-	orb.mesh = sm
-	orb.position = Vector3(0, 7.5, 0)
-	orb.material_override = _glow(oc, 3.0)
-	add_child(orb)
 	# disco de luz que gira entre los pilares
 	var qm := QuadMesh.new()
 	qm.size = Vector2(4.4, 4.4)
@@ -167,28 +158,6 @@ func _make(up: bool) -> void:
 		var a := i / 16.0 * TAU
 		var r := _box(Vector3(0.45, 0.05, 0.16), Vector3(sin(a) * 3.0, 0, cos(a) * 3.0), rm, _ring)
 		r.rotation.y = a
-	# chispas que suben
-	_sparks = CPUParticles3D.new()
-	_sparks.amount = 40
-	_sparks.lifetime = 3.0
-	_sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	_sparks.emission_sphere_radius = 2.8
-	_sparks.direction = Vector3.UP
-	_sparks.spread = 8.0
-	_sparks.initial_velocity_min = 1.5
-	_sparks.initial_velocity_max = 3.0
-	_sparks.gravity = Vector3.ZERO
-	_sparks.scale_amount_min = 0.05
-	_sparks.scale_amount_max = 0.12
-	var pm := SphereMesh.new()
-	pm.radius = 0.5
-	pm.height = 1.0
-	pm.radial_segments = 6
-	pm.rings = 3
-	_sparks.mesh = pm
-	_sparks.material_override = _glow(oc, 2.5)
-	_sparks.position.y = 0.6
-	add_child(_sparks)
 	var lt := OmniLight3D.new()
 	lt.light_color = oc
 	lt.light_energy = 2.0

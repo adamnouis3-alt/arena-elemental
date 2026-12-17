@@ -13,8 +13,8 @@ const PATH_HY := "res://assets/elf_hero/elfo_hy.glb"
 static var armor_hy := true
 const DIR := "res://assets/elf_hero/"
 const CFG := "user://aspecto.cfg"
-const SKINS := ["", "negro", "oro", "plata", "elfa"] # "" = el héroe de siempre
-const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · verde y oro", "plata": "Elfo · verde y plata", "elfa": "Elfa · plata y hojas doradas"}
+const SKINS := [""] # solo el héroe: el elfo y la elfa de armadura se quitaron; la elfa del vestido es elf_preview/avatar.gd (F10)
+const NAMES := {"": "Héroe"}
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
 const WALK := Joints.WALK # andar: clip "stride" (elf_joints.gd)

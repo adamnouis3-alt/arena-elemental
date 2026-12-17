@@ -21,14 +21,6 @@ const VERSION := 1
 const PRESETS := {
 	"": {"race": "humano", "title": "Viajero de la Colina", "accent": Color("#c8463e"), "rig": "hero",
 		"desc": "Un aventurero de las tierras bajas, ágil y sin ataduras. Corre como un ninja y pelea con lo que encuentre."},
-	"negro": {"race": "elfo", "title": "Centinela del Crepúsculo", "accent": Color("#8f7bd6"), "rig": "elf",
-		"desc": "Guerrero elfo de armadura de plata ennegrecida. Vigila las lindes del bosque cuando cae la noche."},
-	"oro": {"race": "elfo", "title": "Guardián del Bosque Dorado", "accent": Color("#d4b77d"), "rig": "elf",
-		"desc": "Guerrero elfo de verde y oro, heredero de los antiguos guardianes. Elegante y letal con la espada de cisne."},
-	"plata": {"race": "elfo", "title": "Espada de Plata", "accent": Color("#9fc6d8"), "rig": "elf",
-		"desc": "Guerrero elfo de verde y plata. Rápido, sereno y fiel a su juramento."},
-	"elfa": {"race": "elfo", "title": "Guardiana de las Hojas", "accent": Color("#c9b36a"), "rig": "elf",
-		"desc": "Guerrera elfa de plata con hojas doradas y espada élfica. Ligera, certera y silenciosa como el bosque."},
 }
 
 ## Opciones del creador. Cada lista es de [clave, nombre visible]; la primera es la de por defecto.

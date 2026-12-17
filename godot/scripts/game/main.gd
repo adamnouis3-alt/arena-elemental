@@ -61,6 +61,7 @@ var sun: DirectionalLight3D
 var env: Environment
 var toon: Node = null # toon_kit.gd Converter (estilo anime)
 var hero
+var planta_elf: Node3D # la elfa del vestido y las joyas (elf_preview/avatar.gd): se elige con F10
 var hud
 var ui # ui_root.gd: HUD, inventory, quest dialog, admin console, start/pause card
 var terrain_node: MeshInstance3D
@@ -159,6 +160,15 @@ var _valley_mine_view:Node3D
 var _valley_enter_pending:=false
 var _valley_proof_frames:=0
 
+## El valle es la planta 1 al jugar. Sin ventana (las pruebas) vale el mapa antiguo de la referencia, salvo que se pida
+## con `-- --valle` o `--entrar-valle`; `-- --sin-valle` lo apaga siempre.
+func _valley_default() -> bool:
+	var a := OS.get_cmdline_user_args()
+	if a.has("--sin-valle"):
+		return false
+	return DisplayServer.get_name() != "headless" or a.has("--valle") or a.has("--entrar-valle") or a.has("--captura-valle")
+
+
 func _ready() -> void:
 	# planta (plantas.gd): la de llegada tras usar el gólem, si no la guardada; `-- planta=2` manda
 	var pl := Plantas.arriving if Plantas.arriving > 0 else (Plantas.read_current() if saves_enabled else 1)
@@ -167,15 +177,20 @@ func _ready() -> void:
 			pl = int(a.substr(7))
 	Plantas.set_current(pl if Plantas.LIST.has(pl) else 1)
 	# El Valle de la Puerta es la planta 1 (landscape/); `-- --sin-valle` vuelve al mapa antiguo de la referencia
-	valley_enabled=Terrain.planta==1 and not OS.get_cmdline_user_args().has("--sin-valle") and Valley.init_grid()
+	valley_enabled=Terrain.planta==1 and _valley_default() and Valley.init_grid()
 	Terrain.valley=valley_enabled
-	if Terrain.planta==1 and not OS.get_cmdline_user_args().has("--sin-valle") and not valley_enabled: push_error("Datos de Planta 1 no disponibles.")
+	if Terrain.planta==1 and _valley_default() and not valley_enabled: push_error("Datos de Planta 1 no disponibles.")
 	world = World.new()
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
 	_build_env()
 	hero = HeroVisual.new()
 	add_child(hero)
+	if valley_enabled:
+		planta_elf = preload("res://elf_preview/avatar.gd").new()
+		add_child(planta_elf)
+		planta_elf.load_avatar()
+		planta_elf.build_menu()
 	ui = UiRoot.new()
 	add_child(ui)
 	ui.setup(self)
@@ -288,7 +303,7 @@ func finish_world(wait: bool) -> void:
 		Plantas.arriving = 0
 		ui.start_game()
 		world.msg("El Valle de la Puerta · Planta 1" if valley_enabled else Plantas.name_of())
-	if not valley_enabled: load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
+	if not valley_enabled and Plantas.cur() != 2: load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
 	_load_cam()
 	coop = Coop.new(world)
 	add_child(coop.net) # net.gd polls itself while in the tree
@@ -352,6 +367,7 @@ func _build_world() -> void:
 		if not FLORA:
 			clear_flora(_gen_world) # al final: la generación coloca todo igual que antes
 	else: # otras plantas: su propio contenido (scripts/world/plantas/plantaN.gd)
+		if Plantas.cur() == 2: load("res://scripts/world/plantas/planta2.gd").strip(_gen_world) # sin criaturas ni estructuras de la planta 1
 		load("res://scripts/world/plantas/planta%d.gd" % Plantas.cur()).place(_gen_world)
 	Plantas.place(_gen_world) # gólem del portal en el centro
 
@@ -434,6 +450,20 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if planta_elf != null and world != null and ui != null and ui.started and e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode == KEY_F10 or (planta_elf.menu_open and e.physical_keycode == KEY_ESCAPE):
+			planta_elf.menu(not planta_elf.menu_open, ui, world)
+			get_viewport().set_input_as_handled()
+			return
+		if world.playing and not world.ui_open and not planta_elf.menu_open and planta_elf.selected:
+			if e.physical_keycode == KEY_F3:
+				planta_elf.cast()
+				get_viewport().set_input_as_handled()
+				return
+			if e.physical_keycode == KEY_F4:
+				planta_elf.toggle_power()
+				get_viewport().set_input_as_handled()
+				return
 	if valley_enabled and world != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_F9:
 		_apply_valley_light((valley_mode+1)%ValleyLabels.size())
 		world.msg("Cielo: "+ValleyLabels[valley_mode])
@@ -683,7 +713,7 @@ func swap_hand() -> void:
 
 
 func _read_keys() -> void:
-	if ui.blocks_game(): # reference clears held keys while a panel is open / paused
+	if ui.blocks_game() or (planta_elf != null and planta_elf.menu_open): # reference clears held keys while a panel is open / paused
 		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "crouch": false, "guard": false, "use": false}
 		return
 	var fw := 0.0
@@ -700,6 +730,17 @@ func _read_keys() -> void:
 	# Mayús mantenida: correr (a caballo galopar, volando turbo) · Espacio: subir (volando / nadando) · Z: agacharse, bajar
 	Freerun.read_keys(world, Input.is_physical_key_pressed(KEY_SPACE), Input.is_physical_key_pressed(KEY_SHIFT),
 		Input.is_physical_key_pressed(KEY_Z), bool(ui.settings.get("crouch_toggle", false)))
+	if planta_elf != null and planta_elf.loaded and planta_elf.selected and world.P.mount == null and not world.P.fly and not world.P.swim:
+		var elf_run := Input.is_physical_key_pressed(KEY_SHIFT) and fw > 0.0
+		world.input["run"] = elf_run
+		world.input["crouch"] = false
+		world.input["down"] = Input.is_physical_key_pressed(KEY_Z)
+		world.input["elf_stride"] = 2.346 if elf_run and not world.P.fr_tired else (1.088 if planta_elf.fem else 1.52)
+		if planta_elf.casting > 0.0:
+			world.input.fw = 0.0
+			world.input.st = 0.0
+	else:
+		world.input.erase("elf_stride")
 	world.input["use"] = Input.is_physical_key_pressed(KEY_E) # held E: force / open a prison cell (capture.gd)
 	# duel (duel.gd, from Oathless): hold the right mouse button (or Ctrl / the mouse back button) to guard/parry
 	world.input["atk"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not world.bm.on and sword_in_hand() # held slash → heavy
@@ -1298,6 +1339,7 @@ func _sync_hero(dt: float) -> void:
 		hero.position += Vector3(0, FP_RAISE, 0) - Vector3(sin(P.yaw), 0, cos(P.yaw)) * FP_BACK
 	hero.model.vrm_char = String(ui.settings.get("modelo", "heroe")) # Opciones → Gráficos → Modelo del héroe (hero_vrm.gd CHARS)
 	hero.anim(P, world.T, dt)
+	if planta_elf != null: planta_elf.tick(hero, P, world.input, dt)
 
 
 ## updateSky + updateWeather's visual part (values from weather.gd sky()/info())
@@ -1472,7 +1514,7 @@ func _update_cam(dt: float) -> void:
 		cam.position = eye + Vector3(jx, jy, 0)
 		cam.look_at(eye + Vector3(f.x * cp, -spp, f.z * cp), Vector3.UP)
 		return
-	hero.visible = true
+	hero.visible = planta_elf == null or not planta_elf.visible
 	hero.model.set_first_person(false)
 	if mount_vis:
 		mount_vis.visible = true
@@ -1529,6 +1571,7 @@ func _update_cam(dt: float) -> void:
 	dist = _cam_dist
 	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
+	if planta_elf != null and planta_elf.visible: look.y -= 0.6
 	if float(cc.look_k) > 0.0: # remate / jefe / ulti: mira hacia el golpe
 		look = look.lerp(cc.look as Vector3, float(cc.look_k))
 	if arrival_t >= 0.0: # llegada: de muy arriba (mirando al héroe) a la posición normal, frenando al final

@@ -232,17 +232,20 @@ var _w = null # el mundo de build()
 func build(w) -> void:
 	_w = w
 	_pil_mat = _mat(Color("#7a7280"), 0.9)
-	_plaza()
+	var limpia := Terrain.planta == 2 # planta 2: solo paisaje, árboles y edificios japoneses (sin plaza, ruinas ni aldea)
+	if not limpia: _plaza()
 	_trees(w)
 	_cacti(w)
 	_rocks(w)
 	_bushes(w)
-	_markers(w)
-	_ruins(w)
+	if not limpia:
+		_markers(w)
+		_ruins(w)
 	_flowers()
 	_sparkles(w)
-	_lairs(w)
-	_village(w)
+	if not limpia:
+		_lairs(w)
+		_village(w)
 	_landmarks(w)
 
 

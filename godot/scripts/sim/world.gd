@@ -191,6 +191,7 @@ func sim(dt: float) -> void:
 		T += dt
 		PlayerSim.update_player(self, dt, T)
 		var host := Coop.auth(self) # co-op clients mirror the host's creatures (coop.gd update_proxies)
+		if Terrain.planta == 2: host = false # la planta 2 no tiene criaturas (plantas/planta2.gd strip)
 		if host:
 			Mobs.update_golems(self, dt, T)
 			Mobs.update_mobs(self, dt, T)
@@ -208,27 +209,28 @@ func sim(dt: float) -> void:
 			if spawn_t <= 0:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
-		Capture.tick(self, dt) # captives: sleep, drag home, cells (host); cell doors (everyone)
-		load("res://scripts/sim/captive_econ.gd").tick(self, dt) # camps chain other races home and set them to work
-		Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)
-		Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
-		TownFolk.tick(self, dt) # townsfolk of the Salón de la Colina (town_folk.gd), same checks
-		load("res://scripts/sim/dungeon_sim.gd").tick(self, dt) # dungeons (every peer; creatures on the host)
-		Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
-		load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
-		load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
-		load("res://scripts/sim/wolf_riders.gd").tick(self, dt) # orcos y goblins sobre lobos corruptos (wolf_riders.gd)
-		load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
-		load("res://scripts/sim/horse_riders.gd").tick(self, dt) # patrullas humanas y élficas a caballo
-		load("res://scripts/sim/wyvern_scream.gd").tick(self, dt) # el chillido del wyvern asusta y debilita
-		load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
-		load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
-		if armies:
-			load("res://scripts/sim/human_army.gd").tick(self, dt) # la hueste humana contra las razas
-			load("res://scripts/sim/wander_men.gd").tick(self, dt) # los hombres sin hogar, que vagan en cuadrillas
-		load("res://scripts/sim/siege.gd").safe_tick(self, dt) # muros, arietes y la guarnición que se queda (siege.gd)
-		load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
-		load("res://scripts/sim/npc_life.gd").safe_tick(self, dt) # vida de los PNJ: necesidades, monturas, veteranos, espías (npc_life.gd)
+		if Terrain.planta != 2: # la planta 2 no tiene criaturas ni razas (plantas/planta2.gd strip)
+			Capture.tick(self, dt) # captives: sleep, drag home, cells (host); cell doors (everyone)
+			load("res://scripts/sim/captive_econ.gd").tick(self, dt) # camps chain other races home and set them to work
+			Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)
+			Orcs.spawn_tick(self, dt) # checks host / ai off / spawning itself
+			TownFolk.tick(self, dt) # townsfolk of the Salón de la Colina (town_folk.gd), same checks
+			load("res://scripts/sim/dungeon_sim.gd").tick(self, dt) # dungeons (every peer; creatures on the host)
+			Wildlife.tick(self, dt) # manadas, carroña y manchas de fuego del dragón (wildlife.gd; solo anfitrión)
+			load("res://scripts/sim/horses.gd").tick(self, dt) # wild horse herds on the grassland (horses.gd), same checks
+			load("res://scripts/sim/boar_riders.gd").tick(self, dt) # dwarf boar cavalry: links, charges, patrols (boar_riders.gd)
+			load("res://scripts/sim/wolf_riders.gd").tick(self, dt) # orcos y goblins sobre lobos corruptos (wolf_riders.gd)
+			load("res://scripts/sim/shadow_riders.gd").tick(self, dt) # jinetes de la sombra: columns, charges, fear, Heraldo (shadow_riders.gd)
+			load("res://scripts/sim/horse_riders.gd").tick(self, dt) # patrullas humanas y élficas a caballo
+			load("res://scripts/sim/wyvern_scream.gd").tick(self, dt) # el chillido del wyvern asusta y debilita
+			load("res://scripts/sim/builders.gd").tick(self, dt) # hired builders (builders.gd), host only
+			load("res://scripts/sim/race_wars.gd").safe_tick(self, dt) # patrullas, incursiones y conquistas entre razas (race_wars.gd)
+			if armies:
+				load("res://scripts/sim/human_army.gd").tick(self, dt) # la hueste humana contra las razas
+				load("res://scripts/sim/wander_men.gd").tick(self, dt) # los hombres sin hogar, que vagan en cuadrillas
+			load("res://scripts/sim/siege.gd").safe_tick(self, dt) # muros, arietes y la guarnición que se queda (siege.gd)
+			load("res://scripts/sim/recruits.gd").safe_tick(self, dt) # hombres de la colina a tu servicio (recruits.gd)
+			load("res://scripts/sim/npc_life.gd").safe_tick(self, dt) # vida de los PNJ: necesidades, monturas, veteranos, espías (npc_life.gd)
 		Combat.update_orbs(self, dt)
 		Projectiles.tick(self, dt) # thrown weapons, arrows, javelins (projectiles.gd; not in the reference)
 		if _camps != null: # campVis + arrows run even with AI off, as in the reference

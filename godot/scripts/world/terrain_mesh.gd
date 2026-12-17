@@ -38,7 +38,8 @@ static func color_at(x: float, z: float, h: float, ny: float) -> Color:
 	c = c.lerp(_lin(0.86, 0.9, 0.97), maxf(JS.smooth(46, 56, h + v * 6), sw * JS.smooth(1.2, 3, h) * JS.smooth(0.1, 0.6, v + 0.5)) * JS.smooth(0.55, 0.75, ny))
 	if Terrain.planta == 2: # colores de los clanes (plantas/planta2.gd)
 		c = Terrain.Planta2.tint(c, x, z, h, ny)
-	c = c.lerp(_lin(0.6, 0.53, 0.44), 1 - JS.smooth(Terrain.PLAZA, Terrain.PLAZA + 8, JS.hypot(x, z))) # empedrado
+	if Terrain.planta != 2: # la planta 2 no tiene la plaza empedrada del santuario
+		c = c.lerp(_lin(0.6, 0.53, 0.44), 1 - JS.smooth(Terrain.PLAZA, Terrain.PLAZA + 8, JS.hypot(x, z))) # empedrado
 	return c
 
 

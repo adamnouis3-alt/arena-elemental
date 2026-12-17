@@ -58,20 +58,19 @@ func _terrain(h) -> void:
 func _world2(h) -> void:
 	Terrain.planta = 2
 	var w = World.new(Plantas.seed_of(2), true)
+	load("res://scripts/world/plantas/planta2.gd").strip(w) # sin criaturas ni estructuras de la planta 1
 	load("res://scripts/world/plantas/planta2.gd").place(w)
 	Plantas.place(w)
 	h.ok(w.trees.size() > 400, "planta 2: árboles generados (%d)" % w.trees.size())
-	h.ok(w.village != null and w.village.has("ax"), "planta 2: tiene su aldea (fragua, mesa)")
-	h.ok(w.chests.size() > 3, "planta 2: cofres")
-	h.ok(not Plantas.golem(w).is_empty(), "planta 2: gólem del portal colocado")
-	h.eq(int(Plantas.golem(w).to), 1, "desde la última planta el gólem lleva a la 1")
-	var o: Dictionary = Mobs.mk_mob(w, "lobo", 120, 60)
-	h.ok(int(o.lvl) >= 15, "planta 2: las criaturas suben de nivel (lobo nivel %d)" % int(o.lvl))
-	# un rato de simulación con criaturas apareciendo: sin errores
+	h.eq(w.ents.size(), 0, "planta 2: sin criaturas")
+	h.ok(w.camps.is_empty() and w.lairs.is_empty() and w.ruins.is_empty() and w.chests.is_empty() and w.village == null, "planta 2: sin campamentos, guaridas, ruinas, cofres ni aldea")
+	h.ok(not Plantas.golem(w).is_empty(), "planta 2: portal colocado")
+	h.eq(int(Plantas.golem(w).to), 1, "desde la última planta el portal lleva a la 1")
+	# un rato de simulación: no aparece ninguna criatura
 	w.P.pos = Vector3(60, w.ground_at(60, 30, 50), 30)
 	for i in 600:
 		w.sim(1.0 / 60.0)
-	h.ok(w.ents.size() > 0, "planta 2: la simulación corre y aparecen criaturas (%d)" % w.ents.size())
+	h.eq(w.ents.size(), 0, "planta 2: la simulación corre y no aparece ninguna criatura")
 	Terrain.planta = 1
 
 

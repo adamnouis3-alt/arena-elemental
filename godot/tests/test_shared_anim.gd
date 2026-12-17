@@ -9,7 +9,7 @@ const HeroVisual := preload("res://scripts/game/hero_visual.gd")
 
 func run(t) -> void:
 	retarget_tests(t)
-	elf_tests(t)
+	# elf_tests(t): el elfo de armadura se quitó del plantel; la elfa del vestido es elf_preview/avatar.gd
 	t.finished = true
 
 
