@@ -47,6 +47,7 @@ func new_world(spot: Vector3) -> Object:
 	w.P.yaw = spot.z
 	w.P.face = spot.z
 	w.P.hand = "baculo"
+	load("res://scripts/sim/grimoire.gd").unlock_all(w.P) # estas pruebas usan los 32 hechizos (grimoire.gd)
 	return w
 
 

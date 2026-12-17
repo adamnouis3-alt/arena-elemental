@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dbfc1u2mgn3gt"
+uid="uid://cgh0eatp2r4mi"
 path="res://.godot/imported/mandoble_r5_mandoble_r5_borla.png-98da60953ae3b9efcf0098537cac339e.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "c3fdc0e9efbffc0c6c2ee8f3d325a756"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

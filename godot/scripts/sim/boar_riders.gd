@@ -13,7 +13,7 @@
 ##  - links() cada paso: si el jabalí muere (o es domado / noqueado) el jinete desmonta y sigue a pie como un
 ##    enano guerrero normal (goblin_ai + npc_ai: moral, cuerno, duelo). Si el jinete muere o queda noqueado,
 ##    el jabalí queda suelto (o.bfree): tranquilo salvo que lo hieran y domable a cualquier vida (pets.gd).
-##  - player_charge(): un jugador montado en un jabalí acorazado a más de P_CHARGE_FRAC de MOUNT.run (Espacio mantenido)
+##  - player_charge(): un jugador montado en un jabalí acorazado a más de P_CHARGE_FRAC de MOUNT.run (Mayús mantenida)
 ##    embiste lo que tenga delante. Lo calcula el anfitrión también para los jugadores remotos (st: mk, v, f).
 ##  - Aparición (tick, solo anfitrión, con IA y w.spawning): cada CHECK s, por cada fortaleza enana con un
 ##    jugador a menos de NEAR m y menos de PER_FORT jinetes suyos, una patrulla de 1-2 jinetes (cada fortaleza

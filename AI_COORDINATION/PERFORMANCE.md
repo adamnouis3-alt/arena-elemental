@@ -24,3 +24,10 @@ Cambios: constantes `preload` en vez de `load()` en el bucle (≈1 µs cada una,
 saltan colisiones/terreno/cornisas (se revisan 1 de cada 8 pasos; la plaza y las hogueras se comprueban siempre) y LOD de IA
 más fino (`LOD_R` 22/50/100/170 m, `LOD_K` 2/3/5/8; antes 30/80/160 con 2/4/6; el «ocupado» no cambia).
 `ui.refresh` (minimapa de `hud_skin.gd`) 3,4 → 0,5 ms. Máx. 2 modelos de criatura nuevos por fotograma (`main.gd`).
+
+## 2026-12-12 · rama `claude/flinton` · HUD del minimapa
+`tools/prof_frame.gd` (1280×720, Linux, RTX 5060 Ti): `ui.refresh` costaba 3,4 ms por fotograma; 3,1 ms eran de
+`hud_skin.gd _fill`, que recorría ~200 000 casillas del minimapa cada fotograma aunque ya estuviera completo.
+Ahora devuelve en cuanto no queda nada por calcular y no barre el entorno si el jugador sigue en la misma casilla.
+Resultado: `ui.refresh` 0,3–0,6 ms (ahorro ≈ 3 ms por fotograma). `run_all`: 48 fallos en pruebas de domar, reclutas,
+carrera libre y wyvern (no tocan el HUD; el árbol tiene cambios sin confirmar de otras tareas).

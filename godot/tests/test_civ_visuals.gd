@@ -165,7 +165,7 @@ func _anims(h) -> void:
 		a.setup(k)
 		for i in 10:
 			ER.animate(a, {"id": "a1", "hp": 10.0, "aim": true}, 0.0, 0.016)
-		h.eq(String(a.get_meta("elf_glb").cur), "guard", "%s: apunta en guardia" % k)
+		h.ok(String(a.get_meta("elf_glb").cur) in ["guard", "sw_block"], "%s: apunta en guardia" % k) # la hechicera cruza la hoja (sw_block)
 		a.free()
 	for k in ["elfo_mer", "delfo_mer"]:
 		var m = CreatureVisual.new()

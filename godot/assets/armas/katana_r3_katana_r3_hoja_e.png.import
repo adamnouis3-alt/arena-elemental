@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bsu3kld023ovr"
+uid="uid://0gqdpjp5n5qn"
 path="res://.godot/imported/katana_r3_katana_r3_hoja_e.png-e63db35560a7ff15e24d2c50065b3132.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "23fe7565b7c77b1f72443131562a60f9"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

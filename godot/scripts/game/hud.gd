@@ -727,7 +727,7 @@ static func place_name(w) -> String:
 		if x>300.: return "Pradera oriental · Planta 1"
 		return "El Valle de la Puerta · Planta 1"
 	if d < Terrain.PLAZA + 4:
-		return "Santuario de los Elementos"
+		return "Santuario de los Elementos" + ("" if Terrain.planta == 1 else " · planta %d" % Terrain.planta)
 	var dn: String = load("res://scripts/sim/dungeon_sim.gd").place_name(w, P.pos) # mazmorras (dungeon_sim.gd)
 	if dn != "":
 		return dn
@@ -752,6 +752,10 @@ static func place_name(w) -> String:
 	var V = w.village
 	if V != null and JS.hypot(V.x - x, V.z - z) < 20:
 		return "Aldea de Ilia"
+	if Terrain.planta == 2: # ciudades de los clanes (plantas/planta2.gd)
+		var rn: String = Terrain.Planta2.region_name(x, z)
+		if rn != "":
+			return rn
 	var bi := Terrain.biome(x, z)
 	if h < 0.5:
 		return "Lago"

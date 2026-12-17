@@ -268,14 +268,15 @@ func _plaza() -> void:
 	if Toon.active(): # anime: toon propio sin borde de luz (en un suelo enorme visto de lado el rim lo blanqueaba)
 		pl.material_override = Toon.mat(Color("#8f8376"), {"rim_k": 0.0, "spec_k": 0.0})
 	add_child(pl)
-	town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
-	town.name = "PlazaInicio"
-	add_child(town)
-	town.build(pl)
-	town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
-	town.houses.name = "Casas"
-	town.add_child(town.houses)
-	town.houses.build(_w)
+	if Terrain.planta == 1: # la ciudad europea de inicio solo está en la planta 1 (la 2 es de edificios japoneses)
+		town = TownPlaza.new() # plaza de inicio: pavimento, monumento, farolas, bancos, árboles y caminos
+		town.name = "PlazaInicio"
+		add_child(town)
+		town.build(pl)
+		town.houses = load("res://scripts/game/town_houses.gd").new() # casas, tiendas, puestos y calle en anillo
+		town.houses.name = "Casas"
+		town.add_child(town.houses)
+		town.houses.build(_w)
 	var keys: Array = Ref.t("KEYS")
 	var pil := _mat(Color("#857c98"), 0.9) # piedra lavanda
 	for i in keys.size():
@@ -527,7 +528,9 @@ func _trees(w) -> void:
 		var v: int = vars[i]
 		var mm: MultiMesh = trees_mm[v]
 		var c: Color = t.c
-		if nice and v == 4:
+		if Terrain.planta == 2 and nice and (v == 2 or v == 4): # estilo japonés: cerezos en flor y arces rojos
+			c = Color(0.6, 0.3, 0.4) if i % 3 != 0 else Color(0.5, 0.12, 0.06)
+		elif nice and v == 4:
 			c = c.lerp(Color(0.2, 0.26, 0.17), 0.55) # olive: grey-green leaves
 		elif nice and (v == 1 or v == 3):
 			c = Color(minf(c.r * 2.6, 1.0), minf(c.g * 2.2, 1.0), minf(c.b * 2.4, 1.0)) # needle clumps self-shade: lift the reference's dark conifer green
@@ -1140,7 +1143,7 @@ void fragment() {
 
 ## Terrain colour (rgb, linear) + height (a) at the 257x257 grid vertices (the reference's terrTex).
 static func terrain_image() -> Image:
-	var seg := TerrainMesh.SEG
+	var seg := TerrainMesh.seg_n()
 	var n := seg + 1
 	var step := Terrain.S / seg
 	var hs := PackedFloat32Array()
@@ -1177,7 +1180,7 @@ func _grass_tick(w, t: float) -> void:
 	if par == null or not ("terrain_node" in par) or par.terrain_node == null:
 		return
 	var arrs: Array = par.terrain_node.mesh.surface_get_arrays(0) if par.terrain_node.mesh != null else []
-	var n := TerrainMesh.SEG + 1
+	var n := TerrainMesh.seg_n() + 1
 	if arrs.size() > Mesh.ARRAY_COLOR and arrs[Mesh.ARRAY_VERTEX] is PackedVector3Array and arrs[Mesh.ARRAY_VERTEX].size() >= n * n and arrs[Mesh.ARRAY_COLOR] is PackedColorArray and arrs[Mesh.ARRAY_COLOR].size() >= n * n:
 		var vs: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
 		var cs: PackedColorArray = arrs[Mesh.ARRAY_COLOR]
@@ -1229,7 +1232,7 @@ func _build_grass(img: Image) -> void:
 		grass_mat = cover_mats[0]
 		grass_mi = get_node("Hierba") as MultiMeshInstance3D
 		return
-	var seg := float(TerrainMesh.SEG)
+	var seg := float(TerrainMesh.seg_n())
 	var code := GRASS_SHADER.replace("%GR%", "%.1f" % GR).replace("%HALF%", "%.1f" % Terrain.HALF).replace("%S%", "%.1f" % Terrain.S)
 	code = code.replace("%K1%", "%.5f" % (seg / (seg + 1))).replace("%K2%", "%.5f" % (0.5 / (seg + 1))).replace("%PL%", "%.1f" % (Town.R + Town.RIM + 0.5))
 	var sh := Shader.new()

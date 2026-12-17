@@ -205,6 +205,12 @@ func run(h) -> void:
 	h.eq(hi.mag, true, "staff in hand")
 	h.eq(hi.sel, 1, "selected element slot")
 	h.eq(hi.title, "Rayo", "nombre del elemento (P.el 1 = rayo)")
+	h.eq(hi.sub, "· tu báculo no tiene núcleo de rayo · Q: siguiente elemento · X: arma", "sin núcleo de rayo: lo dice (grimoire.gd)")
+	P.nuc["aprendiz"] = ["rayo"]
+	P.spl["rayo"] = [0, 2]
+	h.eq(Inv.hot_info(w).sub, "· clic: Bola de rayo 10 · clic dcho: Descarga del cielo (sin tomo) · R: Tormenta eléctrica 100 · F: Escudo arcano (sin tomo) · X: arma", "con núcleo: costes y los que faltan por aprender")
+	load("res://scripts/sim/grimoire.gd").unlock_all(P)
+	hi = Inv.hot_info(w)
 	h.eq(hi.sub, "· clic: Bola de rayo 10 · clic dcho: Descarga del cielo 33 · R: Tormenta eléctrica 100 · F: Escudo arcano 20 · X: arma", "hechizos y costes")
 
 	# ---- fusion ----

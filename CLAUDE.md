@@ -263,8 +263,9 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 ### Trote y carrera del elfo (solo en Godot)
 
+- Cuerpo de captura de movimiento: `tools/bake_elf_gait.gd` pasa `Walk`, `Walk_Formal`, `Jog_Fwd` y `Sprint` de la Universal Animation Library de Quaternius (CC0, `assets/anim/ual/`) al esqueleto del elfo y los guarda en `assets/anim/elf_gait.res` (metas `speed`, `touch`). `elf_run.gd` toma de ahí cadera, piernas, cabeza y brazo libre de trote, carreras y andar del jugador (`mc`, `mlean` en `STYLE`; `mocap_walk` para `stride`); brazo de la espada, capa, faldón, vaina y coraza de una pieza siguen igual. `ElfRun.mocap_on = false` vuelve a la zancada procedural. Comparación: `tools/gait_compare.gd` (antes a la izquierda, captura a la derecha).
 - `godot/scripts/game/elf_run.gd` sustituye al cargar los clips `jog` (trote «cazador») y `run` (carrera «carga») del guerrero elfo, NPC y jugador: pies separados, torso echado y la hoja atrás (empuñadura invertida). Avanzan sin patinar a `JOG` 5,4, `RUN` 8 y `SPRINT` 12,5 m/s (los del jugador: así su zancada no va acelerada; `sprint` es un clip aparte que usa a partir de 10,5).
-- Anda hasta 1,8 (`walk_to`), trota hasta 6 (`run_from`) y a partir de ahí carga: el elfo del jugador trota a velocidad normal y carga al correr (Espacio). La hechicera no cambia.
+- Los PNJ andan hasta 1,8 (`walk_to`), trotan hasta 6 (`run_from`) y a partir de ahí cargan. El elfo del jugador usa `elf_joints.gd`: sobre el andar original del GLB (`walk_glb`, lo guarda `elf_walk.noble`) y sobre la carga hornea `stride`, `sprint_all` (espada en mano, la derecha quieta) y `sprint_free_all` (sin ella, los dos brazos bracean) con más cadera, hombros, brazos y cabeza, sin cambiar por dónde pisa. Al girar, la cabeza y los hombros van por delante de la cadera (`lead_h`, `lead_c` en `hero_visual.gd`) y `elf_feet.gd` clava el pie apoyado y da pasos al girar (por eso `TURN_RATE` es lento a pie). `tools/anim_viewer.gd` enseña las variantes. La hechicera no cambia.
 - Mecánica del cuerpo en el clip: se inclina desde la cadera y el tronco va de una pieza (doblando o torciendo la espalda, la coraza se plegaba y se descoordinaba con el faldar); las clavículas acompañan, el antebrazo llega con retraso y los dedos del pie se quedan en el suelo al despegar. Poca cadera a propósito (sin contoneo).
 - Capa (`_cape`): en trote y carreras vuela hacia atrás con onda (`cape` en `STYLE`) y rodea espalda, piernas y vaina; se hornea, sin muelles. Andar, quieto y golpes conservan la del GLB.
 - Faldón delantero (`_tabard`, y `drape` para andar, giros y golpes): se apoya en el muslo que se adelanta y la punta cae entre las piernas (`TAB_HANG`, `TAB_MAX`).
@@ -309,6 +310,82 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 
 - `zorro_nueve_colas` (`fox_kinds.gd`, añadido a `KINDS`) es el guardián del centro del mapa: `scripts/sim/fox_guardian.gd` lo coloca (anfitrión o en solitario), está en calma hasta que lo hieren, muerde, da zarpazos y lanza fuego espiritual, vuelve a su sitio y reaparece a los 10 minutos.
 - Modelo: `scripts/game/fox_rig.gd` (`assets/zorro/zorro.glb`). Consola: `/spawn boss zorro`.
+### Física (solo en Godot)
+
+- `collision.gd`: `stand_at(x, z, y)` = suelo más la cima de rocas y postes (`top_at`). Solo la usan el jugador y los objetos; `ground_at` no cambia (criaturas, hechizos y red siguen igual).
+- `player_sim.gd`: escalón de 0,35 m (`STEP`), daño por caída (`fall_damage`, desde 15 m/s de impacto) y vadeo (`wade_mul`).
+- `physics_props.gd`: botín que rebota, rueda y flota. El impulso sale de `l.id`: **no uses `w.rnd` aquí**.
+- Solo visual (no tocan la simulación): `game/ragdoll.gd` (vuelo del cadáver desde `o.dk`), `game/spring_chain.gd` (borlas de las armas) y `hero_vrm.gd` `tune_springs` (pelo y faldones del VRM). Pruebas en `test_physics.gd`.
+
+### Vuelo, grimorio, envainar y cinemáticas (solo en Godot)
+
+- `flight.gd`: solo se vuela con `botas_lev` equipadas o con `h_vuelo` leído (`P` meta `fly_t`). `set_fly` y el triple salto lo comprueban.
+- `grimoire.gd`: `P.spl` (hechizos sabidos por elemento) y `P.nuc` (núcleos por báculo). `spells.gd cast` llama a `why_not`. Tomos `tomo_<elem>_<bola|poderoso|ulti|escudo>`, núcleos `nuc_<elem>`. Botín con generador propio: **no uses `w.rnd`**. En pruebas, `Grimoire.unlock_all(P)`.
+- `sheath.gd`: tecla Z (volando baja). `P.armed` = espada en la mano, `P.sheath` = báculo a la espalda.
+- `game/combat_cine.gd`: cámara lenta y cámara de cine a partir de los eventos `kill_cam`, `hstop` y `cast`. Solo visual; sin cámara lenta en cooperativo.
+
+### Personajes a elegir y sus animaciones (solo en Godot, estilo anime)
+
+- `hero_vrm.gd` `CHARS`: cada personaje tiene su VRM, su ropa recoloreada (`tex`) y, si las tiene, sus animaciones (`clips`). Ajuste `modelo` (`settings.gd` `CHARACTERS`), desplegable «Modelo del héroe» en Opciones → Gráficos (el elfo se elige aparte, en «Personaje»). Se cambia al momento: `main.gd` pone `hero.model.vrm_char` y `hero_model.gd` vuelve a montar el VRM.
+  - `heroe` (héroe del abrigo, `assets/heroe/heroe.vrm`): la pose de los pivotes de siempre, sin clips.
+  - `catana` (joven de la catana, `assets/heroe_nuevo/heroe_nuevo_v2.vrm`): animaciones de `assets/heroe_catana/clips.json` y vaina `assets/heroe_catana/vaina.glb` en la cadera.
+- `game/catana_clips.gd` pone los clips encima de la pose de `hero_vrm.gd` (con fundido):
+  - propias (Blender): reposo, andar y correr (al ritmo de la velocidad, sin patinar), agacharse quieto, guardia, desenvainar y envainar (Z), con la espada en la mano o sin ella;
+  - de Quaternius UAL 2 (CC0): tajos A/B (según el lado), tajo C (por arriba), embestida (golpe potente y estocada) con espada, katana u hoja élfica; salto (solo al saltar), caída al aterrizar y deslizarse.
+  - La espada sigue a la mano; envainada va dentro de la vaina.
+- Con el joven de la catana, `hero_visual.gd` no pasa los clips de `hero_clips.gd` (los del héroe del abrigo y el elfo): manda `catana_clips.gd`. Es solo vista: no toca la simulación, la red ni las colisiones. En cooperativo los demás jugadores se ven siempre con el héroe del abrigo. Con `-- clips=off` no hay clips.
+- Se regenera desde Blender:
+  1. `artwork/personajes/scripts/retarget_ual2.py`;
+  2. `exportar_clips_godot.py -- godot/assets/heroe_catana/clips.json catana` (también escribe `vaina.glb`).
+- Para revisarlas a ojo: `tools/clip_shot.gd` (`pj=catana`).
+
+### Plantas del mundo y gólem del portal (solo en Godot)
+
+- El mundo es una torre de **plantas** (pisos) apiladas. Cada planta es un mapa entero, con su semilla, su terreno y su propia partida guardada.
+- `scripts/world/plantas.gd` `LIST`: nombre, semilla y niveles extra de las criaturas de cada planta (`zone_lvl` los suma). `TOP` es la última planta.
+- `Terrain.planta` (static) dice qué planta se juega. La fija `main.gd` antes de generar nada:
+  - la de llegada tras usar el gólem;
+  - si no, la guardada en `user://planta-actual.txt`;
+  - o el argumento `-- planta=2`.
+- **La planta 1 no cambia**: mismo terreno, misma generación, misma partida (`mundo-save-v2.json`), y las pruebas de paridad siguen igual.
+- **Cada planta nueva tiene su archivo** `scripts/world/plantas/plantaN.gd`:
+  - `height` y `temp`, a las que llama `terrain.gd`;
+  - `place(w)`, el contenido propio, después de `worldgen.gd`. Usa su propio generador, **nunca `w.rnd`**.
+  - Civilizaciones, hitos, guarida del dragón y mazmorras son solo de la planta 1.
+- **Teletransporte** (`game/teleport_portal.gd`, antes un gólem; solo vista): arco con disco de luz y haz en el centro de cada planta, azul si sube y ámbar si baja. En la planta 2 no se dibuja la ciudad europea de inicio.
+- **Gólem del portal (posición y [E]):** en el centro de cada planta (`plantas.gd golem_at`; en la planta 1, a 24 m al norte del monumento de la plaza de inicio), visual en `game/portal_golem.gd`.
+  - No se mueve.
+  - Con **E** lleva a la planta siguiente; desde la última, a la 1.
+  - `/planta N` en la consola hace lo mismo.
+- **Viajar** (`main.gd _travel`):
+  1. guarda la partida de la planta de salida;
+  2. copia lo del jugador (`plantas.gd CARRY`: inventario, nivel, equipo, misiones…) a la partida de la planta de llegada;
+  3. recarga la escena. Construcciones, cofres y cama se quedan en su planta.
+- **Planta 2 · Ciudades de los clanes** (`planta2.gd`): mapa básico de 640 m como la planta 1 (mismos colores de suelo, hierba y árboles), sin mar, ríos, montes ni territorios de colores.
+  - Se quitó el mapa grande de 1280 m (isla, costa, ríos, clanes de colores, Tierra Maldita); solo quedan los edificios japoneses.
+  - Tres ciudades amuralladas en `CITIES`: norte (0, -170), este (180, 70) y oeste (-180, 70), sobre suelo llano; el resto es pradera de colinas suaves con el borde subido como en la planta 1.
+  - `tint` solo pinta las calles y plazas de las ciudades y `region_name` da «Ciudad del Clan del …» dentro de las murallas.
+  - Árboles al estilo japonés (`world_props.gd _trees`, solo planta 2): cerezos en flor rosas y arces rojos en lugar de robles y olivos; los pinos se quedan.
+  - Aún sin capital, habitantes (mercaderes, guardias) ni criaturas propias.
+- **Cooperativo:** de momento solo en la planta 1. `coop.gd` no deja crear ni unirse a una sala en otra planta, y el gólem no funciona dentro de una sala.
+- Pruebas en `tests/test_plantas.gd`. Para verlo: `tools/planta_shot.gd -- planta=2`.
+- **Kit de edificios japoneses de los clanes** (Blender, aún no está en el juego): `artwork/edificios/scripts/japones.py`.
+  - Lo construye todo por código: castillo con murallas, puerta y torreones, casa, santuario, torre de vigía, torii, puesto, pozo, carro, tablón, farol, tōrō, estandarte, valla, muralla y puente.
+  - Paletas en `PAL`, sacadas de las banderas de los clanes: `norte` azul con copo de nieve, `oeste` negro con tomoe y `este` rojo con hoja sobre luna. Cambian madera, lacas, tejas y telas; el yeso y la piedra son iguales. El estandarte (`estandarte_poste`) copia el dibujo: travesaño tipo torii, disco con el emblema, tela rasgada (`tela_rasgada`, con su propio generador) y borlas.
+  - Texturas de foto CC0 2K en `artwork/edificios/texturas` (ver su `LEEME.txt`). `mat_foto` las tiñe con el color de la paleta y `uv_metros` les da UV a escala real.
+  - Para llevarlas a Godot hará falta hornear el tinte o rehacerlo en el material de Godot: el exportador glTF no se lleva los nodos de mezcla.
+  - La casa, el santuario, la torre, los torreones y los dos primeros pisos del castillo tienen interior (puertas de 2,2 m y escaleras).
+  - Uso: `blender -b --python artwork/edificios/scripts/japones.py -- todo todos artwork/edificios/capturas`. Escribe `artwork/edificios/kit_<clan>.blend` (un objeto por edificio) y las capturas.
+- **Ciudades de los clanes** (en marcha): `artwork/edificios/scripts/ciudad.py` monta en Blender una ciudad por clan (`ciudad_<clan>.blend`, solo para verla). Para el juego:
+  - `casas.py`: casas con interior y su colisión (machiya `tienda`, `casa`, `kura`; pasillo de tierra, tarima, escalera, muebles). Devuelve exterior, interior y `Col` (cajas, suelos, rampas, puntos).
+  - `exportar_godot.py -- <clan|todos> [variante]` escribe `godot/assets/ciudades/<clan>_<variante>.gltf`, las texturas de 1K en `tex/` (fotos en gris; el color del clan va en `baseColorFactor`; sin Exif ni ICC, que Godot no lee) y `casas.json` (colisión en coordenadas de Godot, frente de la casa hacia +Z). Variantes en `VARIANTES`.
+  - `exportar_godot.py -- <clan|todos> piezas` exporta también las piezas de la ciudad con su colisión hecha a mano (`_col_pieza`): muralla (tramo `LM` de 12 m), puerta, torre, castillo (macizo; a la base se sube por la escalera), puesto, pozo, farol, toro, estandarte, torii, tablón y carro. Van al mismo `casas.json`.
+  - Godot: `scripts/world/plantas/ciudades.gd` (`place_house`, `point`; giros de 90°) mete la colisión en la rejilla de ciudad de `collision.gd` (`add_city_box`, `add_city_surf`; las construcciones siguen en `boxes`/`surfs`). `game/ciudad_visual.gd` pone los glTF y los puentes; el interior solo se dibuja de cerca y las casas, a menos de 240 m. Pruebas en `tests/test_ciudades.gd`; capturas con `tools/ciudad_shot.gd` (`casa=-1`: las tres ciudades desde el aire y a pie de calle).
+  - **Las tres ciudades** están en `planta2.gd CITIES` (centro, semilado `A` = 68,5, altura del suelo, eje de las calles, semilla). `ciudades.gd layout` las traza con su propio generador: avenidas en cruz, castillo en el centro, plaza del mercado (puestos, pozo, tablón, torii), hileras de casas mirando a la calle, callejones, faroles, muralla con 4 puertas y 4 torreones. Donde pasa un río queda un canal con puentes (`bridges`).
+  - `planta2.gd height` aplana el terreno en cada ciudad. `Terrain.reserved` hace que `worldgen.gd` (y `fx_replay.gd`) no pongan árboles, rocas, ruinas, campamentos ni guaridas dentro; en la planta 1 siempre es falso.
+- **Tamaño del mapa por planta:** `Terrain.S`/`HALF` ya no son constantes: cambian al fijar `Terrain.planta`. La planta 1 sigue midiendo 640 m; la 2 mide 1280 (`planta2.gd S_MAP`, el dibujo estirado `SC` = 2). `worldgen.gd` reparte con `T.map_k()` (más árboles y rocas y más lejos en un mapa grande) y `terrain_mesh.gd seg_n()` da las divisiones del terreno. En la planta 1, `map_k()` es 1 y nada cambia.
+- `Terrain.hash_ij` y `planta2.gd _hash` usan enteros de 64 bits en módulo 2^32: dan los mismos números que con `JS.imul`, pero varias veces más rápido.
+- Idea de fondo: abajo del todo, un gólem titán sostiene la torre entera. El gólem del portal lo recuerda, porque sostiene sobre la cabeza la esfera de la planta a la que lleva.
 
 ### Árbol de habilidades
 
@@ -369,7 +446,7 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 ### Montar a caballo (solo en Godot)
 
 - El jinete se mueve con el lomo: `oath_horse.gd` Gait guarda `seat_xf`, `nod_now` y `rear`; `scripts/game/ride_motion.gd` lo traduce a un desplazamiento del asiento (con trote levantado y medio de pie al galope) que `main.gd` suma al héroe y deja en el meta `ride_m`. El elfo usa `rider_legs.gd` (`motion`, `reins`, `_seat_body`): piernas por el costado, tronco inclinado según el aire, cabeza estable y manos en las riendas. El héroe por defecto solo recibe el vaivén.
-- Caballo más lento: `MOUNT.caballo` 6 (W, trote) / 15 (Espacio, galope); ya no es la montura más rápida. Si corre más que su cadencia, el casco pisa menos rato (`DUTY_MIN`) en vez de resbalar. La mano no se curva en C: a media zancada sube alta con la rodilla muy doblada (forma una L, `FRONT_RISE`, `fold`) y al estirarse hacia delante la rodilla va recta (`step_target`); `horse_mesh.gd` `_sharpen_legs` deja cada tramo de la pata rígido.
+- Caballo más lento: `MOUNT.caballo` 6 (W, trote) / 15 (Mayús, galope); ya no es la montura más rápida. Si corre más que su cadencia, el casco pisa menos rato (`DUTY_MIN`) en vez de resbalar. La mano no se curva en C: a media zancada sube alta con la rodilla muy doblada (forma una L, `FRONT_RISE`, `fold`) y al estirarse hacia delante la rodilla va recta (`step_target`); `horse_mesh.gd` `_sharpen_legs` deja cada tramo de la pata rígido.
 - R a caballo (`main.gd` `_rear_horse`): se encabrita y relincha unos 2 s sin avanzar, y el jinete elfo saca la espada y la alza (`rider_legs.gd` `sword_follow`, `grip_axis`); la otra mano agarra la perilla de la silla (`horse_mesh.gd` `horn`, `rider_legs.gd` `_reach`, `grip_l`), inclinándose si no llega. Solo aspecto local: aún no se envía por red. Sin caballo, R sigue siendo la ulti.
 - Silla del caballo nuevo: `horse_mesh.gd` `saddle_parts`, cortada del pelaje como la barda (manta con ribete, asiento con perilla y borrén, faldones con rodillera, cincha, aciones y estribos a la anchura del barril).
 
@@ -430,6 +507,7 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 ### Movimiento: andar, correr y saltar (solo en Godot)
 
 - `godot/scripts/game/move_feel.gd` es la capa de sensación (no toca `player_sim.gd`): `gait` elige clip y cadencia del elfo por velocidad real con histéresis (pie sobre el suelo ≈ 1,0 hasta 10 m/s), `MoveFeel.update` da inclinación adelante/atrás (acelerar, frenar), ladeo en curva, cabeza que se adelanta a la curva y suavizado de escalones (`step_dy`). `hero_visual.gd` lo aplica al nodo entero (héroe y elfo) y `elf_skin.gd` reparte la parte de la columna y añade el hundimiento al aterrizar.
+- Teclas y giro (`player_sim.gd`, `freerun.gd`): se anda a `WALK_SPD` 1,15 y se corre con Mayús (`RUN_SPD` 10,3); Espacio salta al pulsar; Z agacha (y baja en vuelo). El rumbo gira a `TURN_RATE`→`TURN_RATE_RUN` rad/s, en los giros cerrados se frena (`TURN_SLOW`) y el cuerpo sigue con un muelle (`BODY_SPRING`, `_turn_body`).
 - `main.gd`: salto con memoria (`buffer_jump` / `tick_buffer`: Espacio pulsado a ≤ 0,12 s del suelo salta al aterrizar), empujón de FOV al arrancar el esprint (`fov_burst`) y cámara que se aleja 0,45 m al esprintar (por velocidad, no por suelo).
 - Medición: `tests/probe_movimiento.gd` (sin ventana), `tests/test_movimiento.gd` (pies, continuidad, escalón, coyote, salto guardado, cámara) y `tools/shot_movimiento.gd` (vídeo con `--write-movie`). Lo que solo se arregla en `player_sim.gd` (arranque, frenada, caída del salto) está en `PROPUESTA_movimiento.patch`.
 
@@ -487,3 +565,9 @@ Somos varias personas, cada una con su propio Claude Code, editando **el mismo a
 - Ganado (`landscape/valley_livestock.gd`): vacas, ovejas con carnero (Pradera de la Loma) y cabras montesas (íbice, ladera de levante). Rigs de `tools/bake_livestock_rigs.gd` → `assets/fauna_valle/rig/*.scn` (esqueleto, pesos y clips idle/graze/walk/run/alert, LOD). IA de rebaño: pastar, deambular, alerta y huida del jugador o de lobos/osos; se calma. No son criaturas de la simulación. `--ganado-base` vuelve a la fauna estática.
 - Aves (`landscape/valley_birds.gd`): águilas que ciclan en térmicas y un bando de cornejas que pica y salta en el prado, despega al acercarse el jugador, vuela en bando y se posa en otro sitio. Usa `avian_flight_model.gd`. `--aves-valle-base` lo quita.
 - Capturas: `tests/capture_claude_review.gd`, `tests/capture_livestock_rigs.gd` (en `_claude_review/`).
+
+### Rasgos del elfo en el visor de la cara (aún no en el juego)
+
+- `godot/scripts/game/elf_traits.gd`: color de pelo, largo, tono de piel y color de ojos (tablas `HAIR`, `LENGTH`, `SKIN`, `EYES`), guardados en `user://aspecto.cfg`, sección `rasgos`. De momento solo los usa `tools/face_viewer.gd` (teclas H, J, K, O); el elfo del juego no cambia.
+- Los aplican los uniforms `skin_tint` (`elf_face_skin.gdshader`), `iris_col` (`elf_eye.gdshader`) y `tint`/`cut` del pelo (`elf_hair.gdshader`, `elf_strand.gdshader`).
+- Objetivo de pelo y piel: `codex-face/pic2/goal_front.png` (fuera del repo). Las hebras se agrupan en mechones (`CLUMP` en `elf_strands.gd`), la coronilla tiene volumen (`CROWN`) y parte de las tiras de delante bajan por la sien por delante de la oreja (`FRAME`, sin atravesar la piel: `_off_skin`), el cuero cabelludo se tiñe con el pelo y el nacimiento se difumina en la piel (`hairline`, uniform `hair_col`).

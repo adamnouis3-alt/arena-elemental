@@ -20,6 +20,9 @@ const HUD_STYLES := ["nuevo", "clasico"] # Opciones → Estilo de HUD
 const HUD_STYLE_NAMES := ["Nuevo", "Clásico"]
 static var hud_style := "nuevo" # fijado en ui_root.gd apply_settings
 const STYLE_NAMES := ["Normal"]
+## Modelo VRM del héroe (hero_vrm.gd CHARS; ajuste "modelo")
+const CHARACTERS := ["heroe", "catana"]
+const CHARACTER_NAMES := ["Héroe del abrigo", "Joven de la catana"]
 const BASE_FAR := 900.0 # main.gd cam.far
 ## Sound bus -> its volume key (Opciones → Sonido).
 const AUDIO_BUSES := {"Música": "vol_music", "Efectos": "vol_sfx", "Ambiente": "vol_ambient", "Interfaz": "vol_ui"}
@@ -53,9 +56,10 @@ const SCHEMA := {
 	"gore": ["graficos", true], # Desmembramiento (dismember.gd)
 	"hud_style": ["graficos", "nuevo"], # HUD: "nuevo" (anillo radial, minimapa) o "clasico"
 	"estilo": ["graficos", "anime"], # estilo gráfico: siempre "anime" (cel shading, toon_kit.gd); un "clasico" antiguo se corrige
+	"modelo": ["graficos", "heroe"], # modelo VRM del héroe (CHARACTERS, hero_vrm.gd CHARS); el elfo se elige aparte (ElfSkin)
 	"mouse_sens": ["controles", 1.0],
 	"invert_y": ["controles", false],
-	"crouch_toggle": ["controles", false], # Mayús: mantener para agacharse (false) o alternar (true) (freerun.gd)
+	"crouch_toggle": ["controles", false], # Z: mantener para agacharse (false) o alternar (true) (freerun.gd)
 	"unseen": ["controles", false], # los enemigos no te ven (world.gd unseen)
 	"volume": ["sonido", 1.0],
 	# buses de scripts/audio/sfx.gd (bajo Master); 0 = silencio
@@ -134,6 +138,8 @@ static func sanitize(raw: Dictionary) -> Dictionary:
 	if not HUD_STYLES.has(s.hud_style):
 		s.hud_style = "nuevo"
 	s.estilo = "anime" # el estilo clásico se quitó de Opciones: los ajustes antiguos vuelven al normal
+	if not CHARACTERS.has(s.modelo):
+		s.modelo = "heroe"
 	if not (QUALITIES.has(s.quality) or s.quality == CUSTOM):
 		s.quality = detect_quality(s)
 	return s
