@@ -41,7 +41,7 @@ const ICO := {
 }
 const ISH := {"madera": "log", "piedra": "rock", "bayas": "berry", "carne": "meat", "asado": "meat", "cristal": "gem", "pocion": "flask", "elixir": "flask", "granpocion": "flask", "nucleo": "orb", "colmillo": "fang", "cuero": "hide", "hierro": "ingot", "oro": "ingot", "seda": "spool", "quitina": "shell", "pluma": "feather", "aprendiz": "staff", "baston": "staff", "cetro": "staff", "astral": "staff", "katana": "katana", "carmesi": "katana", "daga": "dagger", "espada": "sword", "lanza": "spear", "hacha": "axe", "escarcha": "axe", "mandoble": "great", "vacio": "great", "armcuero": "armor", "armhierro": "armor", "botas": "boots", "chispa": "spark", "veneno": "drop", "fhielo": "gem", "nrayo": "orb", "oscura": "orb", "h_fuego": "scroll", "h_rayo": "scroll", "h_veneno": "scroll", "h_hielo": "scroll", "h_oscuro": "scroll",
 	"arco": "bow", "flechas": "arrows", "jabalina": "spear", "hacha_arrojadiza": "axe", "cuchillo_arrojadizo": "dagger",
-	"hoja_elfica": "katana", "hoja_alba": "katana", "arm_hojas": "armor"} # armas a distancia (ranged_data.gd) · equipo élfico (elf_gear.gd)
+	"hoja_elfica": "katana", "hoja_alba": "katana", "arm_hojas": "armor", "hoja_guardiana": "katana", "arm_guardiana": "armor", "g_yelmo": "armor", "g_hombreras": "armor", "g_brazales": "armor", "g_guantes": "armor", "g_quijotes": "armor", "g_grebas": "armor", "g_botas": "boots"} # armas a distancia (ranged_data.gd) · equipo élfico (elf_gear.gd)
 
 ## rarity colours: .r1/.r2/.r3 borders and .rt0-.rt3 text (mundo.html CSS ~145-150)
 ## 6 rarezas (Normal, Poco común, Raro, Épico, Legendario, Mítico): gris, verde, azul, violeta, dorado, rojo

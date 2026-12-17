@@ -5,6 +5,7 @@ uniform float run_speed = 2.9;
 uniform float fade_from = 42.;
 uniform float fade_at = 62.;
 uniform float pool_cut_y = -1000.;
+uniform float runoff_pool_y = -1000.;
 uniform bool is_runoff = false;
 uniform bool polished = false;
 void vertex(){ wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz; }
@@ -30,9 +31,16 @@ void fragment(){
    foam=clamp(foam*.79+ropes*ledge*.43,0.,1.);
    start=max(start,.12);
  }
- if (is_runoff) foam*=.56;
+ if (is_runoff) {
+   float bank=.12+.17*n(vec2(distance_down*.73,2.3));
+   edge=smoothstep(.018,bank,UV.x)*smoothstep(.018,.41-bank*.65,1.-UV.x);
+   float at_lip=smoothstep(runoff_pool_y-.06,runoff_pool_y+.15,wp.y);
+   start=max(at_lip*smoothstep(.8,2.4,distance_down),smoothstep(3.65,5.4,distance_down));
+   foam*=.48;
+ }
  float shiver=.5+.5*sin(wp.z*6.4+TIME*3.0+UV.x*21.);
  vec3 water=mix(vec3(.107,.205,.211),vec3(.69,.78,.76),foam*(.59+.34*teeth));
+ if (is_runoff) water=mix(vec3(.084,.176,.163),water,.58+.42*broad);
  ALBEDO=water;
  EMISSION=water*(.08+foam*.34);
  ROUGHNESS=.22+foam*.24;

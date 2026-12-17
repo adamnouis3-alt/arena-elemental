@@ -31,6 +31,7 @@
 ## counter (hrand), so no extra w.rnd draws (the reference's random stream stays untouched).
 extends RefCounted
 
+const BushCover := preload("res://scripts/sim/bush_cover.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
@@ -844,8 +845,10 @@ static func animal_notice(w, o: Dictionary, q, d: float, rng: float, dt: float) 
 ## Generic-branch range multiplier for animals (mobs.gd RNG table): sneaking players are noticed closer.
 static func animal_sense(w, q) -> float:
 	if q == null or not q.get("local", false):
-		return SNEAK_MUL * 1.4 if q != null and q.get("sneak", false) else 1.0
-	return SNEAK_MUL * 1.4 if w.P.sneak else 1.0
+		var sn: bool = q != null and q.get("sneak", false)
+		return (SNEAK_MUL * 1.4 if sn else 1.0) * BushCover.sense_mul(w, q, sn)
+	# Metido en una mata del valle se te nota menos (bush_cover.gd).
+	return (SNEAK_MUL * 1.4 if w.P.sneak else 1.0) * BushCover.sense_mul(w, q, w.P.sneak)
 
 
 ## Unaware or suspicious (a sneak attack works on it).

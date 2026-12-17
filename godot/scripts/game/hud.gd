@@ -715,6 +715,12 @@ static func place_name(w) -> String:
 	if Terrain.valley:
 		var region: String=preload("res://landscape/trail_plan.gd").zone(Vector2(x,z))
 		if region!="": return region
+		var lake=preload("res://landscape/valley_lake.gd")
+		var at:=Vector2(x,z)
+		if lake.enabled() and lake.BOUNDS.has_point(at) and lake.shape(at)<1.17:
+			return "Lago del Aliso · Planta 1"
+		var coast=preload("res://landscape/valley_coast.gd")
+		if coast.enabled() and z>422. and z<578. and x>coast.shoreline(z)-20.: return "Playa de Levante · Planta 1"
 		if h<.30: return "Vado del Pinar"
 		if z< -460.: return "Cresta norte · Planta 1"
 		if x< -225.: return "Risco oeste · Planta 1"
@@ -785,7 +791,7 @@ static func boss_info(w):
 		return null
 	var n: String
 	if bo.boss:
-		n = String(Ref.mob(bo.kind).n)
+		n = Combat.mob_name(bo)
 	else:
 		n = "%s · Nv %d · %s" % [Combat.mob_name(bo), int(bo.lvl), Ref.t("RARS")[int(bo.rar)].n]
 	return {"text": n, "pct": maxf(0, float(bo.hp) / float(bo.max) * 100)}

@@ -24,7 +24,7 @@ const SWAY := """	{
 
 
 ## Añade al `mesh` del pelaje `coat_name` los mechones y el morro. `arrays` es la superficie de la malla original.
-static func dress(mesh: ArrayMesh, arrays: Array, coat_name: String) -> void:
+static func dress(mesh: ArrayMesh, arrays: Array, coat_name: String, valley_natural := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4107
 	var colours := OH.scheme(coat_name)
@@ -32,15 +32,15 @@ static func dress(mesh: ArrayMesh, arrays: Array, coat_name: String) -> void:
 	var st := SurfaceTool.new()
 	st.set_skin_weight_count(SurfaceTool.SKIN_4_WEIGHTS)
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hair := _lifted(colours.hair)
-	_mane(st, hide, rng, hair)
+	var hair := _lifted(colours.hair) if not valley_natural else _natural_hair(colours.hair)
+	_mane(st, hide, rng, hair, valley_natural)
 	_forelock(st, hide, rng, hair)
-	_tail(st, hide, rng, hair)
-	_feathers(st, hide, rng, colours)
-	_back(st, hide, rng, colours)
+	_tail(st, hide, rng, hair, valley_natural)
+	_feathers(st, hide, rng, colours,valley_natural)
+	_back(st, hide, rng, colours,valley_natural)
 	st.commit(mesh)
-	mesh.surface_set_material(mesh.get_surface_count() - 1, material())
-	_muzzle(mesh, hide, colours)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, material(valley_natural))
+	_muzzle(mesh, hide, colours,valley_natural)
 
 
 ## Las crines negras salían como una mancha: se aclaran lo justo para que se lean los mechones.
@@ -49,7 +49,18 @@ static func _lifted(c: Color) -> Color:
 	return c.lerp(Color(0.34, 0.25, 0.20), 0.78 * k)
 
 
-static func material() -> Material:
+static func _natural_hair(c: Color) -> Color:
+	var dark := 1.0-smoothstep(.065,.34,c.get_luminance())
+	return c.lerp(Color(.215,.173,.138),dark*.46)
+
+
+static func material(valley_natural := false) -> Material:
+	if valley_natural:
+		return OK.shared("horse/valley/locks", func() -> Material:
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://scripts/game/horse_valley_hair.gdshader")
+			m.set_shader_parameter("locks",load(STRANDS))
+			return m)
 	return OK.shared("horse/ai/locks", func() -> Material:
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = load(STRANDS)
@@ -215,7 +226,7 @@ static func _lock(st: SurfaceTool, hide: Hide, path: PackedVector3Array, width: 
 
 
 ## Crin: sale de la cresta del cuello, de la nuca a la cruz, y cae sobre todo hacia la izquierda.
-static func _mane(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair: Color) -> void:
+static func _mane(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair: Color, natural := false) -> void:
 	for i in 150:
 		var u := (i + rng.randf_range(-0.4, 0.4)) / 149.0
 		var side := -1.0 if i % 3 != 0 else 1.0
@@ -235,8 +246,11 @@ static func _mane(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair:
 				want = skin.x + side * (0.022 + 0.030 * f + rng.randf_range(0.0, 0.02))
 			x = want
 			path.append(Vector3(x, y, z + back * f * f))
-		_lock(st, hide, path, rng.randf_range(0.055, 0.10), Vector3(side, 0.35, 0.0), hair * (1.7 if i % 7 == 0 else rng.randf_range(0.65, 1.3)),
-				rng.randf_range(1.2, 1.9), rng.randf(), hide.mane)
+		var width := rng.randf_range(0.055, 0.10)
+		# El brillo del pelo se reparte entre fibras; nunca una cinta dorada completa.
+		var strand := rng.randf_range(.82, 1.13) if natural else (1.7 if i % 7 == 0 else rng.randf_range(.65, 1.3))
+		var tip := rng.randf_range(.98, 1.17) if natural else rng.randf_range(1.2, 1.9)
+		_lock(st, hide, path, width, Vector3(side, .35, 0.), hair * strand, tip, rng.randf(), hide.mane)
 
 
 ## Tupé: entre las orejas, cayendo sobre la frente sin tapar los ojos.
@@ -260,7 +274,7 @@ static func _forelock(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, h
 
 
 ## Cola: del maslo hasta casi el suelo, en capas.
-static func _tail(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair: Color) -> void:
+static func _tail(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair: Color, natural := false) -> void:
 	for i in 190:
 		var a := rng.randf_range(-PI, PI) # alrededor del maslo
 		var u := rng.randf()
@@ -270,13 +284,15 @@ static func _tail(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, hair:
 		var mid := Vector3(root.x * 0.5, lerpf(root.y, end_y, 0.34), 0.90) + spread * 0.9
 		var low := Vector3(0.0, lerpf(root.y, end_y, 0.70), 0.92) + spread * 1.05
 		var end := Vector3(0.0, end_y, 0.88 + rng.randf_range(-0.04, 0.09)) + spread * rng.randf_range(0.45, 0.9)
-		_lock(st, hide, PackedVector3Array([root, mid, low, end]), rng.randf_range(0.07, 0.125),
-				Vector3(sin(a), 0.15, 0.4 + cos(a) * 0.6), hair * (1.65 if i % 8 == 0 else rng.randf_range(0.7, 1.25)), rng.randf_range(1.05, 1.45),
-				rng.randf(), hide.tail, false)
+		var width := rng.randf_range(.07, .125)
+		var strand := rng.randf_range(.78, 1.10) if natural else (1.65 if i % 8 == 0 else rng.randf_range(.7, 1.25))
+		var tip := rng.randf_range(.94, 1.12) if natural else rng.randf_range(1.05, 1.45)
+		_lock(st, hide, PackedVector3Array([root, mid, low, end]), width, Vector3(sin(a), .15, .4 + cos(a) * .6),
+				hair * strand, tip, rng.randf(), hide.tail, false)
 
 
 ## Cernejas: el pelo largo del menudillo, que tapa la corona del casco. Blancas sobre una media.
-static func _feathers(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, colours: Dictionary) -> void:
+static func _feathers(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, colours: Dictionary, valley_natural := false) -> void:
 	for leg in 4:
 		var sum := Vector3.ZERO
 		var n := 0
@@ -291,7 +307,8 @@ static func _feathers(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, c
 		if n == 0:
 			continue
 		var mid := sum / n
-		var c: Color = _lifted(colours.points if colours.points != null else colours.coat)
+		var base: Color = colours.points if colours.points != null else colours.coat
+		var c := _natural_hair(base) if valley_natural else _lifted(base)
 		if leg in colours.socks:
 			c = OH.WHITE_HAIR
 		for i in 20:
@@ -311,9 +328,9 @@ static func _feathers(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, c
 
 
 ## Pelo corto del lomo: de la cruz a la grupa, mechones cortos peinados hacia atrás que ondean con el viento.
-static func _back(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, colours: Dictionary) -> void:
+static func _back(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, colours: Dictionary, valley_natural := false) -> void:
 	var base: Color = colours.coat
-	var lift := _lifted(base).lerp(base * 1.7, 0.6)
+	var lift := base.lerp(_natural_hair(base),.32) if valley_natural else _lifted(base).lerp(base * 1.7, 0.6)
 	if colours.coat.get_luminance() > 0.5:
 		lift = base * 0.92 # el blanco y el tordo: no más claro
 	for zi in 30:
@@ -334,11 +351,14 @@ static func _back(st: SurfaceTool, hide: Hide, rng: RandomNumberGenerator, colou
 
 
 ## Ollares (hueco oscuro con su reborde) y la raya de la boca, sobre la piel del morro y con la cabeza.
-static func _muzzle(mesh: ArrayMesh, hide: Hide, colours: Dictionary) -> void:
+static func _muzzle(mesh: ArrayMesh, hide: Hide, colours: Dictionary, valley_natural := false) -> void:
+	if valley_natural:
+		_vibrissae(mesh, hide)
+		return
 	var st := SurfaceTool.new()
 	st.set_skin_weight_count(SurfaceTool.SKIN_4_WEIGHTS)
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var skin: Color = _lifted(colours.muzzle).lightened(0.10)
+	var skin: Color = _natural_hair(colours.muzzle).lightened(.035) if valley_natural else _lifted(colours.muzzle).lightened(0.10)
 	for side: float in [-1.0, 1.0]:
 		var centre := hide.ray(Vector3(side * 0.5, 1.325, -1.55), Vector3(-side, 0, 0))
 		if centre != Vector3.INF:
@@ -377,13 +397,50 @@ static func _muzzle(mesh: ArrayMesh, hide: Hide, colours: Dictionary) -> void:
 					line[k] - Vector3(0, h0, 0), line[k + 1] + Vector3(0, h1, 0), line[k] + Vector3(0, h0, 0)]:
 				_head_vertex(st, q, Vector3(side, 0, 0), Color(0.045, 0.022, 0.022))
 	st.commit(mesh)
-	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/muzzle", func() -> Material:
+	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/muzzle/%s" % valley_natural, func() -> Material:
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
 		m.vertex_color_is_srgb = true
-		m.roughness = 0.5
+		m.roughness = .62 if valley_natural else .5
+		m.metallic_specular = .32 if valley_natural else .5
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.05, "no_outline": true})
+		return m))
+
+
+## Vibrisas escasas y cónicas que salen del morro, ponderadas al hueso de la cabeza.
+static func _vibrissae(mesh: ArrayMesh, hide: Hide) -> void:
+	var st := SurfaceTool.new()
+	st.set_skin_weight_count(SurfaceTool.SKIN_4_WEIGHTS)
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [-1.0, 1.0]:
+		for i in 12:
+			var row := i / 6
+			var column := i % 6
+			var z := -1.588 + .013 * column + .004 * row
+			var y := 1.243 + .027 * row + .0041 * sin(i * 2.4 + side)
+			var n := Vector3(side, -.22 + .29 * row, -.40 + .073 * column).normalized()
+			var on := hide.ray(Vector3(side * .37, y, z), Vector3(-side, 0., 0.))
+			if on == Vector3.INF: continue
+			var root := on + n * .001
+			var len := .022 + .011 * (.5 + .5 * sin(i * 1.69 + side))
+			var mid := root + n * len * .54
+			var tip := root + n * len + Vector3(0., -.012 - .005 * (1.-row), -.003)
+			var shade := Color(.115,.086,.068).lerp(Color(.30,.26,.23),.5+.5*sin(i*1.41))
+			for tangent in [n.cross(Vector3.UP).normalized(), n.cross(Vector3.FORWARD).normalized()]:
+				for p: Vector3 in [root - tangent * .00078, root + tangent * .00078, mid + tangent * .00043,
+						root - tangent * .00078, mid + tangent * .00043, mid - tangent * .00043,
+						mid - tangent * .00043, mid + tangent * .00043, tip]:
+					_head_vertex(st, p, tangent.cross(n).normalized(), shade)
+	st.commit(mesh)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/valley/vibrissae", func() -> Material:
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+		m.roughness = .92
+		m.metallic_specular = .10
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.0, "no_outline": true})
 		return m))
 
 

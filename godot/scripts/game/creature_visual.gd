@@ -335,7 +335,7 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 				fur = WolfLook.apply(src, "alfa" if k == "alfa" else "arctic_blood", s)
 				mats.clear()
 				mats.append_array(fur)
-			else:
+			elif not (prefix=="ciervo" and bool(get_meta("valley_natural_fauna",false))):
 				_wild_eyes()
 			if k == "alfa":
 				body = Node3D.new()
@@ -876,6 +876,9 @@ func _build_placeholder(def: Dictionary) -> void:
 		remove_child(old)
 		old.free()
 	var opt: Dictionary = def.get("_opt", {})
+	if kind == "caballo" and get_meta("valley_natural_fauna", false):
+		opt = opt.duplicate()
+		opt["valley_natural_fauna"] = true
 	var m: Node3D = MobModels.build(kind, opt)
 	add_child(m)
 	set_meta("mm_model", m)
@@ -930,6 +933,8 @@ func anim(o: Dictionary, sp: float, t: float, dt: float) -> void:
 		load("res://scripts/game/horse_rider_visual.gd").pose(self, o, dt)
 	if not has_meta("skin"): # pelaje del individuo (creature_profiles.gd)
 		WildLooks.apply_skin(self, o)
+		if has_meta("valley_boar_tusks"): # el pelaje no tiñe el marfil
+			get_meta("valley_boar_tusks").material_overlay = null
 	WildLooks.pose_fx(self, o, t, dt) # agazapado, enterrado, colgado, encima de su presa, despedido, salto
 	if String(o.get("wrides", "")) != "": # jinete de lobo (wolf_rider_visual.gd)
 		load("res://scripts/game/wolf_rider_visual.gd").seat_rider(self, o, dt)
@@ -1188,6 +1193,9 @@ func _anim_body(o: Dictionary, sp: float, t: float, dt: float) -> void:
 				legs[i].rotation.x = sin(ph + (PI if (i == 1 or i == 2) else 0.0)) * amp
 			if tail:
 				tail.rotation.y = sin(t * 8 + wob) * 0.4
+		return
+	if kind=="ciervo" and bool(get_meta("valley_natural_fauna",false)) and not OS.get_cmdline_user_args().has("--locomocion-fauna-base") and int(o.get("pose",0))==0:
+		preload("res://scripts/game/valley_deer_stride.gd").animate(self,o,sp,t,dt)
 		return
 	var idle: float = t + o.wob
 	var strd := JS.smooth(0.15, 5, sp)

@@ -118,6 +118,17 @@ static func kill(w, o: Dictionary) -> void:
 		load("res://scripts/sim/diplomacy.gd").on_kill(w, o, "jugador")
 	load("res://scripts/sim/npc_ai.gd").on_death(w, o) # bodies raise suspicion (npc_ai.gd perception)
 	w.fx({"k": "die", "p": c, "c": o.col})
+	if o.get("oso_primordial",false):
+		o.dead=600.
+		o.fight=false
+		o.pose=0
+		o.mv=0.
+		award_xp(w,int(o.xpv),c,"oso_primordial")
+		w.stats.kills.oso_primordial=w.stats.kills.get("oso_primordial",0)+1
+		w.fx({"k":"win","n":mob_name(o)})
+		drop_loot(w,"cristal",4,c)
+		drop_loot(w,"pocion",1,c+Vector3(.88,0.,.42))
+		return
 	var def: Dictionary = Ref.mob(o.kind)
 	award_xp(w, 35 if o.kind == "golem" else (o.xpv if o.xpv else int(def.xp)), c, o.kind)
 	w.stats.kills[o.kind] = w.stats.kills.get(o.kind, 0) + 1
@@ -182,6 +193,7 @@ static func kill(w, o: Dictionary) -> void:
 
 ## function mobName(o)
 static func mob_name(o: Dictionary) -> String:
+	if o.has("name_custom"): return String(o.name_custom)
 	var d: Dictionary = Ref.mob(o.kind)
 	if d.is_empty():
 		return "Gólem"

@@ -29,6 +29,8 @@ static func vis_of(w, q: Dictionary, night: bool) -> float:
 			v *= 1.2
 	if w.cols.blocked(q.pos.x, q.pos.z, 2.4) and not (local and P.fly):
 		v *= 0.45
+	elif load("res://scripts/sim/bush_cover.gd").inside(w, q.pos): # matas del valle (bush_cover.gd)
+		v *= 0.5
 	return v
 
 

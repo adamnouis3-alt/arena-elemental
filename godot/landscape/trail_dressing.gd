@@ -5,7 +5,7 @@ const Land:=preload("res://landscape/valley_data.gd")
 var sample:Callable
 var rng:=RandomNumberGenerator.new()
 var solid_rocks:Array[Dictionary]=[]
-var fake_scree_count:=0
+var scree_reports:Dictionary={}
 var prop_counts:Dictionary={}
 var wood_resources:Array[Dictionary]=[]
 var cascade_reports:Dictionary={}
@@ -87,6 +87,7 @@ func _build_props(kit:GDScript) -> void:
 	stone_mat.shader=preload("res://landscape/trail_stone.gdshader")
 	stone_mat.set_shader_parameter("stone_tex",preload("res://landscape/assets/cliff.jpg"))
 	stone_mat.set_shader_parameter("plunge_wet",Land.plunge_pool)
+	var baseline := OS.get_cmdline_user_args().has("--pedrera-base")
 	var counts:=0
 	for v in range(3):
 		var small:=kit.shale(v) as Mesh
@@ -101,29 +102,39 @@ func _build_props(kit:GDScript) -> void:
 				var sz:=rng.randf_range(.095,.58) if j>=4 else rng.randf_range(1.10,2.33)
 				var scale:=Vector3(sz*rng.randf_range(.83,1.3),sz*rng.randf_range(.41,.89),sz*rng.randf_range(.67,1.17))
 				var xf:=Transform3D(Basis(Vector3.UP,az).scaled_local(scale),pt(p,-.16*sz))
-				data.append(xf)
-				if j<2 and level(p,1)<.012 and gradient(p)<.98:
-					solid_rocks.append({"p":p,"r":sz*.39,"height":sz*.36})
+				var solid := j<2 and level(p,1)<.012 and gradient(p)<.98
+				if baseline or solid: data.append(xf)
+				if solid: solid_rocks.append({"p":p,"r":sz*.39,"height":sz*.36})
 			counts+=data.size()
 			scatter(small,data,stone_mat,195.,false)
-	# Split slabs and fractured basal blocks make a real rocky chute instead of a narrow painted stripe.
+	# Consume los mismos valores aleatorios para conservar la vegetación posterior.
 	var slabs:Array[Transform3D]=[]
 	for i in range(1,Trail.CASCADE_LINE.size()-1):
 		var q:Vector2=Trail.CASCADE_LINE[i]
 		for s in [-1.,1.]:
 			var p:=q+Vector2(s*(3.25+float(i%3)*.52),float(i%2)*2.1-.7)
 			var d:=rng.randf_range(3.55,5.75)
-			var b:=local_basis(p,.24*s)
-			slabs.append(Transform3D(b.scaled_local(Vector3(d,d*.47,d*.79)),pt(p,-.60)))
+			if baseline:
+				var b:=local_basis(p,.24*s)
+				slabs.append(Transform3D(b.scaled_local(Vector3(d,d*.47,d*.79)),pt(p,-.60)))
 	if Land.plunge_pool:
+		var keep_original_rim:=not Land.ravine_polished()
 		for i in range(13):
 			var phi:=float(i)*TAU/13.+.22
-			if phi>.69 and phi<1.35: continue # leave the downstream notch open
+			if phi>.69 and phi<1.35: continue # Deja abierta la salida de la poza.
 			var q:=Vector2(-34.+cos(phi)*(8.8+1.1*cos(phi*3.)), -324.+sin(phi)*9.4)
 			var sc:=rng.randf_range(1.05,2.50)
-			slabs.append(Transform3D(Basis(Vector3.UP,phi+.6).scaled_local(Vector3(sc,sc*.54,sc*.86)),pt(q,-.13)))
-	scatter(kit.shale(2),slabs,stone_mat,350.,true)
-	prop_counts["chute_slabs"]=slabs.size()
+			if keep_original_rim and baseline:
+				slabs.append(Transform3D(Basis(Vector3.UP,phi+.6).scaled_local(Vector3(sc,sc*.54,sc*.86)),pt(q,-.13)))
+	if baseline:
+		scatter(kit.shale(2),slabs,stone_mat,350.,true)
+		prop_counts["chute_slabs"]=slabs.size()
+	else:
+		var scree:=preload("res://landscape/scree_dressing.gd").new()
+		add_child(scree)
+		scree_reports=scree.install(sample)
+		counts+=int(scree_reports.shelves)+int(scree_reports.blocks)+int(scree_reports.gravel)
+		prop_counts["chute_slabs"]=scree_reports.chute_slabs
 	prop_counts["stones"]=counts
 	prop_counts["solid_stones"]=solid_rocks.size()
 

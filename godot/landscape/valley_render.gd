@@ -1,8 +1,26 @@
 extends Node3D
-## Presentation of the approved valley. The real game still owns controls, player, HUD and sim.
+## Presentación del valle. El juego gestiona los controles, el personaje, el HUD y la simulación.
 const Land:=preload("res://landscape/valley_data.gd")
+const Tributary:=preload("res://landscape/valley_tributary.gd")
+const Coast:=preload("res://landscape/valley_coast.gd")
+const LevanteTrail:=preload("res://landscape/valley_coast_trail.gd")
+const LevanteSigns:=preload("res://landscape/valley_coast_signs.gd")
+const LevanteShelter:=preload("res://landscape/valley_trail_shelter.gd")
+const WoodlandCrow:=preload("res://landscape/valley_woodland_crow.gd")
+const CreekLandmark:=preload("res://landscape/valley_creek_landmark.gd")
+const CreekEcology:=preload("res://landscape/valley_creek_ecology.gd")
+const WestMark:=preload("res://landscape/valley_west_wayfinding.gd")
+const HighlandIbex:=preload("res://landscape/valley_highland_ibex.gd")
+const LevanteEstuary:=preload("res://landscape/valley_estuary_dressing.gd")
 const Woods:=preload("res://landscape/woodland_module.gd")
-const TAU_F:=TAU
+const Pine:=preload("res://landscape/foliage_pine.gd")
+const ForestPlan:=preload("res://landscape/forest_plan.gd")
+const Flora:=preload("res://landscape/foliage_placement.gd")
+var pines:=Pine.new()
+var flora:Flora
+var meadow_grass:Node3D
+var ecology:Node3D
+var flora_world:RefCounted
 var rr:=RandomNumberGenerator.new()
 var G:int
 var K:int
@@ -14,12 +32,24 @@ var tree_origin:=Vector3.ZERO
 var tree_near:Node3D
 var tree_mid:Node3D
 var tree_far_active:=false
-var baseline_pine:=false
-var pine_shadow:Node3D
-var tuned_roots:MeshInstance3D
 var tuned_canopy:MeshInstance3D
-var branch_focus:=Vector3.ZERO
 var river_mesh:MeshInstance3D
+var tributary_mesh:MeshInstance3D
+var lake_mesh:MeshInstance3D
+var lake_banks:Node3D
+var east_coast:Node3D
+var coast_signs:Node3D
+var trail_shelter:Node3D
+var creek_landmark:Node3D
+var creek_ecology:Node3D
+var crow_animator:AnimationPlayer
+var crow_near:=false
+var bird_flights:Array[Node3D]=[]
+var estuary_dressing:Node3D
+var highland_dressing:Node3D
+var ground_material:ShaderMaterial
+var tributary_banks:Node3D
+var den_pines:Array[Vector3]=[]
 var river_pine:ShaderMaterial
 var river_probes:Array[ReflectionProbe]=[]
 var fog_bands:Array[FogVolume]=[]
@@ -39,15 +69,61 @@ func install(camera:Camera3D) -> void:
 	K=zs.size()
 	build_ground()
 	build_river()
+	if Tributary.enabled():
+		tributary_mesh=Tributary.install(self,xs,zs,grid,Land.WATER_LEVEL)
+	if Coast.enabled(): east_coast=Coast.install(self,xs,zs,grid,Land.WATER_LEVEL,ground_material)
+	if Land.Lake.enabled(): lake_mesh=Land.Lake.install(self,xs,zs,grid)
 	make_river_mist()
 	build_pinewater_dressing()
-	build_meadow_grass()
+	if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
+		build_den_edge()
+	var baseline_flora:=OS.get_cmdline_user_args().has("--flora-base")
+	if baseline_flora: build_meadow_grass()
 	add_mature_pine()
 	if not OS.get_cmdline_user_args().has("--senda-base"):
 		trail_dressing=preload("res://landscape/trail_dressing.gd").new()
 		add_child(trail_dressing)
 		var kit: GDScript = load("res://landscape/trail_kit.gd") if ResourceLoader.exists("res://landscape/trail_kit.gd") else null
 		trail_dressing.make(Callable(self,"height"),kit)
+	if not baseline_flora:
+		flora=Flora.new()
+		add_child(flora)
+		flora.install(pines,self)
+		if not OS.get_cmdline_user_args().has("--hierba-base"):
+			meadow_grass=preload("res://landscape/valley_grassland.gd").new()
+			add_child(meadow_grass)
+			meadow_grass.install(self,flora.wind)
+		if not OS.get_cmdline_user_args().has("--cobertura-base"):
+			ecology=preload("res://landscape/valley_ecology.gd").new()
+			add_child(ecology)
+			ecology.install(pines,self,flora)
+	if tributary_mesh!=null and not baseline_flora and not OS.get_cmdline_user_args().has("--orillas-afluente-base"):
+		tributary_banks=preload("res://landscape/valley_tributary_banks.gd").new()
+		add_child(tributary_banks)
+		tributary_banks.install(self,pines,flora.wind)
+	if lake_mesh!=null and flora!=null:
+		lake_banks=preload("res://landscape/valley_lake_banks.gd").new()
+		add_child(lake_banks)
+		lake_banks.install(self,pines,flora.wind)
+	if east_coast!=null and LevanteTrail.enabled(): coast_signs=LevanteSigns.install(self)
+	if east_coast!=null and flora!=null and LevanteEstuary.enabled():
+		estuary_dressing=LevanteEstuary.new()
+		add_child(estuary_dressing)
+		estuary_dressing.install(self,flora.wind)
+	if flora!=null and Land.Highland.enabled():
+		highland_dressing=preload("res://landscape/valley_highland_dressing.gd").new()
+		add_child(highland_dressing)
+		highland_dressing.install(self,pines,flora.wind)
+	HighlandIbex.install(self)
+	if LevanteTrail.enabled():
+		trail_shelter=LevanteShelter.install(self)
+		_collect_bird_flight(trail_shelter)
+	creek_landmark=CreekLandmark.install(self)
+	creek_ecology=CreekEcology.install(self)
+	if trail_dressing!=null:
+		var crow:Node3D=WoodlandCrow.install(self)
+		if crow!=null and crow.has_meta("corneja_anim"): crow_animator=crow.get_meta("corneja_anim")
+		_collect_bird_flight(crow)
 	update_tree_lod()
 	print("ELEMENTAL_VALLEY_RENDER_READY span=",Land.SIZE," water_y=",river_mesh.global_position.y+Land.WATER_LEVEL)
 
@@ -61,8 +137,40 @@ func height(pt:Vector2, channel:int=0) -> float:
 func at(pt:Vector2,dy:float=0.) -> Vector3:
 	return Vector3(pt.x,height(pt)+dy,pt.y)
 
-func _process(_dt:float) -> void:
+func _collect_bird_flight(host:Node3D) -> void:
+	if host==null or not host.has_meta("bird_flight"): return
+	var flight:=host.get_meta("bird_flight") as Node3D
+	if flight!=null and flight.has_method(&"tick_view") and flight not in bird_flights:
+		bird_flights.append(flight)
+
+func _advance_bird_flights(dt:float) -> void:
+	if bird_flights.is_empty(): return
+	var active:=false
+	var player_at:=Vector3.ZERO
+	if flora_world!=null and flora_world.P!=null:
+		var actor=flora_world.P
+		active=is_visible_in_tree() and flora_world.playing and actor.dead<=0.
+		player_at=actor.pos
+	for flight:Node3D in bird_flights:
+		if is_instance_valid(flight): flight.call(&"tick_view",player_at,active,dt)
+
+func _process(dt:float) -> void:
+	_advance_bird_flights(dt)
+	if crow_animator!=null and cam!=null:
+		var range_m:=33.5 if crow_near else 27.5
+		var pt:=Vector2(cam.global_position.x,cam.global_position.z)
+		var close:=visible and pt.distance_squared_to(WoodlandCrow.SITE)<range_m*range_m
+		if close!=crow_near:
+			crow_animator.active=close
+			crow_near=close
 	update_tree_lod()
+	if flora!=null:
+		flora.update_lod()
+		if flora_world==null:
+			flora.wind.advance(dt,Vector3.ZERO,false)
+		else:
+			var p=flora_world.P
+			flora.wind.advance(dt,p.pos,flora_world.playing and p.on_ground and not p.fly and not p.swim and p.dead<=0.)
 
 func mesh_add(mesh:Mesh,basis:Transform3D,material:Material=null) -> MeshInstance3D:
 	var i:=MeshInstance3D.new()
@@ -75,9 +183,21 @@ func mesh_add(mesh:Mesh,basis:Transform3D,material:Material=null) -> MeshInstanc
 
 func build_ground() -> void:
 	var m:=ShaderMaterial.new()
+	ground_material=m
 	m.shader=preload("res://landscape/terrain.gdshader")
+	LevanteTrail.bind(m)
+	m.set_shader_parameter("grassy_valley",not OS.get_cmdline_user_args().has("--hierba-base") and not OS.get_cmdline_user_args().has("--flora-base"))
+	var args:=OS.get_cmdline_user_args()
+	m.set_shader_parameter("meadow_floor_detail",not args.has("--suelo-valle-base") and not args.has("--hierba-base") and not args.has("--hierba-estilo-base") and not args.has("--flora-base"))
+	m.set_shader_parameter("forage_moss_layer",not args.has("--hierba-densa-base"))
+	m.set_shader_parameter("bear_den_blend",not args.has("--cueva-oso-base"))
+	m.set_shader_parameter("bear_den_site",Land.DenMountain.SITE)
+	m.set_shader_parameter("east_coast",Coast.enabled())
 	m.set_shader_parameter("north_sculpted", Land.north_sculpted)
 	m.set_shader_parameter("plunge_wet", Land.plunge_pool)
+	if Land.ravine_polished():
+		m.set_shader_parameter("ravine_polished",true)
+		m.set_shader_parameter("ravine_route",PackedVector2Array(preload("res://landscape/ravine_plan.gd").ROUTE))
 	m.set_shader_parameter("ground_tex",preload("res://landscape/assets/forest_ground_04_albedo.jpg"))
 	m.set_shader_parameter("rock_tex",preload("res://landscape/assets/cliff.jpg"))
 	m.set_shader_parameter("path_tex",preload("res://landscape/assets/path.jpg"))
@@ -88,6 +208,7 @@ func build_ground() -> void:
 	m.set_shader_parameter("bank_arm",preload("res://landscape/assets/ground/bank-arm.jpg"))
 
 	var chunk_count:=0
+	var forest_mask := ForestPlan.enabled()
 	# Smaller draw and collision AABBs; shared seams keep the exact grid positions.
 	for z0 in range(0,K-1,36):
 		for x0 in range(0,G-1,36):
@@ -102,7 +223,10 @@ func build_ground() -> void:
 					var dx:=(grid[(z*G+xl)*4]-grid[(z*G+xh)*4])/(xs[xh]-xs[xl])
 					var dz:=(grid[(zl*G+x)*4]-grid[(zh*G+x)*4])/(zs[zh]-zs[zl])
 					st.set_normal(Vector3(dx,1.,dz).normalized())
-					st.set_color(Color(grid[idx+1],grid[idx+2],grid[idx+3],1))
+					var canopy_ground := 0.
+					if forest_mask and grid[idx]>Land.WATER_LEVEL+.35:
+						canopy_ground = ForestPlan.cover(Vector2(xs[x],zs[z]))*(1.-smoothstep(.15,.55,grid[idx+2]))
+					st.set_color(Color(grid[idx+1],grid[idx+2],grid[idx+3],canopy_ground))
 					st.set_uv(Vector2(xs[x],zs[z]))
 					st.add_vertex(Vector3(xs[x],grid[idx],zs[z]))
 			var row:=x1-x0+1
@@ -195,14 +319,17 @@ func build_pinewater_dressing() -> void:
 		var surface: Material = scanned.get_active_material(0)
 		if not (surface is StandardMaterial3D) or (surface as StandardMaterial3D).albedo_texture==null: surface = claystone
 		var slope_rocks:Array[Transform3D]=[]
-		var anchors: Array[Vector2]=[Vector2(-166,-557),Vector2(-320,-425),Vector2(152,-327),Vector2(368,-246),Vector2(-182,207),Vector2(93,200)]
-		for j in range(anchors.size()*3):
-			var cluster:=anchors[(j+i)%anchors.size()]
+		var scan_regions:=PackedInt32Array()
+		var slope:=preload("res://landscape/valley_slope_scans.gd")
+		for j in range(slope.ANCHORS.size()*3):
+			var region:int=(j+i)%slope.ANCHORS.size()
+			var cluster:Vector2=slope.ANCHORS[region]
 			var p0:=cluster+Vector2(rr.randf_range(-26.,26.),rr.randf_range(-15.,16.))
 			if height(p0,1)>.05: continue
 			var sz:=rr.randf_range(1.6,4.0)
 			slope_rocks.append(tran(p0,Vector3(sz*1.72,sz*.95,sz*1.32),-.65))
-		multimesh(scanned.mesh,slope_rocks,surface,false)
+			scan_regions.append(region)
+		slope.add(self,scanned.mesh,slope_rocks,scan_regions,surface,i)
 		multimesh(scanned.mesh,placements,surface,true)
 	scans.free()
 
@@ -224,7 +351,36 @@ func build_pinewater_dressing() -> void:
 
 
 
+func build_den_edge() -> void:
+	for marks:Vector3 in [Vector3(366.9,-268.4,1.21),Vector3(412.6,-281.4,.94),Vector3(405.3,-306.5,1.15)]:
+		var tree:=Node3D.new()
+		tree.name="PinoDeLaUmbria"
+		add_child(tree)
+		tree.position=at(Vector2(marks.x,marks.y),-.04)
+		tree.rotation.y=marks.z*2.7
+		tree.scale=Vector3.ONE*marks.z
+		pines.add_wood(tree,pines.close_wood,true,tree.transform)
+		pines.mesh_part(tree,pines.close_crown,pines.needles)
+		pines.crown_shadow(tree)
+		pines.add_ground_contact(self,tree.transform)
+		for mesh:GeometryInstance3D in tree.find_children("*","GeometryInstance3D",true,false):
+			mesh.visibility_range_end=145.
+			mesh.visibility_range_end_margin=12.
+			mesh.set_meta("no_toon",true)
+		den_pines.append(marks)
+
 func register_gatherables(world) -> void:
+	flora_world=world
+	CreekLandmark.register(creek_landmark,world)
+	WoodlandCrow.register(self,world)
+	if trail_shelter!=null: LevanteShelter.register(trail_shelter,world)
+	if lake_banks!=null: lake_banks.register(world)
+	if tributary_banks!=null: tributary_banks.register(world)
+	if highland_dressing!=null: highland_dressing.register(world)
+	if estuary_dressing!=null: estuary_dressing.register_solids(world)
+	for marks:Vector3 in den_pines:
+		var y:=Land.ground(marks.x,marks.y)
+		world.cols.add_col_h(marks.x,marks.y,.55*marks.z,8.*marks.z,y,"valley_den_tree")
 	for pt:Vector2 in gather_trees:
 		var y:=Land.ground(pt.x,pt.y)
 		var data:Dictionary=gather_trees[pt]
@@ -235,6 +391,9 @@ func register_gatherables(world) -> void:
 			"col":body,"k":0,"sy":1.0,"rot":0.0,"sn":0.0,"c":Color.WHITE})
 
 	if trail_dressing!=null: trail_dressing.register_stones(world)
+	if flora!=null:
+		flora.register_trunks(world)
+	WestMark.install(self, world)
 
 func sync_gatherables(world) -> void:
 	for data:Dictionary in gather_trees.values():
@@ -248,7 +407,7 @@ func sync_gatherables(world) -> void:
 		force_tree_lod(tree_far_active)
 
 
-func multimesh(m:Mesh,transforms:Array[Transform3D],material:Material,shadows:bool,beg:float=0.,end:float=0.) -> MultiMeshInstance3D:
+func multimesh(m:Mesh,transforms:Array[Transform3D],material:Material,shadows:bool,beg:float=0.,end:float=0.,parent:Node3D=self) -> MultiMeshInstance3D:
 	if transforms.is_empty(): return null
 	var n:=MultiMeshInstance3D.new()
 	var mm:=MultiMesh.new()
@@ -268,7 +427,7 @@ func multimesh(m:Mesh,transforms:Array[Transform3D],material:Material,shadows:bo
 	n.multimesh=mm
 	n.material_override=material
 	if not shadows: n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(n)
+	parent.add_child(n)
 	return n
 
 
@@ -290,208 +449,27 @@ func build_meadow_grass() -> void:
 
 
 func add_mature_pine() -> void:
-	tree_origin = at(Vector2(-23.,river_z(-23.)+29.),-.06)
-	tree_near = preload("res://landscape/assets/mature-pine-near.glb").instantiate() as Node3D
-	tree_mid = preload("res://landscape/assets/mature-pine-mid.glb").instantiate() as Node3D
-	tree_near.name = "MaturePine_Close"
-	tree_mid.name = "MaturePine_Distance"
-	var wood := ShaderMaterial.new()
-	wood.shader = preload("res://landscape/pine_branch_bark.gdshader")
-	wood.set_shader_parameter("bark_color",preload("res://landscape/assets/mature-pine-near_bark-color.jpg"))
-	wood.set_shader_parameter("bark_rough",preload("res://landscape/assets/mature-pine-near_bark-rough.png"))
+	tree_origin=at(Vector2(-23.,river_z(-23.)+29.),-.06)
+	tree_near=Node3D.new()
+	tree_mid=Node3D.new()
+	tree_near.name="MaturePine_Close"
+	tree_mid.name="MaturePine_Distance"
 	for tree in [tree_near,tree_mid]:
 		add_child(tree)
-		tree.position = tree_origin
-		tree.rotation.y = .64
-		if not baseline_pine:
-			tree.position.y -= .13
-			for m in tree.find_children("*","MeshInstance3D",true,false):
-				var geo := m as MeshInstance3D
-				if String(geo.name).to_lower().replace("_","").replace(" ","").contains("visibleroot"):
-					print("SOURCE_ROOT_HIDDEN ",geo.name)
-					geo.hide()
-				if geo.mesh != null and geo.mesh.get_surface_count()>0:
-					var authored_material := geo.mesh.surface_get_material(0)
-					if authored_material != null and "pine_tree_01_twig" in authored_material.resource_name:
-						geo.hide()
-						print("PINE_FLAT_SOURCE_REPLACED ",geo.name)
-					elif tree == tree_near and authored_material != null and ("pine_tree_01_bark" in authored_material.resource_name or "dead_branches" in authored_material.resource_name):
-						geo.material_override = wood
-						print("PINE_BARK_NO_STRETCH ",geo.name)
-				geo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if not baseline_pine:
-		add_grounded_roots()
-		add_shadow_proxy()
-	force_tree_lod(false)
-	add_canopy_detail()
+		tree.position=tree_origin
+		tree.rotation.y=.64
+	var pose:=tree_near.transform
+	pines.add_wood(tree_near,pines.close_wood,true,pose)
+	pines.add_wood(tree_mid,pines.mid_wood,false,pose)
+	pines.mesh_part(tree_mid,pines.mid_crown,pines.needles)
+	tuned_canopy=pines.mesh_part(tree_near,pines.close_crown,pines.needles)
+	tuned_canopy.name="CopaAgujasVolumetricas"
+	var contact:=pines.add_ground_contact(self,pose)
+	var shadow:=pines.crown_shadow(tree_near)
 	var coordinate:=Vector2(tree_origin.x,tree_origin.z)
-	var nodes:Array[Node3D]=[tuned_canopy]
-	if tuned_roots!=null: nodes.append(tuned_roots)
-	if pine_shadow!=null: nodes.append(pine_shadow)
+	var nodes:Array[Node3D]=[tuned_canopy,contact,shadow]
 	gather_trees[coordinate]={"nodes":nodes,"index":-1,"removed":false}
-	print("PINE_VARIANT ", "V8" if baseline_pine else "V9")
-
-
-func root_vertex(st: SurfaceTool,p: Vector3,u: float,v: float,tint: Color) -> void:
-	st.set_uv(Vector2(u,v))
-	st.set_color(tint)
-	st.add_vertex(p)
-
-
-func root_section(t:float,j:int,k:int,a:float,len_m:float,girth:float) -> Vector3:
-	var d := Vector3(cos(a),0,sin(a))
-	var u := Vector3(-d.z,0,d.x)
-	var pt := tree_origin+d*(.18+len_m*t)+u*sin(t*3.1)*(.13+.05*(j%3))
-	var surface := height(Vector2(pt.x,pt.z))
-	var h_start := tree_origin.y+.47+float(j%3)*.035
-	var upper := surface+maxf(.11,h_start-surface)*pow(1.-t,4.4)-.075*smoothstep(.18,.84,t)
-	var r := .012+girth*pow(1.-t,1.67)
-	var theta := float(k)*TAU_F/10.0
-	pt.y = upper+sin(theta)*r*.62
-	return pt+u*cos(theta)*r*(.94+.10*cos(theta*3.+t*4.+j))
-
-
-func add_grounded_roots() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0)
-	var angles := [.16,1.07,1.97,2.77,3.54,4.27,5.17,5.81]
-	var spans := [1.32,1.12,1.42,.77,1.68,.90,1.33,.79]
-	for j in range(angles.size()):
-		var len_m := float(spans[j])
-		var a := float(angles[j])
-		var r := .082+.032*float(j%3)
-		for i in range(12):
-			var t0 := float(i)/12.
-			var t1 := float(i+1)/12.
-			var col0 := Color("#d0c0a9").lerp(Color("#806e56"),smoothstep(.21,1.,t0)*.62)
-			var col1 := Color("#d0c0a9").lerp(Color("#806e56"),smoothstep(.21,1.,t1)*.62)
-			for k in range(10):
-				var u0 := float(k)/10.
-				var u1 := float(k+1)/10.
-				var p0 := root_section(t0,j,k,a,len_m,r)
-				var p1 := root_section(t0,j,k+1,a,len_m,r)
-				var p2 := root_section(t1,j,k,a,len_m,r)
-				var p3 := root_section(t1,j,k+1,a,len_m,r)
-				root_vertex(st,p0,u0,t0*len_m*1.8,col0)
-				root_vertex(st,p1,u1,t0*len_m*1.8,col0)
-				root_vertex(st,p2,u0,t1*len_m*1.8,col1)
-				root_vertex(st,p1,u1,t0*len_m*1.8,col0)
-				root_vertex(st,p3,u1,t1*len_m*1.8,col1)
-				root_vertex(st,p2,u0,t1*len_m*1.8,col1)
-	st.index()
-	st.generate_normals()
-	st.generate_tangents()
-	var bark := StandardMaterial3D.new()
-	bark.albedo_texture = preload("res://landscape/assets/mature-pine-near_bark-color.jpg")
-	bark.normal_enabled = true
-	bark.normal_texture = preload("res://landscape/assets/mature-pine-near_bark-normal.jpg")
-	bark.normal_scale = .68
-	bark.roughness = .86
-	bark.albedo_color = Color("#c1b6a2")
-	bark.cull_mode = BaseMaterial3D.CULL_DISABLED
-	bark.vertex_color_use_as_albedo = true
-	tuned_roots = mesh_add(st.commit(),Transform3D.IDENTITY,bark)
-	tuned_roots.name = "Raices_encajadas"
-	tuned_roots.visibility_range_end = 62.0
-	print("PINE_ROOTS_GROUNDED ",angles.size())
-
-
-func add_shadow_proxy() -> void:
-	pine_shadow = preload("res://landscape/assets/mature-pine-mid.glb").instantiate() as Node3D
-	add_child(pine_shadow)
-	pine_shadow.name = "Pine_shadow_only"
-	pine_shadow.position = tree_origin-Vector3.UP*.13
-	pine_shadow.rotation.y = .64
-	for m in pine_shadow.find_children("*","MeshInstance3D",true,false):
-		var g := m as MeshInstance3D
-		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		if String(g.name).to_lower().replace("_","").replace(" ","").contains("visibleroot"): g.hide()
-
-
-func pine_needle_vertex(st: SurfaceTool, pos: Vector3, uv: Vector2, c: Color) -> void:
-	st.set_uv(uv)
-	st.set_color(c)
-	st.add_vertex(pos)
-
-
-func needle_frustum(st: SurfaceTool, start: Vector3, bend: Vector3, tip: Vector3, radius: float, color: Color) -> void:
-	var axis := (tip-start).normalized()
-	var along := axis.cross(Vector3.UP).normalized()
-	if along.length_squared()<.2: along = axis.cross(Vector3.RIGHT).normalized()
-	var outward := axis.cross(along).normalized()
-	var r0: Array[Vector3] = []
-	var r1: Array[Vector3] = []
-	for k in range(3):
-		var theta := float(k)*TAU_F/3.
-		var r := along*cos(theta)+outward*sin(theta)
-		r0.append(start+r*radius)
-		r1.append(bend+r*radius*.68)
-	var root_uv := Vector2(0,0)
-	var mid_uv := Vector2(0,.52)
-	var tip_uv := Vector2(0,1)
-	for k in range(3):
-		var next := (k+1)%3
-		pine_needle_vertex(st,r0[k],root_uv,color)
-		pine_needle_vertex(st,r1[k],mid_uv,color)
-		pine_needle_vertex(st,r0[next],root_uv,color)
-		pine_needle_vertex(st,r0[next],root_uv,color)
-		pine_needle_vertex(st,r1[k],mid_uv,color)
-		pine_needle_vertex(st,r1[next],mid_uv,color)
-		pine_needle_vertex(st,r1[k],mid_uv,color)
-		pine_needle_vertex(st,tip,tip_uv,color)
-		pine_needle_vertex(st,r1[next],mid_uv,color)
-	for k in range(3): pine_needle_vertex(st,r0[2-k],root_uv,color)
-
-
-func add_canopy_detail() -> void:
-	var points: Array = JSON.parse_string(FileAccess.get_file_as_string("res://landscape/assets/pine-crown-anchored.json"))
-	var rr := RandomNumberGenerator.new()
-	rr.seed = 493957
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0)
-	var focus_error := INF
-	var needle_count := 0
-	var twig_count := 0
-	for row in points:
-		var center_pt := Vector3(row[0],row[1],row[2])
-		var branch_start := Vector3(row[3],row[4],row[5])
-		var out := Vector3(center_pt.x,0,center_pt.z).normalized()
-		var lateral := Vector3(-out.z,0,out.x)
-		var focus_cost := center_pt.distance_squared_to(Vector3(1.7,8.0,1.05))
-		if focus_cost < focus_error:
-			branch_focus = center_pt
-			focus_error = focus_cost
-		for j in range(7):
-			var root := center_pt+out*rr.randf_range(-.19,.23)+lateral*rr.randf_range(-.13,.14)+Vector3.UP*rr.randf_range(-.12,.13)
-			var shoot_end := root+out*rr.randf_range(.15,.26)+Vector3.UP*rr.randf_range(.033,.13)
-			var shoot_axis := (shoot_end-root).normalized()
-			var twig_knee := branch_start.lerp(root,.72)-Vector3.UP*.018
-			needle_frustum(st,branch_start,twig_knee,shoot_end,.006,Color("#6b5940"))
-			twig_count += 1
-			for k in range(7):
-				var t := float(k)/6.
-				var direction := -1. if k%2==0 else 1.
-				var attach := root.lerp(shoot_end,t*.92)
-				var d := (shoot_axis*.57+lateral*(direction*rr.randf_range(.48,.83))+Vector3.UP*rr.randf_range(.12,.77)).normalized()
-				var lng := rr.randf_range(.08,.188)
-				var tint := Color("#334326").lerp(Color("#5d6941"),rr.randf())
-				needle_frustum(st,attach,attach+d*lng*.53,attach+d*lng+Vector3.UP*lng*.17,rr.randf_range(.0020,.0044),tint)
-				needle_count += 1
-	st.index()
-	st.generate_normals()
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://landscape/pine_needles.gdshader")
-	var n := mesh_add(st.commit(),Transform3D.IDENTITY,mat)
-	tuned_canopy=n
-	n.name = "CopaAgujasVolumetricas"
-	n.position = tree_origin
-	n.rotation.y = .64
-	n.visibility_range_end = 145.0
-	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	print("PINE_SOLID_NEEDLES ",needle_count," TWIGS ",twig_count," TRIANGLES ",(needle_count+twig_count)*10)
-
+	force_tree_lod(false)
 
 
 func force_tree_lod(far:bool) -> void:
@@ -504,7 +482,9 @@ func force_tree_lod(far:bool) -> void:
 
 func update_tree_lod() -> void:
 	if cam==null: return
-	var range_m:=to_local(cam.global_position).distance_to(tree_origin+Vector3.UP*5.)
+	var active:=get_viewport().get_camera_3d()
+	if active==null: active=cam
+	var range_m:=to_local(active.global_position).distance_to(tree_origin+Vector3.UP*5.)
 	if tree_far_active and range_m<42.: force_tree_lod(false)
 	if not tree_far_active and range_m>49.: force_tree_lod(true)
 

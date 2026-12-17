@@ -37,15 +37,15 @@ const RNAME := ["Normal", "Poco común", "Raro", "Épico", "Legendario", "Mític
 const WT := preload("res://scripts/data/weapon_tiers.gd")
 ## const IDESC={…} (mundo.html ~1726-1732)
 const IDESC := {"madera": "Material básico. Tala árboles (E) para conseguirla.", "piedra": "Material de construcción. Pica rocas (E).", "bayas": "Fruta de los arbustos. Comer: +10 de hambre y +5 de sed.",
-	"carne": "Cae de los animales. Cruda te quita vida: ásala en una hoguera.", "asado": "Carne asada en la hoguera. Comer: +35 de hambre y +8 de vida.", "cristal": "Cristal mágico. Sale a veces al picar rocas y de los espectros.",
+	"carne": "Cae de los animales. Carne fresca: +22 de hambre y +4 de vida; asada en una hoguera da mucho más.", "asado": "Carne asada en la hoguera, jugosa y con su punto de ahumado. Comer: +60 de hambre y +20 de vida.", "cristal": "Cristal mágico. Sale a veces al picar rocas y de los espectros.",
 	"pocion": "Cura 50 de vida al instante (tecla T).", "elixir": "Llena el maná y lo regenera el doble durante 40 s.", "granpocion": "Cura toda la vida al instante.",
 	"nucleo": "Trofeo del Titán de Magma. Absórbelo para +25 de vida máxima o fórjalo en la Katana carmesí.", "colmillo": "Trofeo del Lobo Alfa. Absórbelo para potenciar a tus mascotas o fórjalo en el Hacha de escarcha.",
 	"pluma": "Trofeo del Wyvern de Tormenta. Absórbela para volar gastando menos maná o fórjala en el Mandoble del vacío.", "cuero": "Piel de lobos, jabalíes, ciervos y osos.", "hierro": "Mineral de las rocas con vetas rojizas.",
 	"oro": "Mineral raro de las rocas doradas, más común en las alturas.", "seda": "La sueltan las arañas gigantes.", "quitina": "Caparazón de los escorpiones gigantes.", "chispa": "Esencia de fuego. La sueltan los goblins chamanes, el Rey goblin y el Titán de Magma.", "veneno": "De arañas y escorpiones gigantes (y algún goblin explorador).", "fhielo": "De osos y del Lobo Alfa.", "nrayo": "Del Wyvern de Tormenta (el dragón eléctrico) y, rara vez, de espectros.", "oscura": "La sueltan los espectros de noche."}
 const TROF := ["nucleo", "colmillo", "pluma"]
-const SLOTN := {"arma": "Arma cuerpo a cuerpo", "baculo": "Báculo mágico", "armadura": "Armadura", "botas": "Botas"}
+const SLOTN := {"arma": "Arma cuerpo a cuerpo", "baculo": "Báculo mágico", "armadura": "Armadura", "botas": "Botas", "yelmo": "Yelmo", "hombreras": "Hombreras", "brazales": "Brazales", "guantes": "Guantes", "quijotes": "Quijotes", "grebas": "Grebas"}
 ## refreshInv SL: slot order, label, empty-slot icon shape (mundo.html ~1762)
-const SLOTS := [["arma", "Arma", "sword"], ["baculo", "Báculo", "staff"], ["armadura", "Armadura", "armor"], ["botas", "Botas", "boots"]]
+const SLOTS := [["arma", "Arma", "sword"], ["baculo", "Báculo", "staff"], ["armadura", "Armadura", "armor"], ["botas", "Botas", "boots"], ["yelmo", "Yelmo", "armor"], ["hombreras", "Hombreras", "armor"], ["brazales", "Brazales", "armor"], ["guantes", "Guantes", "armor"], ["quijotes", "Quijotes", "armor"], ["grebas", "Grebas", "armor"]]
 const ORD := {"eq": 0, "mag": 1, "con": 2, "mat": 3}
 
 
@@ -161,14 +161,14 @@ static func _apply(w, k: String) -> String:
 		return "Equipado: " + Ref.item_name(k)
 	match k:
 		"asado":
-			P.food += 35
-			P.hp += 8
+			P.food += 60
+			P.hp += 20
 		"bayas":
 			P.food += 10
 			P.water += 5
 		"carne":
-			P.food += 14
-			P.hp = maxf(1, P.hp - 4)
+			P.food += 22
+			P.hp += 4
 		"pocion":
 			P.hp += 50
 		"elixir":

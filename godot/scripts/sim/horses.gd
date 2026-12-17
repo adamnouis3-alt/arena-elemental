@@ -70,7 +70,7 @@ static func count_near(w, x: float, z: float) -> int:
 
 ## Open grassland where a herd may graze.
 static func grazing_ground(w, x: float, z: float) -> bool:
-	if absf(x) > Terrain.HALF - 30 or absf(z) > Terrain.HALF - 30 or JS.hypot(x, z) < Terrain.PLAZA + 40:
+	if absf(x) > Terrain.half_x() - 30. or absf(z) > Terrain.half_z() - 30. or JS.hypot(x, z) < Terrain.PLAZA + 40:
 		return false
 	if Terrain.biome(x, z) != "pradera" or Terrain.ground(x, z) < 0.8 or Terrain.slope_at(x, z) > 0.45:
 		return false

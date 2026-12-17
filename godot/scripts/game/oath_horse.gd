@@ -16,6 +16,7 @@
 extends RefCounted
 
 const OK := preload("res://scripts/game/oath_kit.gd")
+const Footing := preload("res://scripts/game/horse_footing.gd")
 
 ## model size inside the mob node (wild horses are shown at 1x, tamed / mounted at 1.3x by main.gd)
 const SCALE := 0.85
@@ -135,7 +136,7 @@ static func segment(from: Vector3, to: Vector3, lateral: Vector3) -> Transform3D
 ## - the hoof curls back); `fold` turns the cannon on top of the swing the
 ## leg takes from its hoof being ahead or behind (- the knee or + the hock
 ## folds). Out of reach, the hoof is drawn in short of `sole`.
-static func solve_leg(leg: int, frame: Transform3D, sole: Vector3, theta: float, fold: float) -> PackedVector3Array:
+static func solve_leg(leg: int, frame: Transform3D, sole: Vector3, theta: float, fold: float, planted: bool = false) -> PackedVector3Array:
 	var front := leg < 2
 	var side := side_of(leg)
 	var basis := frame.basis.orthonormalized()
@@ -151,10 +152,24 @@ static func solve_leg(leg: int, frame: Transform3D, sole: Vector3, theta: float,
 	var fetlock := sole - foot
 	var gain := FRONT_GAIN if front else HIND_GAIN
 	var up := Basis(lateral, gain * swing + fold) * (basis * (FRONT_UP if front else HIND_UP))
-	var knee := fetlock + up * (FRONT_CANNON if front else HIND_CANNON)
+	var cannon := FRONT_CANNON if front else HIND_CANNON
+	var knee := fetlock + up * cannon
 	var top := pivot
 	if front:
 		top = pivot + basis * (Basis(Vector3.RIGHT, SCAPULA_GAIN * swing) * (mirror(SHOULDER, side) - top_rest))
+	if planted:
+		# Keep the real limb lengths. If the stylistic cannon twist would overextend the
+		# double joint, move it just inside the reachable cone before the usual one-pass IK.
+		var max_reach := (HUMERUS+FOREARM if front else FEMUR+GASKIN)-.004
+		if knee.distance_squared_to(top)>max_reach*max_reach:
+			var start_to_top:=top-fetlock
+			var distance:=start_to_top.length()
+			if distance>.001:
+				var available:=acos(clampf((distance*distance+cannon*cannon-max_reach*max_reach)/(2.*distance*cannon),-1.,1.))
+				var axis:=start_to_top/distance
+				var angle:=up.angle_to(axis)
+				if angle>.0001: up=axis.slerp(up,minf(1.,available/angle)).normalized()
+				knee=fetlock+up*cannon
 	# The elbow points back, the stifle forwards, both a little out.
 	var pole := (basis.z if front else -basis.z) + lateral * side * 0.25
 	var solved: Array = two_bone(top, knee, HUMERUS if front else FEMUR, FOREARM if front else GASKIN, pole)
@@ -315,6 +330,7 @@ static func skin() -> Skin:
 ## no legs in meta "legs" (creature_visual.gd drives the gait through extra.horse instead).
 static func build_into(b, opt: Dictionary) -> void:
 	var g := Gait.new()
+	g.valley_natural = bool(opt.get("valley_natural_fauna",false))
 	g.build(b.root, String(opt.get("coat", COATS[0])))
 	b.extra.horse = g
 	b.extra.head = g.head_node
@@ -433,6 +449,7 @@ class Gait:
 	var _t := 0.0
 	## The AI-made hide (horse_mesh.gd) instead of the procedural one; set before build().
 	var ai := true
+	var valley_natural := false # only the natural fauna profile in Planta 1
 	# Where the neck, head, ears and tail turn (the procedural horse's; horse_mesh.gd's for the AI hide).
 	var neck_base := H.NECK_BASE
 	var neck_mid := H.NECK_MID
@@ -448,6 +465,11 @@ class Gait:
 	var _last_gait := "stand"
 	var _blend := 0.0 # 1 just after a gait change, eases to 0
 	var _soles: Array[Vector3] = [] # last frame's hoof targets
+	var _footing: Footing
+	var _motion_finish := false
+	var _last_grounded_motion := false
+	var _cadence_exit := false
+	var _cadence := Vector4.ZERO
 	var _still := 0.0 # seconds standing
 	var _rest_leg := 0.0 # 0..1 a hind hoof resting on its toe
 	var _yaw := INF # last heading (world), for the turn rate
@@ -488,6 +510,8 @@ class Gait:
 			tail_mid = p.tail_mid
 			tail_low = p.tail_low
 			reach = HM.REACH
+		_motion_finish = valley_natural and Footing.enabled()
+		if _motion_finish: _footing=Footing.new()
 		root = Node3D.new()
 		root.name = "Horse"
 		root.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * H.SCALE), Vector3.ZERO)
@@ -530,7 +554,7 @@ class Gait:
 		if body.mesh != null:
 			for i in body.mesh.get_surface_count():
 				keep.append(body.get_surface_override_material(i))
-		body.mesh = HM.coat_mesh(coat_name) if ai else H.body_mesh(coat_name)
+		body.mesh = HM.coat_mesh(coat_name,true,valley_natural) if ai else H.body_mesh(coat_name)
 		for i in keep.size(): # the per-instance (flash) copies of the shared hide material stay
 			if keep[i] != null and i < body.mesh.get_surface_count():
 				body.set_surface_override_material(i, keep[i])
@@ -558,7 +582,7 @@ class Gait:
 		var offs: Array = GAITS["walk"].offs
 		if sp < 0.25:
 			gait = "stand"
-		elif sp < 3.2:
+		elif sp < (2.98 if _motion_finish and _last_gait=="trot" else 3.34 if _motion_finish and _last_gait=="walk" else 3.2):
 			gait = "walk"
 			freq = 0.55 + sp * 0.2
 		elif sp < 7.5:
@@ -597,6 +621,7 @@ class Gait:
 		var lf := smoothstep(0.45, 1.0, lie) if _rising else smoothstep(0.0, 0.6, lie)
 		var lh := smoothstep(0.0, 0.65, lie) if _rising else smoothstep(0.35, 1.0, lie)
 		if gait != _last_gait:
+			if _motion_finish: _footing.reset_contacts()
 			if gait == "stand" and _last_gait in ["trot", "gallop"]:
 				_shake = 1.0
 			_blend = 1.0
@@ -627,6 +652,28 @@ class Gait:
 		elif gait == "walk":
 			bob = 0.012 * sin(phase * TAU * 2.0)
 		var breathe := 0.007 * sin(_t * 1.7)
+		var walk_trot := _motion_finish and gait in ["walk","trot"] and not air and rs<.01 and lie<.08
+		var grounding:= walk_trot and root.is_inside_tree() and dt>0.
+		if _motion_finish:
+			if grounding: _footing.begin_frame(root.global_transform,dt)
+			else: _footing.clear()
+		var cycle := phase*TAU
+		var new_nod:=.12*sin(cycle+1.6) if gait=="gallop" else 0.
+		var blend_cadence:=false
+		# The diagonal trot loads two beats, not four; walk carries the poll against the withers.
+		if walk_trot:
+			if gait=="walk":
+				bob=.009*sin(cycle*2.-.42)-.006
+				pitch=.020*sin(cycle*2.+.72)
+				new_nod=.071*sin(cycle*2.+1.28)
+			else:
+				bob=-.013+.029*cos(cycle*2.-.29)
+				pitch=.018*sin(cycle*2.+.13)
+				new_nod=.021*sin(cycle*2.+.71)
+			if grounding:
+				# Small real slope compliance grants the legs reach without moving the actor or rider inputs.
+				pitch+=_footing.fore_grade*.40
+				bob-=.016+.030*absf(_footing.fore_grade)
 		# the back rolls a little from side to side with each hind step, and drops on a resting hind leg
 		var roll := 0.0
 		if gait == "walk":
@@ -635,6 +682,23 @@ class Gait:
 			roll = 0.012 * sin(phase * TAU)
 		elif gait == "gallop":
 			roll = 0.018 * sin(phase * TAU + 0.9)
+		if _motion_finish:
+			# Curve interpolation only when entering/leaving a grounded gait or changing gait.
+			if walk_trot and gait=="walk": roll=.022*sin(cycle-.18)
+			if walk_trot and gait=="trot": roll=.010*sin(cycle)
+			var cadence_target:=Vector4(bob,pitch,roll,new_nod)
+			if _last_grounded_motion and not walk_trot: _cadence_exit=true
+			if _blend<=.002 or air or rs>.01 or lie>.08: _cadence_exit=false
+			blend_cadence=(walk_trot or _cadence_exit) and _blend>.002
+			if dt>0. and blend_cadence:
+				_cadence=_cadence.lerp(cadence_target,1.-exp(-dt*13.))
+			else:
+				_cadence=cadence_target
+			bob=_cadence.x
+			pitch=_cadence.y
+			roll=_cadence.z
+			new_nod=_cadence.w
+		_last_grounded_motion=walk_trot
 		roll += 0.035 * _rest_leg * (1.0 - lie)
 		bob += -0.012 * _rest_leg * (1.0 - lie)
 		var front_drop := 0.66 * lf
@@ -660,6 +724,7 @@ class Gait:
 			nod = 0.03 * sin(phase * TAU * 2.0)
 		elif gait == "gallop":
 			nod = 0.12 * sin(phase * TAU + 1.6)
+		if walk_trot or blend_cadence: nod=new_nod
 		nod_now = nod
 		var low := graze * 1.15 # the higher-set neck reaches a little farther down to the grass
 		var look := (sin(_t * 0.37) * 0.15 + sin(_t * 0.91 + 1.0) * 0.09) * (1.0 - graze) if gait == "stand" else 0.0
@@ -708,18 +773,25 @@ class Gait:
 		for b in d:
 			skel.set_bone_pose(b, d[b] * rest[b])
 		# legs
+		var reach_front:=Vector3.ZERO
+		var reach_hind:=Vector3.ZERO
+		if grounding:
+			reach_front=H.step_target(gait,true,0.,stride,duty_now)[0]
+			reach_hind=H.step_target(gait,false,0.,stride,duty_now)[0]
 		for leg in 4:
 			var home: Vector3 = H.home(leg)
 			var sole := home
 			var theta := 0.0
 			var fold := 0.0
 			var front := leg < 2
+			var leg_phase:=0.
 			if air:
 				sole = home + Vector3(0, 0.35 if front else 0.28, 0.25 if front else -0.2)
 				fold = -1.2 if front else 0.7
 				theta = -0.6
 			elif gait != "stand":
-				var st: Array = H.step_target(gait, front, fmod(phase + float(offs[leg]), 1.0), stride, duty_now)
+				leg_phase=fmod(phase + float(offs[leg]), 1.0)
+				var st: Array = H.step_target(gait, front, leg_phase, stride, duty_now)
 				sole = home + st[0]
 				theta = st[1]
 				fold = st[2]
@@ -753,8 +825,14 @@ class Gait:
 			if _blend > 0.0 and not air: # a new gait: the hooves move over to it instead of jumping
 				sole = sole.lerp(_soles[leg], _blend * 0.85)
 			_soles[leg] = sole
+			var planted:=grounding and leg_phase<duty_now
+			if grounding:
+				var landing:=home+(reach_front if front else reach_hind)
+				sole=_footing.adjust(leg,sole,landing,leg_phase,duty_now,freq)
+				if planted: theta*=.36
 			var frame: Transform3D = d[H.FORE if front else H.HIND]
-			var joints: PackedVector3Array = H.solve_leg(leg, frame, sole, theta, fold)
+			var joints: PackedVector3Array = H.solve_leg(leg, frame, sole, theta, fold, planted)
+			if planted: _footing.record_support(leg,joints[-1])
 			var first: int = H.LEG0 + 5 * leg
 			var lateral := frame.basis.x
 			if not front:

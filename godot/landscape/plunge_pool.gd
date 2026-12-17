@@ -1,5 +1,6 @@
 extends Node3D
 const Land:=preload("res://landscape/valley_data.gd")
+const WaterMotion:=preload("res://landscape/water_motion.gd")
 var sample:Callable
 var data:Dictionary
 var mist:CPUParticles3D
@@ -15,25 +16,32 @@ func install(sampler:Callable) -> Dictionary:
 	var water:float=data.water_level
 	var impact:=Vector2(float(data.impact[0]),float(data.impact[1]))
 	p_impact=Vector3(impact.x,water+.22,impact.y)
-	_build_pool(impact,water)
+	var faces:=_build_pool(impact,water)
 	_build_outlet()
 	_build_spray()
-	stats={"level":water,"impact":impact,"faces":int(data.pool_triangles),"spray":spray.amount,"mist":mist.amount}
+	if Land.ravine_polished():
+		var dressing := preload("res://landscape/ravine_dressing.gd").new()
+		add_child(dressing)
+		dressing.install(sample,water,impact)
+		var audio := preload("res://landscape/ravine_audio.gd").new()
+		audio.position = p_impact
+		add_child(audio)
+	stats={"level":water,"impact":impact,"faces":faces,"spray":spray.amount,"mist":mist.amount}
 	print("ELEMENTAL_PLUNGE_POOL ",stats)
 	return stats
 
-func _build_pool(impact:Vector2,water:float) -> void:
+func _build_pool(impact:Vector2,water:float) -> int:
 	var vertices:=FileAccess.get_file_as_bytes("res://landscape/data/poza.bin").to_float32_array()
 	assert(vertices.size()%6==0)
 	assert(vertices.size()/6==int(data.pool_triangles))
+	var center:=Vector2(float(data.center[0]),float(data.center[1]))
+	var connected:=WaterMotion.connected_pool(vertices,center)
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(0,vertices.size(),2):
-		var x:=vertices[i]
-		var z:=vertices[i+1]
-		assert(float(sample.call(Vector2(x,z),0))<=water+.072)
+	for p in connected:
+		assert(float(sample.call(p,0))<=water+.072)
 		st.set_normal(Vector3.UP)
-		st.add_vertex(Vector3(x,water,z))
+		st.add_vertex(Vector3(p.x,water,p.y))
 	var m:=ShaderMaterial.new()
 	m.shader=preload("res://landscape/plunge_water.gdshader")
 	m.set_shader_parameter("impact_xz",impact)
@@ -44,36 +52,82 @@ func _build_pool(impact:Vector2,water:float) -> void:
 	n.material_override=m
 	n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(n)
+	return connected.size()/3
 
 func _build_outlet() -> void:
-	# Continue softly downhill from the small overflow notch.
+	# El primer tramo nace dentro de la poza y cruza la muesca oriental del labio.
+	var curve:=Curve2D.new()
+	curve.bake_interval=.22
+	curve.add_point(Vector2(-32.8,-318.1),Vector2.ZERO,Vector2(.55,.63))
+	curve.add_point(Vector2(-30.12,-315.15),Vector2(-.34,-.36),Vector2(.34,.36))
+	curve.add_point(Vector2(-29.93,-313.18),Vector2(.02,-.66),Vector2(-.02,.66))
+	curve.add_point(Vector2(-28.7,-310.7),Vector2(-.70,-.76),Vector2(.70,.76))
+	curve.add_point(Vector2(-26.75,-306.4),Vector2(-.24,-1.42),Vector2(.24,1.42))
+	curve.add_point(Vector2(-27.16,-301.9),Vector2(-.04,-1.5),Vector2(.04,1.5))
+	curve.add_point(Vector2(-25.65,-297.),Vector2(-.75,-1.6),Vector2(.75,1.6))
+	curve.add_point(Vector2(-23.84,-289.25),Vector2(-.78,-2.08))
+	var length:=curve.get_baked_length()
+	var rows:=ceili(length/.26)
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in range(61):
-		var u:=float(j)/60.
-		var z:=lerpf(-315.7,-290.,u)
-		var x:=-31.4+u*7.9+sin(u*3.9)*.92
-		var width:=lerpf(1.05,2.52,u)*(1.+sin(u*14.)*.16)
-		for f in [0.,.333,.667,1.]:
-			var q:=Vector2(x+(f-.5)*width,z)
-			st.set_uv(Vector2(f,z+315.7))
-			st.add_vertex(Vector3(q.x,float(sample.call(q,0))+.062,q.y))
-	for j in range(60):
-		for k in range(3):
-			var i:=j*4+k
-			for ii in [i,i+1,i+4,i+1,i+5,i+4]: st.add_index(ii)
+	var previous:=PackedVector2Array()
+	var before:=0.
+	for j in range(rows+1):
+		var distance:=length*float(j)/rows
+		var center:=curve.sample_baked(distance,true)
+		var tangent:=curve.sample_baked(minf(length,distance+.25),true)-curve.sample_baked(maxf(0.,distance-.25),true)
+		var lateral:=Vector2(tangent.y,-tangent.x).normalized()
+		var width:=lerpf(.63,1.47,smoothstep(5.,14.,distance))*(.89+.11*sin(distance*.96))
+		width*=1.-.94*smoothstep(length-9.,length,distance)
+		var edges:=PackedVector2Array([center-lateral*width*.46,center+lateral*width*.54])
+		if j>0:
+			_drape(st,PackedVector2Array([previous[0],previous[1],edges[0]]),
+				PackedVector2Array([Vector2(0.,before),Vector2(1.,before),Vector2(0.,distance)]))
+			_drape(st,PackedVector2Array([previous[1],edges[1],edges[0]]),
+				PackedVector2Array([Vector2(1.,before),Vector2(1.,distance),Vector2(0.,distance)]))
+		previous=edges
+		before=distance
 	st.generate_normals()
 	var m:=ShaderMaterial.new()
 	m.shader=preload("res://landscape/cascade_water.gdshader")
 	m.set_shader_parameter("run_speed",1.24)
-	m.set_shader_parameter("fade_from",15.0)
-	m.set_shader_parameter("fade_at",25.7)
+	m.set_shader_parameter("fade_from",length-10.)
+	m.set_shader_parameter("fade_at",length)
 	m.set_shader_parameter("is_runoff",true)
+	m.set_shader_parameter("runoff_pool_y",float(data.water_level)-Land.WATER_LEVEL)
+	m.render_priority=2
 	var node:=MeshInstance3D.new()
+	node.name="Rebosadero"
 	node.mesh=st.commit()
 	node.material_override=m
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
+
+func _drape(st:SurfaceTool, triangle:PackedVector2Array, uv:PackedVector2Array) -> void:
+	# Corta cada cara por la rejilla y sus diagonales para que el agua copie cada plano del suelo.
+	var bounds:=Rect2(triangle[0],Vector2.ZERO).expand(triangle[1]).expand(triangle[2])
+	var ix0:=Land.lower_index(Land.x_axis,bounds.position.x)
+	var iz0:=Land.lower_index(Land.z_axis,bounds.position.y)
+	var ix1:=Land.lower_index(Land.x_axis,bounds.end.x)
+	var iz1:=Land.lower_index(Land.z_axis,bounds.end.y)
+	var ab:=triangle[1]-triangle[0]
+	var ac:=triangle[2]-triangle[0]
+	var area:=ab.cross(ac)
+	for iz in range(iz0,iz1+1):
+		for ix in range(ix0,ix1+1):
+			var a:=Vector2(Land.x_axis[ix],Land.z_axis[iz])
+			var d:=Vector2(Land.x_axis[ix+1],Land.z_axis[iz+1])
+			var b:=Vector2(d.x,a.y)
+			var c:=Vector2(a.x,d.y)
+			for terrain:PackedVector2Array in [PackedVector2Array([a,b,c]),PackedVector2Array([b,d,c])]:
+				for part:PackedVector2Array in Geometry2D.intersect_polygons(triangle,terrain):
+					if Geometry2D.is_polygon_clockwise(part): part.reverse()
+					for i in range(1,part.size()-1):
+						for p:Vector2 in [part[0],part[i],part[i+1]]:
+							var v:=p-triangle[0]
+							var tex:=uv[0]+(uv[1]-uv[0])*v.cross(ac)/area+(uv[2]-uv[0])*ab.cross(v)/area
+							st.set_uv(tex)
+							st.add_vertex(Vector3(p.x,float(sample.call(p,0))+.024,p.y))
 
 func _build_spray() -> void:
 	var scale:=Curve.new()

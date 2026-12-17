@@ -658,7 +658,7 @@ func _fus_aura(w, dt: float) -> void:
 	aura.visible = hand_n.visible # if(!h||!h.visible)return
 	if not aura.visible:
 		return
-	if parts.r() < dt * 26:
+	if false and parts.r() < dt * 26: # (petición del usuario) sin chispas de la fusión en la mano
 		var hp: Vector3 = hand_n.global_position if hand_n.is_inside_tree() else P.pos + Vector3(0, 1, 0)
 		parts.emit(Vector3(hp.x + (parts.r() - 0.5) * 0.35, hp.y + parts.r() * 0.7, hp.z + (parts.r() - 0.5) * 0.35), Vector3(0, 0.8, 0), 0.45, K.hdr(fel[fu.e].c, 2), 0.2, 0)
 		stats.aura_emits += 1
@@ -796,8 +796,7 @@ func _state_fx(w) -> void:
 		if P.dead <= 0 and JS.hypot(P.pos.x - lp.x, P.pos.z - lp.z) < 2.5:
 			var items: Dictionary = Ref.t("ITEMS")
 			var c := Color(items[rec[1]].c) if items.has(rec[1]) else Color.WHITE
-			parts.burst(lp, c, 16, 3, 0.25, 0.4)
-			stats.pickups += 1
+			stats.pickups += 1 # (petición del usuario) sin chispas de colores al recoger
 
 
 ## Status/ambient particles: poison on creatures (~1050) and night fireflies (updateWeather ~2272).
@@ -806,7 +805,8 @@ func _statuses(w, dt: float) -> void:
 		if float(o.get("poi", 0)) > 0 and not o.gone and rng.randf() < dt * 10:
 			var c: Vector3 = o.pos + Vector3(0, float(o.get("cy", 0.5)), 0)
 			parts.emit(c + Vector3((rng.randf() - 0.5) * 0.6, (rng.randf() - 0.5) * 0.6, (rng.randf() - 0.5) * 0.6), Vector3(0, 0.7, 0), 0.6, K.hdr("#7ad84a", 1.5), 0.25, 0)
-	if w.is_night() and rng.randf() < dt * 14:
+	# (petición del usuario) sin luciérnagas mágicas alrededor del jugador al caminar de noche
+	if false and w.is_night() and rng.randf() < dt * 14:
 		var bi := Terrain.biome(w.P.pos.x, w.P.pos.z)
 		if bi != "tundra" and bi != "desierto":
 			var a := rng.randf() * 6.283

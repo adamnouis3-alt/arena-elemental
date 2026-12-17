@@ -27,6 +27,8 @@ const PRESETS := {
 		"desc": "Guerrero elfo de verde y oro, heredero de los antiguos guardianes. Elegante y letal con la espada de cisne."},
 	"plata": {"race": "elfo", "title": "Espada de Plata", "accent": Color("#9fc6d8"), "rig": "elf",
 		"desc": "Guerrero elfo de verde y plata. Rápido, sereno y fiel a su juramento."},
+	"elfa": {"race": "elfo", "title": "Guardiana de las Hojas", "accent": Color("#c9b36a"), "rig": "elf",
+		"desc": "Guerrera elfa de plata con hojas doradas y espada élfica. Ligera, certera y silenciosa como el bosque."},
 }
 
 ## Opciones del creador. Cada lista es de [clave, nombre visible]; la primera es la de por defecto.

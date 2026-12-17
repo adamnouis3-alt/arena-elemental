@@ -237,6 +237,8 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		return
 	Tactics.frame(w, dt0) # nav grids within a frame budget + camp siege check (tactics.gd)
 	var lod: bool = bool(w.get("ai_lod"))
+	var edge_x := Terrain.half_x() - 12.
+	var edge_z := Terrain.half_z() - 12.
 	var pls: Array = []
 	_lod_n += 1 # también sin LOD: el reloj de revisión de las criaturas quietas
 	if lod:
@@ -245,7 +247,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 			if not q.get("local", false):
 				pls.append(q.pos)
 	for o in w.ents.duplicate():
-		if o.gone or o.kind == "golem":
+		if o.gone or o.kind == "golem" or o.get("oso_primordial",false):
 			continue
 		if o.has("dg"): # dungeon creatures move in dungeon_sim.gd
 			continue
@@ -664,8 +666,8 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		if not still:
 			var p2: Vector2 = w.cols.push_out_xz(gp.x, gp.z, o.r * 0.7, gp.y, maxf(1.2, float(o.get("cy", 0.8)) * 2.0)) # collider heights (collision.gd)
 			p2 = w.cols.push_boxes_xz(p2.x, p2.y, o.r * 0.7, gp.y, 1.5)
-			gp.x = JS.clampf_js(p2.x, -Terrain.HALF + 12, Terrain.HALF - 12)
-			gp.z = JS.clampf_js(p2.y, -Terrain.HALF + 12, Terrain.HALF - 12)
+			gp.x = JS.clampf_js(p2.x, -edge_x, edge_x)
+			gp.z = JS.clampf_js(p2.y, -edge_z, edge_z)
 			var g_to: float = Terrain.ground(gp.x, gp.z)
 			if o.kind != "espectro" and g_to < WADE and not swims(o, tgt, g_to):
 				gp.x = ox
@@ -738,8 +740,7 @@ static func update_golems(w, dt: float, _t: float) -> void:
 				o.hp = o.max
 				o.y = 0.0
 				o.pos = Vector3(o.home.x, Terrain.ground(o.home.x, o.home.z), o.home.z)
-				w.fx({"k": "burst", "p": o.pos + Vector3(0, o.cy, 0), "c": o.col})
-			continue
+			continue # (petición del usuario) sin estallido mágico al reaparecer
 		var gp: Vector3 = o.pos
 		gp.x += o.kx * dt
 		gp.z += o.kz * dt

@@ -1,0 +1,387 @@
+extends Node3D
+## Ganado del valle con esqueleto y comportamiento: vacas y ovejas (con un carnero) en la Pradera de la
+## Loma y cabras montesas en la ladera alta de levante. Rigs horneados con tools/bake_livestock_rigs.gd
+## (clips idle, graze, walk, run, alert). No son criaturas de la simulación: es fauna de ambiente con
+## IA de rebaño propia (pastar, deambular, alertarse y huir del jugador o de lobos y osos; luego se
+## calman). Se cargan por cercanía y, lejos, se animan y piensan menos veces por segundo.
+const Land := preload("res://landscape/valley_data.gd")
+const BushCover := preload("res://scripts/sim/bush_cover.gd")
+const RIG := "res://assets/fauna_valle/rig/%s.scn"
+const BASE_FLAG := "--ganado-base" # sin ganado nuevo (vuelve la fauna estática de la pradera)
+const LOAD_DISTANCE := 115.0
+const UNLOAD_DISTANCE := 150.0
+const ANIM_FULL := 45.0 # animación cada fotograma hasta aquí
+const ANIM_FAR := 110.0 # más lejos, la animación se congela
+const SHADOW_DISTANCE := 34.0
+
+# Parámetros por especie: velocidades (m/s), radio de cuerpo, distancia de huida y escala de los clips.
+const KIND := {
+	"vaca": {"walk": 1.05, "run": 4.6, "body": .95, "fear": 8.5, "len": 1.1, "walk_clip": 1.05, "run_clip": 4.6, "turn": 1.6},
+	"oveja": {"walk": .85, "run": 4.2, "body": .55, "fear": 11.0, "len": .62, "walk_clip": .8, "run_clip": 3.6, "turn": 2.6},
+	"carnero": {"walk": .85, "run": 4.2, "body": .6, "fear": 9.5, "len": .7, "walk_clip": .85, "run_clip": 3.8, "turn": 2.4},
+	"cabra": {"walk": .95, "run": 5.4, "body": .6, "fear": 16.0, "len": .85, "walk_clip": 1.0, "run_clip": 4.4, "turn": 3.0},
+}
+const HERDS := [
+	{"label": "Vacas de la Pradera de la Loma", "home": Vector2(29., 341.), "radius": 11.0, "members": ["vaca", "vaca", "vaca"], "rock": false},
+	{"label": "Rebaño de la Pradera de la Loma", "home": Vector2(46., 337.), "radius": 9.0, "members": ["oveja", "oveja", "oveja", "oveja", "oveja", "carnero"], "rock": false},
+	{"label": "Cabras montesas de la ladera de levante", "home": Vector2(540., -190.), "radius": 14.0, "members": ["cabra", "cabra", "cabra", "cabra"], "rock": true},
+]
+
+var _world
+var _game
+var _herds: Array[Dictionary] = []
+var _scenes := {}
+var _frame := 0
+var _uid := 0
+
+
+static func enabled() -> bool:
+	return not OS.get_cmdline_user_args().has(BASE_FLAG)
+
+
+static func install(game: Node3D) -> Node3D:
+	if not enabled():
+		return null
+	var layer := new()
+	layer.name = "GanadoDelValle"
+	layer._game = game
+	layer._world = game.world
+	for def: Dictionary in HERDS:
+		var home := _find_home(def.home, def.rock)
+		if home == Vector2.INF:
+			print("VALLE_GANADO sin_sitio ", def.label)
+			continue
+		layer._herds.append({"def": def, "home": home, "near": false, "animals": [], "pending": [], "panic": 0.0, "threat": Vector3.ZERO, "seed": layer._herds.size() * 31 + 7})
+		for kind: String in def.members:
+			if not layer._scenes.has(kind):
+				var err := ResourceLoader.load_threaded_request(RIG % kind, "PackedScene")
+				layer._scenes[kind] = {"pending": err == OK, "scene": null}
+		print("VALLE_GANADO rebano=", def.label, " hogar=", home, " miembros=", def.members.size())
+	game.add_child(layer)
+	return layer
+
+
+func _exit_tree() -> void:
+	for kind: String in _scenes:
+		if _scenes[kind].pending:
+			_scenes[kind].pending = false
+			ResourceLoader.load_threaded_get(RIG % kind)
+
+
+## Ladera transitable más cercana al punto pedido (para las cabras se admite roca).
+static func _find_home(p: Vector2, rock: bool) -> Vector2:
+	for ring in 12:
+		for k in maxi(1, ring * 6):
+			var q := p + Vector2.from_angle(float(k) * TAU / maxf(1.0, float(ring * 6))) * float(ring) * 6.0
+			if walkable(q, rock) and walkable(q + Vector2(4, 0), rock) and walkable(q + Vector2(0, 4), rock) and walkable(q - Vector2(4, 4), rock):
+				return q
+	return Vector2.INF
+
+
+static func walkable(p: Vector2, rock: bool) -> bool:
+	if absf(p.x) > Land.HALF_X - 20.0 or absf(p.y) > Land.HALF_Z - 20.0:
+		return false
+	var g := Land.ground(p.x, p.y)
+	if g < Land.WATER_LEVEL + 1.0:
+		return false
+	if not is_inf(Land.Tributary.surface_at(p, g)):
+		return false
+	var slope := maxf(absf(Land.ground(p.x + 1.0, p.y) - g), absf(Land.ground(p.x, p.y + 1.0) - g))
+	if slope > (.62 if rock else .36):
+		return false
+	if Land.raw(p.x, p.y, 1) > .016: # cauce y agua
+		return false
+	if not rock and Land.raw(p.x, p.y, 2) > .35: # roca desnuda
+		return false
+	return true
+
+
+# ---------------------------------------------------------------- vista y carga
+func update_view(player: Vector3, camera: Vector3, on: bool, dt: float) -> void:
+	visible = on
+	if not on:
+		return
+	_frame += 1
+	var spawned := false
+	for h: Dictionary in _herds:
+		var d := Vector2(player.x, player.z).distance_to(h.home)
+		if h.near and d > UNLOAD_DISTANCE:
+			for a: Dictionary in h.animals:
+				a.node.queue_free()
+			h.animals.clear(); h.pending.clear(); h.near = false
+			continue
+		if not h.near and d < LOAD_DISTANCE:
+			h.near = true
+			h.pending = (h.def.members as Array).duplicate()
+		if not spawned and not h.pending.is_empty():
+			spawned = _spawn(h)
+		if h.near and not h.animals.is_empty():
+			_think_herd(h, player, camera, dt)
+
+
+func _spawn(h: Dictionary) -> bool:
+	var kind: String = h.pending[0]
+	var st: Dictionary = _scenes[kind]
+	if st.pending:
+		if ResourceLoader.load_threaded_get_status(RIG % kind) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return false
+		st.pending = false
+		st.scene = ResourceLoader.load_threaded_get(RIG % kind)
+	if st.scene == null:
+		st.scene = load(RIG % kind)
+		if st.scene == null:
+			h.pending.pop_front()
+			return false
+	h.pending.pop_front()
+	var i: int = h.animals.size()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(h.seed) * 977 + i * 131
+	var spot: Vector2 = h.home
+	for tries in 20:
+		var q: Vector2 = h.home + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.5, float(h.def.radius) * .7)
+		if walkable(q, h.def.rock) and not _crowded(h, q, float(KIND[kind].body) * 2.2):
+			spot = q
+			break
+	var node: Node3D = st.scene.instantiate()
+	_uid += 1
+	node.name = "%s_%d" % [kind.capitalize(), _uid]
+	add_child(node)
+	var geo: Array = node.find_children("*", "GeometryInstance3D", true, false)
+	for g: GeometryInstance3D in geo:
+		g.set_meta("no_toon", true)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ap: AnimationPlayer = node.get_node("AnimationPlayer")
+	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var a := {
+		"node": node, "ap": ap, "geo": geo, "kind": kind, "k": KIND[kind], "id": "ganado_%d" % _uid,
+		"pos": Vector3(spot.x, Land.ground(spot.x, spot.y), spot.y), "yaw": rng.randf() * TAU, "speed": 0.0,
+		"state": "graze" if rng.randf() < .6 else "idle", "t": rng.randf_range(2.0, 9.0), "target": spot,
+		"clip": "", "shadow": false, "acc": 0.0, "pitch": 0.0, "rng": rng, "scale": rng.randf_range(.93, 1.07),
+	}
+	node.scale = Vector3.ONE * float(a.scale)
+	h.animals.append(a)
+	_play(a, a.state, 0.0)
+	ap.seek(rng.randf() * ap.current_animation_length, true)
+	_pose(a, 0.0)
+	return true
+
+
+func _crowded(h: Dictionary, q: Vector2, r: float) -> bool:
+	for a: Dictionary in h.animals:
+		if Vector2(a.pos.x, a.pos.z).distance_to(q) < r:
+			return true
+	return false
+
+
+# ---------------------------------------------------------------- comportamiento
+func _think_herd(h: Dictionary, player: Vector3, camera: Vector3, dt: float) -> void:
+	var P = _world.P
+	var sneaking: bool = P != null and P.sneak
+	var running: bool = P != null and float(P.hs) > 4.5
+	var hidden := P != null and BushCover.inside(_world, P.pos)
+	var center := Vector3.ZERO
+	for a: Dictionary in h.animals: center += a.pos
+	center /= float(h.animals.size())
+	# Depredadores cerca del rebaño (lobos, osos): pánico de todo el grupo.
+	if _frame % 15 == 0:
+		for o: Dictionary in _world.ents:
+			if String(o.kind) in ["lobo", "oso", "lobo_corrupto"] and float(o.get("hp", 1.0)) > 0.0:
+				var q: Vector3 = o.pos
+				if Vector2(q.x - center.x, q.z - center.z).length() < 26.0:
+					h.panic = 7.0
+					h.threat = q
+	h.panic = maxf(0.0, float(h.panic) - dt)
+	for a: Dictionary in h.animals:
+		var cam_d: float = camera.distance_to(a.pos)
+		# Lejos: se piensa y se anima menos veces por segundo (se acumula el tiempo).
+		var every := 1 if cam_d < ANIM_FULL else (3 if cam_d < ANIM_FAR else 8)
+		a.acc = float(a.acc) + dt
+		if (_frame + int(a.rng.seed % 7)) % every != 0:
+			continue
+		var step: float = a.acc
+		a.acc = 0.0
+		# Miedo al jugador: lo nota antes si corre, mucho después agachado o metido en la maleza.
+		var k: Dictionary = a.k
+		var fear: float = float(k.fear) * (1.35 if running else 1.0) * (.5 if sneaking else 1.0) * (.6 if hidden else 1.0)
+		var pd := Vector2(player.x - a.pos.x, player.z - a.pos.z).length()
+		if P != null and P.dead <= 0.0 and not P.fly:
+			if pd < fear:
+				h.panic = maxf(float(h.panic), 5.0 + a.rng.randf() * 2.0)
+				h.threat = player
+			elif pd < fear * 1.7 and a.state in ["graze", "idle"]:
+				a.state = "alert"; a.t = 2.5
+		if float(h.panic) > 0.0 and Vector2(h.threat.x - a.pos.x, h.threat.z - a.pos.z).length() < fear * 2.6 + 10.0:
+			a.state = "flee"; a.t = 1.0
+		_step(h, a, center, step)
+		_pose(a, step)
+		_animate(a, cam_d, step)
+
+
+func _step(h: Dictionary, a: Dictionary, center: Vector3, dt: float) -> void:
+	var k: Dictionary = a.k
+	var rng: RandomNumberGenerator = a.rng
+	var here := Vector2(a.pos.x, a.pos.z)
+	var want := 0.0
+	var dir := Vector2.ZERO
+	a.t = float(a.t) - dt
+	match String(a.state):
+		"flee":
+			var away := here - Vector2(h.threat.x, h.threat.z)
+			dir = away.normalized() if away.length() > .01 else Vector2.from_angle(float(a.yaw))
+			# cohesión con el rebaño y correa hacia su prado
+			dir += (Vector2(center.x, center.z) - here).normalized() * .35
+			var home_d := here.distance_to(h.home)
+			if home_d > float(h.def.radius) * 2.6:
+				dir += (h.home - here).normalized() * (home_d - float(h.def.radius) * 2.6) * .25
+			dir = dir.normalized()
+			want = float(k.run) * (1.0 if float(h.panic) > 1.5 else .55)
+			if float(h.panic) <= 0.0:
+				a.state = "walk"; a.target = _pick_target(h, a); a.t = 6.0
+		"alert":
+			want = 0.0
+			var look := Vector2(_world.P.pos.x, _world.P.pos.z) - here
+			if look.length() > .1:
+				a.yaw = lerp_angle(float(a.yaw), atan2(-look.x, -look.y), 1.0 - exp(-dt * 2.0))
+			if a.t <= 0.0:
+				a.state = "graze" if rng.randf() < .6 else "idle"; a.t = rng.randf_range(4.0, 10.0)
+		"walk":
+			var to: Vector2 = (a.target as Vector2) - here
+			if to.length() < .6 or a.t <= 0.0:
+				a.state = "graze" if rng.randf() < .7 else "idle"
+				a.t = rng.randf_range(6.0, 16.0) if a.state == "graze" else rng.randf_range(3.0, 7.0)
+			else:
+				dir = to.normalized()
+				want = float(k.walk) * (.85 + .3 * sin(float(a.t)))
+		_:
+			if a.t <= 0.0:
+				if rng.randf() < .55:
+					a.state = "walk"; a.target = _pick_target(h, a); a.t = 14.0
+				else:
+					a.state = "graze" if a.state == "idle" else "idle"
+					a.t = rng.randf_range(5.0, 14.0)
+	# separación entre miembros
+	for b: Dictionary in h.animals:
+		if b == a: continue
+		var off := here - Vector2(b.pos.x, b.pos.z)
+		var min_d: float = (float(k.body) + float(b.k.body)) * 1.05
+		if off.length() < min_d and off.length() > .001:
+			dir += off.normalized() * (1.0 - off.length() / min_d) * 1.5
+			if want < .3: want = maxf(want, .35)
+	# no se meten en el jugador
+	var pp := here - Vector2(_world.P.pos.x, _world.P.pos.z)
+	if pp.length() < float(k.body) + .8:
+		dir += pp.normalized() * 2.0
+		want = maxf(want, float(k.walk))
+	a.speed = move_toward(float(a.speed), want, dt * (6.0 if a.state == "flee" else 1.6))
+	if dir.length() > .01 and float(a.speed) > .02:
+		dir = dir.normalized()
+		var goal_yaw := atan2(-dir.x, -dir.y) # frente -Z
+		var turn: float = float(k.turn) * (1.6 if a.state == "flee" else 1.0)
+		a.yaw = _turn_to(float(a.yaw), goal_yaw, turn * dt)
+		var fwd := Vector2(-sin(float(a.yaw)), -cos(float(a.yaw)))
+		var next := here + fwd * float(a.speed) * dt
+		if walkable(next, h.def.rock) and not _world.cols.blocked(next.x, next.y, float(k.body) * .6):
+			here = next
+		else:
+			# obstáculo o terreno imposible: gira y busca otra meta
+			a.yaw = float(a.yaw) + (1.2 if rng.randf() < .5 else -1.2) * dt * 3.0
+			if a.state == "walk": a.target = _pick_target(h, a)
+			a.speed = float(a.speed) * .5
+	a.pos = Vector3(here.x, Land.ground(here.x, here.y), here.y)
+
+
+func _turn_to(from: float, to: float, max_step: float) -> float:
+	var d := wrapf(to - from, -PI, PI)
+	return from + clampf(d, -max_step, max_step)
+
+
+func _pick_target(h: Dictionary, a: Dictionary) -> Vector2:
+	var rng: RandomNumberGenerator = a.rng
+	for tries in 10:
+		var q: Vector2 = h.home + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.0, float(h.def.radius))
+		if walkable(q, h.def.rock):
+			return q
+	return h.home
+
+
+## Posa el cuerpo sobre la ladera: altura del suelo y cabeceo según la pendiente bajo las patas.
+func _pose(a: Dictionary, dt: float) -> void:
+	var len: float = float(a.k.len) * float(a.scale)
+	var fwd := Vector2(-sin(float(a.yaw)), -cos(float(a.yaw)))
+	var f: Vector2 = Vector2(a.pos.x, a.pos.z) + fwd * len
+	var b: Vector2 = Vector2(a.pos.x, a.pos.z) - fwd * len
+	var hf := Land.ground(f.x, f.y)
+	var hb := Land.ground(b.x, b.y)
+	var pitch := atan2(hf - hb, len * 2.0)
+	a.pitch = lerpf(float(a.pitch), pitch, 1.0 if dt == 0.0 else 1.0 - exp(-dt * 6.0))
+	var node: Node3D = a.node
+	node.position = Vector3(a.pos.x, minf(hf, hb) * .5 + Land.ground(a.pos.x, a.pos.z) * .5 - .02, a.pos.z)
+	node.rotation = Vector3(float(a.pitch), float(a.yaw), 0.0)
+
+
+func _play(a: Dictionary, state: String, blend: float) -> void:
+	var clip := {"graze": "graze", "idle": "idle", "alert": "alert", "walk": "walk", "flee": "run"}.get(state, "idle") as String
+	if a.speed < .25 and clip in ["walk", "run"]:
+		clip = "idle"
+	if clip != a.clip:
+		a.clip = clip
+		(a.ap as AnimationPlayer).play(clip, blend)
+
+
+func _animate(a: Dictionary, cam_d: float, dt: float) -> void:
+	var ap: AnimationPlayer = a.ap
+	var k: Dictionary = a.k
+	_play(a, a.state, .35)
+	var sc := 1.0
+	if a.clip == "walk": sc = clampf(float(a.speed) / float(k.walk_clip), .5, 1.6)
+	elif a.clip == "run": sc = clampf(float(a.speed) / float(k.run_clip), .6, 1.5)
+	ap.speed_scale = sc
+	if cam_d < ANIM_FAR:
+		ap.advance(dt)
+	var shadow := cam_d < SHADOW_DISTANCE
+	if shadow != a.shadow:
+		a.shadow = shadow
+		for g: GeometryInstance3D in a.geo:
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# ---------------------------------------------------------------- consultas
+## Animales cargados: [id, posición, radio] (los usan los arbustos para abrirse a su paso).
+func actors() -> Array:
+	var out: Array = []
+	for h: Dictionary in _herds:
+		for a: Dictionary in h.animals:
+			out.append([a.id, a.pos, float(a.k.body) * .7])
+	return out
+
+
+func herd_states() -> Array:
+	var out: Array = []
+	for h: Dictionary in _herds:
+		var st := {}
+		for a: Dictionary in h.animals: st[a.state] = int(st.get(a.state, 0)) + 1
+		out.append({"label": h.def.label, "home": h.home, "animals": h.animals.size(), "panic": h.panic, "states": st})
+	return out
+
+
+func herd_home(index: int) -> Vector2:
+	return _herds[index].home if index < _herds.size() else Vector2.INF
+
+
+## Tomas para tests/capture_claude_review.gd.
+func review_spots() -> Array:
+	var out: Array = []
+	var names := ["vacas_pastando", "ovejas_rebano", "cabras_ladera"]
+	for i in _herds.size():
+		var home: Vector2 = _herds[i].home
+		var side := Vector2(1, .4).normalized()
+		var player := home + side * 40.0
+		var camp := home + side * 9.0 + Vector2(0, 3)
+		out.append({"name": names[i], "player": player, "cam": Vector3(camp.x, Land.ground(camp.x, camp.y) + 2.4, camp.y), "at": Vector3(home.x, Land.ground(home.x, home.y) + .6, home.y), "wait": 160})
+	if _herds.size() > 1:
+		var home: Vector2 = _herds[1].home
+		var start := home + Vector2(-26, 6)
+		var camp := home + Vector2(-4, 14)
+		out.append({"name": "rebano_huyendo", "player": start, "walk": home + Vector2(4, -2), "walk_frames": 200,
+			"cam": Vector3(camp.x, Land.ground(camp.x, camp.y) + 4.0, camp.y), "at": Vector3(home.x + 6, Land.ground(home.x, home.y) + .5, home.y - 4), "wait": 140})
+	return out

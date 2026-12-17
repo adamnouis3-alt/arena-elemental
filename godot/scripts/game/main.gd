@@ -132,11 +132,27 @@ var frames := 0
 const Valley:=preload("res://landscape/valley_data.gd")
 const ValleySky:=preload("res://landscape/valley_sky.gd")
 const ValleyWorld:=preload("res://landscape/valley_world.gd")
+const ValleyMine:=preload("res://landscape/valley_mine.gd")
+const ValleyFauna:=preload("res://landscape/valley_fauna.gd")
+const ValleyFaunaLook:=preload("res://landscape/valley_fauna_look.gd")
+const ValleyDungeons:=preload("res://scripts/world/dungeons.gd")
 const ValleyLabels:=["Día HDR","Hora dorada HDR","Dorada HDR con bruma"]
 var valley_enabled:=false
+var berry_bushes:Node3D
+const BearCave:=preload("res://landscape/bear_cave.gd")
 var valley_renderer:Node3D
+var valley_ambient_fauna:Node3D
+var valley_ambient_boar:Node3D
+var valley_livestock:Node3D # vacas, ovejas y cabras con IA de rebaño (landscape/valley_livestock.gd)
+var valley_birds:Node3D # águilas y cornejas con vuelo (landscape/valley_birds.gd)
+var bear_cave:Node3D
+var primordial_bear:Node3D
+var valley_water_fx: Node3D
+var valley_solidity: Node3D
 var valley_sky:Dictionary
 var valley_mode:=1
+var _valley_mine_inside:=false
+var _valley_mine_view:Node3D
 var _valley_enter_pending:=false
 var _valley_proof_frames:=0
 
@@ -224,7 +240,23 @@ func finish_world(wait: bool) -> void:
 	world.ai_lod = true # far creatures think less often (mobs.gd LOD_R)
 	world.armies = not valley_enabled # batallas de la hueste humana (human_army.gd)
 	_gen_world = null
-	if valley_enabled: valley_renderer.register_gatherables(world)
+	if valley_enabled:
+		valley_renderer.register_gatherables(world)
+		berry_bushes = load("res://landscape/berry_bushes.gd").new() # arbustos con bayas (E: +3 bayas)
+		berry_bushes.name = "BerryBushes"
+		add_child(berry_bushes)
+		berry_bushes.install(world, Vector3(7.5, 5.65, 333.0))
+		if not OS.get_cmdline_user_args().has("--solidez-base"):
+			valley_solidity = preload("res://landscape/solidity_valley.gd").new()
+			add_child(valley_solidity)
+			valley_solidity.install(world,valley_renderer)
+		if not OS.get_cmdline_user_args().has("--fauna-valle-base"):
+			ValleyFauna.add(world)
+		valley_water_fx = preload("res://landscape/water_fx.gd").new()
+		add_child(valley_water_fx)
+		world.set_meta("valley_water",valley_water_fx.install(valley_renderer))
+		if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
+			bear_cave=BearCave.install(self,world)
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
 	world.msg("El Valle de la Puerta · Planta 1" if valley_enabled else "Santuario de los Elementos")
@@ -248,7 +280,20 @@ func finish_world(wait: bool) -> void:
 	add_child(props)
 	if valley_enabled:
 		world.set_meta("elemental_valley",true)
+		if bear_cave!=null and not OS.get_cmdline_user_args().has("--sin-oso-primordial"):
+			primordial_bear=preload("res://landscape/primordial_bear.gd").install(self,bear_cave,world)
+		if not ValleyDungeons.list(world).is_empty():
+			_valley_mine_view=preload("res://scripts/game/dungeon_visual.gd").new()
+			add_child(_valley_mine_view)
+			_valley_mine_view.setup(self)
+		valley_ambient_fauna=preload("res://landscape/valley_ambient_fauna.gd").install(self)
+		valley_ambient_boar=preload("res://landscape/valley_ambient_boar.gd").install(self)
+		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
+		if valley_livestock!=null and berry_bushes!=null: berry_bushes.extra_actors=valley_livestock.actors
+		if ResourceLoader.exists("res://landscape/valley_birds.gd"):
+			valley_birds=load("res://landscape/valley_birds.gd").install(self)
 		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
+		preload("res://landscape/valley_mesh_lod.gd").install(self) # LOD de pinos y encinas, en segundo plano
 		print("ELEMENTAL_VALLEY_GAME_READY HUD=",hud.name," spawn=",world.P.pos," entities=",world.ents.size())
 		return
 	props.build(world)
@@ -271,6 +316,8 @@ func _build_world() -> void:
 	if valley_enabled:
 		# This worker uses only sim state and the preloaded height samples.
 		ValleyWorld.populate(_gen_world)
+		if OS.get_cmdline_user_args().has("--valle-mina-prototipo") and not OS.get_cmdline_user_args().has("--valle-sin-mina"):
+			ValleyMine.place(_gen_world)
 		return
 	_gen_world.generate()
 	load("res://scripts/world/dragon_lair.gd").place_wyvern(_gen_world) # guarida del wyvern en la montaña más alta (sin tiradas)
@@ -650,15 +697,22 @@ func _process(delta: float) -> void:
 	if not _warm_wait.is_empty() and frames % 15 == 0:
 		_warm_poll()
 	world.set_meta("hs_k", HeroVisual.HS_SCALE if hit_stop > 0 else 1.0) # the world and movement never slow down
+	var previous: Vector3 = world.P.pos
 	world.sim(dt)
+	if primordial_bear!=null: primordial_bear.tick(dt,previous)
+	if valley_solidity != null: valley_solidity.tick(world,dt,previous)
+	if valley_water_fx != null: valley_water_fx.tick(dt,world.events)
 	MoveFeel.tick_buffer(world, dt) # un salto pulsado justo antes de tocar suelo sale al aterrizar
 	hit_stop = maxf(0.0, hit_stop - dt)
 	hs_clock += dt
 	if frames % 20 == 0:
-		if valley_enabled: valley_renderer.sync_gatherables(world)
+		if valley_enabled:
+			valley_renderer.sync_gatherables(world)
+			if berry_bushes != null: berry_bushes.sync()
 		else: props.sync_removed(world)
 	if saves_enabled:
 		SaveGame.autosave_tick(world, dt, ui.started)
+	if berry_bushes != null: berry_bushes.tick(dt) # matas que se abren y se sacuden al pasar (berry_bushes.gd)
 	fx.update(world, dt, world.events)
 	sfx.update(world, dt, world.events) # sounds from the same events + state (scripts/audio/sfx.gd)
 	shake_a = maxf(shake_a, fx.take_shake())
@@ -686,6 +740,14 @@ func _process(delta: float) -> void:
 	_sync_remotes()
 	_update_sky()
 	_update_cam(dt)
+	if valley_ambient_fauna!=null:
+		valley_ambient_fauna.update_view(world.P.pos,cam.global_position,ui.started and not _valley_mine_inside)
+	if valley_ambient_boar!=null:
+		valley_ambient_boar.update_view(world.P.pos,cam.global_position,ui.started and not _valley_mine_inside,dt)
+	if valley_livestock!=null:
+		valley_livestock.update_view(world.P.pos,cam.global_position,ui.started and not _valley_mine_inside,dt)
+	if valley_birds!=null:
+		valley_birds.update_view(world.P.pos,cam.global_position,ui.started and not _valley_mine_inside,dt)
 	ui.refresh(world, _prompt(), dt)
 	if valley_enabled and ui.started and OS.get_cmdline_user_args().has("--captura-valle"):
 		_valley_proof_frames+=1
@@ -804,13 +866,22 @@ func _sync_creatures(dt: float) -> void:
 	for o in world.ents:
 		seen[o.id] = true
 		var v = visuals.get(o.id)
+		# La simulación sigue activa. Se evita preparar o animar los modelos de la nueva fauna desde otra comarca.
+		if o.has("fauna_valle") and not o.tame and not o.ridden and not o.dead:
+			var cutoff := 232. if v!=null and v.visible else 196.
+			if cam_p.distance_squared_to(o.pos)>cutoff*cutoff:
+				if v!=null: v.hide()
+				if overlays.has(o.id): overlays[o.id].hide()
+				continue
 		if v == null:
 			if built >= 2:
 				continue # aparece en los próximos fotogramas; seen ya evita que se trate como desaparecida
 			built += 1
 			v = CreatureVisual.new()
 			v.set_meta("coat_id", String(o.id)) # color del wyvern gris (storm_wyvern_rig.gd)
-			v.setup(o.kind)
+			if o.get("oso_primordial",false): v.set_meta("oso_primordial",true)
+			ValleyFaunaLook.setup(v, o.kind, valley_enabled)
+			if o.get("oso_primordial",false): preload("res://landscape/primordial_bear.gd").aging(v)
 			add_child(v)
 			visuals[o.id] = v
 			_trim_shadows(v, float(o.vscale))
@@ -842,6 +913,8 @@ func _sync_creatures(dt: float) -> void:
 			v.lod_off = v.position - at_p
 		else:
 			v.position = at_p + v.lod_off
+		if valley_enabled and o.kind=="oso" and o.has("fauna_valle") and not o.get("oso_primordial",false):
+			preload("res://scripts/game/bear_rig.gd").fit_wild_ground(v,o,world.ground_at,dt)
 		v.set_meta("ent", o) # _to_corpse reads its final hp (a kill removes it in the same tick)
 		# overlay is a sibling (models may rebuild their children); same transform as o.g
 		var ov = overlays.get(o.id)
@@ -1125,7 +1198,7 @@ func _sync_hero(dt: float) -> void:
 	var P = world.P
 	hero.position = P.pos
 	if P.swim:
-		hero.position.y -= 0.4
+		hero.position.y -= 1.07 if P.cam == "1p" and P.dead <= 0 else 0.4 # primera persona: el ojo baja de 1,62 a 0,55 m (_update_cam), los hombros con él
 	hero.rotation.y = P.vis_rot
 	if String(P.cap) == "drag": # knocked out across an orc's shoulders (capture.gd): lying crosswise, hips on its neck
 		var sh = load("res://scripts/sim/capture.gd").shoulder_of(world, P.pos)
@@ -1138,7 +1211,7 @@ func _sync_hero(dt: float) -> void:
 				mount_vis.queue_free()
 			mount_vis = CreatureVisual.new()
 			mount_vis.set_meta("coat_id", String(P.mount.id))
-			mount_vis.setup(P.mount.kind)
+			ValleyFaunaLook.setup(mount_vis, P.mount.kind, valley_enabled)
 			add_child(mount_vis)
 			mount_vis_kind = P.mount.kind
 		# mountVis: scale (sc||1)*1.3; seatRider: hero y += seat, translateZ(-back)
@@ -1174,6 +1247,7 @@ func _sync_hero(dt: float) -> void:
 ## updateSky + updateWeather's visual part (values from weather.gd sky()/info())
 func _apply_valley_light(index:int) -> void:
 	valley_mode=index
+	if _valley_mine_inside: return # Guarda el ajuste de cielo para al salir de la mina.
 	ValleySky.apply(valley_sky,index)
 	if valley_renderer!=null: valley_renderer.apply_atmosphere(index)
 	if ui!=null: sun.shadow_enabled=int(ui.settings.get("shadows",2))>0
@@ -1181,6 +1255,19 @@ func _apply_valley_light(index:int) -> void:
 func _update_sky() -> void:
 	if valley_enabled:
 		cam.far=maxf(cam.far,1500.)
+		if _valley_mine_view!=null:
+			var inside:=not ValleyDungeons.at(world,world.P.pos).is_empty()
+			if inside!=_valley_mine_inside:
+				_valley_mine_inside=inside
+				valley_renderer.visible=not inside
+				if inside:
+					env.volumetric_fog_enabled=false
+					env.fog_mode=Environment.FOG_MODE_DEPTH
+					env.fog_density=.50
+					_valley_mine_view.mood(self)
+				else:
+					env.fog_mode=Environment.FOG_MODE_EXPONENTIAL
+					_apply_valley_light(valley_mode)
 		return
 	var sk: Dictionary = Weather.sky(world)
 	var wx: Dictionary = world.get_meta("wx_out") if world.has_meta("wx_out") else Weather.info(world)
@@ -1322,7 +1409,7 @@ func _update_cam(dt: float) -> void:
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
 		cam.fov = lerpf(cam.fov, float(ui.settings.fov) + 12.0 + kick, 1.0 - exp(-dt * 13.0))
 		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
-		hero.visible = true # own arms and weapon in view; head, collar and cape hidden (hero_model.gd)
+		hero.visible = true # solo sus brazos y manos (fp_arms.gd); el resto del cuerpo no se dibuja
 		hero.model.set_first_person(true)
 		if mount_vis:
 			mount_vis.visible = false
@@ -1412,6 +1499,8 @@ func play_arrival() -> void:
 func _cam_hits(x: float, y: float, z: float) -> bool:
 	if not world.generated:
 		return false
+	if bear_cave!=null and BearCave.camera_blocked(x,y,z):
+		return true
 	var cols = world.cols
 	for o in cols.near_cols(x, z):
 		if o.off or o.nb or float(o.r) < cam_min_r:
@@ -1458,6 +1547,8 @@ func _prompt() -> String:
 		return "Volando · [Espacio] subir (avanzando: turbo) · [Mayús]/[Z] bajar · doble [Espacio] soltarte"
 	if P.food < 20 or P.water < 20:
 		return "Tienes hambre: [Y] comer" if P.food < P.water else "Tienes sed: busca agua"
+	if valley_ambient_fauna!=null:
+		return valley_ambient_fauna.lookout_name(P.pos)
 	return ""
 
 

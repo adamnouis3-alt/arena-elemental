@@ -207,7 +207,7 @@ static func skirt_mesh(key: String, r: float, l: float, zs: float, n := 11) -> M
 static func dress_hero(model, armadura) -> void:
 	if model == null or model.g == null:
 		return
-	var want: bool = armadura != null and String(armadura) == Gear.ARMOR
+	var want: bool = armadura != null and (String(armadura) == Gear.ARMOR or String(armadura) == "arm_guardiana")
 	if bool(model.g.get_meta("elf_arm", false)) == want:
 		return
 	model.g.set_meta("elf_arm", want)

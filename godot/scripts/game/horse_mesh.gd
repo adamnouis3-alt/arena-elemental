@@ -76,8 +76,9 @@ static func pivots() -> Dictionary:
 
 ## The skinned hide in a coat's colours (shared per coat), with dark eyes and a catch-light (`eyes` false:
 ## none, for a steed that brings its own).
-static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
-	return OK.shared("horse/ai/%s/%s" % [coat_name, eyes], func() -> ArrayMesh:
+static func coat_mesh(coat_name: String, eyes := true, valley_natural := false) -> ArrayMesh:
+	valley_natural = valley_natural and coat_name != "sombra"
+	return OK.shared("horse/ai/%s/%s/%s" % [coat_name, eyes, valley_natural], func() -> ArrayMesh:
 		var base: ArrayMesh = load(BODY)
 		var arrays := base.surface_get_arrays(0)
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -92,8 +93,13 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 		var grid := Vector2(PAINT_COLS, ceili(float(names.size()) / PAINT_COLS))
 		var at := Vector2(tile % PAINT_COLS, tile / PAINT_COLS)
 		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var stable_uv := PackedVector2Array()
+		if valley_natural: stable_uv.resize(verts.size())
 		for i in verts.size():
 			paint[i] = Color.WHITE
+			if valley_natural:
+				paint[i] = Color(clampf(.5+verts[i].x/1.5,0.,1.), tags[i].r, 1.0, 1.0)
+				stable_uv[i] = Vector2(verts[i].y,verts[i].z)
 			uvs[i] = (uvs[i] + at) / grid
 		var natural := coat_name != "sombra" # el corcel sombrío se queda como estaba
 		_sharpen_legs(arrays, tags)
@@ -101,16 +107,17 @@ static func coat_mesh(coat_name: String, eyes := true) -> ArrayMesh:
 			_shape(arrays, tags)
 		arrays[Mesh.ARRAY_COLOR] = paint
 		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		if valley_natural: arrays[Mesh.ARRAY_TEX_UV2] = stable_uv
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(0, material())
+		mesh.surface_set_material(0, material(valley_natural))
 		if eyes:
-			_add_eyes(mesh, coat_colour(FOREHEAD, Color(0, 0, 0, 1), colours).darkened(0.35))
+			_add_eyes(mesh, coat_colour(FOREHEAD, Color(0, 0, 0, 1), colours).darkened(0.35),valley_natural)
 		if natural:
 			var shaped := base.surface_get_arrays(0)
 			_sharpen_legs(shaped, tags)
 			_shape(shaped, tags)
-			HAIR.dress(mesh, shaped, coat_name)
+			HAIR.dress(mesh, shaped, coat_name,valley_natural)
 		return mesh)
 
 
@@ -260,7 +267,7 @@ static func _smooth_surface(arrays: Array, tags: PackedColorArray) -> void:
 
 ## Two eyes skinned to the head, drawn flush on the face as in the toon art: an almond with a dark rim
 ## (the lids' line), a brown iris round a wide black pupil, a soft dome, and a catch-light.
-static func _add_eyes(mesh: ArrayMesh, _skin_colour: Color) -> void:
+static func _add_eyes(mesh: ArrayMesh, _skin_colour: Color, valley_natural := false) -> void:
 	var eyes := SurfaceTool.new()
 	var lights := SurfaceTool.new()
 	for st in [eyes, lights]:
@@ -284,23 +291,33 @@ static func _add_eyes(mesh: ArrayMesh, _skin_colour: Color) -> void:
 		var up: Vector3 = look.cross(fwd)
 		if up.y < 0.0:
 			up = -up
-		_almond(eyes, at, look, fwd, up)
-		_lashes(eyes, at, look, fwd, up)
-		_ball(lights, at + look * 0.009 + up * 0.014 + fwd * 0.010, Vector3.ONE * 0.0080)
-		_ball(lights, at + look * 0.006 - up * 0.006 - fwd * 0.01, Vector3.ONE * 0.003)
+		_almond(eyes, at, look, fwd, up,valley_natural)
+		if valley_natural:
+			# One small, shaded reflection. No white dots or emissive eye decoration.
+			_ball(lights, at + look * .0049 + up * .0088 + fwd * .006, Vector3.ONE * .0014)
+		else:
+			_lashes(eyes, at, look, fwd, up)
+			_ball(lights, at + look * 0.009 + up * 0.014 + fwd * 0.010, Vector3.ONE * 0.0080)
+			_ball(lights, at + look * 0.006 - up * 0.006 - fwd * 0.01, Vector3.ONE * 0.003)
 	eyes.commit(mesh)
-	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/eye", func() -> Material:
+	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/eye/%s" % valley_natural, func() -> Material:
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
 		m.vertex_color_is_srgb = true
-		m.roughness = 0.2
+		m.roughness = .35 if valley_natural else 0.2
+		m.metallic_specular = .31 if valley_natural else .5
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		return m))
 	lights.commit(mesh)
-	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/eye_light", func() -> Material:
+	mesh.surface_set_material(mesh.get_surface_count() - 1, OK.shared("horse/ai/eye_light/%s" % valley_natural, func() -> Material:
 		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED # stays white under the toon shader
-		m.albedo_color = Color(0.97, 0.97, 0.92)
+		if valley_natural:
+			m.roughness = .37
+			m.metallic_specular = .33
+			m.albedo_color = Color(.39,.36,.30)
+		else:
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED # stays white under the toon shader
+			m.albedo_color = Color(0.97, 0.97, 0.92)
 		return m))
 
 
@@ -320,8 +337,8 @@ static func _lashes(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, u
 
 
 ## The almond of one eye at `at` on the face (`look` out of it, `fwd` toward the muzzle, `up`).
-static func _almond(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, up: Vector3) -> void:
-	var half_w := 0.050
+static func _almond(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, up: Vector3, valley_natural := false) -> void:
+	var half_w := .039 if valley_natural else .050
 	var cols := 16
 	var rows := 10
 	var grid := []
@@ -336,9 +353,14 @@ static func _almond(st: SurfaceTool, at: Vector3, look: Vector3, fwd: Vector3, u
 			var v := lerpf(bottom, top, t)
 			var vn := t * 2.0 - 1.0
 			var dome := maxf(0.0, 1.0 - u * u) * (1.0 - vn * vn)
-			var p := at + fwd * u * half_w + up * v * half_w + look * (0.0025 + 0.006 * dome)
+			var relief := (.0014 + .0034 * dome) if valley_natural else (.0025 + .006 * dome)
+			var p := at + fwd * u * half_w + up * v * half_w + look * relief
 			var n := (look + fwd * u * 0.4 + up * vn * 0.3).normalized()
-			var c := Color(0.58, 0.30, 0.07).lerp(Color(0.17, 0.07, 0.02), smoothstep(0.2, 0.9, absf(vn) * 0.8 + absf(u) * 0.55))
+			var contrast := smoothstep(0.2, 0.9, absf(vn) * 0.8 + absf(u) * 0.55)
+			var c := Color(0.58,0.30,0.07).lerp(Color(0.17,0.07,0.02),contrast)
+			if valley_natural:
+				c = Color(.25,.153,.090).lerp(Color(.093,.066,.048),contrast)
+				c *= .91 + .09 * sin(atan2(vn, u) * 11. + 2.1 * dome)
 			if absf(u) < 0.52 and vn > -0.50 and vn < 0.28:
 				c = Color(0.015, 0.012, 0.012) # the pupil: a wide horizontal bar
 			if absf(u) > 0.82 or t > 0.82 or t < 0.12:
@@ -753,7 +775,13 @@ static func _face(at: Vector3) -> Vector3:
 
 
 ## The hide: the coats' painted atlas (PAINT). toon_kit.gd's converter cel-shades it.
-static func material() -> Material:
+static func material(valley_natural := false) -> Material:
+	if valley_natural:
+		return OK.shared("horse/valley/hide", func() -> Material:
+			var m := ShaderMaterial.new()
+			m.shader = preload("res://scripts/game/horse_valley_hide.gdshader")
+			m.set_shader_parameter("coats",load(PAINT))
+			return m)
 	return OK.shared("horse/ai/hide", func() -> Material:
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true

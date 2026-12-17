@@ -1,5 +1,12 @@
 extends RefCounted
 
+const DenMountain:=preload("res://landscape/bear_mountain.gd")
+const Tributary:=preload("res://landscape/valley_tributary.gd")
+const TerrainFilter:=preload("res://landscape/terrain_filter.gd")
+const Highland:=preload("res://landscape/valley_highland_sculpt.gd")
+const Coast:=preload("res://landscape/valley_coast.gd")
+const Lake:=preload("res://landscape/valley_lake.gd")
+const LevanteTrail:=preload("res://landscape/valley_coast_trail.gd")
 const WATER_LEVEL:=4.35
 const START:=Vector2(7.5,333.)
 const SIZE:=Vector2(1600.,1400.)
@@ -13,6 +20,9 @@ static var plunge_pool:=false
 
 static func requested() -> bool:
 	return OS.get_cmdline_user_args().has("--valle")
+
+static func ravine_polished() -> bool:
+	return plunge_pool and not OS.get_cmdline_user_args().has("--barranco-base")
 
 static func init_grid() -> bool:
 	if not samples.is_empty(): return true
@@ -37,7 +47,15 @@ static func init_grid() -> bool:
 	if xs.size()<2 or zs.size()<2 or raw_samples.size()!=xs.size()*zs.size()*4: return false
 	x_axis=xs
 	z_axis=zs
-	samples=raw_samples
+	# La malla y la simulación reciben la misma rejilla antes de interpolar.
+	samples=TerrainFilter.apply(xs,zs,raw_samples,plan,WATER_LEVEL) if plunge_pool else raw_samples
+	if Highland.enabled(): samples=Highland.sculpt(xs,zs,samples,WATER_LEVEL)
+	if Tributary.enabled(): samples=Tributary.sculpt(xs,zs,samples,WATER_LEVEL)
+	if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
+		samples=DenMountain.sculpt(xs,zs,samples)
+	if Coast.enabled(): samples=Coast.sculpt(xs,zs,samples,WATER_LEVEL)
+	if LevanteTrail.enabled(): samples=LevanteTrail.sculpt(xs,zs,samples,WATER_LEVEL)
+	if Lake.enabled(): samples=Lake.sculpt(xs,zs,samples,WATER_LEVEL)
 	return true
 
 static func lower_index(axis:PackedFloat32Array,v:float) -> int:

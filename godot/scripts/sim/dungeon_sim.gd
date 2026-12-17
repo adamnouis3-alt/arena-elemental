@@ -174,7 +174,7 @@ static func spawn_spider_queen(w, x: float, z: float) -> Dictionary:
 static func _spawn_boss(w, B: Dictionary, x: float, z: float, id: String) -> Dictionary:
 	var Mobs = load("res://scripts/sim/mobs.gd")
 	var o: Dictionary = Mobs.mk_mob(w, String(B.kind), x, z, id, {"lvl": int(B.lvl), "rar": int(B.rar)})
-	var hp := 520.0 + float(B.lvl) * 70.0
+	var hp := float(B.get("hp",520.0 + float(B.lvl) * 70.0))
 	o.hp = hp
 	o.max = hp
 	o.dm = float(o.dm) * 1.15

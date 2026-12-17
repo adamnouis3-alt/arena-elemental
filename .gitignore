@@ -2,3 +2,6 @@
 # Local-only Arena Elemental valley settings and smoke output
 /godot/.valley-user/
 /godot/.valley-user-test/
+
+# Elfa jugable: el modelo (106 MB) es mayor que el límite de 50 MB del repositorio público
+/godot/assets/elfa/elfa.glb

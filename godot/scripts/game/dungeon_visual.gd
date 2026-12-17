@@ -72,7 +72,8 @@ func _process(dt: float) -> void:
 	if main.world != w:
 		return
 	var P = w.P
-	var cam_p: Vector3 = main.cam.global_position if main.get("cam") != null else P.pos
+	var active_camera := get_viewport().get_camera_3d()
+	var cam_p: Vector3 = active_camera.global_position if active_camera!=null else P.pos
 	inside_i = -1
 	for D in Dg.list(w):
 		var i: int = D.i
@@ -118,6 +119,9 @@ func mood(m) -> void:
 	m.env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR # no blue sky bounce underground
 	m.env.ambient_light_color = Color(String(lk.amb))
 	m.env.ambient_light_energy = 1.0
+	if String(D.th.ent)=="roca_valle":
+		m.env.ambient_light_color = Color("#7d7162")
+		m.env.ambient_light_energy = .69
 	m.env.fog_light_color = Color(String(lk.fog))
 	m.env.fog_depth_begin = 3.0
 	m.env.fog_depth_end = 34.0
@@ -336,6 +340,8 @@ func _torch(parent: Node3D, p: Vector3, n: Vector2, col: String, lights: Array) 
 
 # ---------------- entradas ----------------
 func _entrance(D: Dictionary) -> Node3D:
+	if String(D.th.ent)=="roca_valle":
+		return preload("res://landscape/valley_mine_entrance.gd").build(D)
 	var root := Node3D.new()
 	root.name = "Entrada_%s" % D.k
 	root.position = Vector3(float(D.ex), float(D.ey), float(D.ez))

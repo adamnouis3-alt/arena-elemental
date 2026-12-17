@@ -174,6 +174,8 @@ func anim(P, t: float, _dt: float) -> void:
 	else:
 		rotation.x = 0.0
 		rotation.z = 0.0
+	if model.first_person:
+		_fp_calm(st) # primera persona: correr, volar, rodar… no mueven el cuerpo ante la cámara
 	var had_vrm: bool = model.get("vrm") != null
 	model.anim(st, t)
 	if not had_vrm and model.get("vrm") != null and P.dead <= 0:
@@ -190,14 +192,40 @@ func anim(P, t: float, _dt: float) -> void:
 	_clips.back_gear(model, global_transform.basis if is_inside_tree() else transform.basis) # back weapons against the back (hero_clips.gd)
 	if model.first_person and P.atk == null and String(st.get("ride", "")) == "" and not P.swim:
 		_fp_guard(_dt) # first person at rest: hold the weapon up in view, like a duelling guard
+	if model.get("vrm") != null:
+		if _fpv == null:
+			_fpv = load("res://scripts/game/fp_vrm.gd").new()
+		_fpv.set_active(model, model.first_person)
+		if model.first_person and P is Object and P.get("pitch") != null and String(st.get("ride", "")) == "":
+			_fpv.update(self, P, _dt) # primera persona: sus brazos y manos reales, el arma en la mano (fp_vrm.gd)
 	if P is Object: # tu aspecto de elfo (elf_skin.gd); los compañeros del cooperativo se ven como siempre
 		ElfSkin.sync(self, P, st, _dt)
+
+
+## Primera persona: quita de `st` todo lo que sea locomoción (andar, esprintar, volar, rodar, saltar, deslizar,
+## trepar, acrobacias, retroceso…) para que el torso y los brazos queden en una postura estable y la cámara,
+## dentro de la cabeza, no se llene de cuerpo. Se conservan golpes, guardia, bloqueo, parada, lanzar y conjuros.
+const FP_DROP := ["roll", "mantle", "fr", "leap", "adash", "adash_air", "trick", "trick_k", "fto", "fbrk", "fh", "fvy",
+	"ftrick", "ftk", "ffall", "slide", "land", "hurt", "hurt_head", "kb", "vy", "air_t", "sprint", "lean_f", "look_h",
+	"lead_c", "lead_h", "tkd", "tkp", "turn", "mv", "stun", "rip"]
+static func _fp_calm(st: Dictionary) -> void:
+	if String(st.get("ride", "")) != "" or bool(st.get("dead", false)):
+		return
+	for k in FP_DROP:
+		st.erase(k)
+	st.hs = 0.0
+	st.fly = false
+	st.swim = false # de pie aunque nade: la cámara y los hombros bajan juntos (main.gd _sync_hero)
+	st.climb = false
+	st.ground = true
+	st.stride = 0.0
 
 
 ## First-person idle guard (main.gd 1p viewmodel): the weapon arm comes forward and up so the blade
 ## stays on screen between swings; blocks, swings and parries keep their own poses (model.anim above).
 const FP_GUARD := Vector3(-1.05, 0.0, 0.32)
 var _fp_k := 0.0
+var _fpv # fp_vrm.gd
 func _fp_guard(dt: float) -> void:
 	_fp_k = minf(1.0, _fp_k + dt * 6.0)
 	var a: Node3D = model.arm_r

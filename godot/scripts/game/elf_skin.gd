@@ -9,8 +9,8 @@ const MoveFeel := preload("res://scripts/game/move_feel.gd")
 const PATH := "res://assets/elf_hero/elfo.glb"
 const DIR := "res://assets/elf_hero/"
 const CFG := "user://aspecto.cfg"
-const SKINS := ["", "negro", "oro", "plata"] # "" = el héroe de siempre
-const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · verde y oro", "plata": "Elfo · verde y plata"}
+const SKINS := ["", "negro", "oro", "plata", "elfa"] # "" = el héroe de siempre
+const NAMES := {"": "Héroe", "negro": "Elfo · plata y negro", "oro": "Elfo · verde y oro", "plata": "Elfo · verde y plata", "elfa": "Elfa · plata y hojas doradas"}
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
 const WALK := 0.75 # andar noble (elf_walk.gd)
@@ -123,6 +123,7 @@ var _was_ground := true
 var _fly_tilt := Vector2.ZERO # cabeceo y alabeo en vuelo (como hero_clips.gd _fly_lean)
 var _helm := true
 var _fp := false
+var _arms # fp_arms.gd
 var _fp_tilt := Vector3.ZERO
 var _fp_last := -1.0
 var _fpw := 0.0 # cuánto manda la pose de primera persona sobre el clip
@@ -208,8 +209,10 @@ static func sync(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		hv.model.g.visible = true
 	if want == "" or not available():
 		return
+	if want == "elfa" and not load("res://scripts/game/elfa_skin.gd").available():
+		return # sin el modelo (no va en el repositorio) se queda el héroe
 	if n == null:
-		n = load("res://scripts/game/elf_skin.gd").new()
+		n = load("res://scripts/game/elfa_skin.gd").new() if want == "elfa" else load("res://scripts/game/elf_skin.gd").new()
 		n.name = "ElfSkin"
 		hv.add_child(n)
 		n.build(want)
@@ -234,6 +237,8 @@ func build(want: String) -> void:
 		ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 	_dye()
 	load("res://assets/elf_hero/elf_hair.gd").setup(model)
+	_arms = load("res://scripts/game/fp_arms.gd").new() # primera persona: solo brazos y manos (fp_arms.gd)
+	_arms.setup(model, skel, ["Shoulder.R", "Shoulder.L"], [])
 	for mi in model.find_children("*", "GeometryInstance3D", true, false):
 		mi.set_meta("no_toon", true)
 		mi.set_meta("no_outline", true)
@@ -320,6 +325,8 @@ func _set_helmet(on: bool) -> void:
 func set_first_person(on: bool) -> void:
 	if on != _fp:
 		_fp = on
+		if _arms != null:
+			_arms.apply(on)
 		_set_helmet(_helm)
 		if not on:
 			_fpw = 0.0
@@ -571,6 +578,8 @@ func anim(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 	drawn = drawn or float((hv.get_meta("ride_m", {}) as Dictionary).get("rear", 0.0)) > 0.05
 	var sword := _dress(hv, P, drawn)
 	var hs := float(st.get("hs", 0.0))
+	if _fp and _arms != null and Engine.get_process_frames() % 20 == 0:
+		_arms.refresh() # armadura o prendas nuevas: también solo brazos
 	var A = st.get("atk")
 	var Afp = null
 	if _fp: # primera persona: el cuerpo no sigue el clip del golpe (la cabeza pasaría por delante de la cámara); solo el brazo traza el tajo

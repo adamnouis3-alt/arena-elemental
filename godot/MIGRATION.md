@@ -175,6 +175,8 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 - El elfo inclina el tronco al acelerar y girar; `test_player_gait.gd` y `test_elf_skin.gd` comprueban ocultado, cadencia y transiciones. Captura lateral: `review/player-gait.png`.
 
 ## Change log
+
+- Planta 1: los troncos visibles y una selección de rocas de pedrera y orilla son sólidos en la colisión del mundo. Las piedras pequeñas instanciadas ruedan y rebotan al pisarlas o patearlas. `--solidez-base` recupera la comparación anterior. Prueba específica en `tests/solidity_valley.gd`.
 - 2026-12-09 Claude: cuerno del jugador (tecla 9, `scripts/sim/player_horn.gd`, `tests/test_player_horn.gd`): cuerno de
   plata con el elfo, cuerno de los hombres con el héroe; llama a mascotas y hombres, asusta a los enemigos débiles,
   alarma a los campamentos; mensaje `phorn` en `coop.gd`. Cuernos nuevos de ElevenLabs para elfos y hombres (CREDITS_AUDIO.md).
@@ -361,3 +363,58 @@ admin 160, models 268, ui 132, net 200, fx 207). `./godot-check --script res://t
 - 2026-12-09 Claude (HUD nuevo): opción «Estilo de HUD» (Nuevo por defecto / Clásico). `hud_skin.gd` dibuja minimapa, barras, armas 1-3, barra de habilidades, brújula, lugar y tarjeta de misión; `radial_menu.gd` (Tab) abre los paneles existentes y el mapa grande; `hud_theme.gd` trae paleta e iconos. Prueba `test_hud_new.gd`; no cambia red ni guardado de partida (solo `hud_style` en ajustes).
 
 - Wyvern gris: el jinete espectral va sentado en la silla y sigue el cuerpo (antes flotaba detrás); tres colores (original, negro, blanco) y chillido nuevo al atacar, al ser herido y en vuelo. `test_wyvern_looks.gd`.
+
+### Cobertura de bosque de Planta 1
+
+- `valley_ecology.gd` distribuye arboledas por altura, pendiente y huella seca. Conserva vados, senderos y claros. Las encinas tienen ramas y hojas modeladas; la madera detallada de Pinewater sustituye las caras anómalas del modelo intermedio. Los veteranos tienen raíces sobre su terreno real, y sus troncos entran en la colisión de juego.
+- Lectura cercana y lejana por celda. La hierba, los juncos y los arbustos comparten el viento y la huella reactiva; un lote de hojas que caen se activa junto a las encinas, no en todo el mapa. Las nuevas pedreras usan la malla estratificada, con líquenes por cara y colisiones en bloques apoyados.
+- `tests/capture_valley_ecology.gd` comprueba troncos sólidos y movimiento de las hojas; guarda tres capturas nativas con Forward+. `tests/bench_valley_walk.gd` repite vado, senda y barranco a 1920×1080 con TAA. `-- --valle --cobertura-base` desactiva solo esta ampliación. El perfil de juego normal y las misiones no cambian.
+
+### Cuatro bosques densos
+
+- `forest_plan.gd` define Ribera, Alto Oeste, Ladera y Barranco. La máscara de copa añade mantillo y musgo sin sustituir el material de la senda. El claro de los lobos, el vado y el hombro del barranco conservan sus corredores.
+- `forest_core.gd` mantiene volúmenes de colisión por tronco y agrupa copas, madera y sotobosque por celdas. Las ramas se subdividen en abanicos de acículas tridimensionales. El árbol lejano usa una malla más ligera y las raíces adaptadas al relieve solo se dibujan cerca.
+- `tests/capture_valley_forest.gd` valida cantidad, altura, radios sólidos y densidad mínima, además de producir capturas nativas. `-- --valle --bosque-base` aísla la ampliación; conserva toda la ecología de la versión anterior.
+
+### Optimización de copas y Mina del Pinar
+
+- El bosque conserva dos lotes por malla visible: cerca no cambia el modelo, a distancia se dibuja un subconjunto de acículas y la sombra usa una malla más simple. Los manojos conservan el viento y la huella; sus transformaciones ortogonales evitan calcular un determinante por vértice. No se quitaron árboles ni se redujo la densidad.
+- Recorrido a 1080p: en la senda, 12,04 → 11,42 ms de mediana, 11,97 → 11,02 ms de GPU, 1,69 M → 0,85 M primitivas de sombras. El 1 % bajo de esa pasada no mejoró. `-- --valle --valle-sin-mina --bench-senda --bench-medidores`; añadir `--bosque-perf-base` para comparar el follaje previo. Tiempos de CPU de render y lógica se registran aparte.
+- Mina del Pinar, nivel recomendado 4: desvío de la senda oeste, entrada natural de roca, interior con seis salas, llave y puerta del Capataz. Usa la simulación nativa, con ID de guardado propio. No se importan los tablones ni los altares; no cambia ninguna misión de Ilia. `tests/test_valley_mine.gd` recorre el acceso y verifica llave, salida, cielo y botín.
+
+### Fauna del valle, sin cuevas
+
+- El arranque normal de Planta 1 no instala entradas, interiores, colisiones subterráneas ni jefes de mina. El prototipo se conserva solo para reproducir su prueba con `-- --valle --valle-mina-prototipo`. No se añade guarida del oso y no se editan partidas.
+- Nueve adiciones de fauna: una manada de cuatro lobos en el bosque occidental, cuatro caballos en la pradera del vado y otro oso en la ladera oriental. Se mantienen los ocho animales anteriores. Se valida el terreno y la colisión antes de colocarlos. Los límites de movimiento se toman del mapa activo, no del tamaño del mapa original.
+- Los animales conservan su IA nativa. Los modelos y animaciones de la fauna adicional se preparan cuando el jugador se acerca; la simulación no depende del dibujo. `tests/test_valley_fauna.gd` comprueba ubicación, manadas, ausencia de cuevas y movimiento de caballos fuera del recorte antiguo.
+
+### Hierba baja del valle
+
+- `valley_grassland.gd` distribuye matas 3D deterministas por celdas, con mayor densidad en los pastos del Vado y del Este. Solo se cargan sectores alrededor de la cámara, uno por fotograma. No se pueblan el cauce, la senda, la roca expuesta ni las pendientes fuertes; se reutiliza el viento reactivo.
+- `tests/test_valley_grassland.gd` comprueba raíces, densidad y cobertura en puntos separados y guarda capturas. El paseo aislado de rendimiento se ejecuta con `-- --valle --bench-pradera --bench-medidores`; `--hierba-base` desactiva únicamente esta ampliación. Fauna, cuevas y partidas no cambian.
+
+
+### Segundo pase de hierba: volumen y realismo
+- Matas procedurales repartidas por el terreno limpio. Tres perfiles 3D (hoja fina, hoja arqueada y espiga), nervio modelado de cerca y malla reducida de lejos; raíces oscuras, puntas que dejan pasar más luz y las mismas rachas y huellas.
+- El modo normal usa la cobertura densa; `--hierba-estilo-base` recupera el pase anterior para comparaciones con idéntica cámara. `--hierba-base` sigue desactivando la capa procedural entera.
+
+### Transición entre pradera y bosque
+- Los pastos llevan un tapiz bajo de hierba 3D por sectores de 11,5 m. Bajo las copas más densas disminuye la hierba y gana peso el mantillo; caminos, cauces y pendientes fuertes conservan sus máscaras.
+- `--suelo-valle-base` desactiva solo el tapiz y el nuevo acabado del suelo: mantiene las matas altas y los cambios anteriores. `tests/test_valley_understory.gd` comprueba la cobertura y captura la pradera y el borde del bosque.
+
+### Cueva del oso y afluente oriental
+- La cueva es una sola malla natural con paredes sólidas, cámara interior y recorrido continuo desde la ladera. No activa el prototipo de mina ni cambia misiones. `--cueva-oso-base` desactiva la cueva y su entorno.
+- El afluente de la Umbría usa la misma rejilla de terreno en el render y la simulación. Corriente y flotación nativas, sin tocar los vados originales. `--afluente-base` restaura el cauce anterior.
+
+La cueva de oso sustituyó su posición anterior por la ladera oriental de la montaña en (387, −280). El terreno original se conserva como referencia para la bóveda y la entrada corta solo la zona de la cámara; no se añade una segunda cueva.
+
+### Guarida del Oso Primordial
+- Se mantiene la boca de la montaña oriental (387, −280). La planta comparte secciones de galería, suelo, cierre y cámara, a una profundidad de 56,6 m. La bóveda reconstruida tiene soporte de terreno para quien pase por encima.
+- Urkhan, el Oso Primero: encuentro solitario que sella el umbral al cruzarlo; victoria, derrota y recarga permiten recuperar una salida. `--sin-oso-primordial` deshabilita el encuentro sin quitar la cueva.
+- Las orillas del afluente oriental usan rocas y troncos sólidos y vegetación agrupada. `--orillas-afluente-base` deshabilita solo este adorno.
+
+### Rendimiento y sombras de copa en Planta 1
+- `landscape/valley_mesh_lod.gd`: pinos y encinas procedurales (copas, ramas, troncos y copas lejanas) no tenían niveles de detalle y se dibujaban completos hasta 640 m, sombras incluidas. Al crearlas se registran sus arrays (`MeshLod.remember` / `MeshLod.commit`), los LOD se calculan en hilos de trabajo con `ImporterMesh.generate_lods` y la misma `ArrayMesh` se reescribe con índices simplificados, con 2 ms por fotograma como máximo. No se leen mallas de la GPU (cada lectura paraba el fotograma 25–45 ms). Desde La Loma, los triángulos visibles bajan de 2,88 M a 1,60 M; en la ribera del vado, de 6,08 M a 2,13 M. `--lod-base` lo desactiva. Sin ventana no se calcula nada.
+- Tirón de La Loma (60–170 ms al empezar a andar): la vaca, las ovejas y el carnero de la pradera se pedían al acercarse a 32 m y sus texturas y pipelines se creaban dentro de un fotograma. Ahora `valley_ambient_fauna.gd` los pide durante la carga; la aparición de cada animal no cambia. `--pradera-carga-base` recupera la carga al acercarse. Las cargas de hábitats no visitados se recogen al cerrar la capa (`_exit_tree`) para no dejar una instancia viva al salir. Medido en nativo 1920x1080 (4 pares): 1% bajo de La Loma 40–55 → 55–67 FPS, tiempo de GPU igual (~9 ms).
+- Las arboledas de `valley_ecology.gd` solo daban sombra de tronco. Ahora la copa lejana (ligera y con LOD) proyecta solo sombra hasta 96 m, como en `forest_core.gd`: sombra moteada bajo pinos y encinas. `--sombra-copas-base` la quita.
+- `tests/test_valley_mesh_lod.gd` (con `-- --valle`) comprueba los niveles de detalle, las capas de sombra de copa y la carga temprana de la fauna.

@@ -24,6 +24,17 @@ const FUR_FAR := 24.0 # m: los mechones dejan de dibujarse (a esa distancia no s
 ## tinte del pelaje por individuo (creature_profiles.gd lobo skins) sobre la textura gris
 const TINT := {"gris": Color(1, 1, 1), "negro": Color(0.3, 0.29, 0.29), "blanco": Color(1.0, 1.0, 1.0),
 	"rojizo": Color(0.95, 0.82, 0.7)}
+# Planta 1: capas de pigmento moderadas. Se conserva la textura original en todas las variantes.
+const NATURAL_TINT := {"gris":Color("#d6cbb7"), "negro":Color("#77807d"), "blanco":Color("#eee9db"),
+	"rojizo":Color("#ca9c75")}
+const NATURAL_BASE := Color("#d6cbb7")
+const NATURAL_SWAY := .81
+const ValleyFur:=preload("res://scripts/game/valley_fur_cards.gd")
+const VALLEY_SKIN_PATH:="res://assets/lobo/valley_wolf_skin.jpg"
+const VALLEY_EYES_PATH:="res://assets/lobo/valley_wolf_skin_eyes.png"
+const VALLEY_ROUGH_PATH:="res://assets/lobo/valley_wolf_rough.png"
+const ValleyPace:=preload("res://scripts/game/valley_animal_pace.gd")
+const NATURAL_FUR := preload("res://scripts/game/valley_wolf_fur.gdshader")
 const ALFA_TINT := Color(0.86, 0.93, 1.0) # el jefe: pelaje frío, con las runas de hielo de siempre
 
 static var _scene: PackedScene
@@ -46,8 +57,14 @@ static func build(cv: Node3D, k: String) -> Node3D:
 	m.scale = Vector3.ONE * MODEL_SCALE
 	var mats: Array = cv.get("mats")
 	var own := {}
+	var natural:=bool(cv.get_meta("valley_natural_fauna",false))
+	var natural_eyes:=natural and not OS.get_cmdline_user_args().has("--ojos-fauna-base")
+	var fur:ShaderMaterial
+	var bare:=m.find_child("wolf",true,false) as MeshInstance3D
 	for n in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
+		if natural and mi.name=="wolf_fur" and bare!=null and bare.mesh is ArrayMesh and mi.mesh is ArrayMesh:
+			mi.mesh=ValleyFur.coat_mesh(mi.mesh,bare.mesh,0,0,.39)
 		for s in mi.mesh.get_surface_count():
 			var sm := mi.get_active_material(s) as StandardMaterial3D
 			if sm == null:
@@ -63,8 +80,37 @@ static func build(cv: Node3D, k: String) -> Node3D:
 					c.set_meta("toon", {"spec_k": 0.0, "rim_k": 0.0, "backlight_k": 0.2})
 				if k == "alfa":
 					c.albedo_color = c.albedo_color * ALFA_TINT
-				own[sm] = c
-				mats.append(c)
+				var finish:Material=c
+				if natural:
+					var tag:=String(sm.resource_name)
+					c.metallic=0.
+					c.emission_enabled=false
+					if tag=="wolf_eye_light":
+						# Conserva la diminuta malla de destello, pero ya no emite ni es blanca.
+						c.albedo_color=Color("#382b1f")
+						c.roughness=.27
+						c.metallic_specular=.16
+					elif String(mi.name)=="wolf_fur" and sm.albedo_texture!=null:
+						fur=ShaderMaterial.new()
+						fur.shader=NATURAL_FUR
+						fur.set_shader_parameter("coat_tex",sm.albedo_texture)
+						fur.set_shader_parameter("coat_tint",NATURAL_BASE)
+						fur.set_shader_parameter("swing",NATURAL_SWAY)
+						finish=fur
+					else:
+						c.albedo_color*=NATURAL_BASE
+						c.roughness=1.
+						c.metallic_specular=.22
+						c.normal_scale=.92
+						if tag=="wolf" and ResourceLoader.exists(VALLEY_SKIN_PATH) and ResourceLoader.exists(VALLEY_ROUGH_PATH):
+							# El iris está en el atlas del cuerpo. La malla de destello conserva su acabado mate sin emisión.
+							var skin_path:=VALLEY_EYES_PATH if natural_eyes and ResourceLoader.exists(VALLEY_EYES_PATH) else VALLEY_SKIN_PATH
+							c.albedo_texture=load(skin_path)
+							c.roughness_texture=load(VALLEY_ROUGH_PATH)
+							c.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+					finish.set_meta("valley_wolf_coat",tag!="wolf_eye_light")
+				own[sm] = finish
+				mats.append(finish)
 			mi.set_surface_override_material(s, own[sm])
 		if String(mi.name) == "wolf_fur":
 			mi.visibility_range_end = FUR_FAR
@@ -84,7 +130,7 @@ static func build(cv: Node3D, k: String) -> Node3D:
 		ap.seek(randf() * 3.0, true)
 	cv.set_meta("wolf_glb", {"ap": ap, "cur": "idle", "bite": 0.0, "hit": 0.0, "fl": 0.0, "atk": 0.0, "pose": 0,
 		"yaw": INF, "turn": 0.0, "dead": false, "k": k,
-		"furmesh": m.find_child("wolf_fur", true, false), "fur": null, "stream": 0.0})
+		"furmesh": m.find_child("wolf_fur", true, false), "fur": fur, "stream": 0.0})
 	return m
 
 
@@ -132,6 +178,8 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) 
 		w = wrapf(yaw - float(s.yaw), -PI, PI) / dt
 	s.yaw = yaw
 	s.turn = lerpf(float(s.turn), w, minf(1.0, dt * 6.0))
+	var natural_pace:bool=bool(cv.get_meta("valley_natural_fauna",false)) and String(s.k)=="lobo" and not o.get("ridden",false) and not o.get("tame",false) and not OS.get_cmdline_user_args().has("--locomocion-fauna-base")
+	var wanted:=ValleyPace.wolf(String(s.cur),sp/sc) if natural_pace else -1
 	if float(s.bite) > 0.0:
 		ap.speed_scale = 1.0
 	elif float(s.hit) > 0.0 and String(s.cur) != "hit" and float(s.hit) > HIT_T - 0.06:
@@ -140,7 +188,11 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) 
 		pass
 	elif pose == 4: # aullido (wildlife.gd: al empezar una caza y al terminar de comer)
 		_play(ap, s, "howl", 0.25, 1.0)
-	elif sp > 0.15:
+	elif natural_pace and wanted>=0:
+		var g:Array=GAIT[wanted]
+		var clip:=String(g[0])
+		_play(ap,s,clip,ValleyPace.blend(String(s.cur),clip,.0),clampf(sp/(float(g[1])*sc),.15,2.18))
+	elif not natural_pace and sp > 0.15:
 		var g: Array = GAIT[0] if sp < WALK_MAX * sc / 1.5 else (GAIT[1] if sp < TROT_MAX * sc / 1.5 else GAIT[2])
 		_play(ap, s, String(g[0]), 0.22, clampf(sp / (float(g[1]) * sc), 0.5, 2.2))
 	elif absf(float(s.turn)) > 0.6:
@@ -196,6 +248,15 @@ static func _tint(cv: Node3D, o: Dictionary) -> void:
 	var sk: Array = Prof.skin(String(cv.get("kind")), o.get("id", ""))
 	cv.set_meta("skin", sk[0] if not sk.is_empty() else "")
 	if sk.is_empty() or String(cv.get("kind")) != "lobo":
+		return
+	if bool(cv.get_meta("valley_natural_fauna",false)):
+		var natural_color:Color=NATURAL_TINT.get(String(sk[0]),NATURAL_BASE)
+		for material in cv.get("mats"):
+			if not material.get_meta("valley_wolf_coat",false): continue
+			if material is ShaderMaterial:
+				material.set_shader_parameter("coat_tint",natural_color)
+			elif material is StandardMaterial3D:
+				material.albedo_color=natural_color
 		return
 	var c: Color = TINT.get(String(sk[0]), Color(1, 1, 1))
 	for m in cv.get("mats"):

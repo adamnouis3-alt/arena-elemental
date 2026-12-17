@@ -82,6 +82,21 @@ static func place(w) -> Array:
 	return lst
 
 
+## Colocación de una sola mazmorra en un punto diseñado, sin generar la región original.
+static func install_anchored(w, template: int, id: int, site: Vector2, into: Vector2, hg, theme: Dictionary) -> Dictionary:
+	var placed: Array = list(w)
+	var trial := [site.x,site.y,T.height(site.x,site.y),0.,into.x,into.y]
+	for attempt in range(40):
+		var D := _try_site(w,template,trial,attempt,hg,placed,theme)
+		if D.is_empty(): continue
+		D.i = id
+		placed.append(D)
+		w.set_meta("dungeons",placed)
+		_install(w,D)
+		return D
+	return {}
+
+
 static func list(w) -> Array:
 	if w == null or not w.has_meta("dungeons"):
 		return []
@@ -232,8 +247,8 @@ static func _theme_score(k: String, x: float, z: float, h: float, sl: float, den
 
 ## Genera la planta para la entrada q (intento att) y comprueba la caja: dentro del mapa, bajo tierra firme,
 ## lejos de los monumentos y de las otras plantas. {} si no vale.
-static func _try_site(w, ti: int, q: Array, att: int, hg, placed: Array) -> Dictionary:
-	var th: Dictionary = THEMES[ti]
+static func _try_site(w, ti: int, q: Array, att: int, hg, placed: Array, custom: Dictionary = {}) -> Dictionary:
+	var th: Dictionary = THEMES[ti] if custom.is_empty() else custom
 	var rng := JS.mulberry(SEED + 7919 * (ti + 1) + 104729 * att + int(q[0] * 13.0 + q[1] * 31.0))
 	var D := {"i": ti, "k": th.k, "n": th.n, "lvl": int(th.lvl), "th": th}
 	if not _layout(D, rng, int(th.rooms)):
@@ -245,8 +260,9 @@ static func _try_site(w, ti: int, q: Array, att: int, hg, placed: Array) -> Dict
 	var sz := (float(S.z) + float(S.h) * 0.5) * C
 	D.ox = float(q[0]) + ux * 10.0 - sx
 	D.oz = float(q[1]) + uz * 10.0 - sz
-	var lim := T.HALF - 14.0
-	if D.ox < -lim or D.oz < -lim or D.ox + N * C > lim or D.oz + N * C > lim:
+	var lim_x := T.half_x() - 14.0 if not custom.is_empty() else T.HALF - 14.0
+	var lim_z := T.half_z() - 14.0 if not custom.is_empty() else T.HALF - 14.0
+	if D.ox < -lim_x or D.oz < -lim_z or D.ox + N * C > lim_x or D.oz + N * C > lim_z:
 		return {}
 	var lo := 1e9
 	var gx := 0.0
@@ -943,7 +959,9 @@ static func _props(D: Dictionary, rng) -> void:
 
 
 static func boss_spec(th: Dictionary) -> Dictionary:
-	return {"kind": th.boss, "rar": int(th.brar), "lvl": int(th.lvl) + 4}
+	var spec := {"kind": th.boss, "rar": int(th.brar), "lvl": int(th.get("boss_level",int(th.lvl)+4))}
+	if th.has("boss_hp"): spec["hp"] = float(th.boss_hp)
+	return spec
 
 
 static func _pick(tbl: Array, rng) -> String:

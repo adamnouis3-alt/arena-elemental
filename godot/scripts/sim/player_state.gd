@@ -41,7 +41,7 @@ var xp := 0
 var pets: Array = [] # [{id, kind}]
 var bonus := {"hp": 0, "pet": 0, "fly": 0}
 var mount = null # {id, kind}
-var eq := {"arma": "katana", "baculo": "aprendiz", "armadura": null, "botas": null}
+var eq := {"arma": "katana", "baculo": "aprendiz", "armadura": null, "botas": null, "yelmo": null, "hombreras": null, "brazales": null, "guantes": null, "quijotes": null, "grebas": null}
 var hand := "arma"
 ## camera mode: "3p" or "1p" (toggleCam, key V)
 var cam := "3p"
@@ -185,6 +185,9 @@ func w_mul() -> float:
 ## armorK=()=>Math.min(.75,(armhierro?.3:armcuero?.15:0)+sk('pie')*.04)
 func armor_k() -> float:
 	var ak: float = 0.3 if eq.armadura == "armhierro" else (0.15 if eq.armadura == "armcuero" else float(Ref.t("EQUIP").get(eq.armadura, {}).get("ak", 0.0)) if eq.armadura != null else 0.0) # "ak": dungeon_data.gd armour
+	for sl in ["yelmo", "hombreras", "brazales", "guantes", "quijotes", "grebas", "botas"]: # piezas sueltas (elf_gear.gd PARTS)
+		if eq.get(sl) != null:
+			ak += float(Ref.t("EQUIP").get(eq[sl], {}).get("ak", 0.0))
 	return minf(0.75, ak + skv("pie") * 0.04)
 
 

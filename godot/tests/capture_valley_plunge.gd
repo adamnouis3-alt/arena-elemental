@@ -28,6 +28,16 @@ func run_test() -> void:
 	if not Data.plunge_pool: quit(); return
 	var pool=game.valley_renderer.trail_dressing.get_node("PozaDelBarranco")
 	print("ELEMENTAL_PLUNGE_PARTICLES spray=",pool.spray.emitting," mist=",pool.mist.emitting)
+	var pass_tag:="vestido" if Data.ravine_polished() else "base"
+	scout.look_at_from_position(Vector3(-60.,Data.ground(-60.,-306.)+4.2,-306.),Vector3(-36.,99.6,-331.))
+	for i in 54: await process_frame
+	await shot("Elemental-Barranco-acceso-"+pass_tag)
+	scout.look_at_from_position(Vector3(-49.,Data.ground(-49.,-323.)+2.6,-323.),Vector3(-33.,98.,-331.))
+	for i in 54: await process_frame
+	await shot("Elemental-Barranco-repisa-"+pass_tag)
+	scout.look_at_from_position(Vector3(-17.5,99.6,-304.0),Vector3(-30.7,93.6,-314.0))
+	for i in 54: await process_frame
+	await shot("Elemental-Barranco-rebosadero-"+pass_tag)
 	scout.look_at_from_position(Vector3(0.,128.,-271.),Vector3(-41.,126.,-358.))
 	var ms:Array[float]=[]
 	var before:=Time.get_ticks_usec()

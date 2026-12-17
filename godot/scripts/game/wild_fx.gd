@@ -347,7 +347,10 @@ func _carcasses(w) -> void:
 			pool.position.y = 0.06
 			n.add_child(pool)
 			var cv = load("res://scripts/game/creature_visual.gd").new()
-			cv.setup(String(c.kind))
+			if w.has_meta("elemental_valley"):
+				load("res://landscape/valley_fauna_look.gd").setup(cv, String(c.kind), true)
+			else:
+				cv.setup(String(c.kind))
 			cv.scale = Vector3.ONE * float(c.sc)
 			if cv.has_meta("spider_glb"):
 				load("res://scripts/game/spider_rig.gd").die(cv, true)

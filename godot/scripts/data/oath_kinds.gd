@@ -26,7 +26,8 @@ const MOB := {
 const TAME := {"caballo": {"food": ["bayas"], "n": 3, "d": "3 bayas", "hp": 220, "dmg": 10}}
 ## más lento que antes (petición del usuario: 18 / 28 corría demasiado): W trota, Espacio galopa; seat / back
 ## fit oath_horse.gd's saddle
-const MOUNT := {"caballo": {"spd": 6, "run": 15, "jump": 11, "seat": 1.0, "back": 0.05}}
+## salto: 7.4 con gravedad 22 (freerun.gd) = 1.24 m de pico, el del salto de valla de horse_full.glb (antes 11 = 2.75 m: flotaba sobre la sombra)
+const MOUNT := {"caballo": {"spd": 6, "run": 15, "jump": 7.4, "seat": 1.0, "back": 0.05}}
 
 
 static func install(t: Dictionary) -> void:

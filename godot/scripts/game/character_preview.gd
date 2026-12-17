@@ -296,13 +296,13 @@ func _body(k: String) -> Dictionary:
 	if bodies.has(k):
 		return bodies[k]
 	var b := {}
-	if k == "" or not ElfSkin.available():
+	if k == "" or not ElfSkin.available() or (k == "elfa" and not load("res://scripts/game/elfa_skin.gd").available()):
 		var hm = HeroModel.new()
 		var g: Node3D = hm.build("#a01828")
 		stand.add_child(g)
 		b = {"n": g, "kind": "hero", "hm": hm, "clips": HeroClips.new()}
 	else:
-		var e = ElfSkin.new()
+		var e = load("res://scripts/game/elfa_skin.gd").new() if k == "elfa" else ElfSkin.new()
 		e.name = "elfo_" + k
 		e.shared = false # solo reposo: no hace falta convertir los clips compartidos
 		stand.add_child(e)
@@ -319,9 +319,10 @@ func _animate(b: Dictionary, dt: float) -> void:
 		b.clips.update(b.hm, st, dt)
 	else:
 		var e = b.elf
-		e._play("idle", 0.2)
+		e._play("Idle_Loop" if e.skin == "elfa" else "idle", 0.2)
 		e.ap.advance(dt)
-		e._life(dt, {}, null)
+		if e.skin != "elfa":
+			e._life(dt, {}, null)
 
 
 func _burst() -> void:

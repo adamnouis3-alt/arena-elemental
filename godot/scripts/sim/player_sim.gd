@@ -5,6 +5,7 @@ extends RefCounted
 const JS := preload("res://scripts/core/jsmath.gd")
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const WaterMotion := preload("res://landscape/water_motion.gd")
 const Pets := preload("res://scripts/sim/pets.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
@@ -147,7 +148,16 @@ static func update_player(w, dt: float, _t: float) -> void:
 		Combat.update_atk(w, dt)
 		return
 	var g0: float = Terrain.ground(P.pos.x, P.pos.z)
-	P.swim = not P.fly and g0 < -0.9 and P.pos.y < -0.6
+	var water: WaterMotion = w.get_meta("valley_water") if Terrain.valley and w.has_meta("valley_water") else null
+	var water_y := WaterMotion.NO_SURFACE
+	if water != null and not P.fly:
+		water_y = water.surface_at(Vector2(P.pos.x,P.pos.z),g0)
+	var in_water: bool = water_y != WaterMotion.NO_SURFACE and P.pos.y < water_y
+	if water == null:
+		in_water = g0 < -0.9 and P.pos.y < 0.
+		P.swim = not P.fly and in_water and P.pos.y < -0.6
+	else:
+		P.swim = in_water and P.pos.y < water_y-.6
 	if P.swim and P.mount != null:
 		Pets.dismount(w)
 		w.msg("Tu montura no nada")
@@ -184,7 +194,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 		P.fly_t = 0.0
 		P.fbrk = 0.0
 		P.ftrick = ""
-		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not (g0 < -0.9 and P.pos.y < 0.0) # no sprint bobbing at the water line
+		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not in_water # no sprint bobbing at the water line
 		want_run = Freerun.winded(P, want_run, shift and wl > 0.1) # out of breath: walk until FR_REST stamina (no 2-stamina flicker)
 		var speed: float
 		if P.swim:
@@ -240,11 +250,20 @@ static func update_player(w, dt: float, _t: float) -> void:
 				vel.z *= SLIDE_MAX / hl
 		elif P.dash_t <= 0:
 			var k2 := minf(1, dt * (10.0 if (P.on_ground or P.swim) else 2.5))
-			vel.x = JS.lerp_js(vel.x, dx * speed, k2)
-			vel.z = JS.lerp_js(vel.z, dz * speed, k2)
+			var current := Vector2.ZERO
+			if water != null and in_water:
+				if P.swim: current = water.current(Vector2(P.pos.x,P.pos.z),water_y,water_y-g0)
+				# El agarre en el agua sube con la profundidad sumergida.
+				k2 = 1.-exp(-dt*lerpf(4.,7.,smoothstep(0.,1.3,water_y-P.pos.y)))
+			vel.x = JS.lerp_js(vel.x, dx * speed + current.x, k2)
+			vel.z = JS.lerp_js(vel.z, dz * speed + current.y, k2)
 		elif P.adash_t > 0:
 			vel = _dash_vel(P, vel, speed if wl > 0.1 else 0.0)
-		if P.swim:
+		if P.swim and water != null:
+			var float_y := water_y-(.65 if up else .76)
+			var rise := clampf((float_y-P.pos.y)*3.,-2.,3.)
+			vel.y = lerpf(vel.y,rise,1.-exp(-dt*5.))
+		elif P.swim:
 			# Space held rises to the surface and stays there (it is also the sprint key now: no bobbing out of the
 			# water and back at running speed)
 			vel.y = JS.lerp_js(vel.y, 3.0 if up and P.pos.y < -0.7 else (-0.75 - P.pos.y) * 3, minf(1, dt * 4))
@@ -294,6 +313,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 	if not P.fly and not P.swim and not P.slide and P.dash_t <= 0:
 		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
 	var g: float = w.ground_at(pos.x, pos.z, pos.y)
+	if water != null and not P.fly:
+		vel = water.contact(w,P.pos,pos,vel,g,water_y,P.swim)
 	if P.fly:
 		P.fly_h = pos.y - g
 		if pos.y <= g:
@@ -305,7 +326,9 @@ static func update_player(w, dt: float, _t: float) -> void:
 				P.jumps = 0
 	else:
 		var was: bool = P.on_ground
-		if pos.y <= g + 0.02 or (P.on_ground and pos.y - g < 0.35 and vel.y <= 0):
+		# La tolerancia de aterrizaje no debe anular los primeros milímetros de flotación.
+		var rising_in_water: bool = P.swim and vel.y > 0.0 and pos.y >= g
+		if (pos.y <= g + 0.02 and not rising_in_water) or (P.on_ground and pos.y - g < 0.35 and vel.y <= 0):
 			pos.y = g
 			if not was and not P.swim and vel.y < -LAND_VY and not Freerun.drop_roll(w, vel, shift): # sprinting: roll out
 				# landing: body dip (visual), harder falls dip more
@@ -403,6 +426,9 @@ static func jump_press(w, now_ms: float = -1.0) -> void:
 static func set_fly(w, on: bool) -> void:
 	var P = w.P
 	if P.dead > 0:
+		return
+	if on and w.get_meta("oso_primordial_sellado",false):
+		w.msg("No hay espacio para volar bajo la bóveda.")
 		return
 	if on:
 		if P.fly or P.swim:
