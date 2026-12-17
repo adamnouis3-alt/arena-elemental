@@ -48,6 +48,10 @@ var _pv: SubViewportContainer = null # Equipo: retrato del héroe (una cámara p
 var _pv_vp: SubViewport = null
 var _pv_cam: Camera3D = null
 var _sig := ""
+var _gs: ScrollContainer = null # Inventario: la rejilla de objetos se desplaza sola (la ficha queda siempre a la vista)
+var _gs_v := 0 # posición de esa rejilla, que se conserva al elegir un objeto (el panel se rehace entero)
+const BAG_COLS := 11
+const BAG_ROWS := 4 # filas visibles sin desplazar
 
 
 func _init() -> void:
@@ -210,6 +214,9 @@ func refresh_inv(w_) -> void:
 			worn.append(P.eq[s])
 	if sel != null and not (Inv.count(P, sel) > 0) and not worn.has(sel):
 		sel = null
+	if is_instance_valid(_gs) and _gs.is_inside_tree():
+		_gs_v = _gs.scroll_vertical
+	_gs = null
 	if _pv != null and _pv.get_parent() != null: # el retrato se conserva entre refrescos
 		_pv.get_parent().remove_child(_pv)
 	Kit.clear(body)
@@ -236,6 +243,9 @@ func set_tab(id: String) -> void:
 func set_fil(id: String) -> void:
 	fil = id
 	sel = null
+	_gs_v = 0
+	if is_instance_valid(_gs):
+		_gs.scroll_vertical = 0
 	refresh_inv(w)
 
 
@@ -418,7 +428,11 @@ func _bag_tab() -> void:
 	var rv := VBoxContainer.new()
 	rv.add_theme_constant_override("separation", 10)
 	right.add_child(rv)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	rv.add_child(top)
 	var fl := HFlowContainer.new()
+	fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fl.add_theme_constant_override("h_separation", 6)
 	for f in FILS:
 		var on: bool = fil == f[0]
@@ -426,26 +440,60 @@ func _bag_tab() -> void:
 		b.name = "fil_" + f[0]
 		b.pressed.connect(set_fil.bind(f[0]))
 		fl.add_child(b)
-	rv.add_child(fl)
+	top.add_child(fl)
+	top.add_child(_load_box(P))
 	var list := Inv.bag(P, fil)
 	if sel == null and list.size():
 		sel = list[0]
 	var grid := GridContainer.new()
-	grid.columns = 8
+	grid.columns = BAG_COLS
 	grid.name = "items"
 	grid.add_theme_constant_override("h_separation", 7)
 	grid.add_theme_constant_override("v_separation", 7)
 	for k in list:
 		grid.add_child(_cell(k))
-	for i in Inv.bag_pad(list.size()):
+	for i in maxi(BAG_COLS * BAG_ROWS, ceili(list.size() / float(BAG_COLS)) * BAG_COLS) - list.size(): # casillas vacías hasta llenar la fila
 		var e := Panel.new()
 		e.custom_minimum_size = Vector2(64, 64)
 		var es := Kit.box(Color(0, 0, 0, 0.25), Color("#2a2040"), 10, 1, 0)
 		e.add_theme_stylebox_override("panel", es)
 		e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		grid.add_child(e)
-	rv.add_child(grid)
+	var gs := ScrollContainer.new()
+	gs.name = "items_scroll"
+	gs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	gs.custom_minimum_size.y = BAG_ROWS * 71 - 7
+	gs.add_child(grid)
+	rv.add_child(gs)
+	_gs = gs
+	if _gs_v > 0: # vuelve a la fila donde estabas en cuanto la rejilla tenga tamaño
+		var vb := gs.get_v_scroll_bar()
+		var want := _gs_v
+		vb.changed.connect(func(): vb.value = want, CONNECT_ONE_SHOT)
+	rv.add_child(_hline())
 	rv.add_child(_detail(sel))
+
+
+## Carga de la mochila (attributes.gd): pasar del máximo te frena, así que se ve junto a la rejilla.
+func _load_box(P) -> Control:
+	var ld: float = Attr.load_of(P)
+	var cap: float = Attr.carry(P)
+	var over := ld > cap
+	var col := Color("#ff8a5a") if over else (Color("#e9c46a") if ld > cap * 0.85 else Color("#8fd0a0"))
+	var v := VBoxContainer.new()
+	v.name = "carga"
+	v.custom_minimum_size.x = 170
+	v.add_theme_constant_override("separation", 3)
+	v.tooltip_text = "Peso que llevas / carga máxima. Si te pasas vas más lento; sube «Peso» en Atributos (L)."
+	var l := Kit.label("Carga  %d / %d kg%s" % [int(ld), int(cap), "  · lento" if over else ""], 12, col, over)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	v.add_child(l)
+	var b := Kit.bar(6, col)
+	b.value = minf(1.0, ld / maxf(cap, 1.0))
+	b.mouse_filter = Control.MOUSE_FILTER_PASS
+	v.add_child(b)
+	return v
 
 
 func _cell(k: String) -> Button:
@@ -1245,7 +1293,7 @@ func _equip_tab() -> void:
 	xb.value = minf(1.0, float(P.xp) / maxf(1.0, need))
 	lvv.add_child(xb)
 	lvv.add_child(St.label("%d / %d EXP" % [P.xp, need], 12, St.DIM))
-	for st in Inv.stats(P) + [["boots", "#9adfa0", "Velocidad", "+%d %%" % int(JS.js_round((P.spd_mul() - 1) * 100))]]:
+	for st in Inv.stats(P) + [["boots", "#9adfa0", "Velocidad", ("%+d %%" % int(JS.js_round((P.spd_mul() - 1) * 100))) + (" (carga)" if Attr.carry_mul(P) < 1.0 else "")]]:
 		var r := HBoxContainer.new()
 		r.add_theme_constant_override("separation", 8)
 		r.add_child(Kit.icon_rect(Kit.ico_s(st[0], st[1], 32), 18))
