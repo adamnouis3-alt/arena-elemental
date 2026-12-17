@@ -8,8 +8,8 @@ const Kit := preload("res://scripts/game/ui_kit.gd")
 
 const GOLD := Color("#e9c77a")
 const GOLD_SOFT := Color(0.914, 0.78, 0.478, 0.55)
-const BG_TOP := Color(0.1, 0.07, 0.22, 0.86)
-const BG_BOT := Color(0.035, 0.03, 0.09, 0.9)
+const BG_TOP := Color(0.1, 0.07, 0.22, 0.94) # casi opaco: el mundo de detrás ya no estorba al leer
+const BG_BOT := Color(0.035, 0.03, 0.09, 0.97)
 const INK := Color(0.05, 0.03, 0.11, 0.92)
 const TXT := Color("#f3ecdd")
 const DIM := Color("#b9b0c9")

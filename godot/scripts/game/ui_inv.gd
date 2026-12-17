@@ -110,6 +110,7 @@ func _init() -> void:
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.clip_contents = true
 	v.add_child(scroll)
 	var bm := MarginContainer.new()
 	bm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -348,53 +349,20 @@ func _bag_tab() -> void:
 	lv.add_theme_constant_override("separation", 8)
 	left.add_child(lv)
 	lv.add_child(Kit.label("EQUIPO", 12, SEC, true))
-	var eql := GridContainer.new()
-	eql.columns = 2
-	eql.add_theme_constant_override("h_separation", 8)
-	eql.add_theme_constant_override("v_separation", 8)
-	lv.add_child(eql)
-	var FEL: Dictionary = Ref.t("FEL")
-	for spec in Inv.SLOTS:
-		var s: String = spec[0]
-		var k = P.eq[s]
-		var r: int = Inv.rar(k) if k else 0
-		var hand: bool = P.hand == s
-		var cell := Button.new()
-		cell.name = "eqs_" + s
-		cell.focus_mode = Control.FOCUS_NONE
-		cell.custom_minimum_size = Vector2(112, 118)
-		var border: Color = Color("#e9c46a") if hand else (Color.WHITE if k and sel == k else (Kit.RB[r] if k and r > 0 else Color("#3a2c55")))
-		for st in ["normal", "hover", "pressed"]:
-			cell.add_theme_stylebox_override(st, Kit.box(Color(1, 1, 1, 0.05) if st != "hover" else Color(1, 1, 1, 0.09), border, 10, 2 if hand or (k and sel == k) else 1, 4))
-		if k:
-			cell.pressed.connect(select.bind(k))
-		var cv := VBoxContainer.new()
-		cv.set_anchors_preset(Control.PRESET_FULL_RECT)
-		cv.add_theme_constant_override("separation", 2)
-		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(cv)
-		var lb := Kit.label(("EN MANO · " if hand else "") + String(spec[1]).to_upper(), 10, Color("#e9c46a") if hand else SUB, hand)
-		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cv.add_child(lb)
-		var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#ffffff1c"), 40)
-		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		cv.add_child(ic)
-		var nm := Kit.label(Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío"), 12, Kit.RT[r] if k else Color("#6a5c80"), k != null)
-		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		nm.name = "name"
-		cv.add_child(nm)
-		if k and P.fus.has(k):
-			var fl := Kit.label("✦ " + String(FEL[P.fus[k].e].n), 10, Color(FEL[P.fus[k].e].c))
-			fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cv.add_child(fl)
-		if k:
-			var ub := Kit.button("Quitar", Color(0, 0, 0, 0.35), Color("#4a3a66"), Color("#f1ece4"), 11, 24)
-			ub.name = "uneq_" + s
-			ub.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			ub.pressed.connect(_unequip.bind(s))
-			cv.add_child(ub)
-		eql.add_child(cell)
+	# en mano: arma y báculo, grandes (X cambia entre ellos); armadura: 8 casillas pequeñas en dos filas.
+	# Se elige una casilla para ver la ficha abajo a la derecha, y desde ahí «Quitar».
+	var hands := HBoxContainer.new()
+	hands.add_theme_constant_override("separation", 8)
+	lv.add_child(hands)
+	for s in ["arma", "baculo"]:
+		hands.add_child(_eq_slot(s, true))
+	var arm := GridContainer.new()
+	arm.columns = 4
+	arm.add_theme_constant_override("h_separation", 6)
+	arm.add_theme_constant_override("v_separation", 6)
+	for s in ["yelmo", "hombreras", "armadura", "brazales", "guantes", "quijotes", "grebas", "botas"]: # de la cabeza a los pies
+		arm.add_child(_eq_slot(s, false))
+	lv.add_child(arm)
 	# #ivstats
 	var stg := GridContainer.new()
 	stg.columns = 2
@@ -417,7 +385,7 @@ func _bag_tab() -> void:
 		p.add_child(h)
 		stg.add_child(p)
 	lv.add_child(stg)
-	var hint := Kit.label("Pulsa X para cambiar entre arma y báculo. La magia solo funciona con el báculo en mano.", 12, Color("#8a7ca4"))
+	var hint := Kit.label("X cambia entre arma y báculo · la magia necesita el báculo en mano", 11, Color("#8a7ca4"))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = 226
 	lv.add_child(hint)
@@ -494,6 +462,60 @@ func _load_box(P) -> Control:
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	v.add_child(b)
 	return v
+
+
+## Casilla de equipo de la mochila. `big`: arma y báculo (nombre debajo); si no, solo el icono con el nombre de la ranura.
+func _eq_slot(s: String, big: bool) -> Button:
+	var P = w.P
+	var spec: Array = []
+	for x in Inv.SLOTS:
+		if x[0] == s:
+			spec = x
+	var k = P.eq[s]
+	var r: int = Inv.rar(k) if k else 0
+	var hand: bool = P.hand == s
+	var on: bool = k != null and sel == k
+	var cell := Button.new()
+	cell.name = "eqs_" + s
+	cell.focus_mode = Control.FOCUS_NONE
+	cell.custom_minimum_size = Vector2(112, 92) if big else Vector2(52, 66)
+	cell.tooltip_text = "%s: %s" % [spec[1], Ref.item_name(k) if k else ("Puños" if s == "arma" else "vacío")]
+	var border: Color = Kit.A_GOLD if hand else (Color.WHITE if on else (Kit.RB[r] if k and r > 0 else Color("#3a2c55")))
+	var bg: Color = (Color(1, 1, 1, 0.06) if r < 2 else Kit.RB[r] * Color(1, 1, 1, 0.18)) if k else Color(0, 0, 0, 0.22)
+	for st in ["normal", "hover", "pressed"]:
+		var sb := Kit.box(bg.lightened(0.08) if st == "hover" else bg, PURPLE.lightened(0.2) if st == "hover" and not hand else border, 10, 2 if hand or on else 1, 3)
+		if hand:
+			sb.shadow_color = Color(Kit.A_GOLD, 0.3)
+			sb.shadow_size = 6
+		cell.add_theme_stylebox_override(st, sb)
+	if k:
+		cell.pressed.connect(select.bind(k))
+	var cv := VBoxContainer.new()
+	cv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cv.add_theme_constant_override("separation", 1)
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(cv)
+	if big:
+		var lb := Kit.label(("EN MANO · " if hand else "") + String(spec[1]).to_upper(), 9, Kit.A_GOLD if hand else SUB, hand)
+		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(lb)
+	var ic := Kit.icon_rect(Kit.ico(k) if k else Kit.ico_s(spec[2], "#ffffff22"), 36 if big else 30)
+	ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(ic)
+	var nm := Kit.label((Ref.item_name(k) if k else ("Puños" if s == "arma" else "Vacío")) if big else String(spec[1]), 11 if big else 9, (Kit.RT[r] if k else Color("#6a5c80")) if big else (SUB if k else Color("#5a4c70")), big and k != null)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.custom_minimum_size.x = 104 if big else 48
+	nm.name = "name"
+	cv.add_child(nm)
+	if big and k and P.fus.has(k):
+		var FEL: Dictionary = Ref.t("FEL")
+		var fl := Kit.label("✦ " + String(FEL[P.fus[k].e].n), 9, Color(FEL[P.fus[k].e].c))
+		fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cv.add_child(fl)
+	return cell
 
 
 func _cell(k: String) -> Button:
@@ -638,6 +660,8 @@ func _detail(k) -> Control:
 	act.add_theme_constant_override("separation", 8)
 	if Inv.can_use(k) and Inv.count(P, k) > 0 and not eqd:
 		act.add_child(_act_button(Inv.use_label(k), "use_" + k, _use.bind(k)))
+	if eqd: # lo llevas puesto: se quita desde aquí (las casillas de equipo ya no llevan botón)
+		act.add_child(_act_button("Quitar", "uneq_" + String(e.s), _unequip.bind(String(e.s))))
 	if FUSE.has(k) and Inv.count(P, k) > 0:
 		for s in ["arma", "baculo"]:
 			if P.eq[s]:
@@ -1088,6 +1112,11 @@ func _attr_tab() -> void:
 	var head := _sec("Puntos libres: %d" % Attr.free_points(P), "Ganas %d puntos por nivel · aparte de las habilidades · reiniciar es gratis" % Attr.PER_LEVEL)
 	head.name = "at_free"
 	body.add_child(head)
+	var ld := Attr.load_of(P)
+	var cap := Attr.carry(P)
+	var lb := Kit.label("Carga: %d / %d kg%s" % [int(ld), int(cap), "  · vas más lento" if ld > cap else ""], 13, Color("#ff8a5a") if ld > cap else Color("#c8b8e0"))
+	lb.name = "at_load"
+	body.add_child(lb) # arriba, junto a los puntos: al fondo quedaba cortada por el marco
 	var gr2 := GridContainer.new()
 	gr2.columns = 2
 	gr2.add_theme_constant_override("h_separation", 9)
@@ -1104,11 +1133,6 @@ func _attr_tab() -> void:
 		card.custom_minimum_size.x = 330
 		gr2.add_child(card)
 	body.add_child(gr2)
-	var ld := Attr.load_of(P)
-	var cap := Attr.carry(P)
-	var lb := Kit.label("Carga: %d / %d%s" % [int(ld), int(cap), "  · vas más lento" if ld > cap else ""], 13, Color("#ff8a5a") if ld > cap else Color("#c8b8e0"))
-	lb.name = "at_load"
-	body.add_child(lb)
 	var rb := _act_button("Reiniciar atributos", "at_reset", func(): Attr.reset(w); refresh_inv(w))
 	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	rb.disabled = Attr.spent(P) == 0

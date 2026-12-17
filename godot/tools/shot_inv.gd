@@ -41,6 +41,10 @@ func _process(_dt: float) -> bool:
 			w.P.adm.god = true
 			load("res://scripts/sim/admin.gd").run_cmd(w, "/time day")
 			load("res://scripts/sim/admin.gd").run_cmd(w, "/giveall")
+			var EQ: Dictionary = load("res://scripts/data/ref_data.gd").t("EQUIP")
+			for k in w.P.inv.keys(): # algunas piezas puestas, para ver las casillas llenas
+				if EQ.has(k) and String(EQ[k].s) in ["yelmo", "armadura", "botas", "guantes"] and w.P.eq[EQ[k].s] == null:
+					load("res://scripts/sim/inventory_ops.gd").use_item(w, k)
 			w.P.lvl = 12
 			w.P.xp = 340
 			w.P.hp = w.P.mhp() * 0.86
