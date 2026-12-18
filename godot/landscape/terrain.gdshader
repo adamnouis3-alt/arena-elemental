@@ -234,8 +234,11 @@ void fragment(){
      mount*=vec3(.94,.97,1.03); // perspectiva aérea: algo más frío
      ALBEDO=mix(ALBEDO,mount,mw*.92);
      // forma: la luz se dobla por crestas y cárcavas (la malla de lejos es lisa y parecían conos)
-     vec3 grad=vec3(mtn_h(wp+vec3(2.,0.,0.),ax)-gully,mtn_h(wp+vec3(0.,2.,0.),ax)-gully,mtn_h(wp+vec3(0.,0.,2.),ax)-gully)*.5;
-     grad-=n*dot(grad,n);
+     // gradiente del relieve en la superficie a partir de las derivadas de pantalla (Mikkelsen): antes eran 3 lecturas
+     // más de mtn_h por píxel (~4 ms en una GPU integrada); de lejos un píxel ya mide metros y se ve igual
+     vec3 r1=cross(dpy,n), r2=cross(n,dpx);
+     float det=dot(dpx,r1);
+     vec3 grad=(dFdx(gully)*r1+dFdy(gully)*r2)/(abs(det)>1e-6?det:1e-6);
      vec3 bent=normalize(n-grad*14.*mw*(.35+.65*steep));
      NORMAL=normalize((VIEW_MATRIX*vec4(bent,0.)).xyz);
    }

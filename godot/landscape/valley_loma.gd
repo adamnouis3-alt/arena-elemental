@@ -28,6 +28,7 @@ func install(w) -> bool:
 	room=pack.instantiate()
 	room.colisiones_sala=false # PlayerSim uses its own swept geometry
 	room.noche=.40
+	process_priority=10 # después de room (luz_loma.gd ajustar)
 	add_child(room)
 	for g in room.find_children("*","GeometryInstance3D",true,false): g.set_meta("no_toon",true)
 	for node in room.find_children("Hunyuan3D*","MeshInstance3D",true,false):
@@ -50,6 +51,24 @@ func install(w) -> bool:
 	w.P.yaw=PI*.5;w.P.face=w.P.yaw;w.P.vis_rot=w.P.yaw
 	print("LOMA_PLANTA1_READY root=",global_position," spawn=",w.P.pos," boxes=",solid.size())
 	return true
+
+## Luces de la casa (rendimiento): en Compatibility cada luz que toca una malla la vuelve a dibujar, y la casa tiene
+## ~400 mallas. Las lámparas siguen la noche de verdad (antes noche=.40 fijo: encendidas a mediodía), se apagan lejos
+## (LIGHT_FAR) y las sombras de luces puntuales solo se calculan con el jugador dentro. Corre tras luz_loma.gd.
+const LIGHT_FAR := 55.0
+func _process(_dt: float) -> void:
+	if room == null or world == null: return
+	var p: Vector3 = world.P.pos
+	var inn := inside(p)
+	var n: float = load("res://landscape/valley_night.gd").night_k(world)
+	room.noche = maxf(n, .40 if inn else 0.0) # dentro, algo de luz cálida también de día
+	var near := p.distance_to(global_position) < LIGHT_FAR
+	for o in room.lamps:
+		if not near: o.visible = false
+		if o is OmniLight3D: o.shadow_enabled = inn
+	if room.get("lumbre") != null:
+		room.lumbre.shadow_enabled = inn
+		if not near: room.lumbre.visible = false
 
 func _box(p:Vector3,d:Vector3)->void:
 	var lo:=to_global(p-d*.5);var hi:=to_global(p+d*.5)

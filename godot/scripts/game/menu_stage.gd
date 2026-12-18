@@ -516,7 +516,12 @@ func _place_cam() -> void:
 
 
 func _process(dt: float) -> void:
-	if not is_visible_in_tree():
+	# Rendimiento: con UPDATE_ALWAYS la vista 3D se seguía dibujando (MSAA 2x, ~500 llamadas) durante toda la
+	# partida, con el menú oculto. Solo se dibuja mientras se ve.
+	var shown := is_visible_in_tree() and DisplayServer.get_name() != "headless"
+	var mode := SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
+	if vp.render_target_update_mode != mode: vp.render_target_update_mode = mode
+	if not shown:
 		return
 	t += dt
 	_place_cam()
