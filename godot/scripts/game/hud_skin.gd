@@ -85,6 +85,8 @@ func _init() -> void:
 static func cell_color(x: float, z: float) -> Color:
 	if Terrain.valley and (absf(x)>Terrain.half_x() or absf(z)>Terrain.half_z()):
 		return Color("#1c1729")
+	if Terrain.valley:
+		return valley_color(x, z)
 	var h := Terrain.height(x, z)
 	var c: Color
 	if h < (0.0 if Terrain.valley else 0.5):
@@ -109,6 +111,45 @@ static func cell_color(x: float, z: float) -> Color:
 		var trail:=Terrain.Valley.raw(x,z,1)
 		c=c.lerp(Color("#a79569"),trail*.56)
 	return c.lerp(Color(0.46, 0.34, 0.18), 0.14) # un poco de sepia: mapa viejo
+
+
+## Mapa del valle como un mapa de explorador: color por altura (prado, monte, roca, nieve), relieve sombreado con luz del
+## noroeste, curvas de nivel cada 20 m (más marcadas cada 100), orilla de arena, agua más oscura cuanto más honda,
+## sendas en tinta parda y grano de papel. Cinco lecturas de altura por casilla.
+const V_RAMP := [[-1.0, Color("#86a05e")], [8.0, Color("#6f8f4e")], [28.0, Color("#5d7a45")], [55.0, Color("#8d8a5c")],
+	[85.0, Color("#93836a")], [112.0, Color("#9d9384")], [130.0, Color("#d2cec2")]]
+static func valley_color(x: float, z: float) -> Color:
+	var h := Terrain.height(x, z)
+	var e := 4.0
+	var hx0 := Terrain.height(x - e, z)
+	var hx1 := Terrain.height(x + e, z)
+	var hz0 := Terrain.height(x, z - e)
+	var hz1 := Terrain.height(x, z + e)
+	var grain := 0.97 + 0.06 * fposmod(sin(x * 12.9898 + z * 78.233) * 43758.5453, 1.0) # grano del papel
+	if h < 0.0: # agua: más honda, más oscura; ondas finas
+		var c := Color("#5d8fa8").lerp(Color("#2e5a78"), clampf(-h / 6.0, 0.0, 1.0))
+		if hx0 >= 0.0 or hx1 >= 0.0 or hz0 >= 0.0 or hz1 >= 0.0:
+			c = c.lightened(0.18) # orilla del agua
+		return (c * grain).lerp(Color(0.46, 0.34, 0.18), 0.08)
+	var c: Color = V_RAMP[0][1]
+	for i in range(1, V_RAMP.size()):
+		var a: Array = V_RAMP[i - 1]
+		var b: Array = V_RAMP[i]
+		if h >= float(a[0]):
+			c = Color(a[1]).lerp(Color(b[1]), clampf((h - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
+	if h < 1.2:
+		c = c.lerp(Color("#d8c690"), 0.6) # arena de la orilla
+	var n := Vector3(-(hx1 - hx0) / (2.0 * e), 1.0, -(hz1 - hz0) / (2.0 * e)).normalized()
+	var sh := clampf(n.dot(Vector3(-0.55, 0.72, -0.42).normalized()) / 0.72, 0.5, 1.28 if h < 90.0 else 1.1) # relieve: luz del noroeste
+	c = Color(c.r * sh, c.g * sh, c.b * sh)
+	var lv := floorf(h / 20.0)
+	if floorf(hx1 / 20.0) != lv or floorf(hz1 / 20.0) != lv: # curva de nivel
+		c = c.darkened(0.3 if fmod(floorf(maxf(maxf(hx1, hz1), h) / 20.0), 5.0) == 0.0 else 0.16)
+	var trail := Terrain.Valley.raw(x, z, 1)
+	c = c.lerp(Color("#6b4a26"), clampf(trail * 1.6, 0.0, 0.75)) # sendas en tinta
+	c = (c * grain).lerp(Color("#cdb88a"), 0.18) # tinte de pergamino
+	c.a = 1.0
+	return c
 
 
 func _fill(px: float, pz: float, budget: int) -> void:
@@ -154,7 +195,7 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	k = clampf(size.y / 1080.0, 0.6, 2.2)
 	vs = size / k
 	if w.P != null:
-		_fill(w.P.pos.x, w.P.pos.z, 4000 if big else 800) # ~0,4 µs por casilla: el mapa grande se llena en menos de 1 s
+		_fill(w.P.pos.x, w.P.pos.z, 4000 if big else 600) # en el valle, ~2 µs por casilla (relieve): el mapa grande se llena en ~1 s
 	if _dirty:
 		_dirty = false
 		tex.update(img)
@@ -509,6 +550,49 @@ func _quest() -> void:
 
 
 # ---------------- mapa grande ----------------
+## Rosa de los vientos: estrella de ocho puntas, aro de bronce y la N.
+func _map_rose(p: Vector2, rad: float) -> void:
+	draw_circle(p, rad + 6, Color(0.09, 0.064, 0.036, 0.55))
+	draw_arc(p, rad + 6, 0, TAU, 48, Color(T.GOLD_OLD, 0.9), 1.5, true)
+	draw_arc(p, rad - 4, 0, TAU, 48, Color(T.GOLD_OLD, 0.5), 1.0, true)
+	St.star(self, p, rad * 0.62, Color(T.GOLD_OLD, 0.75), 8, 0.3)
+	St.star(self, p, rad * 0.95, Color("#f1d68f"), 4, 0.22)
+	draw_colored_polygon(PackedVector2Array([p, p + Vector2(0, -rad * 0.95), p + Vector2(rad * 0.2, -rad * 0.2)]), Color(0.36, 0.08, 0.05, 0.85)) # media punta norte en rojo
+	T.text(self, "N", p + Vector2(rad * 0.42, -rad * 0.5), 13, Color("#f3e6c4"), 1)
+
+
+## Escala gráfica: una regla de 200 m con tramos alternos.
+func _map_scale(p: Vector2, sc: float) -> void:
+	var L := 200.0 * sc
+	draw_rect(Rect2(p - Vector2(8, 26), Vector2(L + 16, 38)), Color(0.09, 0.064, 0.036, 0.6))
+	for i in 4:
+		draw_rect(Rect2(p + Vector2(L * i / 4.0, -4), Vector2(L / 4.0, 6)), Color("#f1e2bc") if i % 2 == 0 else Color(0.12, 0.085, 0.05))
+	draw_rect(Rect2(p + Vector2(0, -4), Vector2(L, 6)), Color(T.GOLD_OLD, 0.9), false, 1.0)
+	T.text(self, "0", p + Vector2(0, -9), 11, Color(T.TXT, 0.85), 1)
+	T.text(self, "200 m", p + Vector2(L, -9), 11, Color(T.TXT, 0.85), 1)
+
+
+## Leyenda del valle: qué es cada color del mapa.
+func _map_legend(p: Vector2) -> void:
+	var it := [[Color("#7c9a58"), "Prado"], [Color("#8d8a5c"), "Monte"], [Color("#a89e90"), "Roca"], [Color("#d2cec2"), "Cumbre nevada"], [Color("#3f6f8e"), "Agua"], [Color("#6b4a26"), "Senda"]]
+	var tw := 0.0
+	for e in it:
+		tw += 22.0 + T.text_w(e[1], 13) + 20.0
+	tw += 40.0 + T.text_w("Paraje", 13)
+	var x := p.x - tw * 0.5
+	for e in it:
+		if e[1] == "Senda":
+			draw_line(Vector2(x, p.y - 4), Vector2(x + 16, p.y - 4), e[0], 3.0, true)
+		else:
+			draw_rect(Rect2(x, p.y - 11, 16, 12), e[0])
+			draw_rect(Rect2(x, p.y - 11, 16, 12), Color(0, 0, 0, 0.5), false, 1.0)
+		T.text(self, e[1], Vector2(x + 22, p.y), 13, Color(T.TXT, 0.8))
+		x += 22.0 + T.text_w(e[1], 13) + 20.0
+	var pj := pic("res://assets/ui/mapa/paraje.png")
+	if pj != null:
+		draw_texture_rect(pj, Rect2(x, p.y - 20, 22, 22), false)
+	T.text(self, "Paraje", Vector2(x + 26, p.y), 13, Color(T.TXT, 0.8))
+
 ## Parajes con nombre del Valle de la Puerta: [x, z, nombre, (nombre debajo del punto)] (los mismos que da hud.gd place_name al pisarlos).
 static func place_labels() -> Array:
 	if not Terrain.valley:
@@ -549,24 +633,46 @@ func _big_map() -> void:
 		else:
 			T.diamond(self, q, 5.0, Color(0, 0, 0, 0.6))
 			T.diamond(self, q, 3.8, p[2])
-	for L in place_labels(): # nombres de los parajes (solo en el valle)
+	var c := o + Vector2(P.pos.x, P.pos.z) * sc
+	var pj := pic("res://assets/ui/mapa/paraje.png")
+	var taken: Array = [Rect2(c - Vector2(16, 16), Vector2(32, 32))] # el jugador también ocupa sitio
+	var labs := place_labels()
+	for L in labs:
 		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
-		var pj := pic("res://assets/ui/mapa/paraje.png")
 		if pj != null:
-			draw_texture_rect(pj, Rect2(q - Vector2(15, 15), Vector2(30, 30)), false)
+			draw_texture_rect(pj, Rect2(q - Vector2(14, 16), Vector2(28, 28)), false)
 		else:
 			draw_circle(q, 3.2, Color(0.114, 0.082, 0.046, 0.85))
 			draw_circle(q, 2.0, T.GOLD)
-		var hx := T.text_w(L[2], 13) * 0.5 + 6 # el nombre no se sale del mapa
-		T.text(self, L[2], Vector2(clampf(q.x, r.position.x + hx, r.end.x - hx), q.y + (18 if L.size() > 3 else -8)), 13, T.TXT, 1) # el Barranco, debajo: está pegado al Mirador
+		taken.append(Rect2(q - Vector2(10, 14), Vector2(20, 26)))
+	for L in labs: # nombres: arriba, debajo, a la derecha o a la izquierda, donde no pisen a otro
+		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
+		var tw := T.text_w(L[2], 14)
+		var spots := [Vector2(-tw * 0.5, -36), Vector2(-tw * 0.5, 14), Vector2(16, -9), Vector2(-tw - 16, -9), Vector2(-tw * 0.5, -54), Vector2(-tw * 0.5, 32)]
+		var best := Rect2(q + spots[0], Vector2(tw, 20))
+		for sp in spots:
+			var rr := Rect2(q + sp, Vector2(tw, 20)).grow(2)
+			rr.position.x = clampf(rr.position.x, r.position.x + 4, r.end.x - rr.size.x - 4)
+			if not taken.any(func(t): return t.intersects(rr)):
+				best = rr
+				break
+		taken.append(best)
+		var pl := Rect2(best.position - Vector2(6, 0), best.size + Vector2(12, 0)) # cartela de pergamino oscuro bajo el nombre
+		draw_rect(pl, Color(0.09, 0.064, 0.036, 0.62))
+		draw_rect(pl, Color(T.GOLD_OLD, 0.55), false, 1.0)
+		T.text(self, L[2], Vector2(best.get_center().x, best.position.y + 16), 14, Color("#f3e6c4"), 1)
+	_map_rose(Vector2(r.end.x - 60, r.position.y + 74), 36.0)
+	_map_scale(Vector2(r.position.x + 26, r.end.y - 26), sc)
 	var hd := heading(P)
-	var c := o + Vector2(P.pos.x, P.pos.z) * sc
 	var f := Vector2(sin(hd), -cos(hd))
 	var s := Vector2(-f.y, f.x)
-	var ar := PackedVector2Array([c + f * 12, c - f * 8 + s * 7.5, c - f * 3.5, c - f * 8 - s * 7.5])
-	draw_colored_polygon(ar, T.GOLD)
+	var pul := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0) # halo que late: te encuentras de un vistazo
+	draw_texture_rect(St.glow_tex(), Rect2(c - Vector2(34, 34), Vector2(68, 68)), false, Color(1.0, 0.86, 0.5, 0.35 + 0.3 * pul))
+	draw_arc(c, 15.0 + 3.0 * pul, 0, TAU, 40, Color(T.GOLD, 0.8 - 0.4 * pul), 2.0, true)
+	var ar := PackedVector2Array([c + f * 17, c - f * 11 + s * 11, c - f * 5, c - f * 11 - s * 11])
+	draw_colored_polygon(ar, Color("#ffd97a"))
 	ar.append(ar[0])
-	draw_polyline(ar, Color(0.05, 0.036, 0.02, 0.9), 1.4, true)
+	draw_polyline(ar, Color(0.05, 0.036, 0.02, 0.95), 2.0, true)
 	T.title(self, "Mapa", Vector2(vs.x * 0.5, r.position.y - 30), 26, T.GOLD, 1)
 	var hp := Vector2(vs.x - 40, vs.y - 36)
 	var kw := T.text_w("Esc", 14) + 14
@@ -575,6 +681,9 @@ func _big_map() -> void:
 	T.card(self, kr, Color(0.104, 0.075, 0.042, 0.7), T.GOLD_OLD, 5, 1.2)
 	T.text(self, "Esc", Vector2(kr.get_center().x, hp.y - 1), 14, T.TXT, 1)
 	# leyenda: solo lo que hay en esta planta (en el valle no hay campamentos ni guaridas)
+	if Terrain.valley:
+		_map_legend(Vector2(vs.x * 0.5, r.end.y + 34))
+		return
 	var leg: Array = []
 	if not w.camps.is_empty():
 		leg.append("◆ campamentos")
