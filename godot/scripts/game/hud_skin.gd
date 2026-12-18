@@ -302,6 +302,12 @@ func _mm_over(ci: CanvasItem) -> void:
 		else:
 			T.diamond(ci, c + d, 5.4, Color(0, 0, 0, 0.6))
 			T.diamond(ci, c + d, 4.1, p[2])
+	for L in place_labels(): # parajes del valle con su dibujo, si caen dentro
+		var d := Vector2(L[0] - P.pos.x, L[1] - P.pos.z) * sc
+		var lic := pic("res://assets/ui/mapa/%s.png" % L[3])
+		if lic != null and d.length() < MM_R - 14:
+			var z := 40.0 if L[3] == "oso" else 32.0
+			ci.draw_texture_rect(lic, Rect2(c + d - Vector2(z, z) * 0.5, Vector2(z, z)), false)
 	# flecha del jugador (punta de lanza: apunta hacia donde miras)
 	var f := Vector2(sin(hd), -cos(hd))
 	var s := Vector2(-f.y, f.x)
@@ -550,6 +556,11 @@ func _quest() -> void:
 
 
 # ---------------- mapa grande ----------------
+## Tamaño del dibujo de un paraje en el mapa grande (el oso legendario, mayor).
+static func _lab_ic(L: Array) -> float:
+	return 84.0 if L[3] == "oso" else 66.0
+
+
 ## Rosa de los vientos: estrella de ocho puntas, aro de bronce y la N.
 func _map_rose(p: Vector2, rad: float) -> void:
 	draw_circle(p, rad + 6, Color(0.09, 0.064, 0.036, 0.55))
@@ -578,7 +589,7 @@ func _map_legend(p: Vector2) -> void:
 	var tw := 0.0
 	for e in it:
 		tw += 22.0 + T.text_w(e[1], 13) + 20.0
-	tw += 40.0 + T.text_w("Paraje", 13)
+
 	var x := p.x - tw * 0.5
 	for e in it:
 		if e[1] == "Senda":
@@ -588,27 +599,23 @@ func _map_legend(p: Vector2) -> void:
 			draw_rect(Rect2(x, p.y - 11, 16, 12), Color(0, 0, 0, 0.5), false, 1.0)
 		T.text(self, e[1], Vector2(x + 22, p.y), 13, Color(T.TXT, 0.8))
 		x += 22.0 + T.text_w(e[1], 13) + 20.0
-	var pj := pic("res://assets/ui/mapa/paraje.png")
-	if pj != null:
-		draw_texture_rect(pj, Rect2(x, p.y - 20, 22, 22), false)
-	T.text(self, "Paraje", Vector2(x + 26, p.y), 13, Color(T.TXT, 0.8))
 
-## Parajes con nombre del Valle de la Puerta: [x, z, nombre, (nombre debajo del punto)] (los mismos que da hud.gd place_name al pisarlos).
+## Parajes con nombre del Valle de la Puerta: [x, z, nombre, icono pintado en assets/ui/mapa/] (los mismos que da hud.gd place_name al pisarlos).
 static func place_labels() -> Array:
 	if not Terrain.valley:
 		return []
 	var TP = preload("res://landscape/trail_plan.gd")
-	var out: Array = [[TP.OVERLOOK.x, TP.OVERLOOK.y, "Mirador del Pinar"], [TP.CASCADE.x, TP.CASCADE.y, "Barranco del Agua", true],
-		[TP.BEAR.x, TP.BEAR.y, "Ladera del oso"], [TP.PACK.x, TP.PACK.y, "Claro de la manada"]]
+	var out: Array = [[TP.OVERLOOK.x, TP.OVERLOOK.y, "Mirador del Pinar", "mirador"], [TP.CASCADE.x, TP.CASCADE.y, "Barranco del Agua", "barranco"],
+		[TP.BEAR.x, TP.BEAR.y, "Ladera del oso", "oso"], [TP.PACK.x, TP.PACK.y, "Claro de la manada", "manada"]]
 	var gate = preload("res://landscape/valley_portal.gd")
 	if gate.enabled():
-		out.append([gate.SITE.x, gate.SITE.y, "La Puerta"])
+		out.append([gate.SITE.x, gate.SITE.y, "La Puerta", "puerta"])
 	var lake = preload("res://landscape/valley_lake.gd")
 	if lake.enabled():
-		out.append([lake.BOUNDS.get_center().x, lake.BOUNDS.get_center().y, "Lago del Aliso"])
+		out.append([lake.BOUNDS.get_center().x, lake.BOUNDS.get_center().y, "Lago del Aliso", "lago"])
 	var coast = preload("res://landscape/valley_coast.gd")
 	if coast.enabled():
-		out.append([coast.shoreline(500.0) - 30.0, 500.0, "Playa de Levante"])
+		out.append([coast.shoreline(500.0) - 30.0, 500.0, "Playa de Levante", "playa"])
 	return out
 
 
@@ -637,18 +644,43 @@ func _big_map() -> void:
 	var pj := pic("res://assets/ui/mapa/paraje.png")
 	var taken: Array = [Rect2(c - Vector2(16, 16), Vector2(32, 32))] # el jugador también ocupa sitio
 	var labs := place_labels()
+	# dónde va el dibujo de cada paraje: si dos se pisan, se separan y un hilo los une a su sitio
+	var at: Array = []
 	for L in labs:
-		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
-		if pj != null:
+		at.append(o + Vector2(L[0], L[1]) * sc)
+	for it in 8:
+		for i in at.size():
+			for j in range(i + 1, at.size()):
+				var dd: Vector2 = at[j] - at[i]
+				var need := (_lab_ic(labs[i]) + _lab_ic(labs[j])) * 0.5
+				if dd.length() < need:
+					var dir := dd.normalized() if dd.length() > 0.5 else Vector2.DOWN
+					at[i] -= dir * (need - dd.length()) * 0.5
+					at[j] += dir * (need - dd.length()) * 0.5
+	for li in labs.size():
+		var L: Array = labs[li]
+		var q0: Vector2 = o + Vector2(L[0], L[1]) * sc
+		var q: Vector2 = at[li]
+		labs[li] = [L[0], L[1], L[2], L[3], q] # los nombres se colocan junto al dibujo ya movido
+		var ic := pic("res://assets/ui/mapa/%s.png" % L[3])
+		var big_ic := _lab_ic(L)
+		if q.distance_to(q0) > 3.0:
+			draw_line(q0, q, Color(0.09, 0.064, 0.036, 0.85), 2.0, true)
+			draw_circle(q0, 3.5, Color(T.GOLD, 0.95))
+		if ic != null:
+			draw_texture_rect(St.glow_tex(), Rect2(q - Vector2(big_ic, big_ic) * 0.62, Vector2(big_ic, big_ic) * 1.24), false, Color(0.08, 0.05, 0.02, 0.55)) # sombra que lo despega del mapa
+			draw_texture_rect(ic, Rect2(q - Vector2(big_ic, big_ic) * 0.5, Vector2(big_ic, big_ic)), false)
+		elif pj != null:
 			draw_texture_rect(pj, Rect2(q - Vector2(14, 16), Vector2(28, 28)), false)
 		else:
 			draw_circle(q, 3.2, Color(0.114, 0.082, 0.046, 0.85))
 			draw_circle(q, 2.0, T.GOLD)
-		taken.append(Rect2(q - Vector2(10, 14), Vector2(20, 26)))
+		taken.append(Rect2(q - Vector2(big_ic, big_ic) * 0.42, Vector2(big_ic, big_ic) * 0.84))
 	for L in labs: # nombres: arriba, debajo, a la derecha o a la izquierda, donde no pisen a otro
-		var q: Vector2 = o + Vector2(L[0], L[1]) * sc
+		var q: Vector2 = L[4]
 		var tw := T.text_w(L[2], 14)
-		var spots := [Vector2(-tw * 0.5, -36), Vector2(-tw * 0.5, 14), Vector2(16, -9), Vector2(-tw - 16, -9), Vector2(-tw * 0.5, -54), Vector2(-tw * 0.5, 32)]
+		var hs := _lab_ic(L) * 0.5
+		var spots := [Vector2(-tw * 0.5, -hs - 24), Vector2(-tw * 0.5, hs + 2), Vector2(hs + 4, -10), Vector2(-tw - hs - 4, -10), Vector2(-tw * 0.5, -hs - 44), Vector2(-tw * 0.5, hs + 22)]
 		var best := Rect2(q + spots[0], Vector2(tw, 20))
 		for sp in spots:
 			var rr := Rect2(q + sp, Vector2(tw, 20)).grow(2)
