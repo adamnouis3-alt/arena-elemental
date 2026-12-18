@@ -23,10 +23,10 @@ const KIND := {
 }
 # Ganadería: bayas para domar, cubo para ordeñar, cuerda para llevarlos (valley_livestock: ver prompt() y key()).
 const HUSB := {
-	"vaca": {"art": "la", "name": "vaca", "feed": 3, "milk": 3, "every": 50.0, "neck": 1.15},
-	"oveja": {"art": "la", "name": "oveja", "feed": 2, "milk": 2, "every": 40.0, "neck": .78},
-	"carnero": {"art": "el", "name": "carnero", "feed": 3, "milk": 0, "every": 1.0, "neck": .85},
-	"cabra": {"art": "la", "name": "cabra", "feed": 3, "milk": 2, "every": 45.0, "neck": .85},
+	"vaca": {"art": "la", "name": "vaca", "feed": 3, "milk": 3, "every": 50.0, "neck": 1.15, "ring": [.78, 1.0, .24]},
+	"oveja": {"art": "la", "name": "oveja", "feed": 2, "milk": 2, "every": 40.0, "neck": .78, "ring": [.72, .68, .14]},
+	"carnero": {"art": "el", "name": "carnero", "feed": 3, "milk": 0, "every": 1.0, "neck": .85, "ring": [.72, .74, .16]},
+	"cabra": {"art": "la", "name": "cabra", "feed": 3, "milk": 2, "every": 45.0, "neck": .85, "ring": [.72, .76, .13]},
 }
 const REACH := 3.4 # a esta distancia se doma, ordeña o ata
 const ROPE_MAX := 24.0 # más lejos se suelta la cuerda
@@ -130,6 +130,7 @@ func update_view(player: Vector3, camera: Vector3, on: bool, dt: float) -> void:
 			_think_herd(h, player, camera, dt)
 	for a: Dictionary in _own:
 		_think_own(a, player, camera, dt)
+	_guard_tick(player, dt)
 
 
 func _spawn(h: Dictionary) -> bool:
@@ -170,7 +171,7 @@ func _spawn(h: Dictionary) -> bool:
 		"pos": Vector3(spot.x, Land.ground(spot.x, spot.y), spot.y), "yaw": rng.randf() * TAU, "speed": 0.0,
 		"state": "graze" if rng.randf() < .6 else "idle", "t": rng.randf_range(2.0, 9.0), "target": spot,
 		"clip": "", "shadow": false, "acc": 0.0, "pitch": 0.0, "rng": rng, "scale": rng.randf_range(.93, 1.07),
-		"tamed": false, "trust": 0, "leash": false, "milk": 0.0, "rock": h.def.rock, "home": Vector2.ZERO, "rope": null,
+		"tamed": false, "driven": 0.0, "scared": 0.0, "trust": 0, "leash": false, "milk": 0.0, "rock": h.def.rock, "home": Vector2.ZERO, "rope": null,
 	}
 	node.scale = Vector3.ONE * float(a.scale)
 	h.animals.append(a)
@@ -455,6 +456,8 @@ func prompt() -> String:
 			parts.append("[E] Ordeñar")
 		else:
 			parts.append("Necesitas un cubo para ordeñar")
+	if not _my_wolves().is_empty():
+		parts.append("[,] %s" % ("Dejar de pastorear" if _herding > 0.0 else "Pastorear con tu lobo"))
 	if a.leash:
 		parts.append("[H] Soltar la cuerda")
 	elif int(P.inv.get("cuerda", 0)) > 0:
@@ -469,6 +472,8 @@ func key(code: int) -> bool:
 	if _world == null or _world.P == null or _world.P.dead > 0.0:
 		return false
 	var P = _world.P
+	if code == KEY_COMMA:
+		return _toggle_herding()
 	var n := _nearest(P.pos, REACH)
 	if n.is_empty():
 		return false
@@ -553,7 +558,25 @@ func _think_own(a: Dictionary, player: Vector3, camera: Vector3, dt: float) -> v
 	var dir := Vector2.ZERO
 	var pp := Vector2(player.x, player.z)
 	a.t = float(a.t) - dt
-	if a.leash:
+	a.driven = maxf(0.0, float(a.driven) - dt)
+	a.scared = maxf(0.0, float(a.scared) - dt)
+	if float(a.scared) > 0.0 and not a.leash: # huye del depredador que le persigue (a.threat)
+		var away := here - Vector2(a.threat.x, a.threat.z)
+		dir = away.normalized() if away.length() > .01 else Vector2.from_angle(float(a.yaw))
+		want = float(k.run)
+		a.state = "flee"
+	elif float(a.driven) > 0.0 and not a.leash: # el lobo pastor la empuja hacia ti
+		var to_p := pp - here
+		if to_p.length() > 5.5:
+			dir = to_p.normalized()
+			want = float(k.walk) * 1.5
+			a.state = "walk"
+		else:
+			a.driven = 0.0
+			a.state = "idle"
+			a.t = 6.0
+			a.home = here
+	elif a.leash:
 		var d := here.distance_to(pp)
 		if d > ROPE_MAX:
 			_release(a)
@@ -594,7 +617,7 @@ func _think_own(a: Dictionary, player: Vector3, camera: Vector3, dt: float) -> v
 		want = maxf(want, float(k.walk))
 	a.speed = move_toward(float(a.speed), want, dt * 2.5)
 	if dir.length() > .01 and float(a.speed) > .02:
-		dir = dir.normalized()
+		dir = _avoid(here, dir.normalized(), a)
 		a.yaw = _turn_to(float(a.yaw), atan2(-dir.x, -dir.y), float(k.turn) * dt * (1.5 if a.state == "flee" else 1.0))
 		var fwd := Vector2(-sin(float(a.yaw)), -cos(float(a.yaw)))
 		var next := here + fwd * float(a.speed) * dt
@@ -640,6 +663,29 @@ func _rope_make(a: Dictionary) -> void:
 		m.set_meta("no_toon", true)
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rope.add_child(m)
+	# Lazo alrededor del cuello: un aro de cuerda (toro) con nudo, orientado según el eje del cuello.
+	var r: float = float(HUSB[a.kind].ring[2])
+	var tor := TorusMesh.new()
+	tor.inner_radius = r - .03
+	tor.outer_radius = r + .03
+	tor.rings = 20
+	tor.ring_segments = 6
+	tor.material = mat
+	var loop := MeshInstance3D.new()
+	loop.name = "Lazo"
+	loop.mesh = tor
+	loop.set_meta("no_toon", true)
+	loop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rope.add_child(loop)
+	var knot := MeshInstance3D.new()
+	knot.name = "Nudo"
+	var ball := SphereMesh.new()
+	ball.radius = .055
+	ball.height = .11
+	ball.material = mat
+	knot.mesh = ball
+	knot.set_meta("no_toon", true)
+	rope.add_child(knot)
 	add_child(rope)
 	a.rope = rope
 
@@ -649,9 +695,20 @@ func _rope_update(a: Dictionary) -> void:
 	if rope == null:
 		return
 	var P = _world.P
-	var hand: Vector3 = P.pos + Vector3(0, 1.0, 0)
-	var fwd := Vector3(-sin(float(a.yaw)), 0, -cos(float(a.yaw)))
-	var neck: Vector3 = a.pos + fwd * float(a.k.len) * float(a.scale) * .85 + Vector3(0, float(HUSB[a.kind].neck) * float(a.scale), 0)
+	var hand: Vector3 = _hand_point(P.pos)
+	var ring: Array = HUSB[a.kind].ring
+	var body: Node3D = a.node
+	var center: Vector3 = body.transform * Vector3(0, float(ring[1]), -float(a.k.len) * float(ring[0]))
+	var axis: Vector3 = (body.transform.basis * Vector3(0, sin(deg_to_rad(42.0)), -cos(deg_to_rad(42.0)))).normalized()
+	var rr: float = float(ring[2]) * float(a.scale)
+	# aro perpendicular al eje del cuello (el toro de Godot gira alrededor de su Y)
+	var rx := axis.cross(Vector3.RIGHT if absf(axis.dot(Vector3.RIGHT)) < .95 else Vector3.FORWARD).normalized()
+	var rz := rx.cross(axis)
+	var loop: Node3D = rope.get_node("Lazo")
+	loop.transform = Transform3D(Basis(rx, axis, rz).scaled_local(Vector3.ONE * float(a.scale)), center)
+	var down := (Vector3.DOWN - axis * axis.dot(Vector3.DOWN)).normalized()
+	var neck: Vector3 = center + down * rr
+	(rope.get_node("Nudo") as Node3D).position = neck
 	var sag := maxf(0.0, 4.6 - hand.distance_to(neck)) * .22 # floja si está cerca, tensa si está lejos
 	var prev := hand
 	for i in ROPE_SEGS:
@@ -664,3 +721,155 @@ func _rope_update(a: Dictionary) -> void:
 		var z := x.cross(y)
 		(rope.get_child(i) as Node3D).transform = Transform3D(Basis(x, y * len, z), (prev + q) * .5)
 		prev = q
+
+
+var _elf_skel: Skeleton3D
+var _elf_hand := -1
+
+## Donde se agarra la cuerda: la mano derecha de la elfa (hueso Hand.R) si juegas con ella; si no, a la altura de la cintura.
+func _hand_point(fallback: Vector3) -> Vector3:
+	var elf = _game.get("planta_elf") if _game != null else null
+	if elf != null and elf.visible and elf.get("loaded") and elf.get("selected"):
+		if _elf_skel == null or not is_instance_valid(_elf_skel):
+			var found: Array = elf.raiz.find_children("*", "Skeleton3D", true, false)
+			_elf_skel = found[0] if not found.is_empty() else null
+			_elf_hand = _elf_skel.find_bone("Hand.R") if _elf_skel != null else -1
+		if _elf_skel != null and _elf_hand >= 0:
+			var bone: Transform3D = _elf_skel.global_transform * _elf_skel.get_bone_global_pose(_elf_hand)
+			return bone.origin + bone.basis.y.normalized() * .07 # palma, un poco más allá de la muñeca
+	return fallback + Vector3(0, 1.0, 0)
+
+
+# ---------------------------------------------------------------- lobos pastores y guardianes
+# Un lobo domado (carne, E; ver animal_taming.gd) defiende al ganado domado de lobos, osos y bichos
+# que se acerquen y, con [,], reúne al que se ha quedado atrás y lo empuja hacia ti.
+# Usa las órdenes de mascota de pet_orders.gd (esp = quédate en un punto, atq = ataca a ese enemigo).
+const THREATS := ["lobo", "lobo_corrupto", "oso", "arana", "escorpion"]
+const GUARD_R := 32.0 # amenaza a esta distancia de un animal domado: los lobos van a por ella
+const HERD_TIME := 90.0
+
+var _herding := 0.0
+var _guard_acc := 0.0
+var _last_msg := ""
+
+
+func _my_wolves() -> Array:
+	var out: Array = []
+	if _world == null or _world.P == null:
+		return out
+	var ids := {}
+	for p in _world.P.pets:
+		ids[String(p.id)] = true
+	for o: Dictionary in _world.ents:
+		if o.kind == "lobo" and o.get("tame", false) and ids.has(String(o.id)) and not o.get("dead", false) and not o.get("gone", false):
+			out.append(o)
+	return out
+
+
+func _toggle_herding() -> bool:
+	if _own.is_empty():
+		return false
+	var wolves := _my_wolves()
+	if wolves.is_empty():
+		_world.msg("Para pastorear necesitas un lobo domado (dale carne tras debilitarlo)")
+		return true
+	if _herding > 0.0:
+		_herding = 0.0
+		_world.msg("Dejas de pastorear: tus lobos vuelven contigo")
+	else:
+		_herding = HERD_TIME
+		_world.msg("Tus lobos reúnen el ganado y lo llevan hacia ti")
+	return true
+
+
+func _own_loose() -> Array:
+	var out: Array = []
+	for a: Dictionary in _own:
+		if not a.leash:
+			out.append(a)
+	return out
+
+
+func _guard_tick(player: Vector3, dt: float) -> void:
+	_guard_acc += dt
+	if _guard_acc < .4:
+		return
+	var step := _guard_acc
+	_guard_acc = 0.0
+	_herding = maxf(0.0, _herding - step)
+	var wolves := _my_wolves()
+	if wolves.is_empty() or _own.is_empty():
+		for a: Dictionary in _own:
+			a.driven = 0.0
+		return
+	# 1) Amenazas cerca de algún animal domado (o atado): defensa; el ganado huye de ellas.
+	var threat = null
+	var best := GUARD_R
+	for o: Dictionary in _world.ents:
+		if not (o.kind in THREATS) or o.get("tame", false) or o.get("dead", false) or o.get("gone", false):
+			continue
+		for a: Dictionary in _own:
+			var d := Vector2(o.pos.x - a.pos.x, o.pos.z - a.pos.z).length()
+			if d < best:
+				best = d; threat = o
+			if d < 18.0 and not a.leash:
+				a.scared = 3.0
+				a.threat = o.pos
+	for w in wolves:
+		if threat != null:
+			if not w.get("guard", false):
+				w.guard = true
+				w.guard_prev = (w.get("pord", {"o": "seg", "tid": "", "hx": w.pos.x, "hz": w.pos.z}) as Dictionary).duplicate()
+				if _last_msg != "def":
+					_last_msg = "def"
+					_world.msg("Tu lobo defiende al ganado")
+			w.pord = {"o": "atq", "tid": String(threat.id), "hx": w.pos.x, "hz": w.pos.z}
+		elif w.get("guard", false):
+			w.guard = false
+			w.pord = w.get("guard_prev", {"o": "seg", "tid": "", "hx": w.pos.x, "hz": w.pos.z})
+			_last_msg = ""
+	if threat != null:
+		return
+	# 2) Pastoreo: cada lobo se pone detrás de un animal rezagado y lo empuja hacia el jugador.
+	if _herding <= 0.0:
+		for w in wolves:
+			if w.get("herd_prev", null) != null:
+				w.pord = w.herd_prev
+				w.herd_prev = null
+		return
+	var strays: Array = []
+	for a: Dictionary in _own_loose():
+		var dp := Vector2(a.pos.x - player.x, a.pos.z - player.z).length()
+		if dp > 7.0 and dp < 140.0:
+			strays.append([dp, a])
+	strays.sort_custom(func(x, y): return x[0] > y[0])
+	if strays.is_empty():
+		_herding = 0.0
+		for w in wolves:
+			if w.get("herd_prev", null) != null:
+				w.pord = w.herd_prev
+				w.herd_prev = null
+		_world.msg("El ganado está reunido")
+		return
+	var i := 0
+	for w in wolves:
+		var a: Dictionary = strays[i % strays.size()][1]
+		i += 1
+		if w.get("herd_prev", null) == null:
+			w.herd_prev = (w.get("pord", {"o": "seg", "tid": "", "hx": w.pos.x, "hz": w.pos.z}) as Dictionary).duplicate()
+		var away := Vector2(a.pos.x - player.x, a.pos.z - player.z).normalized()
+		var spot := Vector2(a.pos.x, a.pos.z) + away * 4.5 # detrás del animal, visto desde ti
+		w.pord = {"o": "esp", "tid": "", "hx": spot.x, "hz": spot.y}
+		if Vector2(w.pos.x - a.pos.x, w.pos.z - a.pos.z).length() < 10.0:
+			a.driven = 2.5
+
+
+## Rodea casas, vallas y arbustos: prueba el rumbo pedido y, si choca a poca distancia, giros crecientes a un lado y a otro.
+func _avoid(here: Vector2, dir: Vector2, a: Dictionary) -> Vector2:
+	var look: float = float(a.k.body) + 1.6
+	for deg in [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 130.0, -130.0]:
+		var d := dir.rotated(deg_to_rad(deg))
+		var q := here + d * look
+		if walkable(q, a.rock) and not _world.cols.blocked(q.x, q.y, float(a.k.body) * .6):
+			return d
+	return dir

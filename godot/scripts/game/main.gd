@@ -451,7 +451,7 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
-	if is_instance_valid(valley_livestock) and world != null and ui != null and not ui.blocks_game() and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_E,KEY_H]:
+	if is_instance_valid(valley_livestock) and world != null and ui != null and not ui.blocks_game() and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_E,KEY_H,KEY_COMMA]:
 		if valley_livestock.key(e.physical_keycode): # domar, ordeñar y atar al ganado (valley_livestock.gd)
 			get_viewport().set_input_as_handled()
 			return
