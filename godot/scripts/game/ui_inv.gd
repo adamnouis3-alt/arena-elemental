@@ -34,6 +34,21 @@ const EXTRA_TABS := [["craft", "Fabricar"], ["pets", "Mascotas"], ["build", "Con
 const TABS := MAIN_TABS + EXTRA_TABS
 const FILS := [["all", "Todo"], ["eq", "Equipo"], ["con", "Consumibles"], ["mag", "Magia"], ["mat", "Materiales"]]
 ## const BI={…} (renderInv construcción)
+## Qué hace cada pieza (una línea en su tarjeta) e imágenes pintadas (IA): assets/ui/construccion/<pieza>.png, assets/ui/pets/<animal>.png y ord_<orden>.png.
+const BD := {"hoguera": "Asa la carne, cura y marca tu reaparición", "suelo": "Base de 3 m; se apila y en ladera lleva cimiento", "pared": "Cierra un lado de la celda",
+	"muro": "Pared de piedra, más dura que la madera", "rampa": "Sube de un piso al siguiente", "forja": "Permite fabricar armas"}
+const PET_PICS := ["lobo", "jabali", "oso", "ciervo", "caballo", "arana", "wyvern"]
+const TAMABLE := [["lobo", "Lobo"], ["jabali", "Jabalí"], ["oso", "Oso"], ["ciervo", "Ciervo"], ["caballo", "Caballo"]]
+static var _pics := {}
+static func pic(path: String) -> Texture2D:
+	if not _pics.has(path):
+		_pics[path] = load(path) if ResourceLoader.exists(path) else null
+	return _pics[path]
+static func pet_pic(kind: String) -> Texture2D:
+	for k in PET_PICS:
+		if kind.contains(k):
+			return pic("res://assets/ui/pets/%s.png" % k)
+	return null
 const BI := {"hoguera": ["fire", "#ff8a3a"], "suelo": ["plank", "#b07a45"], "pared": ["plank", "#c08a55"], "muro": ["rock", "#9a968e"], "rampa": ["plank", "#a06a3a"], "forja": ["anvil", "#8a8e98"]}
 
 signal close_requested
@@ -864,7 +879,7 @@ func _craft_tab() -> void:
 
 
 ## .rc card: icon, name, small text, chips, optional button
-func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, ok: bool, btn: Control = null) -> PanelContainer:
+func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, ok: bool, btn: Control = null, px: int = 54) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size.x = 300
 	var cb := Kit.box(Color(0.15, 0.112, 0.07, 0.85) if ok else Color(0.05, 0.036, 0.022, 0.7), Color(Kit.A_GOLD, 0.7) if ok else Color("#3a2e20"), 5, 1, 9)
@@ -875,7 +890,7 @@ func _card(tex: Texture2D, r: int, title: String, small: String, chips: Array, o
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
-	var ib := _ivdi(tex, r, 54)
+	var ib := _ivdi(tex, r, px)
 	ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(ib)
 	var v := VBoxContainer.new()
@@ -914,14 +929,13 @@ func _pets_tab() -> void:
 	for i in PetOrders.ORDERS.size():
 		var r: Array = PetOrders.ORDERS[i]
 		var b := _act_button("%d · %s" % [i + 1, r[1]], "pord_all_" + String(r[0]), _pet_order.bind("", String(r[0])))
+		_ord_icon(b, String(r[0]))
 		b.disabled = P.pets.is_empty()
 		ga.add_child(b)
 	body.add_child(ga)
 	body.add_child(_sec("Tus mascotas · %d/%d" % [P.pets.size(), P.max_pets()], "pulsa una para darle órdenes solo a ella"))
 	if P.pets.is_empty():
-		var e := Kit.label("Aún no tienes mascotas.\nDebilita un lobo o un jabalí y pulsa E con comida para domarlo.", 13, Color("#938873"))
-		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		body.add_child(e)
+		body.add_child(_pets_empty())
 	else:
 		var gr := GridContainer.new()
 		gr.columns = 3
@@ -935,6 +949,46 @@ func _pets_tab() -> void:
 	var h := Kit.label("P: abre este panel (eligiendo la mascota a la que apuntas). H: montar. Una mascota más cada 5 niveles.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(h)
+
+
+## Icono pintado de la orden en su botón (si existe).
+func _ord_icon(b: Button, ord: String) -> void:
+	var t := pic("res://assets/ui/pets/ord_%s.png" % ord)
+	if t != null:
+		b.icon = t # sin expand_icon: con él el botón no reserva sitio para el icono
+		b.add_theme_constant_override("icon_max_width", 22)
+
+
+## Sin mascotas: retratos de los animales que se pueden domar y cómo hacerlo.
+func _pets_empty() -> Control:
+	var fc: Array = _fcard("")
+	var v: VBoxContainer = fc[1]
+	v.add_theme_constant_override("separation", 10)
+	var t := Kit.label("Aún no tienes mascotas", 18, Color("#e8c477"), true)
+	t.add_theme_font_override("font", St.title_font())
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	for a in TAMABLE:
+		var c := VBoxContainer.new()
+		c.add_theme_constant_override("separation", 3)
+		var tx := pic("res://assets/ui/pets/%s.png" % a[0])
+		c.add_child(_ivdi(tx if tx != null else Kit.ico_s("paw", "#c9a36a"), 0, 84))
+		var n := Kit.label(String(a[1]), 13, TXT, true)
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		c.add_child(n)
+		var f := Kit.label(String(Ref.tame(String(a[0])).get("d", "")), 11, SUB) # comida que pide (tabla TAME)
+		f.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		c.add_child(f)
+		row.add_child(c)
+	v.add_child(row)
+	var e := Kit.label("Debilítalo sin matarlo y pulsa E con su comida en la mochila. Agáchate (Z) y acércate despacio para que no huya.", 13, Color("#b8ab92"))
+	e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(e)
+	return fc[0]
 
 
 func _pet_card(id: String, on: bool) -> Control:
@@ -957,7 +1011,8 @@ func _pet_card(id: String, on: bool) -> Control:
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 9)
 	hb.add_theme_constant_override("separation", 10)
-	var ib := _ivdi(Kit.ico_s("paw", String(M.get("col", "#aec6d4"))), 0, 54)
+	var pp := pet_pic(String(I.kind))
+	var ib := _ivdi(pp if pp != null else Kit.ico_s("paw", String(M.get("col", "#aec6d4"))), 0, 54)
 	ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(ib)
@@ -1009,6 +1064,7 @@ func _pet_detail(id: String) -> void:
 		var cur: bool = String(r[0]) == String(I.ord)
 		var b := Kit.button("%d · %s" % [i + 1, r[1]], Color("#3a2b1a") if not cur else Color("#6e5029"), Kit.A_GOLD if cur else Color("#6b5434"), Color("#f1ece4"), 13, 34)
 		b.name = "pord_one_" + String(r[0])
+		_ord_icon(b, String(r[0]))
 		b.pressed.connect(_pet_order.bind(id, String(r[0])))
 		go.add_child(b)
 	v.add_child(go)
@@ -1172,7 +1228,8 @@ func _build_tab() -> void:
 	gr.add_theme_constant_override("v_separation", 9)
 	for p in Building.table():
 		var b: Array = BI.get(p.id, ["plank", "#b07a45"])
-		gr.add_child(_card(Kit.ico_s(b[0], b[1]), 0, String(p.n), "", _need_chips(p.need), Building.can(P, p.need)))
+		var bp := pic("res://assets/ui/construccion/%s.png" % p.id)
+		gr.add_child(_card(bp if bp != null else Kit.ico_s(b[0], b[1]), 0, String(p.n), String(BD.get(p.id, "")), _need_chips(p.need), Building.can(P, p.need), null, 76))
 	body.add_child(gr)
 	var h := Kit.label("Pulsa B para entrar en modo construcción. La hoguera asa la carne, cura más rápido, aleja a las criaturas y marca tu punto de reaparición. La forja permite fabricar armas.", 12, Color("#a29884"))
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
