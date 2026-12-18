@@ -1356,6 +1356,7 @@ func _apply_valley_light(index:int) -> void:
 	valley_mode=index
 	if _valley_mine_inside: return # Guarda el ajuste de cielo para al salir de la mina.
 	ValleySky.apply(valley_sky,index)
+	load("res://landscape/valley_night.gd").capture(self) # la noche parte del preset recién puesto
 	if valley_renderer!=null: valley_renderer.apply_atmosphere(index)
 	if ui!=null: sun.shadow_enabled=int(ui.settings.get("shadows",2))>0
 
@@ -1375,6 +1376,7 @@ func _update_sky() -> void:
 				else:
 					env.fog_mode=Environment.FOG_MODE_EXPONENTIAL
 					_apply_valley_light(valley_mode)
+		if not _valley_mine_inside: load("res://landscape/valley_night.gd").tick(self) # noche del valle (reloj del juego)
 		return
 	var sk: Dictionary = Weather.sky(world)
 	var wx: Dictionary = world.get_meta("wx_out") if world.has_meta("wx_out") else Weather.info(world)

@@ -42,6 +42,12 @@ float cloud(vec2 p){
  return mix(mix(hash_2(a),hash_2(a+ivec2(1,0)),u.x),
             mix(hash_2(a+ivec2(0,1)),hash_2(a+ivec2(1,1)),u.x),u.y);
 }
+// Relieve de las montañas de lejos: cárcavas en vertical sobre los ejes del mundo más bultos de roca.
+float mtn_h(vec3 q,vec3 ax){
+ float gx=cloud(vec2(q.z*.07,q.y*.013))*.65+cloud(vec2(q.z*.2,q.y*.035))*.35;
+ float gz=cloud(vec2(q.x*.07,q.y*.013)+9.)*.65+cloud(vec2(q.x*.2,q.y*.035)+9.)*.35;
+ return (gx*ax.x+gz*ax.z+cloud(q.xz*.05)*ax.y)/max(ax.x+ax.y+ax.z,.001);
+}
 vec3 rotated_normal(sampler2D map,vec2 uv,mat2 turn){
  vec3 n=texture(map,uv).rgb;
  return vec3(transpose(turn)*(n.xy-.5)+.5,n.z);
@@ -206,9 +212,7 @@ void fragment(){
    float mw=smoothstep(55.,230.,view_dist)*smoothstep(18.,50.,wp.y)*(1.-road_alpha)*(1.-coast_blend)*(1.-north*.75);
    if(mw>.001){
      // cárcavas: ruido estirado en vertical sobre los ejes del mundo (con la dirección de la pendiente salían remolinos)
-     float gx=cloud(vec2(wp.z*.07,wp.y*.013))*.65+cloud(vec2(wp.z*.2,wp.y*.035))*.35;
-     float gz=cloud(vec2(wp.x*.07,wp.y*.013)+9.)*.65+cloud(vec2(wp.x*.2,wp.y*.035)+9.)*.35;
-     float gully=(gx*ax.x+gz*ax.z+cloud(uv*.05)*ax.y)/max(ax.x+ax.y+ax.z,.001);
+     float gully=mtn_h(wp,ax);
      float rib=smoothstep(.25,.75,gully);
      float steep=smoothstep(.12,.50,1.-n.y);
      float high=smoothstep(55.,150.,wp.y);
@@ -229,6 +233,11 @@ void fragment(){
      mount*=mix(.70,1.10,rib); // la sombra de las cárcavas rompe las laderas lisas
      mount*=vec3(.94,.97,1.03); // perspectiva aérea: algo más frío
      ALBEDO=mix(ALBEDO,mount,mw*.92);
+     // forma: la luz se dobla por crestas y cárcavas (la malla de lejos es lisa y parecían conos)
+     vec3 grad=vec3(mtn_h(wp+vec3(2.,0.,0.),ax)-gully,mtn_h(wp+vec3(0.,2.,0.),ax)-gully,mtn_h(wp+vec3(0.,0.,2.),ax)-gully)*.5;
+     grad-=n*dot(grad,n);
+     vec3 bent=normalize(n-grad*14.*mw*(.35+.65*steep));
+     NORMAL=normalize((VIEW_MATRIX*vec4(bent,0.)).xyz);
    }
  }
  // Nieve en las cimas del relieve nuevo (no en la caliza del paso norte): por encima de ~118 m, en laderas suaves.

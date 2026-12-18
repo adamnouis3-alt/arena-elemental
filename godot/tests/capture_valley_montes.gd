@@ -10,7 +10,7 @@ func _initialize() -> void:
 func run() -> void:
 	var tag := "ahora"
 	for a in OS.get_cmdline_user_args():
-		if not a.begins_with("--") and a != "sin-niebla" and not "=" in a: tag = a
+		if not a.begins_with("--") and a != "sin-niebla" and a != "noche" and not "=" in a: tag = a
 	var game: Node3D = load("res://scenes/main.tscn").instantiate()
 	game.saves_enabled = false
 	root.add_child(game)
@@ -47,15 +47,24 @@ func run() -> void:
 		["centro", Vector2(-120, 40), Vector3(250, 120, -400)],
 		["alto", Vector2(220, 260), Vector3(-300, 60, -300)],
 	]
+	if OS.get_cmdline_user_args().has("noche"): # medianoche; sin _process de main hay que pasar el cielo a mano
+		game.world.day_t = 0.0
+		shots.append(["portal", Vector2(7.5, 333), Vector3(7.5, 6, 380)])
+		shots.append(["titan", Vector2(-1150, 700), Vector3(-300, -250, 0)])
+		shots.append(["luna", Vector2(7.5, 333), Vector3.ZERO])
 	for shot in shots:
 		var p: Vector2 = shot[1]
 		var eye := Vector3(p.x, Land.ground(p.x, p.y) + 1.7, p.y)
 		if shot[0] == "alto": eye.y += 60.0
+		if shot[0] == "titan": eye = Vector3(-1150, 260, 700)
+		if shot[0] == "luna": shot[2] = eye + game.sun.global_transform.basis.z * 100.0
 		game.world.P.pos = eye
 		cam.look_at_from_position(eye, shot[2])
 		valley.update_tree_lod()
 		valley.flora.update_lod()
-		for q in range(30): await process_frame
+		for q in range(30):
+			game._update_sky()
+			await process_frame
 		await RenderingServer.frame_post_draw
 		var file := ProjectSettings.globalize_path("user://montes-%s-%s.jpg" % [tag, shot[0]])
 		print("MONTES_FOTO ", root.get_texture().get_image().save_jpg(file, .9), " ", file)

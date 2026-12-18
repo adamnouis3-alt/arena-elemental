@@ -77,7 +77,7 @@ static func apply(state: Dictionary, preset: int) -> void:
 	env.fog_density = .00015 if gold else .0002
 	env.fog_light_color = Color("#a8b5c1") if gold else Color("#a3b3bf")
 	env.fog_sky_affect = .06 if gold else .15
-	env.fog_sun_scatter = .11 if gold else .07
+	env.fog_sun_scatter = .05 if gold else .04 # menos velo claro al mirar hacia el sol desde lo alto
 	sun.rotation_degrees = GOLD_ROTATION if gold else DAY_ROTATION
 	sun.light_color = Color("#ffc78b") if gold else Color("#fff1d2")
 	sun.light_energy = 1.37 if gold else 1.24
