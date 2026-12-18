@@ -142,6 +142,9 @@ const ValleyFaunaLook:=preload("res://landscape/valley_fauna_look.gd")
 const ValleyDungeons:=preload("res://scripts/world/dungeons.gd")
 const ValleyLabels:=["Día HDR","Hora dorada HDR","Dorada HDR con bruma"]
 var valley_enabled:=false
+var valley_loma: Node3D
+var loma_chest: Node
+var _loma_qa_pending:=false
 var berry_bushes:Node3D
 const BearCave:=preload("res://landscape/bear_cave.gd")
 var valley_renderer:Node3D
@@ -210,7 +213,7 @@ func _ready() -> void:
 		add_child(valley_renderer)
 		valley_renderer.install(cam)
 		if DisplayServer.get_name()!="headless": get_viewport().use_taa=true
-		if OS.get_cmdline_user_args().has("--captura-valle"):
+		if OS.get_cmdline_user_args().has("--captura-valle") or OS.get_cmdline_user_args().has("--loma-capture"):
 			get_window().content_scale_size=Vector2i(1920,1080)
 			get_window().content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 		for geo in valley_renderer.find_children("*","GeometryInstance3D",true,false): geo.set_meta("no_toon",true)
@@ -284,6 +287,15 @@ func finish_world(wait: bool) -> void:
 		world.set_meta("valley_water",valley_water_fx.install(valley_renderer))
 		if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
 			bear_cave=BearCave.install(self,world)
+	if valley_enabled:
+		valley_loma=preload("res://landscape/valley_loma.gd").new()
+		valley_loma.name="CasaDeLaLoma"
+		add_child(valley_loma)
+		if not valley_loma.install(world):
+			valley_loma.queue_free()
+			valley_loma=null
+		else:
+			_loma_qa_pending=OS.get_cmdline_user_args().has("--loma-qa")
 	var P = world.P
 	P.pos.y = world.ground_at(P.pos.x, P.pos.z, P.pos.y + 1)
 	world.msg("El Valle de la Puerta · Planta 1" if valley_enabled else ("Santuario de los Elementos" if Plantas.cur() == 1 else Plantas.name_of()))
@@ -303,6 +315,10 @@ func finish_world(wait: bool) -> void:
 		Plantas.arriving = 0
 		ui.start_game()
 		world.msg("El Valle de la Puerta · Planta 1" if valley_enabled else Plantas.name_of())
+	if is_instance_valid(valley_loma):
+		loma_chest=load("res://loma_v13/chest/store_loma.gd").new()
+		add_child(loma_chest)
+		loma_chest.setup(world,self,valley_loma.room)
 	if not valley_enabled and Plantas.cur() != 2: load("res://scripts/sim/fox_guardian.gd").ensure(world) # Zorro de nueve colas en el centro del santuario
 	_load_cam()
 	coop = Coop.new(world)
@@ -319,10 +335,12 @@ func finish_world(wait: bool) -> void:
 			_valley_mine_view.setup(self)
 		valley_ambient_fauna=preload("res://landscape/valley_ambient_fauna.gd").install(self)
 		valley_ambient_boar=preload("res://landscape/valley_ambient_boar.gd").install(self)
-		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
-		if valley_livestock!=null and berry_bushes!=null: berry_bushes.extra_actors=valley_livestock.actors
+		preload("res://landscape/valley_blizzard.gd").install(self,world) # ventisca en las cumbres
+		preload("res://landscape/valley_underwater.gd").install(self) # vista bajo el agua al nadar
 		load("res://landscape/valley_portal.gd").install(self,world) # La Puerta: portal a la planta 2 (plantas.gd)
 		load("res://landscape/valley_atlas.gd").install(self,world) # el gólem titán que sostiene el valle
+		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
+		if valley_livestock!=null and berry_bushes!=null: berry_bushes.extra_actors=valley_livestock.actors
 		if ResourceLoader.exists("res://landscape/valley_birds.gd"):
 			valley_birds=load("res://landscape/valley_birds.gd").install(self)
 		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
@@ -337,8 +355,6 @@ func finish_world(wait: bool) -> void:
 	var dv = load("res://scripts/game/dungeon_visual.gd").new() # dungeon entrances + interiors (dungeon_visual.gd)
 	add_child(dv)
 	dv.setup(self)
-		preload("res://landscape/valley_blizzard.gd").install(self,world) # ventisca en las cumbres
-		preload("res://landscape/valley_underwater.gd").install(self) # vista bajo el agua al nadar
 	var rwv = load("res://scripts/game/race_wars_visual.gd") # speech lines, camp banners, O: mando + mapa de guerra
 	if rwv != null:
 		add_child(rwv.new(self))
@@ -455,8 +471,21 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if loma_chest != null and loma_chest.handle_input(e):
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(valley_livestock) and world != null and ui != null and not ui.blocks_game() and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_E,KEY_H,KEY_COMMA]:
 		if valley_livestock.key(e.physical_keycode): # domar, ordeñar y atar al ganado (valley_livestock.gd)
+			get_viewport().set_input_as_handled()
+			return
+	if is_instance_valid(valley_loma) and world != null and ui != null and not ui.blocks_game() and e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode==KEY_E and (valley_loma.begin_ladder() or valley_loma.interact_rest()):
+			get_viewport().set_input_as_handled()
+			return
+		if not valley_loma.rest_mode().is_empty() and e.physical_keycode in [KEY_SPACE,KEY_C,KEY_G,KEY_H,KEY_F3,KEY_F4]:
+			get_viewport().set_input_as_handled()
+			return
+		if valley_loma.ladder_active() and e.physical_keycode in [KEY_SPACE,KEY_C,KEY_G,KEY_H]:
 			get_viewport().set_input_as_handled()
 			return
 	if planta_elf != null and world != null and ui != null and ui.started and e is InputEventKey and e.pressed and not e.echo:
@@ -772,6 +801,12 @@ func _process(delta: float) -> void:
 		_update_cam(dt)
 		ui.refresh(world, "Generando el mundo…", dt)
 		return
+	if _loma_qa_pending:
+		_loma_qa_pending=false
+		var ok:bool=preload("res://landscape/valley_loma_qa.gd").run(self)
+		if not ok or DisplayServer.get_name()=="headless":
+			get_tree().quit(0 if ok else 4)
+			return
 	_read_keys()
 	if not _warm_wait.is_empty() and frames % 15 == 0:
 		_warm_poll()
@@ -830,6 +865,9 @@ func _process(delta: float) -> void:
 	if valley_birds!=null:
 		valley_birds.update_view(world.P.pos,cam.global_position,ui.started and not _valley_mine_inside,dt)
 	ui.refresh(world, _prompt(), dt)
+	if valley_loma != null and ui.started and OS.get_cmdline_user_args().has("--loma-capture"):
+		preload("res://landscape/valley_loma_qa.gd").capture(self)
+
 	if valley_enabled and ui.started and OS.get_cmdline_user_args().has("--captura-valle"):
 		_valley_proof_frames+=1
 		if _valley_proof_frames==150:
@@ -1543,7 +1581,9 @@ func _update_cam(dt: float) -> void:
 		dash_fov = cam_dash_fov * sin(minf(1.0, dk * 2.2) * PI * 0.5)
 	cam.fov = lerpf(cam.fov, float(ui.settings.fov) + kick + run_fov + dash_fov + float(cc.fov), 1.0 - exp(-dt * 9.0))
 	# seguimiento suave del cuerpo (no de la rotación): en el dash el héroe se adelanta un poco y la cámara lo alcanza
-	var body: Vector3 = P.pos + Vector3(0, 1.75 + seat, 0)
+	var p_rest_bed:bool=String(P.get_meta("loma_rest",""))=="bed"
+	var loma_interior: bool=is_instance_valid(valley_loma) and valley_loma.inside(P.pos)
+	var body: Vector3 = P.pos + Vector3(0, (.70 if p_rest_bed else (1.43 if loma_interior else 1.75)) + seat, 0)
 	if _cam_body == Vector3.INF or _cam_body.distance_to(body) > 8.0: # aparición, teletransporte: sin barrido
 		_cam_body = body
 	else:
@@ -1563,6 +1603,7 @@ func _update_cam(dt: float) -> void:
 	var piv: Vector3 = _cam_body + Vector3(0, float(cc.up), 0) - r * 0.55 * (1.0 - _radial_cam) - Vector3(0, dip, 0)
 	var dist := (5.4 if P.fly else (5.0 if P.mount != null else 4.3 + 0.45 * smoothstep(8.0, 12.5, float(P.hs)))) + float(cc.dist) # al esprintar la cámara se aleja un poco (por velocidad, no por suelo: no da tirones al saltar)
 	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
+	if loma_interior: dist=minf(dist,2.7)
 	var want := dist
 	var d := 0.5
 	while d <= dist:
@@ -1594,6 +1635,10 @@ func _update_cam(dt: float) -> void:
 		look = piv.lerp(look, smoothstep(0.35, 1.0, ak))
 		if ak >= 1.0:
 			arrival_t = -1.0
+	if valley_loma != null and valley_loma.rest_mode() == "bed" and planta_elf != null and planta_elf.visible:
+		cam_pos = valley_loma.to_global(Vector3(.24, 4.91, -1.03))
+		look = valley_loma.to_global(Vector3(1.48, 4.07, -1.84))
+		if dt > 0.0: cam_pos = cam.position.lerp(cam_pos, 1.0 - exp(-10.0 * dt))
 	cam.position = cam_pos + Vector3(jx, jy, 0)
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
@@ -1615,6 +1660,8 @@ func play_arrival() -> void:
 func _cam_hits(x: float, y: float, z: float) -> bool:
 	if not world.generated:
 		return false
+	if is_instance_valid(valley_loma) and valley_loma.camera_blocked(Vector3(x,y,z)):
+		return true
 	if bear_cave!=null and BearCave.camera_blocked(x,y,z):
 		return true
 	var cols = world.cols
@@ -1641,6 +1688,12 @@ func _prompt() -> String:
 	if cpr != "":
 		var pg: float = Cap.esc_progress(world)
 		return cpr + (" · %d %%" % int(pg * 100) if pg >= 0 else "")
+	if loma_chest != null:
+		var store_prompt: String=loma_chest.prompt()
+		if not store_prompt.is_empty(): return store_prompt
+	if is_instance_valid(valley_loma):
+		var ladder_prompt:String=valley_loma.prompt()
+		if not ladder_prompt.is_empty(): return ladder_prompt
 	# hud(): findTarget() first (tame, NPC, forge, table, tunnel, chest, fire, resources, water)
 	if world.bm.on:
 		return ""

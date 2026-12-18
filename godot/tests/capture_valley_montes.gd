@@ -54,21 +54,12 @@ func run() -> void:
 		shots.append(["portal", Vector2(7.5, 333), Vector3(7.5, 6, 380)])
 		shots.append(["titan", Vector2(-1150, 700), Vector3(-300, -250, 0)])
 		shots.append(["luna", Vector2(7.5, 333), Vector3.ZERO])
-		shots.append(["luciernagas", Vector2(60, 300), Vector3.ZERO])
 	for shot in shots:
 		var p: Vector2 = shot[1]
 		var eye := Vector3(p.x, Land.ground(p.x, p.y) + 1.7, p.y)
 		if shot[0] == "alto": eye.y += 60.0
 		if shot[0] == "titan": eye = Vector3(-1150, 260, 700)
 		if shot[0] == "luna": shot[2] = eye + game.sun.global_transform.basis.z * 100.0
-		if shot[0] == "luciernagas": # a unos metros de una luciérnaga ya colocada
-			var ff = game.get_node_or_null("Luciernagas")
-			if ff != null and ff.mm.visible_instance_count > 0:
-				ff.k = 1.0
-				var tgt: Vector3 = ff.mm.get_instance_transform(0).origin
-				eye = tgt + Vector3(3.0, 0.6, 3.0)
-				eye.y = maxf(eye.y, Land.ground(eye.x, eye.z) + 1.2)
-				shot[2] = tgt
 		game.world.P.pos = eye
 		cam.look_at_from_position(eye, shot[2])
 		valley.update_tree_lod()
@@ -77,13 +68,6 @@ func run() -> void:
 			game._update_sky()
 			await process_frame
 		await RenderingServer.frame_post_draw
-		var ffn = game.get_node_or_null("Luciernagas")
-		if ffn != null:
-			var inf := 0
-			for i in ffn.mm.visible_instance_count:
-				if cam.is_position_in_frustum(ffn.mm.get_instance_transform(i).origin): inf += 1
-			var first: Vector3 = ffn.mm.get_instance_transform(0).origin if ffn.mm.visible_instance_count > 0 else Vector3.ZERO
-			print("MONTES luciernagas=", ffn.mm.visible_instance_count, " en_vista=", inf, " k=", ffn.k, " cam=", cam.global_position, " primera=", first, " color0=", ffn.mm.get_instance_color(0) if ffn.mm.visible_instance_count > 0 else Color(), " vis=", ffn.is_visible_in_tree())
 		var file := ProjectSettings.globalize_path("user://montes-%s-%s.jpg" % [tag, shot[0]])
 		print("MONTES_FOTO ", root.get_texture().get_image().save_jpg(file, .9), " ", file)
 	quit(0)

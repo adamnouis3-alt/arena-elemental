@@ -34,11 +34,6 @@ static func night_k(world) -> float:
 static func tick(main) -> void:
 	if not enabled() or main.world == null: return
 	if not main.has_meta("valley_night_base"): capture(main)
-	if not main.has_node("Luciernagas") and not OS.get_cmdline_user_args().has("--sin-luciernagas"):
-		var ff = load("res://landscape/valley_fireflies.gd").new()
-		ff.name = "Luciernagas"
-		ff.main = main
-		main.add_child(ff)
 	var b: Dictionary = main.get_meta("valley_night_base")
 	var env: Environment = main.env
 	var sun: DirectionalLight3D = main.sun

@@ -130,6 +130,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 		Duel.tick_player(w, dt)
 		Combat.update_atk(w, dt)
 		return
+	var loma = w.get_meta("loma_nav") if w.has_meta("loma_nav") else null
+	if is_instance_valid(loma) and (loma.rest_tick() or loma.ladder_tick(dt)): return
 	var wd := wish_dir(w)
 	var fw: float = wd[0]
 	var st: float = wd[1]
@@ -349,6 +351,11 @@ static func update_player(w, dt: float, _t: float) -> void:
 	# graze crawled. Drop the into-wall part; an angled push flows along the surface at the run speed.
 	if not P.fly and not P.swim and not P.slide and P.dash_t <= 0:
 		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
+	if is_instance_valid(loma) and not P.fly and P.mount==null:
+		var ceiling:float=loma.ceiling_y(P.pos,pos,1.8)
+		if ceiling<INF:
+			pos.y=minf(pos.y,ceiling)
+			vel.y=minf(vel.y,0.)
 	var g: float = w.cols.stand_at(pos.x, pos.z, pos.y) if w.cols.has_method("stand_at") else w.ground_at(pos.x, pos.z, pos.y) # cimas de rocas y postes
 	if water != null and not P.fly:
 		vel = water.contact(w,P.pos,pos,vel,g,water_y,P.swim)
@@ -812,6 +819,13 @@ static func respawn(w) -> void:
 	var x: float = f.x + 1.6 if f else (Terrain.Valley.START.x if Terrain.valley else 0.0)
 	var z: float = f.z + 1.2 if f else (Terrain.Valley.START.y if Terrain.valley else 8.0)
 	P.pos = Vector3(x, w.ground_at(x, z, (f.y if f else Terrain.PLAZA_Y) + 1), z)
+	if f == null and Terrain.valley and w.has_meta("loma_spawn"):
+		P.pos=w.get_meta("loma_spawn")
+		P.pos.y=w.ground_at(P.pos.x,P.pos.z,P.pos.y+1.)
+		P.yaw=PI*.5;P.face=P.yaw;P.vis_rot=P.yaw
+	P.remove_meta("loma_ladder")
+	P.remove_meta("loma_rest")
+	P.remove_meta("loma_rest_exit")
 	P.vel = Vector3.ZERO
 	P.hp = JS.js_round(P.mhp() * 0.7)
 	P.mp = P.mmp()

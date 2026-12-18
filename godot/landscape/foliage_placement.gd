@@ -249,6 +249,7 @@ func point(p: Vector2, lift: float) -> Vector3:
 
 
 func plantable(p: Vector2, max_grade: float, rock: float, shingle: float, margin: float = 1.4, wet: bool = false) -> bool:
+	if preload("res://landscape/loma_layout.gd").clear_site(p.x,p.y,margin): return false
 	if Land.raw(p.x,p.y)<Land.WATER_LEVEL+(.25 if wet else .8) or Land.raw(p.x,p.y,2)>shingle: return false
 	if absf(p.x-Land.START.x)<7.5+margin and p.y>251.-margin and p.y<343.+margin: return false
 	if p.distance_to(Trail.PACK)<32.+margin or p.distance_to(Vector2(-34.,-324.))<17.+margin: return false

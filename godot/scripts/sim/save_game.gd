@@ -105,7 +105,7 @@ static func _building_deserialize(w, builds: Array) -> bool:
 
 
 ## function save()
-static func save(w, path: String = "") -> bool:
+static func save(w, path: String = "", atomic: bool = false) -> bool:
 	path = _path(path)
 	var P = w.P
 	var old = _read(path)
@@ -114,8 +114,9 @@ static func save(w, path: String = "") -> bool:
 	var fus := {}
 	for k in P.fus:
 		fus[k] = P.fus[k]
+	var rest_save_pos:Vector3=P.get_meta("loma_rest_exit",P.pos)
 	var s := {
-		"pos": [_fx(P.pos.x, 2), _fx(P.pos.y, 2), _fx(P.pos.z, 2)],
+		"pos": [_fx(rest_save_pos.x, 2), _fx(rest_save_pos.y, 2), _fx(rest_save_pos.z, 2)],
 		"yaw": _fx(P.yaw, 2),
 		"inv": load("res://scripts/sim/projectiles.gd").inv_for_save(w), # + own weapons still lying around (projectiles.gd)
 		"hp": maxf(30.0, JS.js_round(P.hp)),
@@ -165,12 +166,37 @@ static func save(w, path: String = "") -> bool:
 	var sg = _opt_save(w, SIEGE) if not w.has_meta("world_from_host") and load("res://scripts/net/coop.gd").auth(w) else old.get("sg")
 	if sg is Dictionary:
 		s.sg = sg
-	var f := FileAccess.open(path, FileAccess.WRITE)
+	var loma = w.get_meta("loma_store",old.get("loma_store",null))
+	if loma is Dictionary:
+		s.loma_store = _loma_store(loma)
+	var write_path := path + ".loma-tmp" if atomic else path
+	var f := FileAccess.open(write_path, FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(JSON.stringify(s))
+	f.flush()
+	var write_ok := f.get_error() == OK
 	f.close()
+	if not write_ok:
+		if atomic: DirAccess.remove_absolute(ProjectSettings.globalize_path(write_path))
+		return false
+	if atomic:
+		var err := DirAccess.rename_absolute(ProjectSettings.globalize_path(write_path), ProjectSettings.globalize_path(path))
+		if err != OK:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(write_path))
+			return false
 	return true
+
+static func _loma_store(raw) -> Dictionary:
+	var out: Dictionary={}
+	if not raw is Dictionary: return out
+	var known: Dictionary=Ref.t("ITEMS")
+	for k in raw:
+		if out.size()>=8: break
+		if not known.has(String(k)) or not _num(raw[k]): continue
+		var n:=clampi(_i(raw[k]),0,999)
+		if n>0: out[String(k)]=n
+	return out
 
 
 ## (function load(){...})() — returns true when a save was applied.
@@ -189,6 +215,8 @@ static func load_game(w, path: String = "") -> bool:
 
 static func _apply(w, s: Dictionary) -> void:
 	var P = w.P
+	if s.has("loma_store") or w.has_meta("loma_store"):
+		w.set_meta("loma_store",_loma_store(s.get("loma_store")))
 	var EQUIP: Dictionary = Ref.t("EQUIP")
 	var STF: Dictionary = Ref.t("STF")
 	var FEL: Dictionary = Ref.t("FEL")
