@@ -21,7 +21,7 @@ func run() -> void:
 	var off: PackedStringArray = []
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("sin="): off = a.substr(4).split(",")
-		elif not a.begins_with("--") and not "=" in a and not a in ["desglose", "elfa", "sin-elfa", "barrido", "base", "luces"] and not a.begins_with("grupos="): tag = a
+		elif not a.begins_with("--") and not "=" in a and not a in ["desglose", "elfa", "sin-elfa", "barrido", "base", "luces", "combo", "cpu", "motor", "cotas", "ab", "ab2", "hist"] and not a.begins_with("quien=") and not a.begins_with("solo=") and not a.begins_with("grupos="): tag = a
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	var game: Node3D = load("res://scenes/main.tscn").instantiate()
@@ -30,6 +30,9 @@ func run() -> void:
 	await process_frame
 	game.finish_world(true)
 	game.ui.start_game()
+	await process_frame
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED) # el juego pone la suya al aplicar Opciones
+	Engine.max_fps = 0
 	for n in off:
 		var node := game.get_node_or_null(n)
 		if node == null: print("PERF sin nodo ", n); continue
@@ -41,7 +44,9 @@ func run() -> void:
 		match kv[0]:
 			"sombras": game.ui.settings.shadows = int(kv[1])
 			"escala": root.scaling_3d_scale = float(kv[1])
+			"px": root.scaling_3d_scale = minf(2.0, sqrt(float(kv[1]) / float(root.size.x * root.size.y))) # px=3686400 → 2560×1440
 			"taa": root.use_taa = kv[1] != "0"
+			"msaa": root.msaa_3d = int(kv[1])
 			"dist_sombra": game.sun.directional_shadow_max_distance = float(kv[1])
 			"cortes": game.sun.directional_shadow_mode = [0, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS][clampi(int(kv[1]) / 2, 0, 2)]
 	print("PERF tamano=", root.size, " ventana=", DisplayServer.window_get_size(), " taa=", root.use_taa, " msaa=", root.msaa_3d, " escala=", root.scaling_3d_scale, " sombra_modo=", game.sun.directional_shadow_mode, " dist=", game.sun.directional_shadow_max_distance)
@@ -53,6 +58,9 @@ func run() -> void:
 		var ks := h.keys(); ks.sort_custom(func(a, b): return h[a] > h[b])
 		for k in ks.slice(0, 12): print("ELFA ", h[k], " ", k)
 	if OS.get_cmdline_user_args().has("sin-elfa") and game.planta_elf != null: game.planta_elf.visible = false; game.planta_elf.process_mode = Node.PROCESS_MODE_DISABLED
+	var m0: Node = load("res://tests/perf_marca.gd").new(); m0.process_priority = -100000; root.add_child(m0)
+	var m1: Node = load("res://tests/perf_marca.gd").new(); m1.first = false; m1.other = m0; m1.process_priority = 100000; root.add_child(m1)
+	set_meta("marca", m1)
 	var vp := root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	for a in OS.get_cmdline_user_args():
@@ -60,6 +68,97 @@ func run() -> void:
 			await _groups(game, vp, game.get_node(a.substr(7)))
 			quit(0)
 			return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("quien="):
+			for i in 30: await process_frame
+			for nm in a.substr(6).split(","):
+				var c := game.get_node_or_null(nm)
+				if c == null: print("QUIEN ", nm, " no está"); continue
+				var h := {}
+				for k in c.find_children("*", "", true, false):
+					var key: String = k.get_class() + ("[" + k.get_script().resource_path.get_file() + "]" if k.get_script() != null else "")
+					h[key] = h.get(key, 0) + 1
+				print("QUIEN ", nm, " script=", c.get_script().resource_path if c.get_script() != null else "-", " hijos=", c.get_children().slice(0, 6).map(func(k): return String(k.name)), " tipos=", h)
+			quit(0)
+			return
+	if OS.get_cmdline_user_args().has("hist"):
+		var site = SITES[4]
+		var p: Vector2 = site[1]
+		game.world.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+		for i in 240: await process_frame
+		var h := {}
+		var vals: Array[float] = []
+		for i in 400:
+			var t0 := Time.get_ticks_usec()
+			await process_frame
+			var d := (Time.get_ticks_usec() - t0) / 1000.0
+			vals.append(d)
+			var b := int(d)
+			h[b] = h.get(b, 0) + 1
+		vals.sort()
+		var ks := h.keys(); ks.sort()
+		print("HIST vsync=", DisplayServer.window_get_vsync_mode(), " fps_motor=", Engine.get_frames_per_second(), " mediana=%.2f p10=%.2f p90=%.2f" % [vals[200], vals[40], vals[360]])
+		print("HIST ", ks.map(func(k): return "%dms:%d" % [k, h[k]]))
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("ab2"):
+		var site = SITES[4]
+		var p: Vector2 = site[1]
+		game.world.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+		for i in 240: await process_frame
+		await _measure(vp, 60)
+		var hud_nodes: Array = []
+		for c in game.ui.get_children(): if c is CanvasItem and c.visible: hud_nodes.append(c)
+		var tests := [
+			["main pausado", func(): game.set_process(false), func(): game.set_process(true)],
+			["ui sin refresh (solo HUD oculto)", func(): game.ui.visible = false, func(): game.ui.visible = true],
+			["mundo sin sim", func(): game.world.playing = false, func(): game.world.playing = true],
+		]
+		for c in hud_nodes:
+			tests.append(["ui hijo " + String(c.name) + (" [" + c.get_script().resource_path.get_file() + "]" if c.get_script() != null else ""), func(): c.visible = false, func(): c.visible = true])
+		for t in tests:
+			var t_on := 0.0; var t_off := 0.0
+			for r in 6:
+				t_on += (await _measure(vp, 12))[0]
+				t[1].call()
+				t_off += (await _measure(vp, 12))[0]
+				t[2].call()
+			print("AB2 %6.2f ms %s" % [(t_on - t_off) / 6.0, t[0]])
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("ab"):
+		await _ab(game, vp)
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("cotas"):
+		var site = SITES[4]
+		var p: Vector2 = site[1]
+		game.world.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+		for i in 240: await process_frame
+		for t in [["base", func(): pass, func(): pass],
+				["main pausado", func(): game.set_process(false), func(): game.set_process(true)],
+				["sin paisaje", func(): game.valley_renderer.visible = false, func(): game.valley_renderer.visible = true],
+				["nada 3d", func(): game.cam.cull_mask = 0, func(): game.cam.cull_mask = 0xFFFFF],
+				["sin hud", func(): game.ui.visible = false, func(): game.ui.visible = true],
+				["base otra vez", func(): pass, func(): pass]]:
+			t[1].call()
+			var m: Array = await _measure(vp, 60)
+			t[2].call()
+			print("COTA %-14s ms=%.2f gpu=%.2f render_cpu=%.2f draws=%d objetos=%d" % [t[0], m[0], m[1], RenderingServer.viewport_get_measured_render_time_cpu(vp), m[2], Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("motor"):
+		await _engine(game, vp)
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("cpu"):
+		await _cpu(game, vp)
+		quit(0)
+		return
+	if OS.get_cmdline_user_args().has("combo"):
+		await _combo(game, vp)
+		quit(0)
+		return
 	if OS.get_cmdline_user_args().has("luces"):
 		await _light_groups(game, vp)
 		quit(0)
@@ -81,6 +180,7 @@ func run() -> void:
 		w.P.face = w.P.yaw
 		w.P.vis_rot = w.P.yaw
 		for i in 90: await process_frame # que se asiente LOD, flora y streaming
+		get_meta("marca").take()
 		var ms := 0.0; var proc := 0.0; var cpu := 0.0; var gpu := 0.0; var worst := 0.0
 		const N := 120
 		for i in N:
@@ -92,7 +192,17 @@ func run() -> void:
 			cpu += RenderingServer.viewport_get_measured_render_time_cpu(vp)
 			gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
 		tot += ms / N
+		if "_pm_acc" in game and not game._pm_acc.is_empty():
+			var acc: Dictionary = game._pm_acc
+			var ks := acc.keys(); ks.sort_custom(func(x, y): return acc[x] > acc[y])
+			var line := "SECC %s" % s[0]
+			for k in ks.slice(0, 10): line += " | %s %.2f" % [k.left(22), acc[k] / 1000.0 / (N + 90)]
+			print(line)
+			acc.clear()
 		if OS.get_cmdline_user_args().has("desglose"): _breakdown(game, s[0])
+		var scripts: float = get_meta("marca").take()
+		print("REAL %s %-7s scripts=%.2f render_cpu=%.2f gpu=%.2f -> fps_estimado=%.0f" % [tag, s[0], scripts, cpu / N, gpu / N, 1000.0 / maxf(scripts + cpu / N + 1.0, gpu / N)])
+		print("REALX %s %-7s cpu_logica=%.2f render_cpu=%.2f gpu=%.2f -> fps_estimado=%.0f" % [tag, s[0], proc / N, cpu / N, gpu / N, 1000.0 / maxf(proc / N + cpu / N, gpu / N)])
 		print("PERF %s %-7s ms=%.2f peor=%.1f proceso=%.2f render_cpu=%.2f gpu=%.2f draws=%d tris=%dk objetos=%d nodos=%d" % [tag, s[0], ms / N, worst, proc / N, cpu / N, gpu / N,
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
 			Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
@@ -295,3 +405,134 @@ func _light_groups(game: Node, vp: RID) -> void:
 			for l in groups[k]: l.visible = true
 			var l0: Light3D = groups[k][0]
 			print("LUCES %s -%5.1f ms n=%d %s a %.0f m rango=%.1f" % [site[0], base[0] - m[0], groups[k].size(), k, l0.global_position.distance_to(game.cam.global_position), l0.get("omni_range") if l0 is OmniLight3D else l0.get("spot_range")])
+
+## Palancas acumuladas (cada una se suma a las anteriores) en tres sitios.
+func _combo(game: Node, vp: RID) -> void:
+	var lv: Node = game.get_node("PaisajePlantaUno/LaderasVivas")
+	var steps := [
+		["actual", func(): pass],
+		["sin hud", func(): game.hud.visible = false],
+		["hud otra vez", func(): game.hud.visible = true],
+		["sombra 2 cortes", func(): game.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS],
+		["copas sin sombra >0", func():
+			for g in lv.find_children("*", "GeometryInstance3D", true, false):
+				if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: g.visible = false],
+		["bosque hasta 380 m", func():
+			for g in lv.find_children("*", "GeometryInstance3D", true, false):
+				if g.visibility_range_end > 380.0: g.visibility_range_end = 380.0],
+		["bosque hasta 280 m", func():
+			for g in lv.find_children("*", "GeometryInstance3D", true, false):
+				if g.visibility_range_end > 280.0: g.visibility_range_end = 280.0],
+		["escala 0.8", func(): root.scaling_3d_scale = 0.8],
+		["escala 0.7", func(): root.scaling_3d_scale = 0.7],
+		["sin sombras", func(): game.sun.shadow_enabled = false; game.ui.settings.shadows = 0],
+	]
+	var sites := [SITES[0], SITES[2], SITES[4]]
+	var res := {}
+	for st in steps:
+		st[1].call()
+		var line := "COMBO %-20s" % st[0]
+		for site in sites:
+			var p: Vector2 = site[1]
+			var w = game.world
+			w.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+			w.P.yaw = atan2(site[2].x - p.x, site[2].z - p.y); w.P.face = w.P.yaw; w.P.vis_rot = w.P.yaw
+			for i in 30: await process_frame
+			var m: Array = await _measure(vp, 24)
+			line += " %s=%.1f" % [site[0], m[0]]
+		print(line)
+
+## CPU: pausa (process_mode desactivado) cada nodo con script que tenga _process/_physics_process, de uno en uno.
+func _cpu(game: Node, vp: RID) -> void:
+	var cands: Array[Node] = []
+	for n in game.find_children("*", "", true, false):
+		var sc = n.get_script()
+		if sc == null: continue
+		if not (n.is_processing() or n.is_physics_processing()): continue
+		cands.append(n)
+	print("CPU nodos con _process: ", cands.size())
+	for site in [SITES[0], SITES[4]]:
+		var p: Vector2 = site[1]
+		var w = game.world
+		w.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+		w.P.yaw = atan2(site[2].x - p.x, site[2].z - p.y); w.P.face = w.P.yaw; w.P.vis_rot = w.P.yaw
+		for i in 60: await process_frame
+		var base: Array = await _measure(vp, 40)
+		print("CPU %s base ms=%.2f gpu=%.2f" % [site[0], base[0], base[1]])
+		var res := []
+		for n in cands:
+			if not is_instance_valid(n) or n == game: continue
+			var was := n.process_mode
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+			var m: Array = await _measure(vp, 16)
+			n.process_mode = was
+			res.append([base[0] - m[0], String(game.get_path_to(n)) + " (" + String(n.get_script().resource_path.get_file()) + ")"])
+		res.sort_custom(func(a, b): return a[0] > b[0])
+		for r in res.slice(0, 18): print("CPU %s -%5.2f ms %s" % [site[0], r[0], r[1]])
+
+## Motor: animaciones, muelles, partículas, física. Cada prueba se deshace antes de la siguiente.
+func _engine(game: Node, vp: RID) -> void:
+	var site = SITES[4]
+	var p: Vector2 = site[1]
+	var w = game.world
+	w.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+	w.P.yaw = atan2(site[2].x - p.x, site[2].z - p.y); w.P.face = w.P.yaw; w.P.vis_rot = w.P.yaw
+	for i in 240: await process_frame
+	var kinds := ["AnimationMixer", "SkeletonModifier3D", "GPUParticles3D", "CPUParticles3D", "Skeleton3D", "AudioStreamPlayer3D", "Area3D", "PhysicsBody3D", "VisibleOnScreenNotifier3D", "Label3D", "Decal", "ReflectionProbe"]
+	var base: Array = await _measure(vp, 60)
+	print("MOTOR base ms=%.2f gpu=%.2f fisica=%.2f nodos=%d" % [base[0], base[1], Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+	for k in kinds:
+		var ns := game.get_tree().root.find_children("*", k, true, false)
+		var saved := []
+		for n in ns:
+			saved.append(n.process_mode)
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+			if n is AnimationMixer: n.active = false
+		var m: Array = await _measure(vp, 40)
+		for i in ns.size():
+			ns[i].process_mode = saved[i]
+			if ns[i] is AnimationMixer: ns[i].active = true
+		print("MOTOR %-26s n=%4d -%5.2f ms" % [k, ns.size(), base[0] - m[0]])
+	var all := game.get_tree().root.find_children("*", "", true, false)
+	var cnt := {}
+	for n in all: cnt[n.get_class()] = cnt.get(n.get_class(), 0) + 1
+	var ks := cnt.keys(); ks.sort_custom(func(a, b): return cnt[a] > cnt[b])
+	var line := "MOTOR clases:"
+	for k in ks.slice(0, 14): line += " %s=%d" % [k, cnt[k]]
+	print(line)
+
+## A/B intercalado (encendido, apagado, encendido…) para que la deriva no se cuele: pausa cada rama entera
+## (process_mode en el subárbol: scripts, animaciones y esqueletos de debajo).
+func _ab(game: Node, vp: RID) -> void:
+	var site = SITES[4]
+	var p: Vector2 = site[1]
+	game.world.P.pos = Vector3(p.x, Land.ground(p.x, p.y) + 0.1, p.y)
+	for i in 240: await process_frame
+	var cands: Array[Node] = []
+	for holder in [game, game.valley_renderer]:
+		for c in holder.get_children():
+			if c == game.valley_renderer or c == game.cam: continue
+			if c.find_children("*", "", true, false).size() > 0 or c.get_script() != null: cands.append(c)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("solo="):
+			cands.clear()
+			for nm in a.substr(5).split(","): if game.get_node_or_null(nm) != null: cands.append(game.get_node(nm))
+	await _measure(vp, 60) # ronda de calentamiento que no cuenta
+	var res := []
+	for c in cands:
+		var was := c.process_mode
+		var on := 0.0; var off := 0.0
+		for r in 6:
+			var a: Array = await _measure(vp, 12)
+			on += a[0]
+			c.process_mode = Node.PROCESS_MODE_DISABLED
+			var b: Array = await _measure(vp, 12)
+			off += b[0]
+			c.process_mode = was
+		var desc := String(game.get_path_to(c))
+		if c.get_script() != null: desc += " [" + c.get_script().resource_path.get_file() + "]"
+		var kids := c.get_children().slice(0, 4).map(func(k): return String(k.name) + ("[" + k.get_script().resource_path.get_file() + "]" if k.get_script() != null else ""))
+		desc += " hijos=" + str(c.get_child_count()) + " " + ",".join(kids) + " subarbol=" + str(c.find_children("*", "", true, false).size())
+		res.append([(on - off) / 6.0, desc])
+	res.sort_custom(func(x, y): return x[0] > y[0])
+	for r in res.slice(0, 20): print("AB %6.2f ms %s" % [r[0], r[1]])

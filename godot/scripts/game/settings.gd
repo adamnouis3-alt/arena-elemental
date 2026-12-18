@@ -203,7 +203,7 @@ static func window_values(s: Dictionary) -> Dictionary:
 static func apply_graphics(s: Dictionary, vp, sun, env, cam, atlas: bool = true) -> void:
 	if vp != null:
 		vp.scaling_3d_scale = float(s.render_scale)
-		vp.msaa_3d = msaa_mode(s)
+		vp.msaa_3d = Viewport.MSAA_DISABLED if vp.use_taa else msaa_mode(s) # con TAA (valle) el MSAA era doble suavizado: ~1,5 ms de GPU a 1440p
 	if sun != null:
 		sun.shadow_enabled = int(s.shadows) > 0
 	if atlas and int(s.shadows) > 0:
