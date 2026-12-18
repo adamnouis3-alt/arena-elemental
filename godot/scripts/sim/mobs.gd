@@ -282,6 +282,8 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		o.angry = maxf(0, o.angry - dt)
 		if not o.tame:
 			Duel.tick_mob(w, o, dt) # stun timers + wind-up telegraph of timed blows (duel.gd)
+		elif o.has("stun") and float(o.stun) > 0: # mascotas y reclutas también se recuperan del aturdimiento (antes se quedaban quietos para siempre)
+			o.stun = maxf(0, float(o.stun) - dt)
 		var npc: bool = NpcAI.drives(o)
 		if npc and not Duel.is_stunned(o):
 			NpcAI.perceive(w, o, dt) # vision cone, line of sight, hearing → o.aws (npc_ai.gd)
@@ -588,7 +590,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 						mx = sin(o.wh)
 						mz = cos(o.wh)
 						sp = 1.5 if o.kind == "espectro" else 1.7
-		if not (life_r is Array):
+		if not (life_r is Array) and not (o.has("rec") and rwr is Array): # tus hombres responden con su propia IA (recruits.gd); la represalia los dejaba plantados
 			var retaliation: Array = L_RETALIATION.steer(w, o, dt)
 			if retaliation.size() >= 4:
 				mx = retaliation[0]

@@ -530,7 +530,8 @@ static func ai(w, o: Dictionary, dt: float, t: float) -> Array:
 	var R0: Dictionary = o.rec
 	var p2 := Vector2(o.pos.x, o.pos.z)
 	var lp = R0.get("lp")
-	if lp is Vector2 and float(R0.get("lsp", 0.0)) > 1.5 and dt > 0:
+	# peleando no cuenta: pegado al enemigo no avanza y antes «se atascaba» y dejaba de defenderse 5 s
+	if lp is Vector2 and float(R0.get("lsp", 0.0)) > 1.5 and dt > 0 and String(o.get("rwe", "")) == "":
 		if p2.distance_to(lp) < float(R0.lsp) * dt * 0.15:
 			R0.stk = float(R0.get("stk", 0.0)) + dt
 		else:
