@@ -11,7 +11,7 @@ const MOON := Color(0.62, 0.72, 1.0)
 const MOON_ENERGY := 0.34
 const AMB_NIGHT := Color(0.36, 0.44, 0.66)
 const FOG_NIGHT := Color(0.085, 0.11, 0.17)
-const SWAP := 0.55 # a partir de aquí se ve el cielo de noche
+const SWAP := 0.02 # a partir de aquí el cielo es el de noche (que reproduce el del preset y añade ocaso y estrellas)
 
 static func enabled() -> bool:
 	return not OS.get_cmdline_user_args().has("--sin-noche")
@@ -34,6 +34,11 @@ static func night_k(world) -> float:
 static func tick(main) -> void:
 	if not enabled() or main.world == null: return
 	if not main.has_meta("valley_night_base"): capture(main)
+	if not main.has_node("Luciernagas") and not OS.get_cmdline_user_args().has("--sin-luciernagas"):
+		var ff = load("res://landscape/valley_fireflies.gd").new()
+		ff.name = "Luciernagas"
+		ff.main = main
+		main.add_child(ff)
 	var b: Dictionary = main.get_meta("valley_night_base")
 	var env: Environment = main.env
 	var sun: DirectionalLight3D = main.sun
@@ -49,7 +54,7 @@ static func tick(main) -> void:
 	env.fog_sun_scatter = lerpf(float(b.fog_sun), 0.02, n)
 	env.tonemap_exposure = lerpf(float(b.exp), float(b.exp) * 1.18, n)
 	# cielo: el de día se apaga; pasado SWAP entra el de noche, que sigue el mismo apagado
-	var dim := lerpf(1.0, 0.1, smoothstep(0.0, SWAP, n)) * lerpf(1.0, 0.35, smoothstep(SWAP, 1.0, n))
+	var dim := lerpf(1.0, 0.1, smoothstep(0.0, 0.55, n)) * lerpf(1.0, 0.35, smoothstep(0.55, 1.0, n))
 	if n < SWAP:
 		if env.sky != b.sky: env.sky = b.sky
 		env.background_energy_multiplier = float(b.bg) * dim
@@ -65,7 +70,9 @@ static func tick(main) -> void:
 	m.set_shader_parameter("hdr", load("res://landscape/assets/golden-sky.hdr" if gold else "res://landscape/assets/puresky.hdr"))
 	m.set_shader_parameter("rotation_u", 0.38923069 if gold else 0.0)
 	m.set_shader_parameter("hdr_k", dim * (1.0 if gold else 0.94))
-	m.set_shader_parameter("night", smoothstep(SWAP - 0.1, 1.0, n))
+	m.set_shader_parameter("night", smoothstep(0.45, 1.0, n))
+	m.set_shader_parameter("gold", gold)
+	m.set_shader_parameter("dusk", smoothstep(0.0, 0.25, n) * (1.0 - smoothstep(0.42, 0.78, n))) # el ocaso del cielo acaba antes
 	m.set_shader_parameter("moon_dir", sun.global_transform.basis.z)
 	if env.sky != night_sky: env.sky = night_sky
 	env.background_energy_multiplier = float(b.bg)
