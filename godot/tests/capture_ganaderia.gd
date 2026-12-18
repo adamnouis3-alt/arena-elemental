@@ -39,7 +39,7 @@ func run() -> void:
 	var fwd := Vector3(-sin(float(a.yaw)), 0, -cos(float(a.yaw)))
 	var n := 0
 	for sgn in [1.0, -1.0]:
-		cam.look_at_from_position(a.pos + side * 3.4 * sgn + fwd * 1.2 + Vector3(0, 1.7, 0), a.pos + fwd * 1.0 + Vector3(0, 1.1, 0))
+		cam.look_at_from_position(a.pos + side * 2.3 * sgn + fwd * 1.6 + Vector3(0, 1.5, 0), a.pos + fwd * 1.0 + Vector3(0, 1.05, 0))
 		game.valley_renderer.update_tree_lod()
 		for q in 20:
 			L.update_view(w.P.pos, cam.global_position, true, 0.0)

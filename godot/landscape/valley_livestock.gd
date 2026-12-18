@@ -23,10 +23,10 @@ const KIND := {
 }
 # Ganadería: bayas para domar, cubo para ordeñar, cuerda para llevarlos (valley_livestock: ver prompt() y key()).
 const HUSB := {
-	"vaca": {"art": "la", "name": "vaca", "feed": 3, "milk": 3, "every": 50.0, "neck": 1.15, "ring": [.78, 1.0, .24]},
-	"oveja": {"art": "la", "name": "oveja", "feed": 2, "milk": 2, "every": 40.0, "neck": .78, "ring": [.72, .68, .14]},
-	"carnero": {"art": "el", "name": "carnero", "feed": 3, "milk": 0, "every": 1.0, "neck": .85, "ring": [.72, .74, .16]},
-	"cabra": {"art": "la", "name": "cabra", "feed": 3, "milk": 2, "every": 45.0, "neck": .85, "ring": [.72, .76, .13]},
+	"vaca": {"art": "la", "name": "vaca", "feed": 3, "milk": 3, "every": 50.0, "neck": 1.15, "ring": [.78, 1.0, .185]},
+	"oveja": {"art": "la", "name": "oveja", "feed": 2, "milk": 2, "every": 40.0, "neck": .78, "ring": [.72, .68, .10]},
+	"carnero": {"art": "el", "name": "carnero", "feed": 3, "milk": 0, "every": 1.0, "neck": .85, "ring": [.72, .74, .115]},
+	"cabra": {"art": "la", "name": "cabra", "feed": 3, "milk": 2, "every": 45.0, "neck": .85, "ring": [.72, .76, .10]},
 }
 const REACH := 3.4 # a esta distancia se doma, ordeña o ata
 const ROPE_MAX := 24.0 # más lejos se suelta la cuerda
@@ -666,8 +666,8 @@ func _rope_make(a: Dictionary) -> void:
 	# Lazo alrededor del cuello: un aro de cuerda (toro) con nudo, orientado según el eje del cuello.
 	var r: float = float(HUSB[a.kind].ring[2])
 	var tor := TorusMesh.new()
-	tor.inner_radius = r - .03
-	tor.outer_radius = r + .03
+	tor.inner_radius = r - .022
+	tor.outer_radius = r + .022
 	tor.rings = 20
 	tor.ring_segments = 6
 	tor.material = mat
@@ -700,6 +700,20 @@ func _rope_update(a: Dictionary) -> void:
 	var body: Node3D = a.node
 	var center: Vector3 = body.transform * Vector3(0, float(ring[1]), -float(a.k.len) * float(ring[0]))
 	var axis: Vector3 = (body.transform.basis * Vector3(0, sin(deg_to_rad(42.0)), -cos(deg_to_rad(42.0)))).normalized()
+	# El lazo se ajusta al cuello de verdad: entre los huesos «cuello» y «cabeza» del esqueleto (sigue al cuello al pastar o alzar la cabeza).
+	if not a.has("sk"):
+		var found: Array = body.find_children("*", "Skeleton3D", true, false)
+		a.sk = found[0] if not found.is_empty() else null
+	var sk: Skeleton3D = a.sk
+	if sk != null:
+		var bn := sk.find_bone("cuello")
+		var bh := sk.find_bone("cabeza")
+		if bn >= 0 and bh >= 0:
+			var pn: Vector3 = (sk.global_transform * sk.get_bone_global_pose(bn)).origin
+			var ph: Vector3 = (sk.global_transform * sk.get_bone_global_pose(bh)).origin
+			if pn.distance_to(ph) > .05:
+				center = pn.lerp(ph, .42)
+				axis = (ph - pn).normalized()
 	var rr: float = float(ring[2]) * float(a.scale)
 	# aro perpendicular al eje del cuello (el toro de Godot gira alrededor de su Y)
 	var rx := axis.cross(Vector3.RIGHT if absf(axis.dot(Vector3.RIGHT)) < .95 else Vector3.FORWARD).normalized()
