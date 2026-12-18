@@ -126,11 +126,10 @@ static func valley_color(x: float, z: float) -> Color:
 	var hz0 := Terrain.height(x, z - e)
 	var hz1 := Terrain.height(x, z + e)
 	var grain := 0.97 + 0.06 * fposmod(sin(x * 12.9898 + z * 78.233) * 43758.5453, 1.0) # grano del papel
-	if h < 0.0: # agua: más honda, más oscura; ondas finas
-		var c := Color("#5d8fa8").lerp(Color("#2e5a78"), clampf(-h / 6.0, 0.0, 1.0))
-		if hx0 >= 0.0 or hx1 >= 0.0 or hz0 >= 0.0 or hz1 >= 0.0:
-			c = c.lightened(0.18) # orilla del agua
-		return (c * grain).lerp(Color(0.46, 0.34, 0.18), 0.08)
+	var wc := (Color("#5d8fa8").lerp(Color("#2e5a78"), clampf(-h / 6.0, 0.0, 1.0)) * grain).lerp(Color(0.46, 0.34, 0.18), 0.08)
+	var wk := clampf(0.5 - h / 1.4, 0.0, 1.0) # orilla suave: de agua a arena en ±0,7 m (antes, escalones de casilla)
+	if wk >= 1.0:
+		return wc
 	var c: Color = V_RAMP[0][1]
 	for i in range(1, V_RAMP.size()):
 		var a: Array = V_RAMP[i - 1]
@@ -148,6 +147,7 @@ static func valley_color(x: float, z: float) -> Color:
 	var trail := Terrain.Valley.raw(x, z, 1)
 	c = c.lerp(Color("#6b4a26"), clampf(trail * 1.6, 0.0, 0.75)) # sendas en tinta
 	c = (c * grain).lerp(Color("#cdb88a"), 0.18) # tinte de pergamino
+	c = c.lerp(wc.lightened(0.15), wk)
 	c.a = 1.0
 	return c
 
@@ -306,8 +306,11 @@ func _mm_over(ci: CanvasItem) -> void:
 		var d := Vector2(L[0] - P.pos.x, L[1] - P.pos.z) * sc
 		var lic := pic("res://assets/ui/mapa/%s.png" % L[3])
 		if lic != null and d.length() < MM_R - 14:
-			var z := 40.0 if L[3] == "oso" else 32.0
-			ci.draw_texture_rect(lic, Rect2(c + d - Vector2(z, z) * 0.5, Vector2(z, z)), false)
+			var z := 34.0 if L[3] == "oso" else 28.0
+			ci.draw_circle(c + d, z * 0.5 + 1.5, Color("#2a1d10"))
+			ci.draw_circle(c + d, z * 0.5 - 1.0, Color("#e2d1a4"))
+			ci.draw_arc(c + d, z * 0.5, 0, TAU, 32, Color("#9c2a1c") if L[3] == "oso" else T.GOLD_OLD, 2.0, true)
+			ci.draw_texture_rect(lic, Rect2(c + d - Vector2(z, z) * 0.78 * 0.5, Vector2(z, z) * 0.78), false, Color(1.0, 0.95, 0.86))
 	# flecha del jugador (punta de lanza: apunta hacia donde miras)
 	var f := Vector2(sin(hd), -cos(hd))
 	var s := Vector2(-f.y, f.x)
@@ -556,9 +559,40 @@ func _quest() -> void:
 
 
 # ---------------- mapa grande ----------------
+## Medallón de un paraje: sombra, disco de pergamino, aro de bronce (carmesí con estrellas si es legendario) y el dibujo
+## un poco entonado al papel, para que parezca parte del mapa y no una pegatina.
+func _medallion(q: Vector2, rad: float, ic: Texture2D, legend: bool) -> void:
+	draw_circle(q + Vector2(2, 3), rad + 3, Color(0.06, 0.04, 0.02, 0.45))
+	draw_circle(q, rad + 2, Color("#2a1d10"))
+	draw_circle(q, rad - 1, Color("#e6d6ac"))
+	draw_circle(q, rad - 5, Color("#d6c08c"))
+	var ring := Color("#9c2a1c") if legend else T.GOLD_OLD
+	draw_arc(q, rad, 0, TAU, 48, ring, 3.0, true)
+	draw_arc(q, rad - 4, 0, TAU, 48, Color(ring, 0.5), 1.0, true)
+	var z := rad * 1.62
+	draw_texture_rect(ic, Rect2(q - Vector2(z, z) * 0.5, Vector2(z, z)), false, Color(1.0, 0.95, 0.86))
+	if legend: # corona de estrellas del legendario
+		for i in 3:
+			St.star(self, q + Vector2((i - 1) * 11.0, -rad - 2.0 + absf(i - 1) * 3.0), 5.0 if i == 1 else 3.8, Color("#ffd97a"), 5, 0.45)
+
+
+## Bordes del mapa envejecidos: sombra que entra desde el marco, más oscura en las esquinas.
+func _map_age(r: Rect2) -> void:
+	var dk := Color(0.2, 0.13, 0.06, 0.55)
+	var cl := Color(0.2, 0.13, 0.06, 0.0)
+	var b := 46.0
+	var i := r.grow(-b)
+	for e in [[r.position, Vector2(r.end.x, r.position.y), Vector2(i.end.x, i.position.y), i.position],
+			[Vector2(r.end.x, r.position.y), r.end, i.end, Vector2(i.end.x, i.position.y)],
+			[r.end, Vector2(r.position.x, r.end.y), Vector2(i.position.x, i.end.y), i.end],
+			[Vector2(r.position.x, r.end.y), r.position, i.position, Vector2(i.position.x, i.end.y)]]:
+		draw_polygon(PackedVector2Array(e), PackedColorArray([dk, dk, cl, cl]))
+	draw_rect(r.grow(-3), Color(0.3, 0.2, 0.09, 0.5), false, 1.0)
+
+
 ## Tamaño del dibujo de un paraje en el mapa grande (el oso legendario, mayor).
 static func _lab_ic(L: Array) -> float:
-	return 84.0 if L[3] == "oso" else 66.0
+	return 78.0 if L[3] == "oso" else 60.0
 
 
 ## Rosa de los vientos: estrella de ocho puntas, aro de bronce y la N.
@@ -629,6 +663,7 @@ func _big_map() -> void:
 	St.ornate_rect(self, r.grow(16), 0.0, 14.0, 1.0, true)
 	var ms := Terrain.map_side()
 	draw_texture_rect_region(tex, r, Rect2((Vector2(ms, ms) * 0.5 - hw) / cell, hw * 2.0 / cell))
+	_map_age(r)
 	var o := r.position + hw * sc
 	for p in _poi_list():
 		var q := o + Vector2(p[0], p[1]) * sc
@@ -652,7 +687,7 @@ func _big_map() -> void:
 		for i in at.size():
 			for j in range(i + 1, at.size()):
 				var dd: Vector2 = at[j] - at[i]
-				var need := (_lab_ic(labs[i]) + _lab_ic(labs[j])) * 0.5
+				var need := (_lab_ic(labs[i]) + _lab_ic(labs[j])) * 0.5 + 10.0 # medallón con su aro y sombra
 				if dd.length() < need:
 					var dir := dd.normalized() if dd.length() > 0.5 else Vector2.DOWN
 					at[i] -= dir * (need - dd.length()) * 0.5
@@ -668,8 +703,7 @@ func _big_map() -> void:
 			draw_line(q0, q, Color(0.09, 0.064, 0.036, 0.85), 2.0, true)
 			draw_circle(q0, 3.5, Color(T.GOLD, 0.95))
 		if ic != null:
-			draw_texture_rect(St.glow_tex(), Rect2(q - Vector2(big_ic, big_ic) * 0.62, Vector2(big_ic, big_ic) * 1.24), false, Color(0.08, 0.05, 0.02, 0.55)) # sombra que lo despega del mapa
-			draw_texture_rect(ic, Rect2(q - Vector2(big_ic, big_ic) * 0.5, Vector2(big_ic, big_ic)), false)
+			_medallion(q, big_ic * 0.5, ic, L[3] == "oso")
 		elif pj != null:
 			draw_texture_rect(pj, Rect2(q - Vector2(14, 16), Vector2(28, 28)), false)
 		else:
