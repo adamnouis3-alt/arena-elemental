@@ -303,6 +303,7 @@ func _fly_tricks(h) -> void:
 	var P = w.P
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y) + 30.0, spot.y)
 	P.mp = 100.0
+	P.eq.botas = "botas_lev" # volar pide botas de levitación o el hechizo (flight.gd)
 	PlayerSim.set_fly(w, true)
 	h.ok(P.fly and P.fly_t == 0.0 and P.ftrick == "", "takeoff: flying, the takeoff clock reset")
 	var seen := {}

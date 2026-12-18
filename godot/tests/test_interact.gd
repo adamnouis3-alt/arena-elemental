@@ -237,29 +237,29 @@ func eat_tests(h) -> void:
 	var P = w.P
 	Ia.eat(w)
 	h.eq(w.last_msg(), "No tienes comida: recoge bayas o caza", "eat with no food")
-	P.food = 50.0
+	P.food = 20.0 # comida de ahora (inventory_ops.gd): asado +60/+20, bayas +10, carne fresca +22/+4
 	P.hp = 60.0
 	P.inv.asado = 1
 	P.inv.bayas = 1
 	P.inv.carne = 1
 	Ia.eat(w)
-	h.near(P.food, 85.0, 1e-9, "asado: +35 food")
-	h.near(P.hp, 68.0, 1e-9, "asado: +8 hp")
+	h.near(P.food, 80.0, 1e-9, "asado: +60 de hambre")
+	h.near(P.hp, 80.0, 1e-9, "asado: +20 de vida")
 	h.eq(w.last_msg(), "Comes carne asada", "asado message")
 	h.eq(P.inv.asado, 0, "asado eaten first")
 	P.water = 50.0
 	Ia.eat(w)
-	h.near(P.food, 95.0, 1e-9, "bayas: +10 food")
+	h.near(P.food, 90.0, 1e-9, "bayas: +10 food")
 	h.near(P.water, 55.0, 1e-9, "bayas: +5 water")
 	h.eq(w.last_msg(), "Comes bayas", "bayas message")
 	Ia.eat(w)
-	h.near(P.food, 100.0, 1e-9, "carne: +14 food clamped to 100")
-	h.near(P.hp, 64.0, 1e-9, "carne: -4 hp")
+	h.near(P.food, 100.0, 1e-9, "carne: +22 de hambre, tope 100")
+	h.near(P.hp, 84.0, 1e-9, "carne fresca: +4 de vida")
 	h.eq(w.last_msg(), "Carne cruda… mejor ásala en una hoguera", "carne message")
 	P.hp = 3.0
 	P.inv.carne = 1
 	Ia.eat(w)
-	h.near(P.hp, 1.0, 1e-9, "raw meat never drops hp below 1")
+	h.near(P.hp, 7.0, 1e-9, "carne fresca con poca vida: +4")
 	# potions (key T)
 	Ia.use_item(w, "pocion")
 	h.eq(w.last_msg(), "No tienes pociones", "no potion message")

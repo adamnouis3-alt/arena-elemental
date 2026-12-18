@@ -216,7 +216,7 @@ func _test_aura(h, w, fx, root: Node3D) -> void:
 	h.ok(fx.aura != null and fx.aura.get_parent() == hv.model.w_hand, "aura on the hand weapon node")
 	h.ok(fx.aura_color.is_equal_approx(Color(Ref.t("FEL").fuego.c)), "aura colour = FEL.fuego.c")
 	var n: int = fx.stats.aura_emits - e0
-	h.ok(n > 25 and n < 80, "aura emits ~dt*26 per frame (2 s → %d)" % n)
+	h.eq(n, 0, "sin chispas de la fusión en la mano (fx_root.gd _fus_aura, petición del usuario)")
 	# sheathed weapon → hidden (if(!h.visible)return)
 	P.set_meta("sheathed", true) # M: the weapon stays in hand until sheathed (hero_visual.held_drawn)
 	P.draw_t = 0.0

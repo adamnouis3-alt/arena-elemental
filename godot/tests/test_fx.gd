@@ -298,8 +298,12 @@ func _test_projectiles(h, w, fx) -> void:
 func _test_events(h, w, fx) -> void:
 	var c: Vector3 = w.P.pos + Vector3(2, 1, 0)
 	var f0: int = fx.stats.floaters
+	var Sets = load("res://scripts/game/settings.gd")
+	var shown0: bool = Sets.show_texts
+	Sets.show_texts = true # los números de daño solo se dibujan con la opción «Mostrar … textos de combate» (apagada por defecto)
 	w.fx({"k": "floater", "p": c, "n": 22.0, "e": "agua"})
 	frame(h, w, fx, DT, "floater")
+	Sets.show_texts = shown0
 	h.eq(fx.stats.floaters, f0 + 1, "damage number spawned")
 	var lb = null
 	for e in fx.trans:

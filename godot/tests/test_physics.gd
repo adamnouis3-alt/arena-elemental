@@ -229,9 +229,9 @@ func _stand_on_rock(h) -> void:
 	h.near(P.pos.y, g + 1.0, 0.03, "de pie encima de la roca, no dentro")
 	h.near(Vector2(P.pos.x, P.pos.z).distance_to(Vector2(x, z)), 0.0, 0.05, "no la escupe a un lado")
 	h.eq(P.hp, 100.0, "3 m de caída no duelen")
-	# andar hasta el borde y bajar
+	# andar hasta el borde y bajar (andar va a 1,15 m/s: 2 s pasan el radio de 1,2 m)
 	w.input.fw = 1.0
-	step(w, 60)
+	step(w, 120)
 	w.input.fw = 0.0
 	step(w, 30)
 	h.ok(P.pos.y < g + 0.6, "al salir de la roca baja al suelo")
@@ -246,7 +246,7 @@ func _step_up(h) -> void:
 	low.h = 0.3
 	w.input.fw = 1.0
 	var over := false
-	for i in 90:
+	for i in 240: # andando (1,15 m/s) hasta pasar la roca a 2,5 m
 		step(w, 1)
 		over = over or P.pos.y > Terrain.ground(P.pos.x, P.pos.z) + 0.2
 	h.ok(Vector2(P.pos.x - spot.x, P.pos.z - spot.y).dot(sdir) > 3.4, "un canto de 0,3 m se pasa andando (%.2f m)" % Vector2(P.pos.x - spot.x, P.pos.z - spot.y).dot(sdir))
@@ -255,7 +255,7 @@ func _step_up(h) -> void:
 	var hi: Dictionary = w2.cols.add_col(x, z, 0.6, "rock", 0)
 	hi.h = 1.2
 	w2.input.fw = 1.0
-	step(w2, 90)
+	step(w2, 240)
 	h.ok(w2.P.pos.y < Terrain.ground(w2.P.pos.x, w2.P.pos.z) + 0.2, "una roca de 1,2 m no se sube andando (hay que saltar o escalar)")
 
 

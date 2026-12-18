@@ -161,6 +161,7 @@ func along(w) -> float:
 func _keys(h) -> void:
 	var w = fresh()
 	var P = w.P
+	P.eq.botas = "botas_lev" # volar pide botas de levitación o el hechizo (flight.gd)
 	Freerun.read_keys(w, true, false, false, false)
 	h.ok(w.input.up and not w.input.run and not w.input.down and not w.input.crouch, "Space held: rise only")
 	Freerun.read_keys(w, false, true, false, false)
@@ -419,13 +420,14 @@ func _mantle_climb(h) -> void:
 	P = w.P
 	top = terrace(w, 1.5, 14.0, 1.4)
 	w.input.fw = 1.0
-	step(w, 60)
+	step(w, 75) # andando (WALK_SPD 1,15) hasta el pie del saliente
 	w.jump_press(1000)
 	var jm := false
 	for i in 60:
 		step(w, 1)
 		jm = jm or (P.mantle != null and not P.mantle.has("k"))
-	h.ok(jm and absf(P.pos.y - top) < 0.05, "walk + jump into a 1.4 m ledge: classic mantle still")
+	# andando (1,15 m/s) el salto ya pasa por encima del borde y cae arriba; si choca antes, lo sube el mantle clásico
+	h.ok(absf(P.pos.y - top) < 0.05 and (jm or P.on_ground), "walk + jump into a 1.4 m ledge: ends on top (mantle=%s)" % jm)
 
 
 # ---------------------------------------------------------------- leap / drop roll
@@ -477,7 +479,7 @@ func _leap_roll(h) -> void:
 	w.input.fw = 1.0
 	var rolled2 := false
 	var dipped2 := false
-	for i in 340: # walking: it takes longer to reach the edge
+	for i in 640: # walking (1,15 m/s): it takes longer to reach the edge
 		step(w, 1)
 		rolled2 = rolled2 or P.fr_roll > 0
 		dipped2 = dipped2 or P.land_t > 0
@@ -534,6 +536,7 @@ func _mounted(h) -> void:
 func _fly_swim(h) -> void:
 	var w = fresh()
 	var P = w.P
+	P.eq.botas = "botas_lev" # volar pide botas de levitación o el hechizo (flight.gd)
 	PlayerSim.set_fly(w, true)
 	h.ok(P.fly, "flying")
 	h.eq(w.last_msg(), "¡Vuelas! Espacio sube · Mayús: turbo · Z baja", "flight tip names the new keys")

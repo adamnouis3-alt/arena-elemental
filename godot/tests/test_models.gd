@@ -67,7 +67,7 @@ func boar_colour(h) -> void:
 
 func models(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
-	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
+	h.eq(kinds.size(), 17 + 2 + 24 + 1 + 1 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size() + load("res://scripts/data/men_kinds.gd").ORDER.filter(func(k): return not load("res://scripts/data/knight_kinds.gd").ORDER.has(k)).size(), "KINDS: reference 17 + orco, orco_jefe + 24 civ kinds + caballero_espectral + oath kinds")
 	for k in kinds:
 		if not EXPECT.has(k):
 			continue # kinds appended after the reference's 17 (orco, orco_jefe) are checked by tests/test_orcs.gd

@@ -61,24 +61,47 @@ func fight(w, o: Dictionary, until_fn: Callable, max_frames: int = 3600) -> int:
 	for f in max_frames:
 		if o.gone or until_fn.call(o):
 			w.input.fw = 0.0
+			w.input.run = false
 			return f
 		var d := face_to(w, o.pos)
 		w.input.fw = 1.0 if d > 1.8 else 0.0
+		w.input.run = d > 4.0 # andar es lento (WALK_SPD 1,15): para alcanzarlo se corre, como con Mayús
 		if d < 2.6 and w.P.atk == null and w.P.atk_cd <= 0:
 			w.attack(false)
 		w.sim(DT)
 	w.input.fw = 0.0
+	w.input.run = false
 	return max_frames
 
 
 func walk_to(w, p: Vector3, within: float, max_frames: int = 1200) -> bool:
 	for f in max_frames:
-		if face_to(w, p) < within:
+		var d := face_to(w, p)
+		if d < within:
 			w.input.fw = 0.0
+			w.input.run = false
 			return true
 		w.input.fw = 1.0
+		w.input.run = d > within + 2.0
 		w.sim(DT)
 	w.input.fw = 0.0
+	w.input.run = false
+	return false
+
+
+## Como walk_to, pero sigue la posición viva de la criatura (la mascota se mueve mientras te acercas).
+func approach(w, o: Dictionary, within: float, max_frames: int = 1200) -> bool:
+	for f in max_frames:
+		var d := face_to(w, o.pos)
+		if d < within:
+			w.input.fw = 0.0
+			w.input.run = false
+			return true
+		w.input.fw = 1.0
+		w.input.run = d > within + 2.0
+		w.sim(DT)
+	w.input.fw = 0.0
+	w.input.run = false
 	return false
 
 
@@ -131,9 +154,10 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 			meat += l.n
 	h.ok(meat >= 1 and meat <= 2, "lobo drops 1-2 carne (got %d)" % meat)
 	# pick up everything
-	for l in w.loot.duplicate():
-		walk_to(w, Vector3(l.x, l.y, l.z), 0.5)
-		step(w, 5)
+	for tries in 6: # el botín rueda y rebota (physics_props.gd): se vuelve a por lo que quede
+		for l in w.loot.duplicate():
+			walk_to(w, Vector3(l.x, l.y, l.z), 0.5)
+			step(w, 5)
 	h.eq(w.loot.size(), 0, "all loot picked up")
 	h.ok(P.inv.carne >= 1, "carne in inventory (%d)" % P.inv.carne)
 	# --- second wolf: weaken to <= 40 % then tame
@@ -165,7 +189,7 @@ func _scenario_wolf(h, spot: Vector2) -> void:
 	step(w, 120)
 	h.ok(JS.hypot(w2.pos.x - P.pos.x, w2.pos.z - P.pos.z) < 6, "pet follows the player")
 	# --- mount and ride
-	walk_to(w, w2.pos, 2.0)
+	approach(w, w2, 2.0)
 	w.mount_press()
 	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.id == w2.id, "mounted the wolf")
@@ -227,7 +251,7 @@ func _scenario_boar(h, spot: Vector2) -> void:
 	h.ok(j.tame, "boar tamed with 3 bayas")
 	h.eq(P.inv.bayas, 0, "3 bayas consumed")
 	h.eq(j.hp, 200.0, "tamed boar hp = TAME.jabali.hp")
-	walk_to(w, j.pos, 2.0)
+	approach(w, j, 2.0)
 	w.mount_press()
 	_settle_mount(w)
 	h.ok(P.mount != null and P.mount.kind == "jabali", "mounted the boar")

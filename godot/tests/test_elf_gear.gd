@@ -74,7 +74,7 @@ func _items(h) -> void:
 	# los nombres son originales: nada de reinos, herreros ni espadas con nombre de otras obras
 	for k in Gear.KEYS:
 		var n: String = String(IT[k].n) + String(IT[k].get("d", ""))
-		h.ok(n.contains("élfic") or n.contains("hoja") or n.contains("Hoja"), "%s: nombre descriptivo en español" % k)
+		h.ok(n.contains("élfic") or n.contains("hoja") or n.contains("Hoja") or n.contains("Guardiana"), "%s: nombre descriptivo en español" % k)
 
 
 # ---------------------------------------------------------------- golpes
@@ -267,7 +267,7 @@ func _markets(h) -> void:
 	w.set_meta("markets", [{"x": P.pos.x + 60.0, "z": P.pos.z, "R": 18.0, "mer": [elf, orc]}])
 	Gear.stock_markets(w)
 	Gear.stock_markets(w)
-	h.eq(elf.stock, ["bayas", "madera", "hoja_elfica", "arm_hojas", "hoja_alba"], "el élfico vende el equipo (una vez)")
+	h.eq(elf.stock, ["bayas", "madera"] + Array(Gear.MARKET), "el élfico vende el equipo (una vez), también la armadura de la Guardiana")
 	h.eq(orc.stock, ["carne"], "el orco no")
 	h.eq(Civs.price("hoja_elfica"), 150, "precio de la Hoja élfica")
 	h.eq(Markets.price("arm_hojas"), 260, "precio de la armadura")

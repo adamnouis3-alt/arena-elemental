@@ -211,7 +211,7 @@ func _steps(h) -> void:
 	w.input.fw = 1.0
 	var t_stop := 0.0
 	var maxy := 0.0
-	for i in 150:
+	for i in 240: # andando (1,15 m/s): el escalón está a 3 m
 		w.sim(DT)
 		maxy = maxf(maxy, P.pos.y - g0)
 		if P.hs < PlayerSim.WALK_SPD * 0.5 and i > 30:
@@ -227,7 +227,7 @@ func _steps(h) -> void:
 	top = g0 + 1.0
 	w.cols.surfs.append({"x0": ex - 40.0, "x1": ex + 40.0, "z0": ez - 40.0, "z1": ez + 40.0, "lm": "test", "h": func(x, z): return top if (x - ex) * sdir.x + (z - ez) * sdir.y > 0.0 else -1e9})
 	w.input.fw = 1.0
-	for i in 150:
+	for i in 240:
 		w.sim(DT)
 	h.ok(P.pos.y - g0 < 0.2, "un muro de 1 m no se sube andando")
 	var climbed := false

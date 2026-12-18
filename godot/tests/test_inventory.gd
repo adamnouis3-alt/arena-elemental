@@ -61,15 +61,15 @@ func run(h) -> void:
 	P.hp = 3.0
 	P.food = 10.0
 	Inv.use_item(w, "carne")
-	h.near(P.hp, 1, 1e-9, "raw meat: hp max(1, hp-4)")
-	h.near(P.food, 24, 1e-9, "raw meat +14 food")
+	h.near(P.hp, 7, 1e-9, "carne fresca: +4 de vida (inventory_ops.gd)")
+	h.near(P.food, 32, 1e-9, "carne fresca: +22 de hambre")
 	h.eq(w.last_msg(), "Carne cruda… mejor ásala en una hoguera", "raw meat message")
 	P.inv.asado = 1
 	P.hp = 50.0
 	P.food = 10.0
 	Inv.use_item(w, "asado")
-	h.near(P.food, 45, 1e-9, "asado +35 food")
-	h.near(P.hp, 58, 1e-9, "asado +8 hp")
+	h.near(P.food, 70, 1e-9, "asado: +60 de hambre")
+	h.near(P.hp, 70, 1e-9, "asado: +20 de vida")
 	P.inv.elixir = 1
 	P.mp = 5.0
 	Inv.use_item(w, "elixir")

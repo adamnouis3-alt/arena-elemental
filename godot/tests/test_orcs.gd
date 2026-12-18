@@ -80,7 +80,7 @@ func _world(night: bool, at: Vector2) -> Object:
 func _table(h) -> void:
 	var kinds: Array = Ref.t("KINDS")
 	h.eq(kinds.slice(0, 17), REF_KINDS, "KINDS keeps the reference's 17 kinds in order (network index)")
-	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
+	h.eq(kinds.size(), 45 + load("res://scripts/data/oath_kinds.gd").ORDER.size() + load("res://scripts/data/boar_kinds.gd").ORDER.size() + load("res://scripts/data/shadow_kinds.gd").ORDER.size() + load("res://scripts/data/wolf_kinds.gd").ORDER.size() + load("res://scripts/data/wyvern_kinds.gd").ORDER.size() + load("res://scripts/data/fox_kinds.gd").ORDER.size() + load("res://scripts/data/knight_kinds.gd").ORDER.size() + load("res://scripts/data/men_kinds.gd").ORDER.filter(func(k): return not load("res://scripts/data/knight_kinds.gd").ORDER.has(k)).size(), "KINDS has 19 entries + 24 civ kinds + caballero_espectral + dragon_negro")
 	h.eq(kinds.find("orco"), 17, "orco appended at index 17")
 	h.eq(kinds.find("orco_jefe"), 18, "orco_jefe appended at index 18 (end)")
 	var o: Dictionary = Ref.mob("orco")

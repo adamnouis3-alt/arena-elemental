@@ -131,7 +131,7 @@ func _route(h, w, legs: Array, sprint: bool) -> void:
 		var blocked_t := 0
 		var since := 0 # frames since the leg start / last steer (acceleration)
 		var prev: Vector3 = P.pos
-		for f in (600 if sprint else 1200): # walking takes longer to cover a leg
+		for f in (600 if sprint else 1800): # walking (1,15 m/s) takes ~22 s per 25 m leg
 			if sprint:
 				P.st = P.mst() # the stamina budget is _winded's business
 			w.sim(DT)

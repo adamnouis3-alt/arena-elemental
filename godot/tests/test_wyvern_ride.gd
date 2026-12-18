@@ -36,6 +36,10 @@ func run(h) -> void:
 	P.pos = Vector3(spot.x, Terrain.ground(spot.x, spot.y), spot.y)
 	var o: Dictionary = Mobs.mk_mob(w, "wyvern_gris", spot.x + 3.0, spot.y, null, {"lvl": 1, "rar": 0})
 	P.inv["carne"] = 3
+	# la doma es una tirada (pets.gd tame_chance): Doma 5, clase Domador y 2 niveles de ventaja → 100 %, sin azar
+	P.sk = {"dom": 5}
+	P.cls = "domador"
+	P.lvl = 3
 	P.yaw = -PI * 0.5 # hacia él
 	step(w, 5)
 	h.ok(Pets.find_tame_target(w) == o, "se puede domar sin herirlo")

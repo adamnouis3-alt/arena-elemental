@@ -115,7 +115,7 @@ func _mountain(h, w, M: Dictionary) -> void:
 			continue
 		tried += 1
 		_put(w, st.x, st.y, T.ground(st.x, st.y) + 1.0)
-		_go(w, c, 0.5, 1500)
+		_go(w, c, 0.5, 6000) # andando (1,15 m/s): la subida entera
 		var f := Landmarks.floor_h(M, w.P.pos.x, w.P.pos.z)
 		h.ok(w.P.pos.y > f - 0.6, "side %d: standing on the mountain, not inside it (y %.1f floor %.1f)" % [k, w.P.pos.y, f])
 		if w.P.pos.y > rim - 0.5:
@@ -320,7 +320,7 @@ func _town_walk(h, w, M: Dictionary) -> void:
 	var st := c + (foot - c).normalized() * (float(M.out) + 4.0)
 	_put(w, st.x, st.y, T.ground(st.x, st.y) + 1.0)
 	var y0: float = w.P.pos.y
-	h.ok(_go(w, foot, 0.8, 1500), "up the mountain to the town gate")
+	h.ok(_go(w, foot, 0.8, 6000), "up the mountain to the town gate") # andando (1,15 m/s)
 	var path := _grid_path(M, Landmarks.TOWN_FOOT_M + Vector2(0, -4), Landmarks.TOWN_HALL)
 	h.ok(path.size() > 40, "baked path from the gate to the great hall (%d cells)" % path.size())
 	var miss := _go_path(w, path, 0.7, M)

@@ -78,5 +78,5 @@ func run(h) -> void:
 	# ajuste
 	h.eq(Settings.defaults().estilo, "anime", "estilo por defecto: anime")
 	h.eq(Settings.sanitize({"estilo": "raro"}).estilo, "anime", "estilo desconocido → anime")
-	h.eq(Settings.sanitize({"estilo": "clasico"}).estilo, "clasico", "estilo clásico")
+	h.eq(Settings.sanitize({"estilo": "clasico"}).estilo, "anime", "un «clasico» guardado se corrige a anime (siempre anime)")
 	h.finished = true

@@ -83,7 +83,7 @@ func round_trip(h) -> void:
 	h.near(Q.mp, 81.0, 1e-9, "mp")
 	h.near(Q.food, 56.0, 1e-9, "food")
 	h.near(Q.water, 44.0, 1e-9, "water")
-	h.eq(Q.eq, {"arma": "espada", "baculo": "cetro", "armadura": "armcuero", "botas": "botas"}, "eq")
+	h.eq(Q.eq, {"arma": "espada", "baculo": "cetro", "armadura": "armcuero", "botas": "botas", "yelmo": null, "hombreras": null, "brazales": null, "guantes": null, "quijotes": null, "grebas": null}, "eq (las ranuras de armadura nuevas quedan vacías)")
 	h.eq(Q.hand, "baculo", "hand")
 	h.eq(Q.fus, {"espada": {"e": "fuego", "r": 4, "lv": 3}}, "fus")
 	h.eq(Q.pets, [{"id": "e7", "kind": "lobo"}, {"id": "e9", "kind": "jabali"}], "pets")

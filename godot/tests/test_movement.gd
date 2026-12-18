@@ -63,6 +63,13 @@ func fresh() -> Object:
 	return w
 
 
+## Para volar hacen falta las botas de levitación o el hechizo (flight.gd): las pruebas de vuelo las llevan puestas.
+func fresh_fly() -> Object:
+	var w = fresh()
+	w.P.eq.botas = "botas_lev"
+	return w
+
+
 func step(w, n: int) -> void:
 	for i in n:
 		w.sim(DT)
@@ -191,7 +198,7 @@ func _jump(h) -> void:
 
 # ---------------------------------------------------------------- double jump, triple-space fly, setFly refusals
 func _double_jump_and_fly(h) -> void:
-	var w = fresh()
+	var w = fresh_fly()
 	var P = w.P
 	w.jump_press(1000)
 	step(w, 10)
@@ -213,7 +220,7 @@ func _double_jump_and_fly(h) -> void:
 	PlayerSim.set_fly(w, true)
 	h.eq(w.msgs.size(), nm, "flight tip shown only once")
 	# double jump needs st>=10, otherwise the air press goes straight to flight
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	P.st = 9.0
 	w.jump_press(1000)
@@ -222,7 +229,7 @@ func _double_jump_and_fly(h) -> void:
 	w.jump_press(1500)
 	h.eq(P.fly, true, "st<10: air press starts flying (no double jump)")
 	# flight needs 8 mana
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	P.mp = 7.9
 	PlayerSim.set_fly(w, true)
@@ -232,7 +239,7 @@ func _double_jump_and_fly(h) -> void:
 	PlayerSim.set_fly(w, true)
 	h.eq(P.fly, true, "mp=8: flight allowed")
 	# dead: setFly ignored; swim: setFly ignored
-	w = fresh()
+	w = fresh_fly()
 	w.P.dead = 2.0
 	PlayerSim.set_fly(w, true)
 	h.eq(w.P.fly, false, "dead: setFly ignored")
@@ -240,7 +247,7 @@ func _double_jump_and_fly(h) -> void:
 
 # ---------------------------------------------------------------- flight
 func _flight(h) -> void:
-	var w = fresh()
+	var w = fresh_fly()
 	var P = w.P
 	P.pos.y += 100.0
 	PlayerSim.set_fly(w, true)
@@ -298,7 +305,7 @@ func _flight(h) -> void:
 	h.near(P.mp, 11.0 * DT, 1e-9, "mana clamped to 0 then regen 11*dt in the same frame")
 	h.eq(w.last_msg(), "Sin maná: dejas de volar", "out of mana message")
 	# double-tap Space (<320 ms) while flying stops the flight; slower taps keep it
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	P.pos.y += 20.0
 	PlayerSim.set_fly(w, true)
@@ -308,7 +315,7 @@ func _flight(h) -> void:
 	w.jump_press(5600)
 	h.eq(P.fly, false, "Space double-tap < 320 ms: stop flying")
 	# landing while flying: pos.y<=g, no Space, vel.y<=.5 -> walk
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	PlayerSim.set_fly(w, true)
 	P.pos.y = Terrain.ground(P.pos.x, P.pos.z) + 0.05
@@ -318,7 +325,7 @@ func _flight(h) -> void:
 	h.eq(P.on_ground, true, "landed: onGround")
 	h.eq(P.jumps, 0, "landed: jumps reset")
 	# mana regen 11/s on foot, x2 with elixir
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	P.mp = 50.0
 	step(w, 60)
@@ -516,7 +523,7 @@ func _dash(h) -> void:
 	step(w, 1)
 	h.near(P.vel.y, 1.5 - 8.0 * DT, 1e-5, "gravity 8 during dashT")
 	# flying: 30
-	w = fresh()
+	w = fresh_fly()
 	P = w.P
 	P.pos.y += 20.0
 	PlayerSim.set_fly(w, true)
@@ -565,7 +572,7 @@ func _survival(h) -> void:
 	w.fires.append({"x": P.pos.x + 4.6, "y": P.pos.y, "z": P.pos.z})
 	step(w, 60)
 	h.near(P.hp, 51.5, 1e-6, "fire at 4.6: no warmth")
-	# no fall damage in the reference
+	# la referencia no tenía daño por caída; ahora sí (player_sim.gd fall_damage, desde 15 m/s)
 	w = fresh()
 	P = w.P
 	P.hp = 60.0
@@ -579,7 +586,7 @@ func _survival(h) -> void:
 			landed = true
 			break
 	h.ok(landed, "fell 60 m and landed")
-	h.eq(P.hp, 60.0, "no fall damage")
+	h.ok(P.hp < 60.0, "60 m de caída hacen daño (%s)" % P.hp)
 
 
 # ---------------------------------------------------------------- death / respawn

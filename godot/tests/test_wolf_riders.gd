@@ -54,7 +54,7 @@ func _world() -> Object:
 
 func _kinds(h) -> void:
 	var K: Array = Ref.t("KINDS")
-	h.eq(K.find(WR.WOLF), K.size() - 1 - load("res://scripts/data/wyvern_kinds.gd").ORDER.size() - load("res://scripts/data/fox_kinds.gd").ORDER.size() - load("res://scripts/data/knight_kinds.gd").ORDER.size(), "lobo_corrupto is appended at the END of KINDS (before the later wyvern_gris)")
+	h.eq(K.find(WR.WOLF), K.size() - 1 - load("res://scripts/data/wyvern_kinds.gd").ORDER.size() - load("res://scripts/data/fox_kinds.gd").ORDER.size() - load("res://scripts/data/knight_kinds.gd").ORDER.size() - load("res://scripts/data/men_kinds.gd").ORDER.filter(func(k): return not load("res://scripts/data/knight_kinds.gd").ORDER.has(k)).size(), "lobo_corrupto is appended at the END of KINDS (before the later wyvern_gris)")
 	h.eq(String(Ref.mob(WR.WOLF).n), "Lobo corrupto", "Spanish name")
 	for race in WR.RIDERS:
 		h.ok(K.has(WR.RIDERS[race]), "rider kind %s exists" % WR.RIDERS[race])
