@@ -396,7 +396,9 @@ static func _rot(sk: Skeleton3D, G: Array, i: int, R: Basis) -> void:
 static func _turn(a: Vector3, b: Vector3) -> Basis:
 	return Basis(Quaternion(a.normalized(), b.normalized()))
 
-static func atlas_pose(sk: Skeleton3D) -> void:
+## hands: {"L": Vector3, "R": Vector3} en coordenadas del GLB; vacío = los puños juntos sobre la cabeza.
+## spine/head: giro (rad, eje X del GLB) de la espalda (+ atrás) y de la cabeza (+ mira arriba).
+static func atlas_pose(sk: Skeleton3D, hands := {}, pole_up := -0.35, spine := 0.1, head := 0.32) -> void:
 	var n := sk.get_bone_count()
 	var G: Array = []
 	for i in n: G.append(sk.get_bone_global_rest(i))
@@ -406,8 +408,8 @@ static func atlas_pose(sk: Skeleton3D) -> void:
 		_rot(sk, G, B.call("thigh_" + sd[0]), Basis(Vector3(0, 0, 1), sd[1] * 0.08) * Basis(Vector3(1, 0, 0), 0.22))
 		_rot(sk, G, B.call("shin_" + sd[0]), Basis(Vector3(1, 0, 0), -0.38))
 		_rot(sk, G, B.call("foot_" + sd[0]), Basis(Vector3(1, 0, 0), 0.16))
-	_rot(sk, G, B.call("spine"), Basis(Vector3(1, 0, 0), 0.1)) # arquea la espalda hacia atrás
-	_rot(sk, G, B.call("head"), Basis(Vector3(1, 0, 0), 0.32)) # mira arriba, al mundo
+	_rot(sk, G, B.call("spine"), Basis(Vector3(1, 0, 0), spine)) # arquea la espalda hacia atrás
+	_rot(sk, G, B.call("head"), Basis(Vector3(1, 0, 0), head)) # mira arriba, al mundo
 	for sd in [["L", -1.0], ["R", 1.0]]:
 		var x: float = sd[1]
 		_rot(sk, G, B.call("shoulder_" + sd[0]), Basis(Vector3(0, 0, 1), x * 0.3))
@@ -417,10 +419,10 @@ static func atlas_pose(sk: Skeleton3D) -> void:
 		var S: Vector3 = G[u].origin
 		var L1: float = (G[f].origin - S).length()
 		var L2: float = (G[h].origin - G[f].origin).length()
-		var T := Vector3(x * 0.36, HANDS_Y, HANDS_Z)
+		var T: Vector3 = hands.get(sd[0], Vector3(x * 0.36, HANDS_Y, HANDS_Z))
 		var d := clampf((T - S).length(), absf(L1 - L2) + 0.01, L1 + L2 - 0.01)
 		var dir := (T - S).normalized()
-		var pole := Vector3(x * 1.0, -0.35, 0.15) # codos hacia fuera y un poco atrás
+		var pole := Vector3(x * 1.0, pole_up, 0.15) # codos hacia fuera y un poco atrás
 		var perp := (pole - dir * pole.dot(dir)).normalized()
 		var a := (L1 * L1 - L2 * L2 + d * d) / (2.0 * d)
 		var E := S + dir * a + perp * sqrt(maxf(L1 * L1 - a * a, 0.0))

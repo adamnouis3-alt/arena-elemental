@@ -322,6 +322,7 @@ func finish_world(wait: bool) -> void:
 		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
 		if valley_livestock!=null and berry_bushes!=null: berry_bushes.extra_actors=valley_livestock.actors
 		load("res://landscape/valley_portal.gd").install(self,world) # La Puerta: portal a la planta 2 (plantas.gd)
+		load("res://landscape/valley_atlas.gd").install(self,world) # el gólem titán que sostiene el valle
 		if ResourceLoader.exists("res://landscape/valley_birds.gd"):
 			valley_birds=load("res://landscape/valley_birds.gd").install(self)
 		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
