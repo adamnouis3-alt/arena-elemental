@@ -48,7 +48,7 @@ const SCHEMA := {
 	"glow": ["graficos", true],
 	"view_dist": ["graficos", 1.0],
 	"fullscreen": ["graficos", false],
-	"vsync": ["graficos", true],
+	"vsync": ["graficos", false], # sin VSync: fps libres (monitor de 260 Hz)
 	"max_fps": ["graficos", 0],
 	"fov": ["graficos", 62.0],
 	"show_fps": ["graficos", false],

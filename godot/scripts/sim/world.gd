@@ -195,10 +195,10 @@ func sim(dt: float) -> void:
 		if host:
 			Mobs.update_golems(self, dt, T)
 			Mobs.update_mobs(self, dt, T)
-			load("res://scripts/sim/shadow_wyverns.gd").tick(self, dt)
+			if not Terrain.valley: load("res://scripts/sim/shadow_wyverns.gd").tick(self, dt) # el valle no tiene razas ni la Torre
 		if not P.adm.noai:
-			Neutrals.tick(self, dt) # avisos de invasión, reputación y saludos (neutrals.gd)
-		else:
+			if not Terrain.valley: Neutrals.tick(self, dt) # avisos de invasión, reputación y saludos (neutrals.gd)
+		elif not Terrain.valley:
 			load("res://scripts/sim/shadow_wyverns.gd").client_links(self)
 		Takedowns.hurt_check(self)
 		Takedowns.tick(self, dt) # stealth kill / execution in progress holds both bodies (takedowns.gd)
@@ -209,7 +209,12 @@ func sim(dt: float) -> void:
 			if spawn_t <= 0:
 				spawn_t = 1.5
 				Mobs.spawn_tick(self)
-		if Terrain.planta != 2: # la planta 2 no tiene criaturas ni razas (plantas/planta2.gd strip)
+		if Terrain.valley: # el valle (planta 1 de ahora) no tiene razas, ciudades ni mazmorras: solo fauna y caballos
+			Dismember.update(self, dt)
+			Wildlife.tick(self, dt)
+			load("res://scripts/sim/horses.gd").tick(self, dt)
+			load("res://scripts/sim/builders.gd").tick(self, dt)
+		elif Terrain.planta != 2: # la planta 2 no tiene criaturas ni razas (plantas/planta2.gd strip)
 			Capture.tick(self, dt) # captives: sleep, drag home, cells (host); cell doors (everyone)
 			load("res://scripts/sim/captive_econ.gd").tick(self, dt) # camps chain other races home and set them to work
 			Dismember.update(self, dt) # fallen limbs (cosmetic, every peer)

@@ -21,7 +21,7 @@ func run() -> void:
 	var off: PackedStringArray = []
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("sin="): off = a.substr(4).split(",")
-		elif not a.begins_with("--") and not "=" in a and not a in ["desglose", "elfa", "sin-elfa", "barrido", "base", "luces", "combo", "cpu", "motor", "cotas", "ab", "ab2", "hist"] and not a.begins_with("quien=") and not a.begins_with("solo=") and not a.begins_with("grupos="): tag = a
+		elif not a.begins_with("--") and not "=" in a and not a in ["desglose", "elfa", "sin-elfa", "barrido", "base", "luces", "combo", "cpu", "motor", "cotas", "ab", "ab2", "hist", "censo"] and not a.begins_with("quien=") and not a.begins_with("solo=") and not a.begins_with("grupos="): tag = a
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	var game: Node3D = load("res://scenes/main.tscn").instantiate()
@@ -81,6 +81,22 @@ func run() -> void:
 				print("QUIEN ", nm, " script=", c.get_script().resource_path if c.get_script() != null else "-", " hijos=", c.get_children().slice(0, 6).map(func(k): return String(k.name)), " tipos=", h)
 			quit(0)
 			return
+	if OS.get_cmdline_user_args().has("censo"):
+		for i in 120: await process_frame
+		for holder in [game, game.ui]:
+			for c in holder.get_children():
+				var all: Array[Node] = c.find_children("*", "", true, false)
+				all.append(c)
+				var proc := 0; var geo := 0; var lights := 0; var anim := 0
+				for n in all:
+					if n.is_processing() or n.is_physics_processing(): proc += 1
+					if n is GeometryInstance3D and n.is_visible_in_tree(): geo += 1
+					if n is Light3D and n.is_visible_in_tree(): lights += 1
+					if n is AnimationMixer and n.active: anim += 1
+				var vis: bool = c.is_visible_in_tree() if (c is Node3D or c is CanvasItem) else true
+				print("CENSO %-40s %-22s vis=%d nodos=%5d proc=%3d geo=%5d luces=%2d anim=%2d" % [String(holder.name).left(6) + "/" + String(c.name).left(33), (c.get_script().resource_path.get_file() if c.get_script() != null else c.get_class()).left(22), int(vis), all.size(), proc, geo, lights, anim])
+		quit(0)
+		return
 	if OS.get_cmdline_user_args().has("hist"):
 		var site = SITES[4]
 		var p: Vector2 = site[1]
@@ -200,6 +216,13 @@ func run() -> void:
 			print(line)
 			acc.clear()
 		if OS.get_cmdline_user_args().has("desglose"): _breakdown(game, s[0])
+		if "wm_acc" in game.world and not game.world.wm_acc.is_empty():
+			var acc: Dictionary = game.world.wm_acc
+			var ks := acc.keys(); ks.sort_custom(func(x, y): return acc[x] > acc[y])
+			var line := "SIM %s" % s[0]
+			for k in ks.slice(0, 14): line += " | %s %.3f" % [k, acc[k] / 1000.0 / (N + 90)]
+			print(line)
+			acc.clear()
 		var scripts: float = get_meta("marca").take()
 		print("REAL %s %-7s scripts=%.2f render_cpu=%.2f gpu=%.2f -> fps_estimado=%.0f" % [tag, s[0], scripts, cpu / N, gpu / N, 1000.0 / maxf(scripts + cpu / N + 1.0, gpu / N)])
 		print("REALX %s %-7s cpu_logica=%.2f render_cpu=%.2f gpu=%.2f -> fps_estimado=%.0f" % [tag, s[0], proc / N, cpu / N, gpu / N, 1000.0 / maxf(proc / N + cpu / N, gpu / N)])
