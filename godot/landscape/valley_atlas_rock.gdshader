@@ -2,6 +2,8 @@
 // Caliza en estratos que se oscurece hacia abajo, raíces y musgo colgando bajo el borde, y vetas que brillan
 // débilmente con el color del portal donde aprietan los puños.
 shader_type spatial;
+// Sin luz del juego: el sol no llega por debajo (y con la malla boca abajo daba manchas sueltas); luz propia del cielo de abajo.
+render_mode unshaded, cull_disabled;
 uniform sampler2D alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // cliff.jpg
 uniform vec3 glow : source_color = vec3(0.45, 0.85, 1.0);
 uniform vec3 fist_l = vec3(-660., 0., 0.);
@@ -9,6 +11,8 @@ uniform vec3 fist_r = vec3(660., 0., 0.);
 uniform float power = 1.0;
 varying vec3 wp;
 varying float below; // metros bajo el borde (lo pone la malla en UV.x)
+varying vec3 wn;
+uniform float light = 1.0; // día 1, noche más oscuro
 
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){
@@ -20,10 +24,12 @@ float fbm(vec2 p){ return vn(p) * .5 + vn(p * 2.03 + 7.1) * .3 + vn(p * 4.1 + 3.
 void vertex(){
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
 	below = UV.x;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.)).xyz);
 }
 
 void fragment(){
-	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.)).xyz);
+	vec3 n = normalize(wn);
+	if (n.y > 0.) n = -n; // es la cara de abajo
 	vec3 bw = pow(abs(n), vec3(4.)); bw /= bw.x + bw.y + bw.z + 1e-4;
 	float s1 = .018, s2 = .07;
 	vec3 c = (texture(alb, wp.zy * s1).rgb * bw.x + texture(alb, wp.xz * s1).rgb * bw.y + texture(alb, wp.xy * s1).rgb * bw.z) * .55
@@ -42,8 +48,9 @@ void fragment(){
 	// vetas que brillan alrededor de los puños del gólem
 	float dl = min(length(wp - fist_l), length(wp - fist_r));
 	float vein = smoothstep(.62, .66, fbm(wp.xz * .05 + wp.y * .03)) * (1. - smoothstep(60., 190., dl));
-	ALBEDO = col;
-	ROUGHNESS = .96;
-	SPECULAR = .2;
-	EMISSION = glow * vein * 1.8 * power;
+	// cielo de abajo (azul) y un rebote cálido de lado; las caras que miran abajo quedan en penumbra
+	float sky = clamp(-n.y, 0., 1.);
+	float side = clamp(dot(n, normalize(vec3(.5, -.25, .35))), 0., 1.);
+	vec3 lit = vec3(.34, .40, .52) * (.55 + .45 * sky) + vec3(.55, .45, .34) * side * .6;
+	ALBEDO = col * lit * 1.35 * light + glow * vein * 1.8 * power;
 }

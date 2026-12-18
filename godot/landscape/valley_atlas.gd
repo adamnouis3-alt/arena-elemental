@@ -57,29 +57,49 @@ static func belly(x: float, z: float) -> float:
 	var ridges := absf(_n2(x * 1.3, z * 1.3)) * 70.0 + _n2(x * 3.1 + 40.0, z * 3.1) * 18.0
 	return 6.0 + BELLY * k + ridges * minf(k * 3.0, 1.0)
 
-static func under_y(x: float, z: float) -> float:
-	return rim_y(x, z) - belly(x, z)
+## Suelo más bajo alrededor de (x, z): la roca cuelga desde ahí, así el fondo del valle nunca asoma por debajo.
+static func low_y(x: float, z: float) -> float:
+	var hx := Land.HALF_X - 0.05
+	var hz := Land.HALF_Z - 0.05
+	var lo := INF
+	for o in [Vector2.ZERO, Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2(0.7, 0.7), Vector2(-0.7, 0.7), Vector2(0.7, -0.7), Vector2(-0.7, -0.7)]:
+		lo = minf(lo, Land.ground(clampf(x + o.x * CELL * 1.5, -hx, hx), clampf(z + o.y * CELL * 1.5, -hz, hz)))
+	return minf(lo, Land.WATER_LEVEL - 3.0)
 
-func _rock_mesh() -> ArrayMesh:
-	var nx := int(Land.HALF_X * 2.0 / CELL)
-	var nz := int(Land.HALF_Z * 2.0 / CELL)
+static func under_y(x: float, z: float) -> float:
+	return low_y(x, z) - belly(x, z)
+
+## Mar de levante (valley_coast.gd build_water): x 800…2540, z ±2010, a la altura del agua (y = 0).
+const SEA_X0 := 800.0
+const SEA_X1 := 2540.0
+const SEA_Z := 2010.0
+const SEA_CELL := 60.0
+
+## Cuánto cuelga la roca bajo el mar: poco en sus bordes libres, más hacia dentro (pegado a la isla, sin borde).
+static func sea_belly(x: float, z: float) -> float:
+	var e := minf(SEA_X1 - x, SEA_Z - absf(z))
+	if absf(z) > Land.HALF_Z: e = minf(e, x - SEA_X0)
+	var k := pow(clampf(e / 600.0, 0.0, 1.0), 0.7)
+	return 20.0 + 150.0 * k + (absf(_n2(x * 0.8, z * 0.8)) * 50.0 + _n2(x * 2.3, z * 2.3 + 90.0) * 12.0) * minf(k * 3.0, 1.0)
+
+## Rejilla de la cara de abajo: top(x, z) en el borde (cosida con lo de arriba), top - deep(x, z) dentro.
+## Mira hacia abajo, que es desde donde se ve.
+func _rock_mesh(x0: float, x1: float, z0: float, z1: float, cell: float, top: Callable, deep: Callable) -> ArrayMesh:
+	var nx := int(ceil((x1 - x0) / cell))
+	var nz := int(ceil((z1 - z0) / cell))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var vtx := func(i: int, j: int) -> void:
-		var x := -Land.HALF_X + i * CELL
-		var z := -Land.HALF_Z + j * CELL
-		var y: float
-		if i == 0 or j == 0 or i == nx or j == nz:
-			y = Land.ground(clampf(x, -Land.HALF_X + 0.05, Land.HALF_X - 0.05), clampf(z, -Land.HALF_Z + 0.05, Land.HALF_Z - 0.05)) - 0.3
-		else:
-			y = under_y(x, z)
-		st.set_uv(Vector2(rim_y(x, z) - y, 0.0))
-		st.add_vertex(Vector3(x, y, z))
+		var x := lerpf(x0, x1, float(i) / nx)
+		var z := lerpf(z0, z1, float(j) / nz)
+		var edge := i == 0 or j == 0 or i == nx or j == nz
+		var d: float = 0.3 if edge else float(deep.call(x, z))
+		st.set_uv(Vector2(d, 0.0))
+		st.add_vertex(Vector3(x, float(top.call(x, z)) - d, z))
 	for i in nx:
 		for j in nz:
-			# mirando hacia abajo
-			vtx.call(i, j); vtx.call(i + 1, j); vtx.call(i + 1, j + 1)
-			vtx.call(i, j); vtx.call(i + 1, j + 1); vtx.call(i, j + 1)
+			vtx.call(i, j); vtx.call(i + 1, j + 1); vtx.call(i + 1, j)
+			vtx.call(i, j); vtx.call(i, j + 1); vtx.call(i + 1, j + 1)
 	st.generate_normals()
 	st.index()
 	return st.commit()
@@ -91,11 +111,24 @@ func _build() -> void:
 	rock_mat.set_shader_parameter("glow", COL)
 	var rock := MeshInstance3D.new()
 	rock.name = "PanzaDeRoca"
-	rock.mesh = _rock_mesh()
+	var hx := Land.HALF_X - 0.05
+	var hz := Land.HALF_Z - 0.05
+	rock.mesh = _rock_mesh(-Land.HALF_X, Land.HALF_X, -Land.HALF_Z, Land.HALF_Z, CELL,
+		func(x: float, z: float) -> float: return Land.ground(clampf(x, -hx, hx), clampf(z, -hz, hz)) if absf(x) >= hx or absf(z) >= hz else low_y(x, z),
+		func(x: float, z: float) -> float: return belly(x, z))
 	rock.material_override = rock_mat
 	rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rock.extra_cull_margin = 64.0
 	add_child(rock)
+	if load("res://landscape/valley_coast.gd").enabled(): # el mar de levante también tiene fondo
+		var sea := MeshInstance3D.new()
+		sea.name = "PanzaDelMar"
+		sea.mesh = _rock_mesh(SEA_X0, SEA_X1, -SEA_Z, SEA_Z, SEA_CELL, func(_x: float, _z: float) -> float: return -0.6,
+			func(x: float, z: float) -> float: return sea_belly(x, z))
+		sea.material_override = rock_mat
+		sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sea.extra_cull_margin = 64.0
+		add_child(sea)
 	_titan()
 
 func _titan() -> void:
@@ -151,4 +184,5 @@ func _process(dt: float) -> void:
 	if w != null: night = 1.0 - float(Weather.sky(w).day)
 	var pulse := 0.8 + 0.2 * sin(t * 0.35)
 	rock_mat.set_shader_parameter("power", (0.5 + 0.9 * night) * pulse)
+	rock_mat.set_shader_parameter("light", 1.0 - 0.7 * night)
 	for m in glow_mats: m.emission_energy_multiplier = (0.6 + 1.6 * night) * pulse

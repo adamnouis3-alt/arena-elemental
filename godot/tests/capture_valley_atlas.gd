@@ -43,9 +43,18 @@ func run() -> void:
 		var eye: Vector3 = e[1]
 		eye.y = Land.ground(eye.x, eye.z) + 6.0
 		shots.append([e[0], eye, e[2]])
-	shots.append(["lejos", Vector3(-2300, -350, 2300), Vector3(0, -380, 0)])
-	shots.append(["lejos_frente", Vector3(300, -450, 2900), Vector3(0, -420, 0)])
-	shots.append(["vuelo", Vector3(-1150, 260, 700), Vector3(-300, -250, 0)])
+	if OS.get_cmdline_user_args().has("abajo"): # solo vistas desde debajo del mapa
+		shots.clear()
+		shots.append(["abajo_centro", Vector3(-300, -700, 900), Vector3(0, -150, 0)])
+		shots.append(["abajo_este", Vector3(1400, -500, 900), Vector3(1100, 0, 450)])
+		shots.append(["abajo_oeste", Vector3(-1500, -300, -400), Vector3(-700, 0, 0)])
+		shots.append(["abajo_norte", Vector3(200, -250, -1500), Vector3(0, 50, -600)])
+		shots.append(["abajo_sur", Vector3(-200, -150, 1500), Vector3(0, 40, 650)])
+		shots.append(["abajo_mar", Vector3(2100, -300, 1300), Vector3(1800, 0, 500)])
+	if not OS.get_cmdline_user_args().has("abajo"):
+		shots.append(["lejos", Vector3(-2300, -350, 2300), Vector3(0, -380, 0)])
+		shots.append(["lejos_frente", Vector3(300, -450, 2900), Vector3(0, -420, 0)])
+		shots.append(["vuelo", Vector3(-1150, 260, 700), Vector3(-300, -250, 0)])
 	for shot in shots:
 		game.world.P.pos = shot[1]
 		cam.look_at_from_position(shot[1], shot[2])
