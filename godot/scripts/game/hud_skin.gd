@@ -48,6 +48,9 @@ var charge := -1.0 # carga del elemento elegido (0-1), -1 si no carga
 var hot_alpha := 1.0
 var _qt_cache := ["", null]
 var _tcache := {}
+var _forest: Array = [] # símbolos de árbol del mapa grande: [x, z, tamaño, tono] en metros (se calcula una vez)
+var _peaks: Array = [] # cumbres más altas: [x, z, altura]
+var _forest_t := -1e9 # cuándo se contaron los árboles (el valle los registra poco a poco: se recuentan cada 4 s)
 
 
 func _init() -> void:
@@ -55,7 +58,7 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if Terrain.valley:
-		N = 400 # 4 m por casilla también en el valle (con 160 eran 10 m y el minimapa se veía borroso)
+		N = 640 # 2,5 m por casilla en el valle: se leen orillas, sendas y curvas de nivel
 		_left = N * N
 	cell=Terrain.map_side()/float(N)
 	img = Image.create(N, N, false, Image.FORMAT_RGBA8)
@@ -158,7 +161,7 @@ func _fill(px: float, pz: float, budget: int) -> void:
 	var i0 := int((px + (Terrain.map_side()*.5)) / cell)
 	var j0 := int((pz + (Terrain.map_side()*.5)) / cell)
 	var near_done := _near_ij == Vector2i(i0, j0)
-	for r in (0 if near_done else 36): # primero lo cercano al jugador, en anillos
+	for r in (0 if near_done else int(ceil(MM_VIEW * 0.75 / cell)) + 2): # primero lo cercano al jugador, en anillos (todo lo que cabe en el minimapa)
 		for j in range(maxi(0, j0 - r), mini(N, j0 + r + 1)):
 			for i in range(maxi(0, i0 - r), mini(N, i0 + r + 1)):
 				if maxi(absi(i - i0), absi(j - j0)) != r or known[j * N + i] == 1:
@@ -195,7 +198,7 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	k = clampf(size.y / 1080.0, 0.6, 2.2)
 	vs = size / k
 	if w.P != null:
-		_fill(w.P.pos.x, w.P.pos.z, 4000 if big else 600) # en el valle, ~2 µs por casilla (relieve): el mapa grande se llena en ~1 s
+		_fill(w.P.pos.x, w.P.pos.z, 12000 if big else 1500) # en el valle, ~2 µs por casilla (relieve): el mapa grande se llena en ~1 s
 	if _dirty:
 		_dirty = false
 		tex.update(img)
@@ -559,6 +562,88 @@ func _quest() -> void:
 
 
 # ---------------- mapa grande ----------------
+## Bosques: un pino dibujado por cada celda de 22 m con al menos 3 árboles (sacados de los choques de los troncos de `w.cols`, por su etiqueta),
+## de atrás adelante para que se solapen como en un mapa a mano.
+func _map_forest(o: Vector2, sc: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _forest_t > 4.0 and w.cols != null:
+		_forest_t = now
+		_forest = []
+		var C := 22.0
+		var bins := {}
+		for arr in w.cols.grid.values():
+			for c in arr:
+				var tv = c.get("t")
+				var tg := String(tv) if (tv is String or tv is StringName) else ""
+				if not ("arbol" in tg or "pino" in tg): # troncos del valle: arbol_laderas, valle_pino_ladera, pino_lejano
+					continue
+				var key := Vector2i(floori(float(c.x) / C), floori(float(c.z) / C))
+				bins[key] = int(bins.get(key, 0)) + 1
+		for key in bins:
+			var n: int = bins[key]
+			if n < 3: # árboles sueltos no hacen bosque
+				continue
+			var hsh := fposmod(sin(key.x * 127.1 + key.y * 311.7) * 43758.5453, 1.0)
+			var hs2 := fposmod(sin(key.x * 269.5 + key.y * 183.3) * 43758.5453, 1.0)
+			_forest.append([(key.x + 0.2 + 0.6 * hsh) * C, (key.y + 0.2 + 0.6 * hs2) * C, clampf(0.7 + n * 0.04, 0.75, 1.15), hsh])
+		_forest.sort_custom(func(a, b): return a[1] < b[1])
+	var rr := Rect2(o - Vector2(Terrain.half_x(), Terrain.half_z()) * sc, Vector2(Terrain.half_x(), Terrain.half_z()) * 2.0 * sc).grow(-8)
+	var keep: Array = []
+	for L in place_labels():
+		keep.append(o + Vector2(L[0], L[1]) * sc)
+	for t in _forest:
+		var q: Vector2 = o + Vector2(t[0], t[1]) * sc
+		if not rr.has_point(q) or keep.any(func(k2): return q.distance_to(k2) < 42.0):
+			continue # dentro del mapa y sin tapar los medallones
+		var z: float = 4.6 * float(t[2])
+		var dk := Color(0.13, 0.24, 0.12).lerp(Color(0.2, 0.3, 0.14), float(t[3]))
+		draw_line(q, q + Vector2(0, 2.2), Color(0.23, 0.15, 0.07), 1.4)
+		draw_colored_polygon(PackedVector2Array([q + Vector2(-z * 0.62, 0.5), q + Vector2(z * 0.62, 0.5), q + Vector2(0, -z * 1.5)]), dk)
+		draw_colored_polygon(PackedVector2Array([q + Vector2(-z * 0.62, 0.5), q + Vector2(0, 0.5), q + Vector2(0, -z * 1.5)]), dk.lightened(0.22)) # cara que mira a la luz
+		draw_polyline(PackedVector2Array([q + Vector2(-z * 0.62, 0.5), q + Vector2(0, -z * 1.5), q + Vector2(z * 0.62, 0.5)]), Color(0.06, 0.1, 0.05, 0.8), 0.8, true)
+
+
+## Las cuatro cumbres más altas: triángulo de cumbre y su altura.
+func _map_peaks(o: Vector2, sc: float) -> void:
+	if _peaks.is_empty():
+		var cand: Array = []
+		var st := 24.0
+		var hx := Terrain.half_x() - 30.0
+		var hz := Terrain.half_z() - 30.0
+		var x := -hx
+		while x < hx:
+			var z := -hz
+			while z < hz:
+				var h := Terrain.height(x, z)
+				if h > 70.0:
+					var top := true
+					for d in [Vector2(st, 0), Vector2(-st, 0), Vector2(0, st), Vector2(0, -st), Vector2(st, st), Vector2(-st, -st), Vector2(st, -st), Vector2(-st, st)]:
+						if Terrain.height(x + d.x, z + d.y) > h:
+							top = false
+							break
+					if top:
+						cand.append([x, z, h])
+				z += st
+			x += st
+		cand.sort_custom(func(a, b): return a[2] > b[2])
+		for c in cand:
+			if _peaks.size() >= 4:
+				break
+			if _peaks.all(func(p): return Vector2(p[0], p[1]).distance_to(Vector2(c[0], c[1])) > 220.0):
+				_peaks.append(c)
+		if _peaks.is_empty():
+			_peaks = [[0.0, 0.0, -1.0]]
+	for p in _peaks:
+		if float(p[2]) < 0.0:
+			continue
+		var q: Vector2 = o + Vector2(p[0], p[1]) * sc
+		if place_labels().any(func(L): return q.distance_to(o + Vector2(L[0], L[1]) * sc) < 90.0):
+			continue # junto a un paraje, su medallón y su nombre mandan
+		draw_colored_polygon(PackedVector2Array([q + Vector2(-7, 4), q + Vector2(7, 4), q + Vector2(0, -8)]), Color(0.24, 0.16, 0.08, 0.9))
+		draw_colored_polygon(PackedVector2Array([q + Vector2(-3, -2), q + Vector2(3, -2), q + Vector2(0, -8)]), Color("#f1ead8"))
+		T.text(self, "%d m" % int(roundf(float(p[2]))), q + Vector2(0, 17), 11, Color("#f3e6c4"), 1)
+
+
 ## Medallón de un paraje: sombra, disco de pergamino, aro de bronce (carmesí con estrellas si es legendario) y el dibujo
 ## un poco entonado al papel, para que parezca parte del mapa y no una pegatina.
 func _medallion(q: Vector2, rad: float, ic: Texture2D, legend: bool) -> void:
@@ -619,7 +704,7 @@ func _map_scale(p: Vector2, sc: float) -> void:
 
 ## Leyenda del valle: qué es cada color del mapa.
 func _map_legend(p: Vector2) -> void:
-	var it := [[Color("#7c9a58"), "Prado"], [Color("#8d8a5c"), "Monte"], [Color("#a89e90"), "Roca"], [Color("#d2cec2"), "Cumbre nevada"], [Color("#3f6f8e"), "Agua"], [Color("#6b4a26"), "Senda"]]
+	var it := [[Color("#7c9a58"), "Prado"], [Color("#8d8a5c"), "Monte"], [Color("#a89e90"), "Roca"], [Color("#d2cec2"), "Cumbre nevada"], [Color("#3f6f8e"), "Agua"], [Color("#6b4a26"), "Senda"], [Color(0.16, 0.27, 0.13), "Bosque"], [Color(0.24, 0.16, 0.08), "Cumbre"]]
 	var tw := 0.0
 	for e in it:
 		tw += 22.0 + T.text_w(e[1], 13) + 20.0
@@ -628,6 +713,10 @@ func _map_legend(p: Vector2) -> void:
 	for e in it:
 		if e[1] == "Senda":
 			draw_line(Vector2(x, p.y - 4), Vector2(x + 16, p.y - 4), e[0], 3.0, true)
+		elif e[1] == "Bosque" or e[1] == "Cumbre": # el mismo símbolo que en el mapa
+			draw_colored_polygon(PackedVector2Array([Vector2(x + 2, p.y + 1), Vector2(x + 14, p.y + 1), Vector2(x + 8, p.y - 13)]), e[0])
+			if e[1] == "Cumbre":
+				draw_colored_polygon(PackedVector2Array([Vector2(x + 5.5, p.y - 6), Vector2(x + 10.5, p.y - 6), Vector2(x + 8, p.y - 13)]), Color("#f1ead8"))
 		else:
 			draw_rect(Rect2(x, p.y - 11, 16, 12), e[0])
 			draw_rect(Rect2(x, p.y - 11, 16, 12), Color(0, 0, 0, 0.5), false, 1.0)
@@ -663,8 +752,11 @@ func _big_map() -> void:
 	St.ornate_rect(self, r.grow(16), 0.0, 14.0, 1.0, true)
 	var ms := Terrain.map_side()
 	draw_texture_rect_region(tex, r, Rect2((Vector2(ms, ms) * 0.5 - hw) / cell, hw * 2.0 / cell))
-	_map_age(r)
 	var o := r.position + hw * sc
+	if Terrain.valley:
+		_map_forest(o, sc)
+		_map_peaks(o, sc)
+	_map_age(r)
 	for p in _poi_list():
 		var q := o + Vector2(p[0], p[1]) * sc
 		var mp := pic("res://assets/ui/mapa/%s.png" % p[4])
