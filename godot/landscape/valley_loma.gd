@@ -2,6 +2,9 @@ extends Node3D
 const Land := preload("res://landscape/valley_data.gd")
 const Site := preload("res://landscape/loma_layout.gd")
 const HOUSE := "res://loma_v13/Casa-amueblada.tscn"
+## Tamaño de la casa: todo lo de abajo está en metros del modelo; el nodo se escala (colisiones, escalera y cama siguen
+## por to_global/to_local) para que quepa una elfa de 1,8 m con holgura.
+const SCALE := 1.35
 const FLOOR := .281
 const LOFT := 3.313
 const ENTRY := Vector3(-.69,.035,7.16)
@@ -25,6 +28,7 @@ func install(w) -> bool:
 	if pack == null: return false
 	position=Vector3(Site.SITE.x,Site.BASE,Site.SITE.y)
 	rotation.y=Site.TURN
+	scale=Vector3.ONE*SCALE
 	room=pack.instantiate()
 	room.colisiones_sala=false # PlayerSim uses its own swept geometry
 	room.noche=.40
@@ -129,11 +133,12 @@ func _loft_solid(x:float,z:float) -> bool:
 func ceiling_y(prior:Vector3,pos:Vector3,body_h:float) -> float:
 	var a:=to_local(prior);var q:=to_local(pos)
 	if q.y <= a.y or not inside(pos): return INF
-	if a.y+body_h<=3.215 and q.y+body_h>3.215 and _loft_solid(q.x,q.z):
-		return global_position.y+3.213-body_h
+	var bl:=body_h/SCALE # el cuerpo en metros del modelo
+	if a.y+bl<=3.215 and q.y+bl>3.215 and _loft_solid(q.x,q.z):
+		return global_position.y+(3.213-bl)*SCALE
 	var roof:=maxf(3.04,7.13-.90*absf(q.x))
-	if a.y+body_h<roof and q.y+body_h>roof:
-		return global_position.y+roof-body_h-.015
+	if a.y+bl<roof and q.y+bl>roof:
+		return global_position.y+(roof-bl-.015)*SCALE
 	return INF
 
 func ladder_active() -> bool:
@@ -208,8 +213,16 @@ func begin_ladder() -> bool:
 	p.mantle=null;p.roll_t=0.;p.adash_t=0.;p.dash_t=0.;p.atk=null
 	return true
 
+## Agarre automático: andar hacia el pie o el borde de la escalera la coge sin pulsar E. Hay que soltar W antes de
+## volver a agarrarla (si no, al bajar se volvería a subir).
+var _auto_ready := true
 func ladder_tick(dt:float)->bool:
-	if not ladder_active():return false
+	if not ladder_active():
+		var fw0:float=float(world.input.fw) if world.playing and not world.ui_open else 0.
+		var p0=world.P
+		if fw0 <= 0.05 or _ladder_end() < 0: _auto_ready = true
+		elif _auto_ready and p0.on_ground and not p0.swim and p0.dead <= 0 and begin_ladder(): _auto_ready = false
+		if not ladder_active(): return false
 	var p=world.P
 	if p.dead>0 or p.fly or p.mount!=null or p.cap!="":
 		p.remove_meta("loma_ladder")
@@ -222,7 +235,7 @@ func ladder_tick(dt:float)->bool:
 	while idx<2 and ladder_progress>float(LADDER_D[idx+1]):idx+=1
 	var target:Vector3 = LADDER[idx].lerp(LADDER[idx+1],inverse_lerp(float(LADDER_D[idx]),float(LADDER_D[idx+1]),ladder_progress))
 	var prev:Vector3=p.pos
-	p.pos=p.pos.move_toward(to_global(target),dt*1.35)
+	p.pos=p.pos.move_toward(to_global(target),dt*1.35*SCALE)
 	p.vel=Vector3.ZERO
 	p.hs=Vector2(p.pos.x-prev.x,p.pos.z-prev.z).length()/maxf(dt,.001)
 	p.face=PI*.5;p.vis_rot=PI*.5

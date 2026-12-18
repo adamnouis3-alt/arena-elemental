@@ -13,8 +13,9 @@ const PATH_HY := "res://assets/elf_hero/elfo_hy.glb"
 static var armor_hy := true
 const DIR := "res://assets/elf_hero/"
 const CFG := "user://aspecto.cfg"
-const SKINS := [""] # solo el héroe: el elfo y la elfa de armadura se quitaron; la elfa del vestido es elf_preview/avatar.gd (F10)
-const NAMES := {"": "Héroe"}
+const SKINS := ["", "elfa"] # "elfa" = la elfa del vestido (elf_preview/avatar.gd, la dibuja main.gd);
+# solo el héroe: el elfo y la elfa de armadura se quitaron; la elfa del vestido es elf_preview/avatar.gd (F10)
+const NAMES := {"": "Héroe", "elfa": "Elfa del vestido"}
 const SCALE := 0.97 # ~1,84 m
 const HIP := 1.01 # altura de la cadera en reposo
 const WALK := Joints.WALK # andar: clip "stride" (elf_joints.gd)
@@ -176,9 +177,9 @@ var _rider: SkeletonModifier3D # a caballo: asiento, vaivén con el paso y riend
 static func choice() -> String:
 	if _choice == "-":
 		var c := ConfigFile.new()
-		_choice = ""
+		_choice = "elfa" # sin archivo guardado se juega con la elfa, como antes de que fuera elegible
 		if c.load(CFG) == OK:
-			var s = c.get_value("aspecto", "skin", "")
+			var s = c.get_value("aspecto", "personaje", "elfa") # clave nueva: los archivos viejos (skin = "") no quitan a la elfa
 			if s is String and SKINS.has(s):
 				_choice = s
 			helmet = bool(c.get_value("aspecto", "yelmo", true))
@@ -195,6 +196,7 @@ static func set_choice(s: String, persist := true) -> void:
 	if persist:
 		var c := ConfigFile.new()
 		c.set_value("aspecto", "skin", _choice)
+		c.set_value("aspecto", "personaje", _choice)
 		c.set_value("aspecto", "yelmo", helmet)
 		c.save(CFG)
 
@@ -223,10 +225,8 @@ static func sync(hv: Node3D, P, st: Dictionary, dt: float) -> void:
 		n.queue_free()
 		n = null
 		hv.model.g.visible = true
-	if want == "" or not available():
-		return
-	if want == "elfa" and not load("res://scripts/game/elfa_skin.gd").available():
-		return # sin el modelo (no va en el repositorio) se queda el héroe
+	if want == "" or want == "elfa" or not available():
+		return # la elfa del vestido no es un aspecto del héroe: la pinta elf_preview/avatar.gd
 	if n == null:
 		n = load("res://scripts/game/elfa_skin.gd").new() if want == "elfa" else load("res://scripts/game/elf_skin.gd").new()
 		n.name = "ElfSkin"

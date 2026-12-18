@@ -21,6 +21,8 @@ const VERSION := 1
 const PRESETS := {
 	"": {"race": "humano", "title": "Viajero de la Colina", "accent": Color("#c8463e"), "rig": "hero",
 		"desc": "Un aventurero de las tierras bajas, ágil y sin ataduras. Corre como un ninja y pelea con lo que encuentre."},
+	"elfa": {"race": "elfo", "title": "Guardiana del Valle", "accent": Color("#7fbf8a"), "rig": "elf",
+		"desc": "Una elfa de vestido largo y joyas de esmeralda. Camina con calma, corre ligera y despierta el poder de la naturaleza (F3)."},
 }
 
 ## Opciones del creador. Cada lista es de [clave, nombre visible]; la primera es la de por defecto.
@@ -54,7 +56,7 @@ static func roster() -> Array:
 		var p: Dictionary = PRESETS.get(k, PRESETS[""])
 		out.append({"id": "preset:" + String(k), "skin": String(k), "name": String(ElfSkin.NAMES[k]),
 			"race": p.race, "race_name": race_name(p.race), "title": p.title, "desc": p.desc, "accent": p.accent,
-			"rig": p.rig, "locked": String(k) != "" and not ElfSkin.available()})
+			"rig": p.rig, "locked": String(k) != "" and String(k) != "elfa" and not ElfSkin.available()})
 	return out
 
 

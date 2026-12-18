@@ -15,7 +15,7 @@ static func run(game)->bool:
 	var local0:Vector3=house.to_local(p.pos)
 	var ok:=require(local0.z>6.5 and local0.z<7.5,"porch spawn")
 	w.input={"fw":1.0,"st":0.0,"run":false,"up":false,"down":false,"crouch":false,"guard":false,"use":false,"elf_stride":1.088}
-	for i in 310: Move.update_player(w,1.0/60.0,0.)
+	for i in 440: Move.update_player(w,1.0/60.0,0.)
 	var reached:Vector3=house.to_local(p.pos)
 	print("LOMA_TEST_ENTRY ",local0," -> ",reached)
 	ok=require(reached.z<2.1 and reached.z>.15 and absf(reached.y-.281)<.06,"W crosses door and reaches room floor") and ok
@@ -93,6 +93,20 @@ static func capture(game) -> void:
 			game.cam.fov = 48.0
 			_save_frame.call_deferred(game,"Loma-Elfa-Dedos")
 		if n == 84: game.get_tree().quit()
+		return
+	if "--loma-capture-sit" in OS.get_cmdline_user_args():
+		if n == 30:
+			p.pos = house.to_global(house.BENCH_EXIT);p.on_ground = true
+			house.interact_rest()
+		if n >= 30:
+			game._sync_hero(0.)
+			var views:=[Vector3(-2.2,1.0,3.4),Vector3(-5.2,.95,1.03),Vector3(-3.4,1.6,-1.0)]
+			var k:=clampi((n-60)/25,0,2)
+			game.cam.position = house.to_global(views[k])
+			game.cam.look_at(house.to_global(house.BENCH+Vector3(0,.45,0)))
+			game.cam.fov = 50.0
+			if n in [80,105,130]: _save_frame.call_deferred(game,"Loma-Sentada-%d" % n)
+		if n == 135: game.get_tree().quit()
 		return
 	if n<55:return
 	var shot:=""

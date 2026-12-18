@@ -61,6 +61,7 @@ var sun: DirectionalLight3D
 var env: Environment
 var toon: Node = null # toon_kit.gd Converter (estilo anime)
 var hero
+const ELFA_RUN := 3.8 # m/s corriendo (antes 2,35); la animación de carrera se acelera 1,5× en avatar.gd
 var planta_elf: Node3D # la elfa del vestido y las joyas (elf_preview/avatar.gd): se elige con F10
 var hud
 var ui # ui_root.gd: HUD, inventory, quest dialog, admin console, start/pause card
@@ -773,7 +774,7 @@ func _read_keys() -> void:
 		world.input["run"] = elf_run
 		world.input["crouch"] = false
 		world.input["down"] = Input.is_physical_key_pressed(KEY_Z)
-		world.input["elf_stride"] = 2.346 if elf_run and not world.P.fr_tired else (1.088 if planta_elf.fem else 1.52)
+		world.input["elf_stride"] = ELFA_RUN if elf_run and not world.P.fr_tired else (1.088 if planta_elf.fem else 1.52)
 		if planta_elf.casting > 0.0:
 			world.input.fw = 0.0
 			world.input.st = 0.0

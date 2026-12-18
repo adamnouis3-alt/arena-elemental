@@ -4,9 +4,10 @@ const SITE := Vector2(22.0,348.0)
 const EIN := Vector2(-.69,7.16)
 const BASE := 5.83
 const TURN := -PI*.5
+const SCALE := 1.35
 
 static func local(x:float,z:float) -> Vector2:
-	return Vector2(z-SITE.y,SITE.x-x)
+	return Vector2(z-SITE.y,SITE.x-x)/SCALE # en metros del modelo (la casa se escala: valley_loma.gd SCALE)
 
 static func clear_site(x:float,z:float, margin:float=0.) -> bool:
 	var q:=local(x,z)

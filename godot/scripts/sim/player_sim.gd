@@ -20,6 +20,7 @@ const TURN_RATE := 3.2 # rad/s of heading when walking: slow enough to step roun
 const TURN_RATE_RUN := 3.0 # rad/s at full sprint: an arc, not a pivot
 const TURN_RATE_MOUNT := Vector2(8.0, 5.5) # mounted: walking and sprinting, as before
 const TURN_MIN_HS := 0.35 # below this speed the reference's direct lerp applies
+const ELFA_TURN := 1.8 # la elfa del vestido gira 1,8× más deprisa y se frena menos al girar
 const TURN_SLOW := 0.4 # share of the speed lost turning right around
 const BRAKE_RUN := 5.0 # 1/s: slowing from a sprint (10, the reference, otherwise)
 const BODY_SPRING := 16.0 # 1/s: how fast the body catches up with the heading
@@ -153,7 +154,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 		var da := wrapf(want - cur, -PI, PI)
 		var rates := Vector2(TURN_RATE, TURN_RATE_RUN) if P.mount == null else TURN_RATE_MOUNT
 		var base := lerpf(rates.x, rates.y, smoothstep(WALK_SPD, RUN_SPD, hv.length()))
-		var mx := Freerun.turn_rate(P, base) * dt * (1.0 if P.mount == null else 0.7)
+		var elfa_k := 1.0 if float(w.input.get("elf_stride", 0.0)) <= 0.0 else ELFA_TURN # la elfa gira más ágil
+		var mx := Freerun.turn_rate(P, base * elfa_k) * dt * (1.0 if P.mount == null else 0.7)
 		var rot := clampf(da, -mx, mx)
 		var ang := cur + rot
 		var m := Vector2(dx, dz).length()
@@ -243,7 +245,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 		# turn first, then go: a body still facing elsewhere (sharp turn, setting off backwards) moves slower
 		if wl > 0.1 and P.on_ground and P.mount == null and not P.swim and P.cam != "1p" and P.face_t <= 0:
 			var off := absf(JS.wrap_a(atan2(dx_in, dz_in) - P.vis_rot))
-			speed *= 1.0 - TURN_SLOW * smoothstep(PI / 3.0, PI, off)
+			speed *= 1.0 - TURN_SLOW * (0.4 if float(w.input.get("elf_stride", 0.0)) > 0.0 else 1.0) * smoothstep(PI / 3.0, PI, off)
 		if not P.swim and P.on_ground and P.pos.y < 0.0 and g0 < 0.0: # vadeando: el agua frena las piernas
 			speed *= wade_mul(-P.pos.y)
 		P.climb = false
