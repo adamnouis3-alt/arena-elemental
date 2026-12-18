@@ -321,6 +321,7 @@ func finish_world(wait: bool) -> void:
 		valley_ambient_boar=preload("res://landscape/valley_ambient_boar.gd").install(self)
 		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
 		if valley_livestock!=null and berry_bushes!=null: berry_bushes.extra_actors=valley_livestock.actors
+		load("res://landscape/valley_portal.gd").install(self,world) # La Puerta: portal a la planta 2 (plantas.gd)
 		if ResourceLoader.exists("res://landscape/valley_birds.gd"):
 			valley_birds=load("res://landscape/valley_birds.gd").install(self)
 		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
@@ -353,6 +354,7 @@ func _build_world() -> void:
 		ValleyWorld.populate(_gen_world)
 		if OS.get_cmdline_user_args().has("--valle-mina-prototipo") and not OS.get_cmdline_user_args().has("--valle-sin-mina"):
 			ValleyMine.place(_gen_world)
+		Plantas.place(_gen_world) # La Puerta: choques, suelo del estrado y [E] (plantas.gd, landscape/valley_portal.gd)
 		return
 	_gen_world.generate()
 	if Plantas.cur() == 1:

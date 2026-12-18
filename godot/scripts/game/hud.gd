@@ -715,6 +715,8 @@ static func place_name(w) -> String:
 	if Terrain.valley:
 		var region: String=preload("res://landscape/trail_plan.gd").zone(Vector2(x,z))
 		if region!="": return region
+		var gate=preload("res://landscape/valley_portal.gd")
+		if gate.enabled() and Vector2(x,z).distance_to(gate.SITE)<gate.RING_R+3.: return "La Puerta · Planta 1"
 		var lake=preload("res://landscape/valley_lake.gd")
 		var at:=Vector2(x,z)
 		if lake.enabled() and lake.BOUNDS.has_point(at) and lake.shape(at)<1.17:

@@ -516,6 +516,9 @@ static func place_labels() -> Array:
 	var TP = preload("res://landscape/trail_plan.gd")
 	var out: Array = [[TP.OVERLOOK.x, TP.OVERLOOK.y, "Mirador del Pinar"], [TP.CASCADE.x, TP.CASCADE.y, "Barranco del Agua", true],
 		[TP.BEAR.x, TP.BEAR.y, "Ladera del oso"], [TP.PACK.x, TP.PACK.y, "Claro de la manada"]]
+	var gate = preload("res://landscape/valley_portal.gd")
+	if gate.enabled():
+		out.append([gate.SITE.x, gate.SITE.y, "La Puerta"])
 	var lake = preload("res://landscape/valley_lake.gd")
 	if lake.enabled():
 		out.append([lake.BOUNDS.get_center().x, lake.BOUNDS.get_center().y, "Lago del Aliso"])

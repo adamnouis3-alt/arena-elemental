@@ -139,6 +139,8 @@ static func site_open(p:Vector2) -> bool:
 	return true
 
 static func tread_open(p:Vector2) -> bool:
+	# Estrado de La Puerta (valley_portal.gd): sin hierba encima de las losas.
+	if p.distance_squared_to(Vector2(7.5,380.))<5.2*5.2 and not OS.get_cmdline_user_args().has("--sin-puerta"): return false
 	# El interior de la poza y el cauce de la cascada tienen su propia vegetación mojada.
 	if p.x>-160. and p.x<-20. and p.y>-420. and p.y<-278.:
 		if p.distance_to(Vector2(-34.,-324.))<18. or Ravine.distance_to_tread(p)<1.9: return false

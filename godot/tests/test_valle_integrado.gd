@@ -28,8 +28,8 @@ func run_test() -> void:
 	expect(game.hud==game.ui.hud and game.hud.skin!=null and game.hud.skin.visible,"finished native HUD active")
 	expect(is_equal_approx(game.hud.skin.cell,10.0),"HUD minimap uses full scale")
 	var roof_surfaces:Array=game.world.cols.surfs
-	var valid_roofs:=roof_surfaces.size()<=1 and roof_surfaces.all(func(s): return s.get("bear_cave_roof",false))
-	expect(valid_roofs and game.world.village==null,"no legacy invisible structures; only the cave roof may add a surface")
+	var valid_roofs:=roof_surfaces.size()<=2 and roof_surfaces.all(func(s): return s.get("bear_cave_roof",false) or s.get("puerta",false))
+	expect(valid_roofs and game.world.village==null,"no legacy invisible structures; only the cave roof and La Puerta's dais may add a surface")
 	var population: Dictionary=game.world.get_meta("poblacion_valle",{})
 	var base_fauna:=OS.get_cmdline_user_args().has("--fauna-valle-base")
 	var expanded_fauna:=not base_fauna and not OS.get_cmdline_user_args().has("--fauna-ampliada-base")

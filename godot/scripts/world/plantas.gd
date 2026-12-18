@@ -25,7 +25,22 @@ const GOLEM_P1 := Vector2(0, -24)
 
 
 static func golem_at(p: int = -1) -> Vector2:
-	return GOLEM_P1 if (cur() if p < 0 else p) == 1 else GOLEM
+	var q := cur() if p < 0 else p
+	if q == 1 and valley_on() and VALLEY_GATE.enabled():
+		return VALLEY_GATE.SITE
+	return GOLEM_P1 if q == 1 else GOLEM
+
+
+const VALLEY_GATE := preload("res://landscape/valley_portal.gd") # La Puerta del Valle (planta 1 con el valle)
+## ¿La planta 1 es el Valle de la Puerta? Dentro de la planta 1 lo dice Terrain.valley; desde otra planta (para saber
+## dónde llegar) se repite la regla de main.gd _valley_default.
+static func valley_on() -> bool:
+	if Terrain.planta == 1:
+		return Terrain.valley
+	var a := OS.get_cmdline_user_args()
+	if a.has("--sin-valle"):
+		return false
+	return DisplayServer.get_name() != "headless" or a.has("--valle") or a.has("--entrar-valle") or a.has("--captura-valle")
 
 
 const GOLEM_R := 1.7 # colisión
@@ -99,7 +114,12 @@ static func set_current(p: int) -> void:
 static func place(w) -> void:
 	var gp := golem_at()
 	var y := Terrain.ground(gp.x, gp.y)
-	w.cols.add_col_h(gp.x, gp.y, GOLEM_R, 6.5)
+	if cur() == 1 and Terrain.valley: # La Puerta: choques de pilares y menhires y suelo del estrado
+		if not VALLEY_GATE.enabled(): return # --sin-puerta: el valle sin portal, como antes
+		VALLEY_GATE.place(w)
+		y = VALLEY_GATE.base_y() + VALLEY_GATE.DAIS_TOP
+	else:
+		w.cols.add_col_h(gp.x, gp.y, GOLEM_R, 6.5)
 	w.set_meta("portal_golem", {"x": gp.x, "z": gp.y, "y": y, "to": next_of(cur())})
 
 
@@ -136,7 +156,7 @@ static func use(w) -> bool:
 		return true
 	var to := next_of(cur())
 	w.set_meta("travel_to", to)
-	w.msg("El gólem despierta… " + name_of(to))
+	w.msg(("La Puerta se abre… " if cur() == 1 and Terrain.valley else "El gólem despierta… ") + name_of(to))
 	w.fx({"k": "burst", "p": w.P.pos + Vector3(0, 1, 0), "c": "#9ad8ff"})
 	return true
 
@@ -153,7 +173,11 @@ static func carry(from: Dictionary, to_path: String) -> Dictionary:
 	for k in CARRY:
 		if from.has(k):
 			dst[k] = from[k]
-	dst.pos = [golem_at(_to_planta(to_path)).x, Terrain.PLAZA_Y, golem_at(_to_planta(to_path)).y + 8.0]
+	var gp := golem_at(_to_planta(to_path))
+	var ahead := Vector2(0, 8)
+	if _to_planta(to_path) == 1 and valley_on() and VALLEY_GATE.enabled(): # delante de La Puerta, fuera del estrado (SaveGame ajusta la altura)
+		ahead = Vector2(sin(VALLEY_GATE.YAW), cos(VALLEY_GATE.YAW)) * (VALLEY_GATE.DAIS_R + 2.5)
+	dst.pos = [gp.x + ahead.x, Terrain.PLAZA_Y, gp.y + ahead.y]
 	var f := FileAccess.open(to_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(dst))
