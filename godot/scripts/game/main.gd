@@ -338,6 +338,7 @@ func finish_world(wait: bool) -> void:
 	add_child(dv)
 	dv.setup(self)
 		preload("res://landscape/valley_blizzard.gd").install(self,world) # ventisca en las cumbres
+		preload("res://landscape/valley_underwater.gd").install(self) # vista bajo el agua al nadar
 	var rwv = load("res://scripts/game/race_wars_visual.gd") # speech lines, camp banners, O: mando + mapa de guerra
 	if rwv != null:
 		add_child(rwv.new(self))

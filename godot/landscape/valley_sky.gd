@@ -11,7 +11,7 @@ static func create(root: Node3D) -> Dictionary:
 	var day_sky := Sky.new()
 	var day := PanoramaSkyMaterial.new()
 	day.panorama = DAY_HDR
-	day.energy_multiplier = .63
+	day.energy_multiplier = .72
 	day_sky.sky_material = day
 	var gold_sky := Sky.new()
 	var gold := ShaderMaterial.new()
@@ -29,6 +29,17 @@ static func create(root: Node3D) -> Dictionary:
 	env.ssao_intensity = 1.34
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.07
+	# Cine: brillo suave en lo más claro, un poco de contraste y color, y perspectiva aérea en la lejanía.
+	env.glow_enabled = true
+	env.glow_intensity = .38
+	env.glow_bloom = .04
+	env.glow_hdr_threshold = 1.05
+	env.glow_hdr_scale = 1.6
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.07
+	env.adjustment_saturation = 1.12
+	env.fog_aerial_perspective = .3
 	env.volumetric_fog_density = 0.0
 
 	var world := WorldEnvironment.new()
@@ -65,12 +76,14 @@ static func apply(state: Dictionary, preset: int) -> void:
 	env.fog_density = .00046 if gold else .00055
 	env.fog_light_color = Color("#c1bba8") if gold else Color("#acb9bc")
 	env.fog_sky_affect = .06 if gold else .15
-	env.fog_sun_scatter = .055 if gold else .05
+	env.fog_sun_scatter = .11 if gold else .07
 	sun.rotation_degrees = GOLD_ROTATION if gold else DAY_ROTATION
 	sun.light_color = Color("#ffc78b") if gold else Color("#fff1d2")
 	sun.light_energy = 1.37 if gold else 1.24
 	sun.light_angular_distance = .77 if gold else .65
-	sun.directional_shadow_max_distance = 133. if gold else 122.
+	sun.directional_shadow_max_distance = 190. if gold else 175.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.shadow_blur = 1.5
 	sun.light_volumetric_fog_energy = 1.18
 	env.volumetric_fog_enabled = preset == 2
 	env.volumetric_fog_density = 0.0

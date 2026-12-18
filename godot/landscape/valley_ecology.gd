@@ -100,9 +100,14 @@ func install(pines: Pine, valley: Node3D, flora: Flora) -> void:
 			if not tree_clear(p): continue
 			var kind := rng.randi_range(0,2) if rng.randf()<float(grove[3]) else rng.randi_range(3,4)
 			var sc := rng.randf_range(.73,1.39)
+			# Variedad sin tocar `rng` (no mueve el resto del bosque): árboles ancianos, más altos, y una ligera inclinación.
+			var vh := float(absi(hash(Vector2(p.x*3.1+11.,p.y*1.7-5.)))%1000)/1000.
+			var vl := float(absi(hash(Vector2(p.y*2.3+3.,p.x*5.9+2.)))%1000)/1000.
+			if vh>.93 and kind<OAKS: sc*=1.28
 			var ysc := sc*rng.randf_range(.78,1.22)
 			var xsc := sc*rng.randf_range(.86,1.25)
 			var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled_local(Vector3(xsc,ysc,xsc*rng.randf_range(.85,1.11)))
+			basis=Basis(Vector3(cos(vl*TAU),0.,sin(vl*TAU)),(vh-.5)*.13)*basis # inclinación de hasta ~4°
 			var pose := Transform3D(basis,Vector3(p.x,Land.raw(p.x,p.y)-.08,p.y))
 			if not batches.has(kind):
 				var rows: Array[Transform3D] = []
