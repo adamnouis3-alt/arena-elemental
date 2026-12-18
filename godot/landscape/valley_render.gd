@@ -194,6 +194,7 @@ func build_ground() -> void:
 	m.set_shader_parameter("bear_den_site",Land.DenMountain.SITE)
 	m.set_shader_parameter("east_coast",Coast.enabled())
 	m.set_shader_parameter("north_sculpted", Land.north_sculpted)
+	m.set_shader_parameter("far_mountains", not args.has("--montes-base")) # montañas de lejos (terrain.gdshader)
 	m.set_shader_parameter("plunge_wet", Land.plunge_pool)
 	if Land.ravine_polished():
 		m.set_shader_parameter("ravine_polished",true)

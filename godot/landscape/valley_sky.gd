@@ -39,7 +39,7 @@ static func create(root: Node3D) -> Dictionary:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.07
 	env.adjustment_saturation = 1.12
-	env.fog_aerial_perspective = .3
+	env.fog_aerial_perspective = .18
 	env.volumetric_fog_density = 0.0
 
 	var world := WorldEnvironment.new()
@@ -73,8 +73,9 @@ static func apply(state: Dictionary, preset: int) -> void:
 	env.ambient_light_energy = .63 if gold else .50
 	env.ambient_light_sky_contribution = .10 if gold else .8
 	# Keep the valley's longer sight lines; use Pinewater's color and sun alignment.
-	env.fog_density = .00046 if gold else .00055
-	env.fog_light_color = Color("#c1bba8") if gold else Color("#acb9bc")
+	# Neblina de montaña: más fría y algo más fina, para que las cumbres no se laven en beige (vistas de los montes).
+	env.fog_density = .00015 if gold else .0002
+	env.fog_light_color = Color("#a8b5c1") if gold else Color("#a3b3bf")
 	env.fog_sky_affect = .06 if gold else .15
 	env.fog_sun_scatter = .11 if gold else .07
 	sun.rotation_degrees = GOLD_ROTATION if gold else DAY_ROTATION

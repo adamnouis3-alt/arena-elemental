@@ -21,6 +21,7 @@ uniform bool bear_den_blend = false;
 uniform vec2 bear_den_site;
 uniform bool plunge_wet = false;
 uniform bool ravine_polished = false;
+uniform bool far_mountains = true; // --montes-base lo apaga
 uniform vec2 ravine_route[13];
 varying vec3 wp;
 varying vec3 wn;
@@ -197,6 +198,38 @@ void fragment(){
    vec3 sand=mix(earth*vec3(1.06,1.00,.84),gravel*vec3(1.03,.921,.74),(.22+.46*grit_patch));
    sand*=mix(vec3(1.),vec3(.61,.70,.70),sand_wet*.68);
    ALBEDO=mix(ALBEDO,sand,coast_blend*(1.-road_alpha));
+ }
+ // Montañas vistas de lejos (más de ~120 m y por encima del fondo del valle): sin esto las laderas lejanas solo
+ // mostraban la tierra mineral de cerca y parecían dunas. Prado alpino verde oliva abajo, roca gris en estratos en
+ // lo empinado y alto, y cárcavas a favor de la pendiente. El suelo que se pisa de cerca no cambia.
+ if(far_mountains){
+   float mw=smoothstep(55.,230.,view_dist)*smoothstep(18.,50.,wp.y)*(1.-road_alpha)*(1.-coast_blend)*(1.-north*.75);
+   if(mw>.001){
+     // cárcavas: ruido estirado en vertical sobre los ejes del mundo (con la dirección de la pendiente salían remolinos)
+     float gx=cloud(vec2(wp.z*.07,wp.y*.013))*.65+cloud(vec2(wp.z*.2,wp.y*.035))*.35;
+     float gz=cloud(vec2(wp.x*.07,wp.y*.013)+9.)*.65+cloud(vec2(wp.x*.2,wp.y*.035)+9.)*.35;
+     float gully=(gx*ax.x+gz*ax.z+cloud(uv*.05)*ax.y)/max(ax.x+ax.y+ax.z,.001);
+     float rib=smoothstep(.25,.75,gully);
+     float steep=smoothstep(.12,.50,1.-n.y);
+     float high=smoothstep(55.,150.,wp.y);
+     // manchas de roca por ruido: la foto de roca estirada a esta escala parecía vetas de madera
+     float blot=.5*cloud(uv*.045+wp.y*.02)+.3*cloud(uv*.13-wp.y*.05)+.2*cloud(uv*.4);
+     vec3 big=vec3(.3+.5*blot);
+     // estratos rotos: bandas suaves que se cortan donde manda el ruido (no curvas de nivel)
+     // solo en roca empinada y en tramos cortos (si no, salían vetas como curvas de nivel)
+     float sband=fract(wp.y*.05+cloud(uv*.03)*1.2);
+     float strata=1.-.08*smoothstep(.35,.5,sband)*(1.-smoothstep(.5,.65,sband))*smoothstep(.55,.8,cloud(uv*.035+3.))*steep;
+     // valores oscuros a propósito: las laderas al sol se quemaban a beige con el tonemap fílmico
+     vec3 crag=mix(vec3(.14,.15,.16),vec3(.25,.25,.25),cloud(uv*.014))*(.62+.75*dot(big,vec3(.3,.59,.11)))*strata;
+     float meadow_tone=cloud(uv*.009+7.);
+     vec3 alpine=mix(vec3(.040,.075,.035),vec3(.085,.120,.055),meadow_tone);
+     alpine=mix(alpine,vec3(.13,.11,.075),smoothstep(.6,.9,cloud(uv*.03))*.45); // claros de tierra
+     float rocky=clamp(steep*1.25+high*.55+(rib-.5)*.55-.18,0.,1.);
+     vec3 mount=mix(alpine,crag,rocky);
+     mount*=mix(.70,1.10,rib); // la sombra de las cárcavas rompe las laderas lisas
+     mount*=vec3(.94,.97,1.03); // perspectiva aérea: algo más frío
+     ALBEDO=mix(ALBEDO,mount,mw*.92);
+   }
  }
  // Nieve en las cimas del relieve nuevo (no en la caliza del paso norte): por encima de ~118 m, en laderas suaves.
  {

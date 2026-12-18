@@ -76,7 +76,13 @@ func _ok(x: float, z: float) -> bool:
 	if g < Land.WATER_LEVEL + 0.7 or g > 150.0:
 		return false
 	var s := maxf(absf(Land.ground(x + 2.0, z) - g), absf(Land.ground(x, z + 2.0) - g)) / 2.0
-	return s < 0.45
+	if s >= 0.45:
+		return false
+	# ni en los caminos (canal 1 del terreno), con margen a los lados, ni en el anillo de La Puerta
+	for o in [Vector2.ZERO, Vector2(2.5, 0), Vector2(-2.5, 0), Vector2(0, 2.5), Vector2(0, -2.5)]:
+		if Land.raw(x + o.x, z + o.y, 1) > 0.08:
+			return false
+	return Vector2(x, z).distance_to(Vector2(7.5, 380.0)) > 11.0
 
 
 const Cards := preload("res://landscape/bush_cards.gd")
