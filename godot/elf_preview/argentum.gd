@@ -1,12 +1,8 @@
 extends RefCounted
 
-static func _tex(path: String) -> ImageTexture:
-	var im := Image.load_from_file(ProjectSettings.globalize_path("res://elf_preview/materiales/" + path))
-	if im == null or im.is_empty():
-		push_error("Argentum: falta " + path)
-		return null
-	im.generate_mipmaps()
-	return ImageTexture.create_from_image(im)
+static func _tex(path: String) -> Texture2D:
+	return preload("res://elf_preview/packed_assets.gd").texture("res://elf_preview/materiales/" + path)
+
 
 static func _material(kind: String, sheer: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

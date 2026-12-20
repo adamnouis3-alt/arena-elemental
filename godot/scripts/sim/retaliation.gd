@@ -9,6 +9,8 @@ const DURATION := 10.0
 
 
 static func mark(w, victim: Dictionary, by = null) -> void:
+	if victim.get("aurora_duel", false):
+		return
 	if victim.gone or victim.dead or float(victim.get("flee", 0.0)) > 0.0 or float(victim.get("flee_t", 0.0)) > 0.0:
 		return
 	if victim.tame and String(victim.get("pord", {}).get("o", "seg")) == "pas":
@@ -61,6 +63,8 @@ const L_TACTICS := preload("res://scripts/sim/tactics.gd")
 
 
 static func steer(w, o: Dictionary, dt: float) -> Array:
+	if o.get("aurora_duel", false):
+		return []
 	if String(o.get("retaliate", "")) == "" or float(o.get("retaliate_t", 0.0)) < float(w.T):
 		return []
 	o.ret_cd = maxf(0.0, float(o.get("ret_cd", 0.0)) - dt)

@@ -85,6 +85,62 @@ static func wish_dir(w) -> Array:
 	return [float(w.input.fw), float(w.input.st)]
 
 
+## Moderate inclines only: bias speed by the grade along the actual travel
+## direction, not max slope (which penalizes moving across a hillside).
+static func elfa_incline_multiplier(rise: float, run: float) -> float:
+	if run<=0.001: return 1.0
+	return 1.0 - .20 * smoothstep(.16,.78,rise/run)
+
+
+## Ground-only velocity for the dressed elf. Native cruise speeds are passed
+## in as targets; this just shapes the first/last part of a step and cornering.
+static func elfa_ground_velocity(previous: Vector2, requested: Vector2, dt: float) -> Vector2:
+	var speed := previous.length()
+	var target := requested.length()
+	if target < .025:
+		return previous.move_toward(Vector2.ZERO, (10.4 + minf(speed, 4.0)*2.65)*dt)
+	var axis := requested / target
+	var along := previous.dot(axis)
+	var side := previous - axis*along
+	var ahead := along
+	# Brake along the old heading before a reversal; don't rotate existing
+	# momentum around the avatar as though the feet were on ice.
+	if along < -.03:
+		var brake := 16.8 + minf(speed, 4.0)*1.95
+		ahead = move_toward(along, 0., brake*dt)
+		if ahead == 0.0:
+			var rem := maxf(dt-absf(along)/brake,0.0)
+			ahead = minf(target, (8.4+3.1*target)*rem)
+	else:
+		var acc := (8.4 + 3.1*target) if target > along else (12.7 + minf(speed, 4.0)*2.45)
+		ahead = move_toward(along, target, dt*acc)
+	side = side.move_toward(Vector2.ZERO, (15.8 + minf(speed, 4.0)*2.05)*dt)
+	var result := axis*ahead + side
+	var cap := maxf(target, speed)
+	if result.length() > cap:
+		result = result.normalized()*cap
+	return result
+
+
+static func aurora_ground_velocity(previous: Vector2, requested: Vector2, yaw: float, dt: float) -> Vector2:
+	var speed := previous.length()
+	var target := requested.length()
+	if target < .025:
+		return previous.move_toward(Vector2.ZERO, (12.0 + 2.8 * speed) * dt)
+	var wanted := atan2(requested.x, requested.y)
+	var heading := atan2(previous.x, previous.y) if speed > .08 else yaw
+	var error := angle_difference(heading, wanted)
+	# Carry speed through gentle curves and shorten the step on tight corners.
+	# Starting in a new direction gives immediate input at a pivoting pace.
+	var turn_rate := lerpf(12.0, 7.5, smoothstep(1.0, 4.35, speed))
+	var turn := clampf(error, -turn_rate * dt, turn_rate * dt)
+	var tight := smoothstep(.40, 2.10, absf(error))
+	var pace := lerpf(target, minf(target, .30), tight)
+	var rate := (11.0 + 2.6 * target) if pace >= speed else (13.0 + 3.2 * speed)
+	var next_speed := move_toward(speed, pace, rate * dt)
+	return Vector2(sin(heading + turn), cos(heading + turn)) * next_speed
+
+
 static func update_player(w, dt: float, _t: float) -> void:
 	var P = w.P
 	P.hurt_t = maxf(0, P.hurt_t - dt)
@@ -146,7 +202,26 @@ static func update_player(w, dt: float, _t: float) -> void:
 	var dx_in := dx # stick, before the momentum turn bends it (wall glide must follow the stick)
 	var dz_in := dz
 	var hv := Vector2(P.vel.x, P.vel.z)
-	if wl > 0.1 and P.on_ground and not P.slide and not P.fly and not P.swim and P.dash_t <= 0 and hv.length() > TURN_MIN_HS:
+	# Horse4 steers its heading and its travel together. The old second
+	# body spring could leave the horse facing sideways through the arc.
+	var horse4_mounted: bool = P.mount != null and P.mount.id == "horse4_aurora_playtest"
+	var horse_steering: bool = horse4_mounted and not OS.get_cmdline_user_args().has("--caballo-giro-base")
+	var horse_turn_error := 0.0
+	if horse_steering:
+		if wl > .1 and P.on_ground and not P.fly and not P.swim:
+			horse_turn_error = wrapf(P.want_yaw - P.vis_rot, -PI, PI)
+			var rate_limit := minf(1.95, 10.5 / maxf(hv.length(), .1))
+			var target_rate := clampf(horse_turn_error * 5.0, -rate_limit, rate_limit)
+			P.turn_v = clampf(move_toward(float(P.turn_v), target_rate, 8.5 * dt), -rate_limit, rate_limit)
+			P.vis_rot = wrapf(P.vis_rot + P.turn_v * dt, -PI, PI)
+		else:
+			P.turn_v = 0.0
+		dx = sin(P.vis_rot) * minf(wl, 1.)
+		dz = cos(P.vis_rot) * minf(wl, 1.)
+	var controllable_elf: bool = float(w.input.get("elf_stride",0.0)) > 0.0 and w.playing and not w.ui_open and P.on_ground and not P.slide and not P.fly and not P.swim and P.mount == null and P.cam != "1p" and P.atk == null and P.chan == null and not P.grd and P.face_t <= 0.0 and P.roll_t <= 0.0 and not P.climb
+	var aurora_ground: bool = controllable_elf and bool(w.input.get("aurora_ground", false)) and P.dash_t <= 0.0
+	var aurora_steered := false
+	if not horse_steering and not controllable_elf and wl > 0.1 and P.on_ground and not P.slide and not P.fly and not P.swim and P.dash_t <= 0 and hv.length() > TURN_MIN_HS:
 		# swing the heading toward the input at TURN_RATE, including a full reversal: skidding through 0
 		# there made a 180° turn feel like the character had stopped and stopped answering
 		var cur := hv.angle()
@@ -221,14 +296,22 @@ static func update_player(w, dt: float, _t: float) -> void:
 		P.fly_t = 0.0
 		P.fbrk = 0.0
 		P.ftrick = ""
-		want_run = shift and wl > 0.1 and P.st > 2 and not P.swim and not in_water # no sprint bobbing at the water line
-		want_run = Freerun.winded(P, want_run, shift and wl > 0.1) # out of breath: walk until FR_REST stamina (no 2-stamina flicker)
+		# Horse4 has no separate endurance mechanic yet. Galloping must
+		# not silently inherit Aurora's on-foot exhaustion state.
+		want_run = shift and wl > 0.1 and not P.swim and not in_water and (horse4_mounted or P.st > 2.)
+		if not horse4_mounted:
+			want_run = Freerun.winded(P, want_run, shift and wl > 0.1)
 		var speed: float
 		if P.swim:
 			speed = 3.4
 		elif P.mount != null:
 			var M: Dictionary = Ref.mount(P.mount.kind)
 			speed = float(M.run) if want_run else float(M.spd)
+			if horse_steering:
+				# Ease down into tight corners/U-turns, keeping a walking
+				# step underneath the turn instead of pivoting in idle.
+				var tight := smoothstep(.16, 1.65, absf(horse_turn_error))
+				speed = lerpf(speed, minf(speed, 1.85), tight)
 		else:
 			var atk_mul := 1.0
 			if P.atk != null:
@@ -243,7 +326,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			if P.chan != null: # cargando un hechizo (spells.gd): media velocidad
 				speed *= 0.5
 		# turn first, then go: a body still facing elsewhere (sharp turn, setting off backwards) moves slower
-		if wl > 0.1 and P.on_ground and P.mount == null and not P.swim and P.cam != "1p" and P.face_t <= 0:
+		if not controllable_elf and wl > 0.1 and P.on_ground and P.mount == null and not P.swim and P.cam != "1p" and P.face_t <= 0:
 			var off := absf(JS.wrap_a(atan2(dx_in, dz_in) - P.vis_rot))
 			speed *= 1.0 - TURN_SLOW * (0.4 if float(w.input.get("elf_stride", 0.0)) > 0.0 else 1.0) * smoothstep(PI / 3.0, PI, off)
 		if not P.swim and P.on_ground and P.pos.y < 0.0 and g0 < 0.0: # vadeando: el agua frena las piernas
@@ -254,6 +337,8 @@ static func update_player(w, dt: float, _t: float) -> void:
 			var nz: float = P.pos.z + dz * 0.6
 			var g1 := Terrain.ground(nx, nz)
 			var sl := Terrain.slope_at(nx, nz)
+			if controllable_elf and not in_water and P.dash_t<=0.0 and absf(P.pos.y-g0)<.24:
+				speed *= elfa_incline_multiplier(g1-g0, Vector2(dx,dz).length()*.6)
 			if sl > 1.15 and g1 > g0 + 0.05 and g1 >= P.pos.y - 0.1:
 				if P.st > 1 and P.mount == null and not P.fr_tired:
 					P.climb = true
@@ -294,8 +379,24 @@ static func update_player(w, dt: float, _t: float) -> void:
 				if P.swim: current = water.current(Vector2(P.pos.x,P.pos.z),water_y,water_y-g0)
 				# El agarre en el agua sube con la profundidad sumergida.
 				k2 = 1.-exp(-dt*lerpf(4.,7.,smoothstep(0.,1.3,water_y-P.pos.y)))
-			vel.x = JS.lerp_js(vel.x, dx * speed + current.x, k2)
-			vel.z = JS.lerp_js(vel.z, dz * speed + current.y, k2)
+			if horse_steering and not P.swim and not in_water:
+				if P.on_ground:
+					var was_speed := Vector2(vel.x, vel.z).length()
+					var goal := speed * minf(wl, 1.) if wl > .1 else 0.
+					var rate := (9.0 if wl > .1 else 12.0) if goal < was_speed else 8.0
+					var pace := move_toward(was_speed, goal, rate * dt)
+					vel.x = sin(P.vis_rot) * pace
+					vel.z = cos(P.vis_rot) * pace
+			elif controllable_elf and not in_water and not P.climb and not P.swim:
+				var previous := Vector2(vel.x, vel.z)
+				var requested := Vector2(dx_in, dz_in) * speed
+				var next_vel := aurora_ground_velocity(previous, requested, P.vis_rot, dt) if aurora_ground else elfa_ground_velocity(previous, requested, dt)
+				aurora_steered = aurora_ground
+				vel.x = next_vel.x
+				vel.z = next_vel.y
+			else:
+				vel.x = JS.lerp_js(vel.x, dx * speed + current.x, k2)
+				vel.z = JS.lerp_js(vel.z, dz * speed + current.y, k2)
 		elif P.adash_t > 0:
 			vel = _dash_vel(P, vel, speed if wl > 0.1 else 0.0)
 		if P.swim and water != null:
@@ -310,7 +411,7 @@ static func update_player(w, dt: float, _t: float) -> void:
 			vel.y = Flight.feather(P, vel.y) # caída lenta al perder el vuelo en el aire
 		if P.climb:
 			vel.y = maxf(vel.y, 0)
-	if want_run and not P.climb:
+	if want_run and not P.climb and not horse4_mounted:
 		P.st = maxf(0, P.st - (6.0 if P.mount != null else 16.0) * dt)
 	elif not P.climb and P.dash_t <= 0 and not P.grd: # no regen behind a raised guard (duel.gd)
 		P.st = minf(P.mst(), P.st + (22.0 if P.on_ground else 10.0) * dt * (1.0 + P.skv("agu") * 0.15)) # Aguante
@@ -352,7 +453,12 @@ static func update_player(w, dt: float, _t: float) -> void:
 	# a rock, post or terrace face used to keep the full into-wall velocity: the body ran in place, and a
 	# graze crawled. Drop the into-wall part; an angled push flows along the surface at the run speed.
 	if not P.fly and not P.swim and not P.slide and P.dash_t <= 0:
-		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx_in, dz_in, move_spd)
+		vel = _glide(vel, want_xz, Vector2(pos.x, pos.z), dx if horse_steering else dx_in, dz if horse_steering else dz_in, move_spd)
+		if horse_steering and P.on_ground:
+			var nose := Vector2(sin(P.vis_rot), cos(P.vis_rot))
+			var onward := maxf(0., Vector2(vel.x, vel.z).dot(nose))
+			vel.x = nose.x * onward
+			vel.z = nose.y * onward
 	if is_instance_valid(loma) and not P.fly and P.mount==null:
 		var ceiling:float=loma.ceiling_y(P.pos,pos,1.8)
 		if ceiling<INF:
@@ -430,14 +536,22 @@ static func update_player(w, dt: float, _t: float) -> void:
 	P.hs = hs
 	# facing (mundo.html 1990): if(P.cam==='1p'||P.faceT>0){if(P.faceT<=0)P.face=P.yaw}else if(hs>.5)...
 	# Parity fix: the first-person branch (face = yaw) was missing; 1p used the 3p velocity facing.
-	if P.cam == "1p" or P.face_t > 0:
+	if horse_steering:
+		P.face = P.vis_rot
+	elif aurora_steered:
+		if hs > .08:
+			var heading := atan2(P.vel.x, P.vel.z)
+			P.vis_rot += clampf(angle_difference(P.vis_rot, heading), -12.0 * dt, 12.0 * dt)
+		P.face = P.vis_rot
+		P.turn_v = 0.0
+	elif P.cam == "1p" or P.face_t > 0:
 		if P.face_t <= 0:
 			P.face = P.yaw
 	elif hs > 0.5:
 		P.face = atan2(P.vel.x, P.vel.z)
 	elif P.fly:
 		P.face = P.yaw
-	_turn_body(P, dt)
+	if not horse_steering and not aurora_steered: _turn_body(P, dt)
 	Duel.tick_player(w, dt)
 	Combat.update_atk(w, dt)
 

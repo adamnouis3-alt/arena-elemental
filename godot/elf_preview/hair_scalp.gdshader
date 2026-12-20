@@ -2,6 +2,7 @@
 // El alfa va en el color de vértice (COLOR.a): 1 dentro, 0 en el borde del nacimiento.
 shader_type spatial;
 render_mode cull_back, blend_mix, depth_draw_opaque;
+uniform float character_night = 0.0;
 
 uniform vec3 tint : source_color = vec3(0.66, 0.62, 0.56);   // el mismo rubio ceniza que el pelo
 uniform vec3 piel : source_color = vec3(0.84, 0.70, 0.64);   // frente, el borde se funde con la piel
@@ -36,7 +37,7 @@ void fragment() {
 	col = mix(col, piel, sien*borde*.49);
 	a *= 1.0-0.31*sien*borde;
 	ALBEDO = col;
-	EMISSION = tint * 0.035 * a;
+	EMISSION = tint * 0.035 * a * mix(1.0,.24,character_night);
 	ALPHA = a;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.06;

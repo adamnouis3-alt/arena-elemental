@@ -75,6 +75,8 @@ const META_SLOT := "beast_slot_n"
 ## Called by mobs.gd for an armed humanoid that is not stunned, before NpcAI.steer. null: carry on as usual.
 ## [mx, mz, sp]: drinking (the steer is skipped this frame).
 static func drink(w, o: Dictionary, tgt, dt: float):
+	if o.get("aurora_duel", false):
+		return null
 	if o.has("pot_t"):
 		if float(o.hp) < float(o.pot_hp) - 0.01: # hit while drinking: spilled
 			o.erase("pot_t")

@@ -26,6 +26,7 @@ const Capture := preload("res://scripts/sim/capture.gd")
 const Duel := preload("res://scripts/sim/duel.gd")
 const NpcAI := preload("res://scripts/sim/npc_ai.gd")
 const Coop := preload("res://scripts/net/coop.gd")
+const WolfAmbush := preload("res://scripts/sim/wolf_ambush.gd")
 const Fire := preload("res://scripts/sim/dragon_fire.gd")
 
 const KINDS := ["lobo", "ciervo", "oso"]
@@ -243,7 +244,8 @@ static func _pack_tick(w, pk: Dictionary, dt: float) -> void:
 	elif q != null and (d < rng or (angry and d < 70)) and (pk.st != "eat" or angry or d < 10.0):
 		if pk.st != "player":
 			_set_state(w, pk, "player", a)
-			howl(w, a)
+			if not WolfAmbush.enabled(w,a) or angry or d<7.:
+				howl(w, a)
 		pk.tq = q.id
 		pk.peel = []
 		return
@@ -485,6 +487,7 @@ static func _wolf_hunt(w, o: Dictionary, pk: Dictionary, prey: Dictionary, i: in
 		var tx: float = px + sin(base + spread) * STALK_R
 		var tz: float = pz + cos(base + spread) * STALK_R
 		var s := _seek(o, tx, tz, spd * STALK_SPD, 1.0)
+		if WolfAmbush.enabled(w,o): return WolfAmbush.stalk(w,o,s,false)
 		return [s[0], s[1], s[2], true]
 	var d := JS.hypot(px - o.pos.x, pz - o.pos.z)
 	var reach: float = float(o.r) + float(prey.r) * 0.75 + 0.6
@@ -507,6 +510,8 @@ static func _wolf_hunt(w, o: Dictionary, pk: Dictionary, prey: Dictionary, i: in
 			o.dart = 1.0
 		var sr := _seek(o, px + sin(ang) * ring, pz + cos(ang) * ring, spd * CHASE_MUL, 0.6)
 		return [sr[0], sr[1], sr[2], true]
+	if prey.kind=="ciervo" and d>reach and d<WolfAmbush.MAX_COMMIT and WolfAmbush.begin(w,o,prey,dt):
+		return WolfAmbush.step(w,o,dt)
 	# ciervo: el alfa va directo, los flancos apuntan por delante de la presa para cortarle el paso
 	var lead := 0.0 if o.id == pk.alpha else 0.7
 	var off := 0.0 if o.id == pk.alpha else spread * 1.6
@@ -560,6 +565,14 @@ static func _wolf_vs_player(w, o: Dictionary, pk: Dictionary, i: int, n: int, dt
 	var d := maxf(0.01, JS.hypot(dx, dz))
 	o.face = atan2(dx, dz)
 	var reach: float = float(o.r) + 1.4
+	var wolf_v2:=WolfAmbush.enabled(w,o)
+	if wolf_v2 and not q.has("pet") and d>maxf(reach-.4,1.8) and d<6.4 and float(o.get("angry",0.))<=0. and float(o.get("wolf_lunge_ready",0.))<=float(w.T):
+		var facing:=float(w.P.yaw) if q.get("local",false) else float(q.get("face",0.))
+		if absf(JS.wrap_a(atan2(-dx,-dz)-facing))>1.55 and NpcAI.los(w,o.pos+Vector3(0,.65,0),q.pos+Vector3(0,.90,0)):
+			if WolfAmbush.begin(w,o,q,dt):
+				return WolfAmbush.step(w,o,dt)
+			if d>3.45:
+				return WolfAmbush.stalk(w,o,[dx/d,dz/d,spd])
 	var solo := n == 1
 	if solo or float(o.get("dart", 0.0)) > 0:
 		o.dart = float(o.get("dart", 0.0)) - dt

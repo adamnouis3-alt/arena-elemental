@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode world_vertex_coords, cull_disabled, depth_prepass_alpha;
+uniform float character_night = 0.0;
 
 uniform vec3 sage : source_color = vec3(.42,.55,.42);
 uniform vec3 inner_sage : source_color = vec3(.57,.68,.53);
@@ -26,8 +27,12 @@ vec3 float_panel(vec3 p,vec2 textile,vec2 center){
  return p;
 }
 void vertex(){
+ if (fit_sleep) {
+  VERTEX = settle_on_bed(VERTEX);
+ } else {
  VERTEX=float_panel(guard_skirt(VERTEX),UV,MODEL_MATRIX[3].xz);
  VERTEX.y = max(VERTEX.y,hem_y);
+ }
 }
 void fragment(){
  float u=UV.x;
@@ -55,5 +60,5 @@ void fragment(){
  METALLIC=.28*goldwork;
  SPECULAR=mix(.23,.48,goldwork);
  ALPHA=clamp(mix(.33+.17*pow(1.0-fold,1.5)+.043*soft,.86,goldwork)*mix(1.0,.91,loss_at_end),0.0,1.0);
- EMISSION=gold*.039*goldwork;
+ EMISSION=gold*.039*goldwork*mix(1.0,.20,character_night);
 }

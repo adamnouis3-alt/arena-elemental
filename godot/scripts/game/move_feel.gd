@@ -34,7 +34,7 @@ var _acc := 0.0
 var _gy := INF
 var _was_ground := true
 
-static var _buf := {"t": 0.0}
+static var _buf := {"t": 0.0, "world": 0}
 
 
 ## Clip y velocidad de reproducción para una velocidad de suelo `k` (en unidades del modelo: hs / escala).
@@ -62,12 +62,16 @@ static func gait(prev: String, k: float, walk: float, jog: float, run: float) ->
 ## y no hay que pasarla a la simulación ahora (daría el doble salto o activaría el vuelo).
 static func buffer_jump(w) -> bool:
 	var P = w.P
-	if P.on_ground or P.fly or P.swim or P.mount != null or P.dead > 0 or P.mantle != null or float(P.vel.y) >= 0.0:
+	if not w.playing or w.ui_open or not String(P.cap).is_empty() or P.on_ground or P.coyote>0.0 or P.fly or P.swim or P.mount != null or P.dead > 0 or P.mantle != null or float(P.vel.y) >= 0.0:
 		return false
-	var h: float = P.pos.y - w.ground_at(P.pos.x, P.pos.z, P.pos.y)
-	if h > -float(P.vel.y) * BUFFER_T + 0.05:
+	# Match the simulator's feet: rocks and other walkable prop tops count,
+	# not just the terrain beneath them. Do not steal a legal coyote jump.
+	var floor_y: float = w.cols.stand_at(P.pos.x, P.pos.z, P.pos.y) if w.cols.has_method("stand_at") else w.ground_at(P.pos.x, P.pos.z, P.pos.y)
+	var h: float = P.pos.y - floor_y
+	if h < -.04 or h > -float(P.vel.y) * BUFFER_T + 0.05:
 		return false
 	_buf.t = BUF_KEEP
+	_buf.world=w.get_instance_id()
 	return true
 
 
@@ -77,8 +81,8 @@ static func tick_buffer(w, dt: float) -> bool:
 		return false
 	_buf.t = maxf(0.0, float(_buf.t) - dt)
 	var P = w.P
-	if P.dead > 0 or P.fly or P.swim:
-		_buf.t = 0.0
+	if _buf.t <= 0.0 or _buf.world!=w.get_instance_id() or not w.playing or w.ui_open or not String(P.cap).is_empty() or P.dead > 0 or P.fly or P.swim or P.mount != null or P.mantle != null:
+		clear_buffer()
 		return false
 	if P.on_ground:
 		_buf.t = 0.0
@@ -89,6 +93,7 @@ static func tick_buffer(w, dt: float) -> bool:
 
 static func clear_buffer() -> void:
 	_buf.t = 0.0
+	_buf.world = 0
 
 
 ## Empujón de FOV (grados) al empezar a esprintar: sube rápido y se desvanece (`t` = segundos desde que empezó el esprint).

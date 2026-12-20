@@ -1,5 +1,6 @@
 // Ojo de la elfa: UV en milímetros reales centrada en el iris (eyes/build.py: uv = 0,5 + mm / 40).
 shader_type spatial;
+uniform float character_night = 0.0;
 uniform sampler2D detail : filter_linear, repeat_disable, hint_default_black; // fibras del iris, sin mipmaps: el mip bajo promedia el blanco de fuera del disco y el iris se quema a blanco
 uniform vec3 iris_col = vec3(0.38, 0.445, 0.423); // gris azulado
 uniform float emerald_power = 0.0;
@@ -118,13 +119,13 @@ void fragment() {
 	float nz = sin(dd.x * 1900.0 + sin(dd.y * 900.0) * 2.6) * sin(dd.y * 1500.0 - dd.x * 700.0);
 	float veins = smoothstep(0.82, 0.97, nz) * smoothstep(0.35, 0.95, abs(dd.x) / 0.0150) * smoothstep(1.5, 2.6, r);
 	
-	ALBEDO = col; vec3 relleno_luz = col * fill;
+	ALBEDO = col; vec3 relleno_luz = col * fill * mix(1.0,.12,character_night);
 	vec2 hl = d / iris_r - vec2(0.38, -0.40);   // reflejo de la ventana en la córnea
 	float menisco = wl * 0.07 + (1.0 - smoothstep(0.0, 0.10, abs(ly - 0.84))) * 0.06;      // hilo brillante de lágrima en el párpado de abajo
-	EMISSION = relleno_luz + vec3(menisco) + vec3(1.0) * (1.0 - smoothstep(0.10, 0.20, length(hl * vec2(1.0, 1.25)))) * 0.6 + vec3(1.0) * (1.0 - smoothstep(0.06, 0.12, length(d / iris_r - vec2(-0.30, 0.45)))) * 0.25;
+	EMISSION = relleno_luz + (vec3(menisco) + vec3(1.0) * (1.0 - smoothstep(0.10, 0.20, length(hl * vec2(1.0, 1.25)))) * 0.6 + vec3(1.0) * (1.0 - smoothstep(0.06, 0.12, length(d / iris_r - vec2(-0.30, 0.45)))) * 0.25) * mix(1.0,.075,character_night);
 	EMISSION += energized*emerald_disk*(1.0-smoothstep(.22,.91,cierre))*vec3(.10,.74,.27)*(.22+.39*solar+.45*flare);
-	ROUGHNESS = mix(0.30, 0.03, smoothstep(0.9, 1.1, r));      // la esclerótica menos pulida que la córnea: sin blanco vítreo
-	CLEARCOAT = mix(0.30, 0.12, smoothstep(0.95, 1.15, r)); CLEARCOAT_ROUGHNESS = 0.08;      // capa de lágrima: aspecto húmedo
+	ROUGHNESS = max(mix(0.30, 0.03, smoothstep(0.9, 1.1, r)), .11*character_night);      // la esclerótica menos pulida que la córnea: sin blanco vítreo
+	CLEARCOAT = mix(0.30, 0.12, smoothstep(0.95, 1.15, r)) * mix(1.0,.54,character_night); CLEARCOAT_ROUGHNESS = 0.08;      // capa de lágrima: aspecto húmedo
 	RIM = 0.15; RIM_TINT = 0.5;
 	SPECULAR = mix(0.45, 0.9, smoothstep(0.9, 1.1, r));
 }

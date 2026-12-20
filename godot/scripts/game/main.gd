@@ -52,8 +52,8 @@ var move_fx # anime_move_fx.gd: residuales y estela del dash, líneas de velocid
 @export var cam_dash_fov := 4.0 ## grados extra en el pico del dash
 @export var cam_land_dip := 0.14 ## metros que baja la cámara en el aterrizaje más fuerte
 @export var cam_min_r := 0.8 ## los colisionadores más finos (troncos, postes) no acercan la cámara
-var _cam_body := Vector3.INF # posición del héroe suavizada (la rotación con el ratón no se suaviza: es directa)
-var _cam_dist := -1.0
+const FollowCamera := preload("res://scripts/game/follow_camera.gd")
+var _follow_cam := FollowCamera.new()
 var _radial_cam := 0.0 # 0 cámara normal … 1 menú radial: sin hombro, el héroe queda centrado en el anillo
 var _dip_a := 0.0
 var _dip_t := 1.0
@@ -61,7 +61,10 @@ var sun: DirectionalLight3D
 var env: Environment
 var toon: Node = null # toon_kit.gd Converter (estilo anime)
 var hero
-const ELFA_RUN := 3.8 # m/s corriendo (antes 2,35); la animación de carrera se acelera 1,5× en avatar.gd
+var armored_horse_playtest:Node3D
+var aurora_duel: RefCounted
+var _duel_guard_tap := false
+var _armored_playtest_enabled:=OS.get_cmdline_user_args().has("--armored-horse-playtest")
 var planta_elf: Node3D # la elfa del vestido y las joyas (elf_preview/avatar.gd): se elige con F10
 var hud
 var ui # ui_root.gd: HUD, inventory, quest dialog, admin console, start/pause card
@@ -119,7 +122,7 @@ var ghost: MeshInstance3D
 var bp_vis: Node3D # blueprints, plan preview, carts (blueprint_visual.gd)
 var rain: CPUParticles3D
 ## Saves read/write user://mundo-save-v2.json; off in headless runs so tests never touch the player's save.
-var saves_enabled := DisplayServer.get_name() != "headless"
+var saves_enabled := DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--armored-horse-playtest")
 var shake_a := 0.0
 var cine = null # combat_cine.gd: remates a cámara lenta, jefe derrotado, golpes de zoom y bandas de cine
 var hit_stop := 0.0 # s left of the hit-stop: only the player's swing clock runs at HeroVisual.HS_SCALE (melee.gd tick)
@@ -195,6 +198,16 @@ func _ready() -> void:
 		add_child(planta_elf)
 		planta_elf.load_avatar()
 		planta_elf.build_menu()
+		if _armored_playtest_enabled:
+			preload("res://scripts/game/elf_skin.gd").set_choice("elfa",false)
+			armored_horse_playtest=load("res://scripts/game/aurora_horse_playtest.gd").new()
+			armored_horse_playtest.name="Armored Aurora + Horse4 playtest"
+			add_child(armored_horse_playtest)
+			if not armored_horse_playtest.setup(self,planta_elf):
+				armored_horse_playtest.queue_free()
+				armored_horse_playtest=null
+				push_error("Armored Aurora playtest could not initialize")
+
 	ui = UiRoot.new()
 	add_child(ui)
 	ui.setup(self)
@@ -472,6 +485,16 @@ func _build_env() -> void:
 
 ## _input (not _unhandled) so Esc / F2 reach the UI before the console's text field
 func _input(e: InputEvent) -> void:
+	if aurora_duel != null and e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F11:
+		aurora_duel.reset_round(world)
+		for corpse in corpses.duplicate():
+			if corpse.n.get_meta("aurora_duel", false):
+				corpse.n.queue_free()
+				corpses.erase(corpse)
+		_duel_guard_tap = false
+		_follow_cam.invalidate()
+		get_viewport().set_input_as_handled()
+		return
 	if loma_chest != null and loma_chest.handle_input(e):
 		get_viewport().set_input_as_handled()
 		return
@@ -523,6 +546,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if world.ui_open or not world.playing:
 		return
+	if aurora_duel != null and e.is_pressed() and not e.is_echo():
+		if not world.bm.on and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT and sword_in_hand()) or (e is InputEventKey and e.physical_keycode == KEY_CTRL):
+				_duel_guard_tap = true
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var P = world.P
 		var ms: Vector2 = Settings.mouse_scale(ui.settings) # Opciones → Controles: sensibilidad, invertir Y
@@ -562,6 +589,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			else: # staff: next / previous element (the menu's "Q / rueda")
 				_spells().cycle_el(world, 1 if up else -1) # solo los elementos con núcleo en el báculo (grimoire.gd)
 	elif e is InputEventKey and e.pressed and not e.echo:
+		if valley_enabled and e.shift_pressed and e.physical_keycode == KEY_H and world.P.mount != null and String(world.P.mount.kind) == "caballo":
+			var coat_label: String = preload("res://scripts/game/horse4_runtime.gd").next_for(String(world.P.mount.id))
+			if not coat_label.is_empty():
+				world.msg("Caballo: " + coat_label + "  ·  Mayús+H cambia el pelaje")
+				return
 		if e.physical_keycode == KEY_Z: # crouch toggle mode (Opciones); held mode reads the key (_read_keys)
 			Freerun.crouch_press(world, bool(ui.settings.get("crouch_toggle", false)))
 		if world.bm.on: # mundo.html 1829-1830: movement keys still work, build keys swallow the rest
@@ -754,6 +786,7 @@ func swap_hand() -> void:
 func _read_keys() -> void:
 	if ui.blocks_game() or (planta_elf != null and planta_elf.menu_open): # reference clears held keys while a panel is open / paused
 		world.input = {"fw": 0.0, "st": 0.0, "run": false, "up": false, "down": false, "crouch": false, "guard": false, "use": false}
+		_duel_guard_tap = false
 		return
 	var fw := 0.0
 	var st := 0.0
@@ -769,21 +802,32 @@ func _read_keys() -> void:
 	# Mayús mantenida: correr (a caballo galopar, volando turbo) · Espacio: subir (volando / nadando) · Z: agacharse, bajar
 	Freerun.read_keys(world, Input.is_physical_key_pressed(KEY_SPACE), Input.is_physical_key_pressed(KEY_SHIFT),
 		Input.is_physical_key_pressed(KEY_Z), bool(ui.settings.get("crouch_toggle", false)))
+	_apply_aurora_ground_input()
+	world.input["use"] = Input.is_physical_key_pressed(KEY_E) # held E: force / open a prison cell (capture.gd)
+	# duel (duel.gd, from Oathless): hold the right mouse button (or Ctrl / the mouse back button) to guard/parry
+	world.input["atk"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not world.bm.on and sword_in_hand() # held slash → heavy
+	world.input["guard_tap"] = _duel_guard_tap
+	_duel_guard_tap = false
+	world.input["guard"] = (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not world.bm.on and sword_in_hand()) or Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
+
+
+# Use the processed input for both outfits, independent of camera or body heading.
+func _apply_aurora_ground_input() -> void:
 	if planta_elf != null and planta_elf.loaded and planta_elf.selected and world.P.mount == null and not world.P.fly and not world.P.swim:
-		var elf_run := Input.is_physical_key_pressed(KEY_SHIFT) and fw > 0.0
+		# Preserve Freerun's hold/toggle setting; held Z must affect the real
+		# player state, not just the visible animation. While held it wins over sprint.
+		var armored_ground: bool = planta_elf.armored_ground_motion and world.P.cam != "1p"
+		world.input["aurora_ground"] = armored_ground
+		var sprint_input := Vector2(float(world.input.fw), float(world.input.st)).length_squared() > .01
+		var elf_run := bool(world.input.run) and sprint_input and not bool(world.input.get("crouch",false))
 		world.input["run"] = elf_run
-		world.input["crouch"] = false
-		world.input["down"] = Input.is_physical_key_pressed(KEY_Z)
-		world.input["elf_stride"] = ELFA_RUN if elf_run and not world.P.fr_tired else (1.088 if planta_elf.fem else 1.52)
+		world.input["elf_stride"] = planta_elf.ground_pace(elf_run and not world.P.fr_tired and world.P.st > 2.0)
 		if planta_elf.casting > 0.0:
 			world.input.fw = 0.0
 			world.input.st = 0.0
 	else:
 		world.input.erase("elf_stride")
-	world.input["use"] = Input.is_physical_key_pressed(KEY_E) # held E: force / open a prison cell (capture.gd)
-	# duel (duel.gd, from Oathless): hold the right mouse button (or Ctrl / the mouse back button) to guard/parry
-	world.input["atk"] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not world.bm.on and sword_in_hand() # held slash → heavy
-	world.input["guard"] = (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not world.bm.on and sword_in_hand()) or Input.is_physical_key_pressed(KEY_CTRL) or Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1)
+		world.input.erase("aurora_ground")
 
 
 func _process(delta: float) -> void:
@@ -808,6 +852,18 @@ func _process(delta: float) -> void:
 		if not ok or DisplayServer.get_name()=="headless":
 			get_tree().quit(0 if ok else 4)
 			return
+	if armored_horse_playtest != null:
+		if OS.get_cmdline_user_args().has("--aurora-duel"):
+			if aurora_duel == null and ui.started and not world.has_meta("aurora_duel_attempted"):
+				world.set_meta("aurora_duel_attempted", true)
+				var trial: RefCounted = load("res://scripts/game/aurora_duel.gd").new()
+				if trial.install(self):
+					aurora_duel = trial
+					_follow_cam.invalidate()
+				else:
+					push_error("Aurora duel failed to initialize")
+		else:
+			armored_horse_playtest.spawn(world)
 	_read_keys()
 	if not _warm_wait.is_empty() and frames % 15 == 0:
 		_warm_poll()
@@ -845,6 +901,8 @@ func _process(delta: float) -> void:
 		hero.feel(world.events, world.P)
 	if cine != null:
 		cine.read(world.events, world.P, _coop_on())
+	if aurora_duel != null:
+		aurora_duel.read_events(world.events)
 	world.events.clear()
 	_sync_creatures(dt)
 	_sync_corpses(dt)
@@ -1018,8 +1076,13 @@ func _sync_creatures(dt: float) -> void:
 				continue # aparece en los próximos fotogramas; seen ya evita que se trate como desaparecida
 			built += 1
 			v = CreatureVisual.new()
+			if o.get("aurora_duel", false):
+				v.set_meta("aurora_duel", true)
 			v.set_meta("coat_id", String(o.id)) # color del wyvern gris (storm_wyvern_rig.gd)
 			if o.get("oso_primordial",false): v.set_meta("oso_primordial",true)
+			# The V2 lobo is chosen once at spawn. Bosses, pets and mount visuals keep their original rig.
+			if valley_enabled and o.kind=="lobo" and not o.tame and not o.ridden and not o.boss and o.get("owner")==null and not o.has("wrider") and not o.has("wrides"):
+				v.set_meta("wolf_v2_wild",true)
 			ValleyFaunaLook.setup(v, o.kind, valley_enabled)
 			if o.get("oso_primordial",false): preload("res://landscape/primordial_bear.gd").aging(v)
 			add_child(v)
@@ -1053,6 +1116,8 @@ func _sync_creatures(dt: float) -> void:
 			v.lod_off = v.position - at_p
 		else:
 			v.position = at_p + v.lod_off
+		if o.get("aurora_duel", false):
+			preload("res://scripts/game/aurora_duel_foe.gd").draw(v, o)
 		if valley_enabled and o.kind=="oso" and o.has("fauna_valle") and not o.get("oso_primordial",false):
 			preload("res://scripts/game/bear_rig.gd").fit_wild_ground(v,o,world.ground_at,dt)
 		v.set_meta("ent", o) # _to_corpse reads its final hp (a kill removes it in the same tick)
@@ -1365,7 +1430,9 @@ func _sync_hero(dt: float) -> void:
 		mount_vis.rotation.y = P.vis_rot
 		var wob := {"wob": 0.0, "pose": 0}
 		if P.mount.kind == "caballo": # the horse's own coat, its saddle, legs tucked in a jump (oath_horse.gd)
-			wob.merge({"id": P.mount.id, "tame": true, "air": not P.on_ground})
+			wob.merge({"id": P.mount.id, "tame": true, "air": not P.on_ground, "mounted_visual": true})
+			if P.mount.id == "horse4_aurora_playtest" and not OS.get_cmdline_user_args().has("--caballo-giro-base"):
+				wob["mounted_turn_rate"] = P.turn_v
 		var wy: bool = P.mount.kind == "wyvern_gris" # vuela: su rig lee la altura sobre el suelo (o.y), no las patas
 		if wy:
 			wob.merge({"id": P.mount.id, "tame": true, "hp": 1.0, "y": load("res://scripts/sim/wyvern_ride.gd").height(world)})
@@ -1388,6 +1455,7 @@ func _sync_hero(dt: float) -> void:
 	hero.model.vrm_char = String(ui.settings.get("modelo", "heroe")) # Opciones → Gráficos → Modelo del héroe (hero_vrm.gd CHARS)
 	hero.anim(P, world.T, dt)
 	if planta_elf != null: planta_elf.tick(hero, P, world.input, dt)
+	if armored_horse_playtest!=null:armored_horse_playtest.ride_state(self,dt)
 
 
 ## updateSky + updateWeather's visual part (values from weather.gd sky()/info())
@@ -1526,6 +1594,7 @@ func _menu_center(dt: float) -> Vector3:
 ## updateCam (third person; the first-person toggle V is not ported yet)
 func _update_cam(dt: float) -> void:
 	if ui != null and ui.start.visible and world.generated:
+		_follow_cam.invalidate()
 		if menu_blend == 0.0: # card just appeared: start from where the camera is looking
 			menu_look = cam.position - cam.global_transform.basis.z * 10.0
 		menu_t += dt
@@ -1548,13 +1617,19 @@ func _update_cam(dt: float) -> void:
 	var r := Vector3(-f.z, 0, f.x)
 	var cp := cos(P.pitch)
 	var spp := sin(P.pitch)
-	var jx := (randf() - 0.5) * shake_a * 0.25
-	var jy := (randf() - 0.5) * shake_a * 0.25
+	var impulse := shake_a
 	shake_a = maxf(0, shake_a - dt * 1.8)
 	var kick := (minf(16, P.hs * 0.6) if P.fly else 0.0) + (8.0 if P.dash_t > 0 and float(P.adash_t) <= 0 else 0.0) + (minf(8, P.hs * 0.4) if P.mount != null else 0.0) + Freerun.cam_kick(P)
 	kick -= Projectiles.aim_zoom(world) # bow drawn: zoom in (projectiles.gd)
 	var seat := float(CreatureVisual.mount_fit(P.mount.kind).seat) if P.mount != null else 0.0
+	var horse_bob := 0.0
+	if P.mount != null and P.mount.kind == "caballo" and hero.has_meta("ride_m"):
+		horse_bob = float((hero.get_meta("ride_m",{}) as Dictionary).get("seat_delta",0.0))
 	if P.cam == "1p" and P.dead <= 0: # first person: eye at 1.62 (.55 swimming) + seat, fov 74
+		_follow_cam.invalidate()
+		seat += horse_bob
+		var jx := (randf() - 0.5) * impulse * 0.25
+		var jy := (randf() - 0.5) * impulse * 0.25
 		cam.fov = lerpf(cam.fov, float(ui.settings.fov) + 12.0 + kick, 1.0 - exp(-dt * 13.0))
 		var eye: Vector3 = P.pos + Vector3(0, (0.55 if P.swim else 1.62) + seat, 0) + f * 0.15
 		hero.visible = true # solo sus brazos y manos (fp_arms.gd); el resto del cuerpo no se dibuja
@@ -1569,60 +1644,55 @@ func _update_cam(dt: float) -> void:
 	if mount_vis:
 		mount_vis.visible = true
 	var cc: Dictionary = cine.cam() if cine != null else {"dist": 0.0, "fov": 0.0, "yaw": 0.0, "look_k": 0.0, "look": Vector3.ZERO, "up": 0.0}
-	if float(cc.yaw) != 0.0: # jefe derrotado: la cámara gira alrededor (combat_cine.gd)
-		f = f.rotated(Vector3.UP, float(cc.yaw))
-		r = Vector3(-f.z, 0, f.x)
+	var p_rest_bed:bool=String(P.get_meta("loma_rest",""))=="bed"
+	var loma_interior: bool=is_instance_valid(valley_loma) and valley_loma.inside(P.pos)
+	var mounted:bool=P.mount!=null
+	var steady_aurora: bool = not mounted and planta_elf != null and planta_elf.visible and planta_elf.armored_ground_motion
+	# Keep the mounted horizon steady instead of attaching the boom to the horse's animated saddle.
+	var body:Vector3=P.pos+Vector3(0.,(.70 if p_rest_bed else (1.43 if loma_interior else 1.75))+seat+horse_bob*.12,0.)
+	_follow_cam.step(body,P.yaw,P.pitch,dt,mounted,P.on_ground,float(P.adash_t)>0.0,cam_follow,cam_follow_y,cam_dash_lag,steady_aurora)
+	var yaw:=_follow_cam.yaw+float(cc.yaw) # preserve authored cinematic orbits
+	f=Vector3(sin(yaw),0.,cos(yaw));r=Vector3(-f.z,0.,f.x)
+	cp=cos(_follow_cam.pitch);spp=sin(_follow_cam.pitch)
+	if mounted: kick -= minf(8.,P.hs*.4)*.50
 	# FOV: base + vuelo / montura + esprint + pico del dash, suavizado igual a cualquier FPS
 	var run_fov := cam_sprint_fov * clampf((float(P.hs) - 7.0) / 7.0, 0.0, 1.0) if P.on_ground and P.mount == null and not P.fly else 0.0
 	if P.on_ground and P.mount == null and not P.fly:
-		run_fov += MoveFeel.fov_burst(float(P.fr_t)) # empujón al arrancar el esprint
+		if not steady_aurora: run_fov += MoveFeel.fov_burst(float(P.fr_t)) # empujón al arrancar el esprint
 	var dash_fov := 0.0
 	if float(P.adash_t) > 0:
 		var dk := 1.0 - float(P.adash_t) / 0.24 # player_sim.gd DASH_T
 		dash_fov = cam_dash_fov * sin(minf(1.0, dk * 2.2) * PI * 0.5)
 	cam.fov = lerpf(cam.fov, float(ui.settings.fov) + kick + run_fov + dash_fov + float(cc.fov), 1.0 - exp(-dt * 9.0))
-	# seguimiento suave del cuerpo (no de la rotación): en el dash el héroe se adelanta un poco y la cámara lo alcanza
-	var p_rest_bed:bool=String(P.get_meta("loma_rest",""))=="bed"
-	var loma_interior: bool=is_instance_valid(valley_loma) and valley_loma.inside(P.pos)
-	var body: Vector3 = P.pos + Vector3(0, (.70 if p_rest_bed else (1.43 if loma_interior else 1.75)) + seat, 0)
-	if _cam_body == Vector3.INF or _cam_body.distance_to(body) > 8.0: # aparición, teletransporte: sin barrido
-		_cam_body = body
-	else:
-		var kh := 1.0 - exp(-dt * cam_follow * (0.3 if float(P.adash_t) > 0 else 1.0))
-		var ky := 1.0 - exp(-dt * (cam_follow_y if not P.on_ground else cam_follow_y * 1.8))
-		_cam_body.x = lerpf(_cam_body.x, body.x, kh)
-		_cam_body.z = lerpf(_cam_body.z, body.z, kh)
-		_cam_body.y = lerpf(_cam_body.y, body.y, ky)
-		var lag := Vector2(body.x - _cam_body.x, body.z - _cam_body.z)
-		if lag.length() > cam_dash_lag:
-			lag = lag.normalized() * cam_dash_lag
-			_cam_body.x = body.x - lag.x
-			_cam_body.z = body.z - lag.y
-		_cam_body.y = clampf(_cam_body.y, body.y - 1.2, body.y + 1.2)
-	_dip_t = minf(1.0, _dip_t + dt / 0.28)
-	var dip := _dip_a * sin(_dip_t * PI) if _dip_t < 1.0 else 0.0 # baja y sube una vez al aterrizar
-	var piv: Vector3 = _cam_body + Vector3(0, float(cc.up), 0) - r * 0.55 * (1.0 - _radial_cam) - Vector3(0, dip, 0)
-	var dist := (5.4 if P.fly else (5.0 if P.mount != null else 4.3 + 0.45 * smoothstep(8.0, 12.5, float(P.hs)))) + float(cc.dist) # al esprintar la cámara se aleja un poco (por velocidad, no por suelo: no da tirones al saltar)
-	dist += load("res://scripts/game/wild_fx.gd").cam_extra(world, P.pos) # dragón / wyvern en combate: cámara más atrás
-	if loma_interior: dist=minf(dist,2.7)
-	var want := dist
-	var d := 0.5
-	while d <= dist:
-		var x := piv.x - f.x * d * cp
-		var y := piv.y + d * spp
-		var z := piv.z - f.z * d * cp
-		var ug = world.cols.cave_at(x, z, y) if world.generated else null # dungeon (dungeons.gd): rock walls / ceiling
-		if ((y < Terrain.ground(x, z) + 0.35 or Landmarks.cam_blocked(world, x, y, z) or _cam_hits(x, y, z)) if ug == null else load("res://scripts/world/dungeons.gd").cam_blocked(ug.D, x, y, z)): # landmark mass: pull in (landmarks.gd)
-			want = maxf(0.6, d - 0.3)
-			break
-		d += 0.25
-	# acercarse al instante (nunca atraviesa) y volver a alejarse con suavidad (sin saltos de zoom)
-	if _cam_dist < 0.0 or want < _cam_dist:
-		_cam_dist = want
-	else:
-		_cam_dist = lerpf(_cam_dist, want, 1.0 - exp(-dt * 4.0))
-	dist = _cam_dist
-	var cam_pos := Vector3(piv.x - f.x * dist * cp, piv.y + dist * spp, piv.z - f.z * dist * cp)
+	_dip_t=minf(1.,_dip_t+dt/.31)
+	var dip:=_dip_a*.35*sin(_dip_t*PI) if _dip_t<1. and not mounted and not steady_aurora else 0.
+	var inert:=_follow_cam.sway(impulse,dt)
+	var center:Vector3=_follow_cam.anchor+Vector3(0.,float(cc.up)-dip+inert.y,0.)+r*inert.x
+	# Don't let the damped target or shoulder anchor cross a doorway, thin wall or cave.
+	var clear:=Callable(self,"_follow_cam_blocked")
+	if clear.call(center):center=body+Vector3.UP*float(cc.up)
+	var shoulder := (.88 if steady_aurora and aurora_duel != null else .55) * (1.0 - _radial_cam)
+	var side_limit:=FollowCamera.limit(center,-r,maxf(shoulder,_follow_cam.shoulder),clear)
+	var piv:=center-r*_follow_cam.shoulder_offset(shoulder,side_limit,dt)
+	var dist:float=(5.4 if P.fly else (5.0 if mounted else 4.3+.45*smoothstep(8.,12.5,float(P.hs))))+float(cc.dist)
+	dist+=load("res://scripts/game/wild_fx.gd").cam_extra(world,P.pos)
+	if loma_interior:dist=minf(dist,2.7)
+	dist=maxf(.1,dist)
+	var ray:=Vector3(-f.x*cp,spp,-f.z*cp)
+	var limit:=FollowCamera.limit(piv,ray,maxf(dist,_follow_cam.boom),clear)
+	var preferred := dist
+	if steady_aurora:
+		var turn := angle_difference(_follow_cam.yaw, P.yaw)
+		var drift := Vector3(P.vel.x, 0., P.vel.z) * .19
+		# Shorten before the orbit or the followed body reaches an occluding
+		# edge. The current line of sight still sets the hard safety limit.
+		if absf(turn) > .10 or drift.length_squared() > .015:
+			var lead := clampf(turn, -.65, .65)
+			for fraction in [.36, .70, 1.0]:
+				var next_yaw: float = yaw + lead * fraction
+				var next_ray := Vector3(-sin(next_yaw) * cp, spp, -cos(next_yaw) * cp)
+				preferred = minf(preferred, FollowCamera.limit(piv + drift * fraction, next_ray, preferred, clear))
+	var cam_pos := piv + ray * _follow_cam.distance(preferred, limit, dt, 13.0 if steady_aurora else 10.5)
 	var look := piv + f * 2.5 + Vector3(0, -0.25, 0)
 	if planta_elf != null and planta_elf.visible: look.y -= 0.6
 	if float(cc.look_k) > 0.0: # remate / jefe / ulti: mira hacia el golpe
@@ -1639,10 +1709,16 @@ func _update_cam(dt: float) -> void:
 	if valley_loma != null and valley_loma.rest_mode() == "bed" and planta_elf != null and planta_elf.visible:
 		cam_pos = valley_loma.to_global(Vector3(.24, 4.91, -1.03))
 		look = valley_loma.to_global(Vector3(1.48, 4.07, -1.84))
-		if dt > 0.0: cam_pos = cam.position.lerp(cam_pos, 1.0 - exp(-10.0 * dt))
-	cam.position = cam_pos + Vector3(jx, jy, 0)
+		if dt > 0.0 and not steady_aurora: cam_pos = cam.position.lerp(cam_pos, 1.0 - exp(-10.0 * dt))
+	cam.position = cam_pos
 	if cam.position.distance_to(look) > 0.01:
 		cam.look_at(look, Vector3.UP)
+
+
+func _follow_cam_blocked(p:Vector3)->bool:
+	var ug=world.cols.cave_at(p.x,p.z,p.y) if world.generated else null
+	if ug!=null:return load("res://scripts/world/dungeons.gd").cam_blocked(ug.D,p.x,p.y,p.z)
+	return p.y<Terrain.ground(p.x,p.z)+.35 or Landmarks.cam_blocked(world,p.x,p.y,p.z) or _cam_hits(p.x,p.y,p.z)
 
 
 ## Tras la cinemática del menú (menu_cinematic.gd): la cámara baja del cielo y aparece el círculo de runas del altar

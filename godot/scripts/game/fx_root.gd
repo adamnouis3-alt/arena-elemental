@@ -434,6 +434,8 @@ func _event(w, ev: Dictionary) -> void:
 			stats.fus_bursts += 1
 		"chain":
 			_chain(ev.a, ev.b, String(ev.c))
+		"blade_contact":
+			parts.burst(ev.p, K.hdr("#ffe1a3", 1.7), 12, 4, .18, .24, 0.0, 4)
 		"block":
 			parts.burst(ev.p, K.hdr("#ffe8a0", 2), 14, 6, 0.2, 0.3, 0.0, 4)
 			star_flash(ev.p, K.hdr("#ffe8a0", 1.4), 1.6, 0.16)

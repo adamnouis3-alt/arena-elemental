@@ -40,10 +40,10 @@ func ready_for(root: Node3D) -> void:
 
 # Single small cast accent; the leaf cloud itself remains procedural.
 func _add_spark_accent() -> void:
-	var sprite := Image.load_from_file("res://elf_preview/third_party/kenney-spark-07.png")
+	var sprite := preload("res://elf_preview/packed_assets.gd").texture("res://elf_preview/third_party/kenney-spark-07.png")
 	if sprite == null: return
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture=ImageTexture.create_from_image(sprite)
+	mat.albedo_texture=sprite
 	mat.albedo_color=Color("#baffd8")
 	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED

@@ -19,6 +19,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const Prof := preload("res://scripts/data/creature_profiles.gd")
 const Aff := preload("res://scripts/sim/afflictions.gd")
 const NpcAI := preload("res://scripts/sim/npc_ai.gd")
+const WolfAmbush := preload("res://scripts/sim/wolf_ambush.gd")
 
 const SENSE := 40.0 # el acechador busca presa en este radio
 const AMBUSH_SENSE := 26.0 # el emboscado solo se fija en lo que pasa cerca
@@ -307,6 +308,7 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 	var P := Prof.of(o.kind)
 	var hide := String(P.get("hide", "bush"))
 	var stalker := String(o.role) == "stalker"
+	var wolf_v2:=WolfAmbush.enabled(w,o)
 	var pr: float = float(P.get("pounce", 8.0))
 	var s := spd(o)
 	o.web_cd = maxf(0.0, float(o.get("web_cd", 0.0)) - dt)
@@ -399,8 +401,13 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 	if A.seen > SPOT_T and d < SPOT_R: # descubierto de cerca: ataca a cara descubierta
 		_reveal(w, o, q)
 		return [0.0, 0.0, 0.0, true]
+	if wolf_v2 and armed and not seen and (distracted(w,q,o) or d<2.1):
+		if WolfAmbush.begin(w,o,q,dt):
+			return WolfAmbush.step(w,o,dt)
+		if d<pr+1. and d>float(o.r)+1.2 and not _Reach().airborne(w,q) and NpcAI.los(w,o.pos+Vector3(0,.66,0),q.pos+Vector3(0,.82,0)):
+			return WolfAmbush.stalk(w,o,_seek(o,q.pos.x,q.pos.z,s,float(o.r)+1.2))
 	var reach := pr + COVER_AT + float(o.r) # se queda al borde de la maleza
-	var ready: bool = armed and d < reach and not seen and (distracted(w, q, o) or not stalker or d < pr * 0.5) and not _Reach().airborne(w, q) # no pouncing on a flyer
+	var ready: bool = not wolf_v2 and armed and d < reach and not seen and (distracted(w, q, o) or not stalker or d < pr * 0.5) and not _Reach().airborne(w, q) # no pouncing on a flyer
 	if ready:
 		_start_pounce(w, o, A, q)
 		if hide == "group":
@@ -410,6 +417,7 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 					_start_pounce(w, e, e.amb, q)
 		return _pounce(w, o, A, dt)
 	if seen: # te mira: quieto como una piedra
+		if wolf_v2: return WolfAmbush.stalk(w,o,[0.,0.,0.])
 		o.pose = POSE_HIDE
 		return [0.0, 0.0, 0.0, true]
 	if not stalker:
@@ -436,6 +444,7 @@ static func _ambush(w, o: Dictionary, dt: float, night: bool) -> Array:
 			A.cz = q.pos.z + cos(bf) * pr * 1.2
 			A.c = false
 	var mv2 := _seek(o, float(A.cx), float(A.cz), s * SNEAK_SPD, COVER_AT)
+	if wolf_v2: return WolfAmbush.stalk(w,o,mv2,false)
 	o.pose = POSE_HIDE
 	return [mv2[0], mv2[1], mv2[2], true]
 

@@ -292,10 +292,15 @@ static func ent_row(o: Dictionary) -> Array:
 	var own = o.get("owner")
 	var rh = o.get("return_home", {})
 	var rha: Array = [fx(float(rh.get("x", 0.0))), fx(float(rh.get("z", 0.0))), int(rh.get("camp", -1))] if rh is Dictionary else []
-	return [o.id, kind_index(o.kind), fx(p.x), fx(p.y), fx(p.z), fx(float(o.rot_y)), int(JS.js_round(float(o.hp))), o.max,
+	var row: Array = [o.id, kind_index(o.kind), fx(p.x), fx(p.y), fx(p.z), fx(float(o.rot_y)), int(JS.js_round(float(o.hp))), o.max,
 		1 if truthy(o.get("dead", 0)) else 0, own if truthy(own) else 0, 1 if truthy(o.get("ridden", false)) else 0,
 		int(o.get("pose", 0)) if o.get("pose") else 0, int(o.lvl) if o.get("lvl") else 1, int(o.rar) if o.get("rar") else 0,
 		int(o.get("af", 0)), int(o.get("parts", 0)), String(o.get("bond", "")), String(o.get("bond_race", "")), rha]
+	if String(o.kind)=="lobo":
+		var behavior: int=["","stalk","pounce","recover"].find(String(o.get("wolf_behavior","")))
+		if behavior>0:
+			row.append([behavior,fx(float(o.get("wolf_behavior_t",0.)),3)])
+	return row
 
 
 ## Destructures one row like applyEnts: base fields, af, parts, bond, race and return_home. {} if malformed.
@@ -309,7 +314,16 @@ static func decode_ent_row(row) -> Dictionary:
 		"af": ival(row[14]) if row.size() > 14 else 0, "parts": clampi(ival(row[15]), 0, 15) if row.size() > 15 else 0,
 		"bond": String(row[16]) if row.size() > 16 and ["", "peon", "esclavo", "returning"].has(String(row[16])) else "",
 		"bond_race": String(row[17]) if row.size() > 17 and ["gob", "orco", "elfo", "delfo", "enano"].has(String(row[17])) else "",
-		"return_home": _return_home(row[18]) if row.size() > 18 else {}}
+		"return_home": _return_home(row[18]) if row.size() > 18 else {},
+		"wolf_motion": _wolf_motion(row[19]) if row.size()>19 else [0,0.]}
+
+
+static func _wolf_motion(v) -> Array:
+	if not (v is Array) or v.size()<2:
+		return [0,0.]
+	var m:=ival(v[0])
+	var t:=num(v[1])
+	return [m,clampf(t,0.,1.4)] if m in [1,2,3] and is_finite(t) else [0,0.]
 
 
 static func _return_home(v) -> Dictionary:

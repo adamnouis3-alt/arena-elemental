@@ -36,6 +36,7 @@ const L_RETALIATION := preload("res://scripts/sim/retaliation.gd")
 const L_SHADOW_RIDERS := preload("res://scripts/sim/shadow_riders.gd")
 const L_SHADOW_WYVERNS := preload("res://scripts/sim/shadow_wyverns.gd")
 const L_SIEGE := preload("res://scripts/sim/siege.gd")
+const WolfAmbush := preload("res://scripts/sim/wolf_ambush.gd")
 const L_WOLF_RIDERS := preload("res://scripts/sim/wolf_riders.gd")
 const L_WYVERN_SCREAM := preload("res://scripts/sim/wyvern_scream.gd")
 
@@ -132,6 +133,10 @@ static func remove_ent(w, o: Dictionary) -> void:
 
 ## function targetFor(o)
 static func target_for(w, o: Dictionary) -> Array:
+	if o.get("aurora_duel", false):
+		for q in w.plist_all():
+			if q.alive and q.get("local", false):
+				return [q, o.pos.distance_to(q.pos)]
 	var best = null
 	var bd := 1e9
 	for q in w.targets():
@@ -214,7 +219,7 @@ static func _lod_busy(o: Dictionary) -> bool:
 
 
 static func _lod_k(o: Dictionary, pls: Array) -> int:
-	if o.boss or o.tame or o.has("rec") or String(o.get("cap", "")) != "" or o.has("sg") or o.has("sgh") or o.has("sgf"):
+	if o.has("wolf_lunge") or o.boss or o.tame or o.has("rec") or String(o.get("cap", "")) != "" or o.has("sg") or o.has("sgh") or o.has("sgf"):
 		return 1
 	var d2 := 1e18
 	for pp in pls:
@@ -234,6 +239,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 	if w.P.adm.noai:
 		for o in w.ents:
 			if not o.gone and o.kind != "golem":
+				if o.has("wolf_behavior"): WolfAmbush.cancel(o)
 				o.flash = maxf(0, o.flash - dt0)
 				o.bar_t -= dt0
 				o.mv = 0
@@ -267,6 +273,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 		if o.gone:
 			continue
 		if String(o.get("cap", "")) != "": # knocked out / dragged / caged (capture.gd owns its position)
+			if o.has("wolf_behavior"): WolfAmbush.cancel(o)
 			Capture.ent_held_tick(w, o, dt, t)
 			continue
 		if o.boss:
@@ -307,6 +314,12 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 			o.pose_t = maxf(0, o.pose_t - dt)
 			if not o.pose_t:
 				o.pose = 0
+		if o.has("wolf_behavior") and (not WolfAmbush.enabled(w,o) or Duel.is_stunned(o)):
+			WolfAmbush.cancel(o)
+		if String(o.get("wolf_behavior",""))=="stalk":
+			o.erase("wolf_behavior")
+			if int(o.pose)==8:
+				o.pose=0
 		var tgt = null
 		var mx := 0.0
 		var mz := 0.0
@@ -438,7 +451,13 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 					w.fx({"k": "die", "p": gp + Vector3(0, 1, 0), "c": o.col})
 					remove_ent(w, o)
 					continue
-			if o.get("folk", false): # townsfolk of the Salón de la Colina: walk between spots, never attack
+			if WolfAmbush.committed(o):
+				var wb: Array=WolfAmbush.step(w,o,dt)
+				mx=wb[0]
+				mz=wb[1]
+				sp=wb[2]
+				pet_face=wb[3]
+			elif o.get("folk", false): # townsfolk of the Salón de la Colina: walk between spots, never attack
 				var fr: Array = TownFolk.ai(w, o, dt)
 				mx = fr[0]
 				mz = fr[1]
@@ -590,7 +609,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 						mx = sin(o.wh)
 						mz = cos(o.wh)
 						sp = 1.5 if o.kind == "espectro" else 1.7
-		if not (life_r is Array) and not (o.has("rec") and rwr is Array): # tus hombres responden con su propia IA (recruits.gd); la represalia los dejaba plantados
+		if not WolfAmbush.committed(o) and not (life_r is Array) and not (o.has("rec") and rwr is Array): # tus hombres responden con su propia IA (recruits.gd); la represalia los dejaba plantados
 			var retaliation: Array = L_RETALIATION.steer(w, o, dt)
 			if retaliation.size() >= 4:
 				mx = retaliation[0]
@@ -619,6 +638,7 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 			o.af = int(o.get("af", 0)) & NpcAI.AF_SLEEP
 		var scr: Vector2 = L_WYVERN_SCREAM.flee_dir(o) # huye del chillido del wyvern
 		if scr != Vector2.ZERO:
+			if WolfAmbush.committed(o): WolfAmbush.cancel(o)
 			mx = scr.x
 			mz = scr.y
 			sp = float(def.spd)
@@ -634,15 +654,15 @@ static func update_mobs(w, dt0: float, t: float) -> void:
 			sp *= maxf(float(w.mob_pace), 0.75) if reacting else w.mob_pace # no se ralentiza la respuesta al daño
 		# Rescate de atascos: si intenta avanzar y el mundo le cancela el paso (muro, esquina, valla) durante ~0,8 s, rodea el
 		# obstáculo girando ~75° hacia un lado durante ~0,9 s (y alterna el lado cada vez). No actúa pegado a su objetivo.
-		if float(o.get("blx", 0.0)) > 0.0:
+		if not WolfAmbush.committed(o) and float(o.get("blx", 0.0)) > 0.0:
 			o.blx = float(o.blx) - dt
 			var sd: float = float(o.get("sdir", 1.0))
 			var nx: float = mx * 0.26 - mz * 0.97 * sd
 			var nz: float = mz * 0.26 + mx * 0.97 * sd
 			mx = nx
 			mz = nz
-			sp = maxf(sp, 0.6 * float(def.spd))
-		var k := minf(1, dt * 6)
+			sp = sp if String(o.get("wolf_behavior",""))=="stalk" else maxf(sp, 0.6 * float(def.spd))
+		var k := minf(1, dt * (26. if WolfAmbush.committed(o) else 6.))
 		o.vx = JS.lerp_js(o.vx, mx * sp, k)
 		o.vz = JS.lerp_js(o.vz, mz * sp, k)
 		var ox := gp.x

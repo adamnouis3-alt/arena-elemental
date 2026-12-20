@@ -197,7 +197,10 @@ static func press(w, ty: String, big: bool) -> void:
 	var A = P.atk
 	if A == null:
 		if P.atk_cd > 0 or float(P.stg) > 0:
-			P.mbuf = {"ty": ty, "big": big, "t": INPUT_BUFFER}
+			var buffer := INPUT_BUFFER
+			if w.has_meta("aurora_blade_contact"):
+				buffer += maxf(float(P.atk_cd), float(P.stg))
+			P.mbuf = {"ty": ty, "big": big, "t": buffer}
 			return
 		start(w, ty, big)
 		return
@@ -396,13 +399,22 @@ static func tick(w, dt: float) -> void:
 			P.atk = null
 		return
 	var was := phase(A)
+	var previous_time := float(A.t)
 	A.t += dt * float(w.get_meta("hs_k", 1.0)) # hit-stop: only this swing's clock slows (main.gd, hero_visual.gd)
 	_heavy_hold(w, A)
 	var p_raw: float = float(A.t) / float(A.dur)
-	while A.hits.size() and p_raw >= float(A.hits[0]):
-		A.hits.pop_front()
-		if _combat().strike_now(w, A) > 0:
+	var contact := {}
+	if w.has_meta("aurora_blade_contact"):
+		contact = w.get_meta("aurora_blade_contact").call(w, A, previous_time)
+	if not contact.is_empty():
+		A.hits.clear()
+		if not String(contact.id).is_empty() and _combat().strike_now(w, A, contact) > 0:
 			A.hit = true
+	else:
+		while A.hits.size() and p_raw >= float(A.hits[0]):
+			A.hits.pop_front()
+			if _combat().strike_now(w, A) > 0:
+				A.hit = true
 		if P.atk != A: # parried / chambered on the way in: the swing is gone
 			return
 	var now := phase(A)
@@ -415,6 +427,11 @@ static func tick(w, dt: float) -> void:
 		var nx: Dictionary = A.nx
 		A.nx = null
 		if start(w, String(nx.ty), bool(nx.big), true):
+			return
+	if now == "rec" and P.mbuf != null and float(A.t) >= float(A.wu) + float(A.rl) + float(A.rc) * 0.72:
+		var b = P.mbuf
+		P.mbuf = null
+		if start(w, String(b.ty), bool(b.big), true):
 			return
 	if float(A.t) >= float(A.dur):
 		P.atk = null

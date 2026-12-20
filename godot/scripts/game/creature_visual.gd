@@ -210,6 +210,11 @@ func setup(k: String, noise_seed := -1.0, as_merchant := false) -> void:
 	k = String(Ref.mob(k).get("look", k)) # a kind that wears another's body (boar_kinds.gd enano_jinete → enano_gue)
 	kind = k
 	var def: Dictionary = Ref.mob(k)
+	if get_meta("aurora_duel", false):
+		# The isolated opponent's blade sweep uses the existing Oathless arm pivots.
+		base_col = Color(def.get("col", "#ffffff"))
+		_build_placeholder(def)
+		return
 	if k.ends_with("_colina"): # hombres de la colina: caballero, guardias, soldados y vecinos (knight_rig.gd)
 		var kn := KnightRig.build(self)
 		if kn != null:

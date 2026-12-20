@@ -144,7 +144,7 @@ static func is_leader(kind: String) -> bool:
 ## Mobs this layer drives: humanoid, wild (not tame), not a townsfolk.
 ## "colina" (hill-town men) is never driven from mobs.gd: recruits.gd / race_wars.gd call steer() themselves.
 static func drives(o: Dictionary) -> bool:
-	return not o.get("tame", false) and not o.get("folk", false) and not o.get("boss", false) and is_humanoid(o.kind) and faction(o.kind) != "colina"
+	return not o.get("tame", false) and not o.get("folk", false) and not o.get("boss", false) and is_humanoid(o.kind) and (faction(o.kind) != "colina" or o.get("aurora_duel", false))
 
 
 ## Deterministic per-mob roll in [0, 1) (no w.rnd draw).

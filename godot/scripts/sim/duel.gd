@@ -171,8 +171,15 @@ static func tick_player(w, dt: float) -> void:
 			P.kick_done = true
 			kick_hit(w)
 	var held := guard_held(w)
-	if held and not P.grd_prev:
-		P.grd_buf = GUARD_BUFFER
+	var trial: bool = w.has_meta("aurora_blade_contact")
+	var tapped: bool = trial and w.playing and not w.ui_open and bool(w.input.get("guard_tap", false))
+	if (held and not P.grd_prev) or tapped:
+		var wait_left := 0.0
+		if trial:
+			wait_left = float(P.stg)
+			if Melee.phase(P.atk) == "rel":
+				wait_left = maxf(wait_left, float(P.atk.wu) + float(P.atk.rl) - float(P.atk.t))
+		P.grd_buf = GUARD_BUFFER + wait_left
 	P.grd_prev = held
 	if P.grd:
 		if not (P.dead <= 0 and not P.swim and not P.fly and P.mount == null and P.stun <= 0):
@@ -186,7 +193,7 @@ static func tick_player(w, dt: float) -> void:
 				P.st = maxf(0, P.st - BLOCK_HOLD_ST * dt)
 			if (P.grd_t >= pw and not held) or P.grd_t >= BLOCK_MAX or (P.grd_t > pw and P.st <= 0):
 				end_guard(w)
-	elif P.grd_buf > 0 and held:
+	elif P.grd_buf > 0 and (held or trial) and w.playing and not w.ui_open and (not trial or P.stg <= 0.0):
 		if P.atk != null and P.stun <= 0 and P.grd_lock <= 0 and not w.bm.on:
 			Melee.guard_cancel(w) # a windup becomes a feint into the parry; a recovery is dropped
 		if can_guard(w):
@@ -228,7 +235,7 @@ static func _guard_hit(w, d: float, kx: float, kz: float) -> Dictionary:
 	if kx == 0 and kz == 0:
 		return none
 	var inc := _incoming(w)
-	var hp_ := Vector3(P.pos.x + sin(P.face) * 0.5, P.pos.y + 1.2, P.pos.z + cos(P.face) * 0.5)
+	var hp_: Vector3 = inc.get("point", Vector3(P.pos.x + sin(P.face) * 0.5, P.pos.y + 1.2, P.pos.z + cos(P.face) * 0.5))
 	var front := _frontal_player(P, kx, kz)
 	var drain := PARRY_DRAIN_BASE + d * PARRY_DRAIN_PER_DMG
 	if bool(inc.get("hv", false)):
@@ -466,6 +473,8 @@ static func player_strike(w, e: Dictionary, m: Dictionary) -> Dictionary:
 		return r
 	var a := {"pos": from, "ty": String(m.get("ty", m.get("st", "sl"))), "sd": float(m.get("sd", 1)), "hv": big,
 		"dmg": float(m.get("dmg_est", 10.0))}
+	if m.has("contact"):
+		a.point = m.contact.point
 	var g: Dictionary = AI.receive(w, e, a)
 	var res: String = g.res
 	if res == "hit" or res == "break":

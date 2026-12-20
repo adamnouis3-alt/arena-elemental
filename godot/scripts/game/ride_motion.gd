@@ -29,6 +29,11 @@ static func horse(mv) -> Dictionary:
 	elif gait == "gallop":
 		delta.y += HALF
 	var e := tr.basis.get_euler()
-	return {"off": (g.root as Node3D).global_transform.basis * delta, "gait": gait, "ph": ph,
+	var build: Vector3 = g.horse4.build_ratio
+	var seat_delta := build.y-1.
+	var back_delta := .05*(build.z-1.)
+	var rearward := -(mv as Node3D).global_basis.z.normalized()
+	var size_delta := Vector3.UP*seat_delta+rearward*back_delta
+	return {"off": (g.root as Node3D).global_transform.basis * delta+size_delta, "seat_delta": seat_delta, "gait": gait, "ph": ph,
 		"pitch": e.x, "roll": e.z, "nod": float(g.nod_now), "rear": float(g.rear),
 		"pommel": (g.root as Node3D).global_transform * (tr * ((HM.horn()[1] as Vector3) - Vector3(0, 0.03, 0)))}

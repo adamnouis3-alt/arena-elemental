@@ -338,6 +338,14 @@ func update_proxies(dt: float) -> void:
 				o.pos = o.pos.lerp(o.tp, k)
 			o.rot_y += JS.wrap_a(float(o.get("trot", 0.0)) - o.rot_y) * k
 			o.mv = lerpf(o.mv, JS.hypot(o.pos.x - px, o.pos.z - pz) / maxf(dt, 1e-3), 0.2)
+		if o.kind=="lobo" and nb is Array and not nb.is_empty():
+			var wm:=sample_wolf_motion(nb,rt)
+			if int(wm[0])>0:
+				o.wolf_behavior=["","stalk","pounce","recover"][int(wm[0])]
+				o.wolf_behavior_t=float(wm[1])
+			else:
+				o.erase("wolf_behavior")
+				o.erase("wolf_behavior_t")
 		o.flash = maxf(0, o.flash - dt)
 		o.bar_t -= dt
 
@@ -380,13 +388,16 @@ func _render_t(src: String) -> float:
 
 
 ## Appends a snapshot {ts, p, r} to an interpolation buffer (kept ordered, at most BUF_N).
-static func push_snap(buf: Array, ts: float, p: Vector3, r: float) -> void:
+static func push_snap(buf: Array, ts: float, p: Vector3, r: float, wolf_motion: Array=[]) -> void:
 	if not buf.is_empty() and ts <= float(buf[-1].ts):
 		if ts < float(buf[-1].ts) - 2.0: # the sender's clock restarted: start over
 			buf.clear()
 		else:
 			return # duplicate / out of order
-	buf.append({"ts": ts, "p": p, "r": r})
+	var row:={"ts":ts,"p":p,"r":r}
+	if not wolf_motion.is_empty() and int(wolf_motion[0])>0:
+		row.wm=wolf_motion
+	buf.append(row)
 	while buf.size() > BUF_N:
 		buf.pop_front()
 
@@ -412,6 +423,22 @@ static func sample(buf: Array, t: float) -> Dictionary:
 		return {"p": n.p, "r": n.r}
 	var ex := minf(t - float(n.ts), EXTRAP_MAX)
 	return {"p": (n.p as Vector3) + ((n.p as Vector3) - (m.p as Vector3)) * (ex / span), "r": n.r}
+
+
+## Use the same delayed snapshot clock as positions, not packet receive time.
+static func sample_wolf_motion(buf: Array,t: float) -> Array:
+	var a: Dictionary=buf[0]
+	for b in buf:
+		if float(b.ts)>t:
+			break
+		a=b
+	var m: Array=a.get("wm",[0,0.])
+	if int(m[0])==0:
+		return m
+	var phase:=float(m[1])+clampf(t-float(a.ts),0.,EXTRAP_MAX)
+	if int(m[0])==2 and phase>=.94:
+		return [3,phase]
+	return [int(m[0]),phase]
 
 
 # ---------------- per-frame ----------------
@@ -1084,7 +1111,7 @@ func apply_ents(m: Dictionary) -> void:
 		o.trot = e.ry
 		if not (o.get("nb") is Array):
 			o.nb = []
-		push_snap(o.nb, ts, o.tp, e.ry)
+		push_snap(o.nb, ts, o.tp, e.ry, e.wolf_motion if o.kind=="lobo" else [])
 		o.pose = e.pose
 		o.af = e.af # npc_ai.gd visual state (guard, wind-up, flee, horn, sleep, awareness)
 		o.bond = e.bond

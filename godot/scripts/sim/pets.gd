@@ -268,21 +268,29 @@ static func mount_press(w) -> void:
 		load("res://scripts/sim/player_sim.gd").set_fly(w, false)
 	var a: float = float(o.rot_y)
 	var stir := _stirrup(o.pos, a)
+	var preview := OS.get_cmdline_user_args().has("--armored-horse-playtest") and String(o.id)=="horse4_aurora_playtest"
+	if preview:stir=o.get("aurora_stirrup",stir)
 	var walk := minf(WALK_MAX, Vector2(P.pos.x - stir.x, P.pos.z - stir.z).length() / WALK_SPD)
-	P.set_meta("mnt", {"id": o.id, "kind": o.kind, "up": true, "t": 0.0, "dur": walk + MOUNT_DUR, "walk": walk,
+	P.set_meta("mnt", {"id": o.id, "kind": o.kind, "up": true, "t": 0.0, "dur": walk + (4.7667 if preview else MOUNT_DUR), "walk": walk,
 			"at": o.pos, "a": a, "from": P.pos, "pk": -1.0})
+	if preview:
+		var delta:Vector3=stir-o.pos
+		delta.y=0.
+		P.get_meta("mnt")["stir_local"]=delta.rotated(Vector3.UP,-a)
 
 
 ## In the saddle (the end of the climb).
-static func _ride_on(w, o: Dictionary) -> void:
+static func _ride_on(w, o: Dictionary, stir_local:Vector3=Vector3.ZERO) -> void:
 	var P = w.P
 	P.mount = {"id": o.id, "kind": o.kind}
+	if stir_local.length_squared()>.001:P.mount["stir_local"]=stir_local
 	if Coop.auth(w):
 		o.ridden = true
 	else:
 		Coop.of(w).send_ride(o.id, true)
 	P.face = o.rot_y
 	P.vis_rot = o.rot_y
+	P.turn_v = 0.0
 	w.msg("Montas a tu %s" % String(Ref.mob(o.kind).n).to_lower())
 
 
@@ -302,8 +310,24 @@ static func _dismount_start(w) -> void:
 	if o == null:
 		dismount(w)
 		return
-	var a: float = float(P.face)
+	var preview := OS.get_cmdline_user_args().has("--armored-horse-playtest") and id=="horse4_aurora_playtest"
+	var a: float = float(P.vis_rot if preview else P.face)
 	var at := Vector3(P.pos.x, Terrain.ground(P.pos.x, P.pos.z), P.pos.z)
+	var landing:=Vector3.ZERO
+	if preview:
+		if not P.on_ground:
+			w.msg("Espera a que el caballo toque el suelo")
+			return
+		at.y=w.cols.stand_at(at.x,at.z,P.pos.y)
+		# The marker seen before mounting was in the old world's coordinates.
+		# Rebuild from its saddle-space offset and the CURRENT horse pose.
+		var local:Vector3=P.mount.get("stir_local",Vector3(STIRRUP_SIDE,0.,-.05))
+		landing=at+local.rotated(Vector3.UP,a)
+		landing.y=w.cols.stand_at(landing.x,landing.z,at.y)
+		var clear:Vector2=w.cols.push_boxes_xz(landing.x,landing.z,.38,landing.y+.03,1.75)
+		if absf(landing.y-at.y)>.60 or w.cols.blocked(landing.x,landing.z,.38,landing.y+.03) or w.cols.ledge_blocked(landing.x,landing.z,landing.y) or clear.distance_to(Vector2(landing.x,landing.z))>.02:
+			w.msg("No hay sitio para desmontar aquí")
+			return
 	P.mount = null
 	if Coop.auth(w):
 		o.ridden = false
@@ -311,8 +335,9 @@ static func _dismount_start(w) -> void:
 		o.rot_y = a
 	else:
 		Coop.of(w).send_ride(id, false, at.x, at.z)
-	P.set_meta("mnt", {"id": id, "kind": kind, "up": false, "t": 0.0, "dur": DISMOUNT_DUR, "walk": 0.0,
+	P.set_meta("mnt", {"id": id, "kind": kind, "up": false, "t": 0.0, "dur": (4.30 if preview else DISMOUNT_DUR), "walk": 0.0,
 			"at": at, "a": a, "from": at, "pk": 0.0})
+	if preview:P.get_meta("mnt")["landing"]=landing
 
 
 ## Every step (horses.gd tick): holds you and the mount through getting on or off.
@@ -329,6 +354,10 @@ static func mount_tick(w, dt: float) -> void:
 	var a: float = float(M.a)
 	var at: Vector3 = M.at
 	var stir := _stirrup(at, a)
+	if M.has("landing"):
+		stir=M.landing
+	elif bool(M.up) and M.has("stir_local"):
+		stir=at+(M.stir_local as Vector3).rotated(Vector3.UP,a)
 	var seat := float(Ref.mount(String(M.kind)).get("seat", 1.0))
 	var to_side := atan2(-cos(a), sin(a)) # facing the mount's flank
 	# the mount stands for it
@@ -364,7 +393,7 @@ static func mount_tick(w, dt: float) -> void:
 		P.remove_meta("mnt")
 		if bool(M.up):
 			P.pos = at
-			_ride_on(w, o)
+			_ride_on(w, o, M.get("stir_local",Vector3.ZERO))
 		else:
 			P.pos = stir
 			P.face = to_side

@@ -336,9 +336,8 @@ func _banda_trenza(Cc: PackedVector3Array, ancho: float, paso: float, domo: floa
 
 # Capa de volumen de TRELLIS bajo los hombros: la melena de TRELLIS (assets/elfa_hair_trellis.glb) rellena el fondo (se ve el vestido a través de las cintas) y las cintas de arriba dan la hebra.
 func _trellis_capa(raiz: Node, viejo: MeshInstance3D, skin: Skin) -> void:
-	var doc := GLTFDocument.new(); var st := GLTFState.new()
-	if doc.append_from_file(ProjectSettings.globalize_path("res://elf_preview/assets/elfa_hair_trellis.glb"), st) != OK: print("PELO TRELLIS: no carga"); return
-	var scn := doc.generate_scene(st)
+	var scn := preload("res://elf_preview/packed_assets.gd").scene("res://elf_preview/assets/elfa_hair_trellis.glb")
+	if scn == null: return
 	var mis := scn.find_children("*", "MeshInstance3D", true, false)
 	if mis.is_empty(): return
 	var msh: Mesh = (mis[0] as MeshInstance3D).mesh

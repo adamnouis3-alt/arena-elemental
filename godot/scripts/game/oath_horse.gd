@@ -372,6 +372,8 @@ static func animate(v: Node3D, o: Dictionary, sp: float, t: float, dt: float) ->
 		call_at = t + 25.0 + 30.0 * fposmod(t * 0.37 + wob, 1.0)
 	ex.call_at = call_at
 	g.pose(0.0 if g.rear > 0.0 else sp, dt, grazing, bool(o.get("air", false)))
+	if g.valley_natural and g.coat != "sombra":
+		g.horse4.step(g.root, g.body, g.tack, sp, dt, g.gait, o, g._footing.fore_grade if g._footing != null else 0.0, g._rear_t > .06)
 
 
 ## Gait parameters by name: duty (share of the cycle a hoof is down), `lift` (hoof clearance, front/hind, in the horse's
@@ -450,6 +452,7 @@ class Gait:
 	## The AI-made hide (horse_mesh.gd) instead of the procedural one; set before build().
 	var ai := true
 	var valley_natural := false # only the natural fauna profile in Planta 1
+	var horse4 := preload("res://scripts/game/horse4_runtime.gd").new()
 	# Where the neck, head, ears and tail turn (the procedural horse's; horse_mesh.gd's for the AI hide).
 	var neck_base := H.NECK_BASE
 	var neck_mid := H.NECK_MID
@@ -529,11 +532,13 @@ class Gait:
 			skel.set_bone_pose(i, rest[i])
 		body = MeshInstance3D.new()
 		body.name = "Body"
+		if valley_natural: body.set_meta("no_toon",true)
 		skel.add_child(body)
 		body.skin = H.skin()
 		body.skeleton = NodePath("..")
 		tack = MeshInstance3D.new()
 		tack.name = "Tack"
+		if valley_natural: tack.set_meta("no_toon",true)
 		tack.mesh = HM.tack_mesh() if ai else H.tack_mesh()
 		tack.skin = H.skin()
 		tack.skeleton = NodePath("..")

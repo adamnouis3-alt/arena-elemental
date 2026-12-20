@@ -7,6 +7,7 @@ extends RefCounted
 
 const Weather := preload("res://scripts/sim/weather.gd")
 const NIGHT_SKY := preload("res://landscape/valley_night_sky.gdshader")
+const ElfNight := preload("res://elf_preview/elf_night.gd")
 const MOON := Color(0.62, 0.72, 1.0)
 const MOON_ENERGY := 0.34
 const AMB_NIGHT := Color(0.36, 0.44, 0.66)
@@ -38,6 +39,7 @@ static func tick(main) -> void:
 	var env: Environment = main.env
 	var sun: DirectionalLight3D = main.sun
 	var n := smoothstep(0.0, 1.0, night_k(main.world))
+	_elf_lighting(main, n)
 	var dusk := 4.0 * n * (1.0 - n)
 	# sol → luna; en el paso, un poco de naranja
 	sun.light_color = (b.sun as Color).lerp(Color(1.0, 0.6, 0.38), dusk * 0.45).lerp(MOON, smoothstep(0.35, 0.8, n))
@@ -71,3 +73,17 @@ static func tick(main) -> void:
 	m.set_shader_parameter("moon_dir", sun.global_transform.basis.z)
 	if env.sky != night_sky: env.sky = night_sky
 	env.background_energy_multiplier = float(b.bg)
+
+
+# Keep night adaptation opt-out only for repeatable comparison; environment remains unchanged.
+static func _elf_lighting(main, n:float) -> void:
+	if OS.get_cmdline_user_args().has("--sin-luz-elfa-nocturna"):return
+	var elf:Node3D=main.get("planta_elf")
+	if not is_instance_valid(elf) or not elf.loaded:return
+	var adapt:Node=elf.get_node_or_null("ElfNightAdaptation")
+	if adapt==null:
+		adapt=ElfNight.new()
+		adapt.name="ElfNightAdaptation"
+		elf.add_child(adapt)
+		adapt.install(elf)
+	adapt.update(elf, main.cam, n)

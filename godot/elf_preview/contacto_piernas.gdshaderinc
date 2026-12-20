@@ -8,6 +8,21 @@ uniform bool fit_ready = false;
 uniform float fit_margin = .005;
 uniform float fit_stride = 0.0;
 uniform bool fit_idle = false;
+uniform bool fit_sleep = false;
+uniform bool fit_sit = false;
+uniform bool fit_game_avatar = false;
+uniform vec3 fit_avatar_origin;
+uniform vec3 fit_avatar_up = vec3(0., 1., 0.);
+
+// Keep the standing garment unchanged; only support fabric on the mattress.
+vec3 settle_on_bed(vec3 p) {
+	if (!fit_game_avatar || !fit_sleep) return p;
+	float h = dot(p - fit_avatar_origin, fit_avatar_up);
+	float by_feet = 1. - smoothstep(.015,.23,h);
+	p += fit_avatar_up * (.038 * by_feet);
+	p.y = max(p.y, fit_avatar_origin.y - .033 + .009 * by_feet);
+	return p;
+}
 vec4 leg_slice(vec3 h, vec3 k, vec3 a, float y) {
 	vec3 c;
 	vec2 r;
@@ -35,8 +50,28 @@ float ellipse_outer(vec2 mid, vec2 ray, vec4 slice) {
 	if (discr<=0.0) return 0.0;
 	return max(0.0, (-bq+sqrt(discr))/max(aq,.0001));
 }
+// Sentada: los muslos van horizontales y las espinillas colgando, así que la guarda vertical de abajo no vale. La tela
+// se aparta de cada hueso (cápsulas muslo y espinilla) y no deja que los muslos asomen entre las capas.
+vec3 push_capsule(vec3 p, vec3 a, vec3 b, float r) {
+	vec3 ab = b - a;
+	float t = clamp(dot(p - a, ab) / max(dot(ab, ab), .0001), 0., 1.);
+	vec3 d = p - (a + ab * t);
+	float dist = length(d);
+	// no cerca de la cadera: ahí la tela del torso y del corpiño debe quedarse como está
+	float w = smoothstep(.16, .45, dot(p - a, ab) / max(dot(ab, ab), .0001));
+	if (dist < r && dist > .0001) p += d / dist * (r - dist) * w;
+	return p;
+}
+vec3 sit_guard(vec3 p) {
+	p = push_capsule(p, fit_hip_l, fit_knee_l, .125 + fit_margin);
+	p = push_capsule(p, fit_hip_r, fit_knee_r, .125 + fit_margin);
+	p = push_capsule(p, fit_knee_l, fit_ankle_l, .085 + fit_margin);
+	p = push_capsule(p, fit_knee_r, fit_ankle_r, .085 + fit_margin);
+	return p;
+}
 vec3 guard_skirt(vec3 p) {
 	if (!fit_ready) return p;
+	if (fit_sit) return sit_guard(p);
 	if (fit_idle) return p;
 	float ytop=max(fit_hip_l.y,fit_hip_r.y);
 	float ybase=min(fit_ankle_l.y,fit_ankle_r.y)-.082;

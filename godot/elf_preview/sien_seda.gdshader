@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled,depth_prepass_alpha;
+uniform float character_night = 0.0;
 uniform vec3 root_col : source_color=vec3(.62,.605,.586);
 uniform vec3 silver_col : source_color=vec3(.76,.741,.72);
 void fragment(){
@@ -19,7 +20,7 @@ void fragment(){
       *smoothstep(.020,.24,v+edge)*(1.-smoothstep(.74,1.,v));
  ALPHA=edge_a*(.83+.17*clamp(locks+.54,0.,1.));
  ALPHA_SCISSOR_THRESHOLD=.045;
- EMISSION=silver_col*.045;
+ EMISSION=silver_col*.045*mix(1.0,.18,character_night);
  ROUGHNESS=.52;
  SPECULAR=.20;
 }

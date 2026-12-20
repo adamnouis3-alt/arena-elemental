@@ -279,7 +279,7 @@ static func update_atk(w, dt: float) -> void:
 
 ## One blow of the player's swing A lands now: melee_hit locally, and over to the co-op host. Returns how many
 ## creatures it reached.
-static func strike_now(w, A: Dictionary) -> int:
+static func strike_now(w, A: Dictionary, contact := {}) -> int:
 	var P = w.P
 	# a riposte hits harder: folded into mu, which also travels to the co-op host
 	var mu: float = P.lv_mul() * (1.0 + P.skv("fue") * 0.06) * load("res://scripts/sim/attributes.gd").melee_mul(P) * (float(_duel().RIPOSTE_DMG_MULT) if A.get("rip", false) else 1.0)
@@ -292,6 +292,8 @@ static func strike_now(w, A: Dictionary) -> int:
 		m.fe = fu.e
 		m.fr = fu.r
 		m.fl = fu.lv
+	if not contact.is_empty():
+		m.contact = contact
 	var n := melee_hit(w, m)
 	if n > 0: # the local player's own blow met someone: hit-stop (hero_visual.gd hit_stop_for)
 		load("res://scripts/sim/takedowns.gd").on_hit(w, n) # execution combo (takedowns.gd)
@@ -357,7 +359,9 @@ static func melee_hit(w, m: Dictionary) -> int:
 	var dmg: float = mp.dmg
 	var push: float = mp.push
 	var lift: float = mp.lift
-	w.fx({"k": "slash", "p": o, "f": f, "w": T, "big": big, "sd": m.sd, "glow": W.get("glow", "")})
+	var contact: Dictionary = m.get("contact", {})
+	if contact.is_empty():
+		w.fx({"k": "slash", "p": o, "f": f, "w": T, "big": big, "sd": m.sd, "glow": W.get("glow", "")})
 	var n_hit := 0
 	for e in w.ents.duplicate():
 		if e.dead or e.gone or e.tame:
@@ -377,13 +381,17 @@ static func melee_hit(w, m: Dictionary) -> int:
 				L2 = 1
 			var u := JS.clampf_js(((v.x - ax) * sx + (v.z - az) * sz) / L2, 0, 1)
 			in_path = JS.hypot(v.x - ax - sx * u, v.z - az - sz * u) - e.r * 0.7 < 1.6
-		if absf(v.y - (o.y + 1)) > 2.6 + e.cy:
-			continue
-		if not in_path:
-			if d > reach:
+		if not contact.is_empty():
+			if e.id != contact.id:
 				continue
-			if JS.hypot(dx, dz) > 0.6 and absf(JS.wrap_a(atan2(dx, dz) - f)) > arc:
+		else:
+			if absf(v.y - (o.y + 1)) > 2.6 + e.cy:
 				continue
+			if not in_path:
+				if d > reach:
+					continue
+				if JS.hypot(dx, dz) > 0.6 and absf(JS.wrap_a(atan2(dx, dz) - f)) > arc:
+					continue
 		var l := JS.hypot(dx, dz)
 		if l == 0:
 			l = 1
@@ -398,12 +406,15 @@ static func melee_hit(w, m: Dictionary) -> int:
 		var pk: float = push * float(sk.k)
 		var hp0: float = float(e.hp)
 		hurt(w, e, dm2, W.get("el", ""), dx / l * pk, dz / l * pk, lift)
+		if not contact.is_empty():
+			w.fx({"k": "blade_contact", "p": contact.point})
 		if Coop.auth(w): # cut limbs (dismember.gd): sharp heavy / overhead blows on humanoids
 			load("res://scripts/sim/dismember.gd").on_hit(w, e, m, T, dm2, hp0, o)
 		if m.has("fe") and Ref.t("FEL").has(m.fe):
 			fus_proc(w, e, dmg, m)
 	# Rams and ramps (siege.gd). Returns 0 when this world has no siege, and does not create one.
-	n_hit += load("res://scripts/sim/siege.gd").player_melee(w, o, f, reach, arc, dmg)
+	if contact.is_empty():
+		n_hit += load("res://scripts/sim/siege.gd").player_melee(w, o, f, reach, arc, dmg)
 	return n_hit
 
 

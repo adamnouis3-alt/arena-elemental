@@ -6,3 +6,6 @@
 # Elfa del vestido (elf_preview/): motion.glb (106 MB) supera el límite de GitHub; hay que copiarlo a mano
 /godot/elf_preview/motion.glb
 /godot/assets/elfa/
+
+# AuroraBlueSilverArmorKit.scn (287 MB) supera el límite de 100 MB de GitHub
+/godot/assets/aurora_horse_playtest/AuroraBlueSilverArmorKit.scn

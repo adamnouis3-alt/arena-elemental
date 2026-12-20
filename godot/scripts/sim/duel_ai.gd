@@ -234,6 +234,8 @@ static func _frontal(o: Dictionary, from: Vector3) -> bool:
 
 static func reach_of(o: Dictionary, ty: String = "sl") -> float:
 	var r: float = float(o.r) + (1.35 if o.get("gob", false) else 1.4)
+	if o.get("aurora_duel", false):
+		r = 1.67
 	if ty == "pk":
 		r += 0.35
 	if npc_weapon(String(o.kind)) == "mandoble":
@@ -249,7 +251,7 @@ static func receive(w, e: Dictionary, a: Dictionary) -> Dictionary:
 	var m := st(e)
 	var from: Vector3 = a.pos
 	var front := _frontal(e, from)
-	var c := Vector3(e.pos.x, e.pos.y + float(e.cy), e.pos.z)
+	var c: Vector3 = a.get("point", Vector3(e.pos.x, e.pos.y + float(e.cy), e.pos.z))
 	var near := JS.hypot(w.P.pos.x - e.pos.x, w.P.pos.z - e.pos.z) < 45
 	var drain: float = _duel().PARRY_DRAIN_BASE + float(a.get("dmg", 10.0)) * _duel().PARRY_DRAIN_PER_DMG
 	if bool(a.get("hv", false)):
@@ -924,12 +926,20 @@ static func _advance(w, o: Dictionary, tgt: Dictionary, v: Dictionary, l: float,
 				o.kz = float(o.kz) + cos(f) * LUNGE
 				m.swings = int(m.get("swings", 0)) + 1
 		"rel":
-			m.t = float(m.t) + dt
-			if not bool(m.done) and float(m.t) >= float(m.rl) * float(Melee.HIT_AT.get(String(m.ty), 0.4)):
-				m.done = true
-				if l <= reach_of(o, String(m.ty)) + float(v.r) * 0.3 + 0.3 and Reach.vertical_ok(o, _tpos(tgt)) \
-						and absf(JS.wrap_a(atan2(_tpos(tgt).x - o.pos.x, _tpos(tgt).z - o.pos.z) - float(o.rot_y))) <= HIT_ARC:
-					_deliver(w, o, tgt)
+			var previous := float(m.t)
+			m.t = previous + dt
+			if not bool(m.done):
+				if o.get("aurora_duel", false) and tgt.get("local", false):
+					var blade := preload("res://scripts/game/aurora_duel_foe.gd")
+					var point := blade.closest(o, previous, minf(float(m.t), float(m.rl)), _tpos(tgt))
+					if point != Vector3.INF:
+						m.done = true
+						_deliver(w, o, tgt, point)
+				elif float(m.t) >= float(m.rl) * float(Melee.HIT_AT.get(String(m.ty), 0.4)):
+					m.done = true
+					if l <= reach_of(o, String(m.ty)) + float(v.r) * 0.3 + 0.3 and Reach.vertical_ok(o, _tpos(tgt)) \
+							and absf(JS.wrap_a(atan2(_tpos(tgt).x - o.pos.x, _tpos(tgt).z - o.pos.z) - float(o.rot_y))) <= HIT_ARC:
+						_deliver(w, o, tgt)
 				if String(m.ph) != "rel":
 					return # parried: staggered
 			if float(m.t) >= float(m.rl):
@@ -946,7 +956,7 @@ static func _advance(w, o: Dictionary, tgt: Dictionary, v: Dictionary, l: float,
 
 
 ## The blow lands on tgt: through the player's guard (damage_player), a pet's, or another swordsman's.
-static func _deliver(w, o: Dictionary, tgt: Dictionary) -> void:
+static func _deliver(w, o: Dictionary, tgt: Dictionary, point := Vector3.INF) -> void:
 	var m := st(o)
 	var def: Dictionary = Ref.mob(o.kind)
 	var dmg: float = (float(o.dm) if float(o.get("dm", 0.0)) > 0 else float(def.get("dmg", 8.0))) * float(Melee.TYPE_DMG.get(String(m.ty), 1.0))
@@ -978,6 +988,8 @@ static func _deliver(w, o: Dictionary, tgt: Dictionary) -> void:
 		return
 	if tgt.get("local", false):
 		w.P.inc = {"t": w.T, "ty": String(m.ty), "sd": float(m.sd), "hv": bool(m.hv)}
+		if point != Vector3.INF:
+			w.P.inc.point = point
 	var res2: String = load("res://scripts/sim/capture.gd").mob_strike(w, o, tgt, dmg, nx, nz)
 	if res2 == "hit" or res2 == "" or res2 == "break":
 		o.kx = float(o.kx) - nx * 1.2

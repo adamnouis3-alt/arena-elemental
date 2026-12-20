@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode world_vertex_coords, cull_disabled;
+uniform float character_night = 0.0;
 #include "res://elf_preview/contacto_piernas.gdshaderinc"
 uniform sampler2D silk : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D leaf_glow : source_color, filter_linear_mipmap_anisotropic;
@@ -26,8 +27,12 @@ vec3 float_panel(vec3 p,vec2 textile,vec2 center){
  return p;
 }
 void vertex(){
+ if (fit_sleep) {
+  VERTEX = settle_on_bed(VERTEX);
+ } else {
  VERTEX=float_panel(guard_skirt(VERTEX),UV2,MODEL_MATRIX[3].xz);
  VERTEX.y=max(VERTEX.y,.014);
+ }
 }
 void fragment(){
  float k=UV2.x;
@@ -52,5 +57,5 @@ void fragment(){
  ROUGHNESS=mix(.51-.089*rib,.29,goldwork);
  METALLIC=.37*goldwork;
  SPECULAR=mix(.32,.54,goldwork);
- EMISSION=gold*.027*goldwork+vec3(.09,.16,.036)*g;
+ EMISSION=(gold*.027*goldwork+vec3(.09,.16,.036)*g)*mix(1.0,.12,character_night);
 }

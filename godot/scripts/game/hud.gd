@@ -13,6 +13,7 @@ const Terrain := preload("res://scripts/world/terrain.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
+const Duel := preload("res://scripts/sim/duel.gd")
 const Inv := preload("res://scripts/sim/inventory_ops.gd")
 const Building := preload("res://scripts/sim/building.gd")
 const Kit := preload("res://scripts/game/ui_kit.gd")
@@ -862,7 +863,14 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	bars.hp.value = P.hp / P.mhp()
 	bars.mp.value = P.mp / P.mmp()
 	bars.st.value = P.st / P.mst()
-	bars.st.modulate = Color("#ffd23a") if P.grd else (Color("#ff6a4a") if P.stun > 0 else Color.WHITE) # guard / stunned
+	var st_col := Color.WHITE
+	if P.grd:
+		st_col = Color("#fff48c") if float(P.grd_t) <= Duel.parry_window(P) else Color("#e6a825")
+	elif P.stun > 0:
+		st_col = Color("#ff6a4a")
+	elif P.grd_lock > 0:
+		st_col = Color("#7c8594")
+	bars.st.modulate = st_col # parry / held block / stunned / whiff lock
 	bars.fd.value = P.food / 100.0
 	bars.wt.value = P.water / 100.0
 	bars.xp.value = float(P.xp) / P.xp_need(P.lvl)

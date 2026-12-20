@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+uniform float character_night = 0.0;
 uniform vec3 crystal : source_color = vec3(.085,.51,.245);
 uniform vec3 brilliant : source_color = vec3(.70,1.0,.76);
 void fragment(){
@@ -15,7 +16,7 @@ void fragment(){
  float terr=step(.24,fract(angle*1.83+.18));
  float body=.27+.70*pow(upper,2.1)*(.72+.28*terr);
  ALBEDO=mix(crystal*body,brilliant,f*.25);
- EMISSION=crystal*(.031+.105*f+.12*pow(upper,3.0))+brilliant*(streak*.56+streak2*.40);
+ EMISSION=(crystal*(.031+.105*f+.12*pow(upper,3.0))+brilliant*(streak*.56+streak2*.40))*mix(1.0,.16,character_night);
  SPECULAR=.83;
  ROUGHNESS=.087;
  METALLIC=.075;

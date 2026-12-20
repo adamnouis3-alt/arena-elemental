@@ -63,13 +63,12 @@ var mat_caruncula: ShaderMaterial
 var mat_pestanas: ShaderMaterial
 var mat_costura: ShaderMaterial
 var blink_fijo := -1.0
+var sleep_closed := 0.0
 var _blink_leido := false
 
-func _tex(p: String) -> ImageTexture:
-	var im := Image.load_from_file(ProjectSettings.globalize_path(p))
-	if im == null: push_error("no carga " + p); return null      # si falla, el iris procedural sigue (hint_default_black); antes petaba preparar y el ojo se quedaba en el material del GLB
-	im.generate_mipmaps()
-	return ImageTexture.create_from_image(im)
+func _tex(p: String) -> Texture2D:
+	return preload("res://elf_preview/packed_assets.gd").texture(p)
+
 
 func preparar(raiz: Node) -> void:
 	var skin := ShaderMaterial.new(); skin.shader = load("res://elf_preview/skin.gdshader")
@@ -82,15 +81,15 @@ func preparar(raiz: Node) -> void:
 	wet.emission_enabled = true; wet.emission = Color(0.20, 0.07, 0.08)
 	var bmat := ShaderMaterial.new(); bmat.shader = load("res://elf_preview/body_skin.gdshader"); body_mat = bmat
 	var forro := StandardMaterial3D.new(); forro.albedo_color = Color(0.085, 0.065, 0.055); forro.roughness = 0.62; forro.cull_mode = BaseMaterial3D.CULL_DISABLED      # forro de cuero del tobillo
-	var hmat := ShaderMaterial.new(); hmat.shader = load("res://elf_preview/hair.gdshader"); hmat.set_shader_parameter("albedo_tex", _tex("/home/yss/models/pipeline/elfa_final/hair/hair_atlas.png"))      # atlas terminado 2048x1024 (el de assets/ era una versión reducida a 1024x1024 del 14 dic 18:05)
+	var hmat := ShaderMaterial.new(); hmat.shader = load("res://elf_preview/hair.gdshader"); hmat.set_shader_parameter("albedo_tex", _tex("res://elf_preview/assets/hair_atlas_final.png"))      # atlas terminado 2048x1024 (el de assets/ era una versión reducida a 1024x1024 del 14 dic 18:05)
 	hair_mat = hmat
 	var smat := ShaderMaterial.new(); smat.shader = load("res://elf_preview/hair_scalp.gdshader")
 	scalp_mat = smat
 	eye_sk = raiz.find_children("*", "Skeleton3D", true, false)[0]; eye_hb = eye_sk.find_bone("Head"); neck_hb = eye_sk.find_bone("Neck")
 	hair_chest_index=eye_sk.find_bone("Chest"); hair_hip_index=eye_sk.find_bone("Hips")
-	var hi_map:=Image.load_from_file(ProjectSettings.globalize_path("res://elf_preview/envolvente_pelo.png"))
-	if hi_map!=null and not hi_map.is_empty() and hair_chest_index>=0 and hair_hip_index>=0:
-		hmat.set_shader_parameter("hair_envelope",ImageTexture.create_from_image(hi_map))
+	var hi_map: Texture2D = preload("res://elf_preview/packed_assets.gd").texture("res://elf_preview/envolvente_pelo.png", false)
+	if hi_map!=null and hair_chest_index>=0 and hair_hip_index>=0:
+		hmat.set_shader_parameter("hair_envelope",hi_map)
 		hmat.set_shader_parameter("fitted_hair",true)
 
 	var cuenta := {"piel": 0, "ojos": 0, "pestañas": 0, "dientes": 0, "boca": 0, "cuerpo": 0, "pelo": 0}
@@ -254,6 +253,7 @@ func _process(dt: float) -> void:
 		for u in OS.get_cmdline_user_args():
 			if String(u).begins_with("blink="): blink_fijo = clampf(float(String(u).get_slice("=", 1)), 0.0, 1.0)
 	if blink_fijo >= 0.0: cierre = blink_fijo      # blink=0..1 congela el parpadeo para fotos; sin el argumento no cambia el visor
+	cierre = maxf(cierre, sleep_closed)
 	var reposo := PARP_REPOSO
 	if OS.get_environment("PARP_REPOSO") != "": reposo = clampf(float(OS.get_environment("PARP_REPOSO")), 0.0, 0.6)
 	var peso := lerpf(reposo, 1.0, cierre)      # el reposo ya baja el párpado; el parpadeo sigue cerrando hasta 1

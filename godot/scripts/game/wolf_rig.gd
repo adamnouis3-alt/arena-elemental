@@ -9,6 +9,8 @@
 extends RefCounted
 
 const PATH := "res://assets/lobo/lobo.glb"
+const MOTION_PATH := "res://assets/lobo/lobo_movimiento.glb"
+const V2 := preload("res://scripts/game/wolf_v2_rig.gd")
 const ToonKit := preload("res://scripts/game/toon_kit.gd")
 const FoxRig := preload("res://scripts/game/fox_rig.gd") # comparte el vaivén del pelo
 const SWING := 1.05 # cuánto se mueven los mechones (zorro = 1)
@@ -27,17 +29,24 @@ const TINT := {"gris": Color(1, 1, 1), "negro": Color(0.3, 0.29, 0.29), "blanco"
 # Planta 1: capas de pigmento moderadas. Se conserva la textura original en todas las variantes.
 const NATURAL_TINT := {"gris":Color("#d6cbb7"), "negro":Color("#77807d"), "blanco":Color("#eee9db"),
 	"rojizo":Color("#ca9c75")}
+const REFINED_GRAY := Color("#bfc6c3")
 const NATURAL_BASE := Color("#d6cbb7")
 const NATURAL_SWAY := .81
 const ValleyFur:=preload("res://scripts/game/valley_fur_cards.gd")
 const VALLEY_SKIN_PATH:="res://assets/lobo/valley_wolf_skin.jpg"
 const VALLEY_EYES_PATH:="res://assets/lobo/valley_wolf_skin_eyes.png"
+const AMBER_PATH:="res://assets/lobo/valley_wolf_amber.png"
+const AMBER_ROUGH_PATH:="res://assets/lobo/valley_wolf_amber_rough.png"
+const FACE_SHAPE := preload("res://scripts/game/wolf_face_shape.gd")
+const HIDE_DOT:=preload("res://scripts/game/wolf_hide_eye_dot.gdshader")
 const VALLEY_ROUGH_PATH:="res://assets/lobo/valley_wolf_rough.png"
 const ValleyPace:=preload("res://scripts/game/valley_animal_pace.gd")
+const PAW_LINKS := preload("res://scripts/game/wolf_paw_links.gd")
 const NATURAL_FUR := preload("res://scripts/game/valley_wolf_fur.gdshader")
 const ALFA_TINT := Color(0.86, 0.93, 1.0) # el jefe: pelaje frío, con las runas de hielo de siempre
 
 static var _scene: PackedScene
+static var _motion_scene: PackedScene
 static var _sway: Shader
 static var off := false # pruebas y medidas: el lobo de piezas de antes
 
@@ -50,24 +59,44 @@ static func available() -> bool:
 static func build(cv: Node3D, k: String) -> Node3D:
 	if not available():
 		return null
-	if _scene == null:
+	var natural:=bool(cv.get_meta("valley_natural_fauna",false))
+	if natural and k=="lobo" and bool(cv.get_meta("wolf_v2_wild",false)) and not OS.get_cmdline_user_args().has("--lobo-v2-base") and not OS.get_cmdline_user_args().has("--locomocion-fauna-base"):
+		var candidate:=V2.build(cv)
+		if candidate!=null:return candidate
+	var refined:=natural and k=="lobo" and not bool(cv.get_meta("wolf_review_baseline",false))
+	var motion:=refined and not bool(cv.get_meta("wolf_review_previous_motion",false)) and not OS.get_cmdline_user_args().has("--locomocion-fauna-base")
+	if motion and _motion_scene == null and ResourceLoader.exists(MOTION_PATH, "PackedScene"):
+		_motion_scene = load(MOTION_PATH) as PackedScene
+	motion = motion and _motion_scene != null
+	var source:=_motion_scene if motion else _scene
+	if source == null:
 		_scene = load(PATH)
-	var m := _scene.instantiate() as Node3D
+		source = _scene
+	var m := source.instantiate() as Node3D
 	m.name = "LoboGLB"
 	m.scale = Vector3.ONE * MODEL_SCALE
 	var mats: Array = cv.get("mats")
 	var own := {}
-	var natural:=bool(cv.get_meta("valley_natural_fauna",false))
 	var natural_eyes:=natural and not OS.get_cmdline_user_args().has("--ojos-fauna-base")
+	var amber:=refined and natural_eyes and not bool(cv.get_meta("wolf_review_previous_eyes",false)) and ResourceLoader.exists(AMBER_PATH,"Texture2D") and ResourceLoader.exists(AMBER_ROUGH_PATH,"Texture2D")
+	var coat_color:=REFINED_GRAY if refined else NATURAL_BASE
 	var fur:ShaderMaterial
 	var bare:=m.find_child("wolf",true,false) as MeshInstance3D
+	if amber and bare!=null and bare.mesh is ArrayMesh:
+		bare.mesh=FACE_SHAPE.apply(bare.mesh)
 	for n in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if natural and mi.name=="wolf_fur" and bare!=null and bare.mesh is ArrayMesh and mi.mesh is ArrayMesh:
-			mi.mesh=ValleyFur.coat_mesh(mi.mesh,bare.mesh,0,0,.39)
+			if amber: mi.mesh=FACE_SHAPE.apply(mi.mesh)
+			mi.mesh=ValleyFur.coat_mesh(mi.mesh,bare.mesh,0,0,.17 if refined else .39,refined)
 		for s in mi.mesh.get_surface_count():
 			var sm := mi.get_active_material(s) as StandardMaterial3D
 			if sm == null:
+				continue
+			if amber and sm.resource_name=="wolf_eye_light":
+				var hidden:=ShaderMaterial.new()
+				hidden.shader=HIDE_DOT
+				mi.set_surface_override_material(s,hidden)
 				continue
 			if not own.has(sm):
 				var c := sm.duplicate() as StandardMaterial3D
@@ -94,19 +123,23 @@ static func build(cv: Node3D, k: String) -> Node3D:
 						fur=ShaderMaterial.new()
 						fur.shader=NATURAL_FUR
 						fur.set_shader_parameter("coat_tex",sm.albedo_texture)
-						fur.set_shader_parameter("coat_tint",NATURAL_BASE)
-						fur.set_shader_parameter("swing",NATURAL_SWAY)
+						fur.set_shader_parameter("coat_tint",coat_color)
+						fur.set_shader_parameter("swing",.43 if refined else NATURAL_SWAY)
+						fur.set_shader_parameter("wolf_soft_groom",refined)
+						if refined:
+							fur.set_shader_parameter("hide_tex",load(VALLEY_EYES_PATH if natural_eyes else VALLEY_SKIN_PATH))
 						finish=fur
 					else:
-						c.albedo_color*=NATURAL_BASE
+						c.albedo_color*=coat_color
 						c.roughness=1.
 						c.metallic_specular=.22
-						c.normal_scale=.92
+						c.normal_scale=.79 if refined else .92
 						if tag=="wolf" and ResourceLoader.exists(VALLEY_SKIN_PATH) and ResourceLoader.exists(VALLEY_ROUGH_PATH):
 							# El iris está en el atlas del cuerpo. La malla de destello conserva su acabado mate sin emisión.
 							var skin_path:=VALLEY_EYES_PATH if natural_eyes and ResourceLoader.exists(VALLEY_EYES_PATH) else VALLEY_SKIN_PATH
-							c.albedo_texture=load(skin_path)
-							c.roughness_texture=load(VALLEY_ROUGH_PATH)
+							c.albedo_texture=load(AMBER_PATH if amber else skin_path)
+							c.roughness_texture=load(AMBER_ROUGH_PATH if amber else VALLEY_ROUGH_PATH)
+							if amber: c.metallic_specular=.36
 							c.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
 					finish.set_meta("valley_wolf_coat",tag!="wolf_eye_light")
 				own[sm] = finish
@@ -130,7 +163,7 @@ static func build(cv: Node3D, k: String) -> Node3D:
 		ap.seek(randf() * 3.0, true)
 	cv.set_meta("wolf_glb", {"ap": ap, "cur": "idle", "bite": 0.0, "hit": 0.0, "fl": 0.0, "atk": 0.0, "pose": 0,
 		"yaw": INF, "turn": 0.0, "dead": false, "k": k,
-		"furmesh": m.find_child("wolf_fur", true, false), "fur": fur, "stream": 0.0})
+		"furmesh": m.find_child("wolf_fur", true, false), "fur": fur, "stream": 0.0, "pace_rate": 1.0, "refined": refined, "motion": motion, "amber": amber})
 	return m
 
 
@@ -146,6 +179,9 @@ static func _play(ap: AnimationPlayer, s: Dictionary, nm: String, blend: float, 
 ## Por fotograma. `sp`: velocidad sobre el suelo (m/s).
 static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) -> void:
 	var s: Dictionary = cv.get_meta("wolf_glb")
+	if bool(s.get("v2",false)):
+		V2.animate(cv,o,sp,dt)
+		return
 	var ap: AnimationPlayer = s.ap
 	if ap == null:
 		return
@@ -191,7 +227,21 @@ static func animate(cv: Node3D, o: Dictionary, sp: float, _t: float, dt: float) 
 	elif natural_pace and wanted>=0:
 		var g:Array=GAIT[wanted]
 		var clip:=String(g[0])
-		_play(ap,s,clip,ValleyPace.blend(String(s.cur),clip,.0),clampf(sp/(float(g[1])*sc),.15,2.18))
+		var old:=String(s.cur)
+		var rate:=clampf(sp/(float(g[1])*sc),.15,2.18)
+		if bool(s.get("refined",false)):
+			var link:Array=PAW_LINKS.PAW_LINKS.get(old+":"+clip,[])
+			var phase:=-1.
+			if not link.is_empty() and ap.has_animation(old):
+				var u:=fposmod(ap.current_animation_position/ap.get_animation(old).length,1.)
+				phase=float(link[roundi(u*float(link.size()))%link.size()])
+			s.pace_rate=rate if old!=clip else lerpf(float(s.pace_rate),rate,1.-exp(-dt*13.))
+			var blend:=ValleyPace.blend(old,clip,.0)
+			_play(ap,s,clip,blend,float(s.pace_rate))
+			if phase>=0.:
+				ap.seek(phase*ap.get_animation(clip).length,false)
+		else:
+			_play(ap,s,clip,ValleyPace.blend(old,clip,.0),rate)
 	elif not natural_pace and sp > 0.15:
 		var g: Array = GAIT[0] if sp < WALK_MAX * sc / 1.5 else (GAIT[1] if sp < TROT_MAX * sc / 1.5 else GAIT[2])
 		_play(ap, s, String(g[0]), 0.22, clampf(sp / (float(g[1]) * sc), 0.5, 2.2))
@@ -251,6 +301,8 @@ static func _tint(cv: Node3D, o: Dictionary) -> void:
 		return
 	if bool(cv.get_meta("valley_natural_fauna",false)):
 		var natural_color:Color=NATURAL_TINT.get(String(sk[0]),NATURAL_BASE)
+		if String(sk[0])=="gris" and bool(cv.get_meta("wolf_glb",{}).get("refined",false)):
+			natural_color=REFINED_GRAY
 		for material in cv.get("mats"):
 			if not material.get_meta("valley_wolf_coat",false): continue
 			if material is ShaderMaterial:

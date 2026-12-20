@@ -100,7 +100,7 @@ static func capture(game) -> void:
 			house.interact_rest()
 		if n >= 30:
 			game._sync_hero(0.)
-			var views:=[Vector3(-2.2,1.0,3.4),Vector3(-5.2,.95,1.03),Vector3(-3.4,1.6,-1.0)]
+			var views:=[Vector3(-2.2,1.0,3.4),Vector3(-1.2,.95,1.03),Vector3(-2.6,1.4,2.6)]
 			var k:=clampi((n-60)/25,0,2)
 			game.cam.position = house.to_global(views[k])
 			game.cam.look_at(house.to_global(house.BENCH+Vector3(0,.45,0)))
