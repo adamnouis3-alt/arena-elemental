@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform float wind_strength = 0.0;
 varying float blade;
 varying float kind;
@@ -23,4 +24,5 @@ void fragment(){
  ALBEDO=biomass*mix(vec3(.83,.86,.75),vec3(.96,1.0,.90),blade);
  BACKLIGHT=ALBEDO*.18;
  ROUGHNESS=.89;
+	WX_COVER(.75, .6)
 }

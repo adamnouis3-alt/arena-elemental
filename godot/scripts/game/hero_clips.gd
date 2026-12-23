@@ -883,6 +883,7 @@ var _gw := ""
 const ONE_HAND_CLIPS := ["armed_idle", "idle_relaxed", RUN_FREE, RUN_KATANA, RUN_SWORD]
 const TH_RATE := 5.0 # 1/s: la mano izquierda llega al mango (o lo suelta) en ~0,2 s
 var _th := 0.0 # peso de la mano izquierda en el mango
+var _th_gap := 0.11 # separación de las manos de la última arma a dos manos: al cambiar a otra, el brazo aún la está soltando
 var _dt := 0.016
 
 
@@ -894,6 +895,7 @@ func _two_hand(hm, sk: Skeleton3D, k: float) -> void:
 	# envainada (el arma de la mano oculta), en la guardia a una mano, en vuelo y en los ataques aéreos la mano
 	# izquierda queda libre; el cambio se funde para que el brazo no salte
 	_th = move_toward(_th, 1.0 if ok else 0.0, _dt * TH_RATE)
+	_th_gap = float(TWO_HANDED.get(_gw, _th_gap))
 	k *= _th
 	if k <= 0.001 or wn == null or not (wn is Node3D) or not (wn as Node3D).is_inside_tree():
 		return
@@ -903,7 +905,7 @@ func _two_hand(hm, sk: Skeleton3D, k: float) -> void:
 	var inv := sk.global_transform.affine_inverse()
 	var wg := (wn as Node3D).global_transform
 	var bl := (inv.basis * wg.basis.y).normalized() * _blade_sign(wn)
-	var T: Vector3 = inv * wg.origin - bl * float(TWO_HANDED[_gw])
+	var T: Vector3 = inv * wg.origin - bl * _th_gap
 	var gU := _bone_g(sk, _bi.LeftUpperArm)
 	var gL := _bone_g(sk, _bi.LeftLowerArm)
 	var gH := _bone_g(sk, _bi.LeftHand)

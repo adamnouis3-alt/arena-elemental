@@ -264,14 +264,22 @@ func run(h) -> void:
 	h.eq(Adm.run_cmd(w, "/dmg x"), "Multiplicador de daño ×1", "NaN → 1")
 
 	# weather
-	h.eq(Adm.run_cmd(w, "/weather storm"), "Clima: lluvia/nieve", "/weather storm")
+	h.eq(Adm.run_cmd(w, "/weather storm"), "Clima: tormenta eléctrica", "/weather storm")
 	var wx := Wx.state(w)
 	h.ok(wx.on and wx.t == 180.0 and wx.w == 1.0, "storm: on, t 180, w 1")
+	h.ok(float(wx.sev) >= Wx.SEV_STORM, "storm: severe front")
 	h.eq(Adm.run_cmd(w, "/clima despejado"), "Clima: despejado", "/clima despejado")
 	h.ok(not wx.on and wx.t == 240.0, "clear: off, t 240")
 	wx.w = 0.0
-	h.eq(Adm.run_cmd(w, "/weather rain"), "Clima: lluvia/nieve", "/weather rain")
+	h.eq(Adm.run_cmd(w, "/weather rain"), "Clima: lluvia", "/weather rain")
 	h.ok(wx.on and wx.t == 180.0 and wx.w == 0.0, "rain: on, t 180, w unchanged")
+	h.eq(Adm.run_cmd(w, "/clima niebla"), "Clima: niebla", "/clima niebla")
+	h.ok(not wx.on and float(wx.fog_hold) > 0.0, "fog: dry, mist held")
+	h.eq(Adm.run_cmd(w, "/weather sand"), "Clima: tormenta de arena", "/weather sand")
+	h.eq(Adm.run_cmd(w, "/weather tornado"), "Clima: tornado", "/weather tornado")
+	h.ok(wx.tor != null, "tornado spawned")
+	h.eq(Adm.run_cmd(w, "/clima granizo"), "Clima: granizo", "/clima granizo")
+	h.eq(Adm.run_cmd(w, "/weather wind"), "Clima: viento fuerte", "/weather wind")
 
 	# time
 	h.eq(Adm.run_cmd(w, "/time night"), "Es de noche", "/time night")

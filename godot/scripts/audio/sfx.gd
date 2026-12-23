@@ -1251,7 +1251,9 @@ func _watch_world(w, dt: float) -> void:
 	var wx = w.get_meta("wx", null) if w.has_meta("wx") else null
 	var fl := float(wx.fl) if wx is Dictionary and wx.has("fl") else 0.0
 	if fl > 0.0 and _flash <= 0.0:
-		later(_rng.randf_range(0.3, 1.6), "thunder", null, {"db": -2.0, "bus": "Ambiente"})
+		var sd := 0.8 # el trueno llega según lo lejos que cayó el rayo (weather.gd strike)
+		if wx.has("strike") and float(wx.get("strike_t", 0.0)) > 0.0: sd = Vector2(wx.strike.x - w.P.pos.x, wx.strike.z - w.P.pos.z).length() / 100.0
+		later(clampf(sd, 0.05, 1.6), "thunder", null, {"db": 1.0 - 4.0 * clampf(sd, 0.0, 1.6), "bus": "Ambiente"})
 	_flash = fl
 	# things thrown, shot, cast (projectiles.gd flights, goblin arrows, enemy orbs): all peers see them
 	var fl_list: Array = (w.get_meta("prj") as Dictionary).get("fly", []) if w.has_meta("prj") else []

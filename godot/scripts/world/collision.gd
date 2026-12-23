@@ -14,6 +14,8 @@ var surfs: Array = [] # {x0,x1,z0,z1,h: Callable(x,z)->float}
 ## Underground regions (dungeons.gd, not in the reference): inside the box and between y0..y1 the terrain and the
 ## surface circles do not count; floor / push / blocked come from the region's callables.
 var caves: Array = [] # {x0,x1,z0,z1,y0,y1,floor: Callable(x,z),push: Callable(x,z,r),blocked: Callable(x,z,r)}
+var ice_water = null # valle: superficies de agua (landscape/water_motion.gd), las pone main.gd
+var ice_y := -INF # weather.gd: ríos y lagos helados se pueden pisar (superficie del hielo)
 
 
 func cave_at(x: float, z: float, y: float):
@@ -251,7 +253,17 @@ func ground_at(x: float, z: float, y: float) -> float:
 		var cv = cave_at(x, z, y)
 		if cv != null:
 			return cv.floor.call(x, z)
-	return maxf(Terrain.ground(x, z), surf_at(x, z, y))
+	var g := maxf(Terrain.ground(x, z), surf_at(x, z, y))
+	return g if ice_y == -INF else maxf(g, ice_at(x, z, y))
+
+
+## Superficie del hielo (weather.gd): el río está a 0; en el valle, el lago y el arroyo tienen su propio nivel.
+func ice_at(x: float, z: float, y: float) -> float:
+	if ice_y == -INF: return -INF
+	if ice_water == null: return ice_y
+	var g := Terrain.ground(x, z)
+	var s: float = ice_water.surface_at(Vector2(x, z), minf(g, g - 0.85))
+	return s + ice_y if s != INF and y > s - 1.0 else -INF # quien ya está debajo sigue nadando
 
 
 ## Física (no está en la referencia): los círculos con altura conocida (rocas, postes, fuentes, casas, set_h /

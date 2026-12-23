@@ -29,3 +29,30 @@ enabled=PackedStringArray("res://addons/vrm/plugin.cfg", "res://addons/Godot-MTo
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+
+[shader_globals]
+
+wx_wet={
+"type": "float",
+"value": 0.0
+}
+wx_snow={
+"type": "float",
+"value": 0.0
+}
+wx_ice={
+"type": "float",
+"value": 0.0
+}
+wx_rain={
+"type": "float",
+"value": 0.0
+}
+wx_time={
+"type": "float",
+"value": 0.0
+}
+wx_wind={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}

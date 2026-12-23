@@ -2,6 +2,7 @@
 // senderos, musgo en las caras altas y en el pie, tierra en el arranque y runas talladas que brillan en la cara
 // interior de los pilares (solo si rune_side != 0).
 shader_type spatial;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;   // cliff.jpg (se repite)
 uniform sampler2D hgt_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable; // rock-micro-height.jpg
 uniform float tex_scale = 0.42;
@@ -108,4 +109,5 @@ void fragment(){
 	ROUGHNESS = rr;
 	SPECULAR = .35;
 	EMISSION = em;
+	WX_COVER(.62, 1.)
 }

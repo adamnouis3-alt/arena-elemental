@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D scan_color : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D sculpt_normal : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D scan_detail_normal : hint_normal, filter_linear_mipmap_anisotropic;
@@ -36,4 +37,5 @@ void fragment(){
  NORMAL=normalize(baked-grad*dist_fade);
  ROUGHNESS=clamp(.65+texture(scan_rough,dedicated_uv).r*.20 + (mh-.45)*.13-damping*.24,.43,.95);
  SPECULAR=.34;
+	WX_COVER(.62, 1.)
 }

@@ -24,7 +24,7 @@ const ADM_HELP := ["/god · invulnerabilidad", "/level 200 · cambiar nivel (1-2
 	"/spawn goblin 50 · crear criaturas (goblin, orco, elfo, elfo_oscuro, enano, guerrero, arquero, chaman, escudero, explorador, lobo, oso…)", "/spawn boss dragon · invocar jefe (dragon, alfa, titan, rey, caudillo, reina, matriarca, rey_enano, arana = Reina Araña)", "/moblevel 150 · nivel de las criaturas (0 = automático)",
 	"/teleport goblin_city · ir a un lugar (goblin_camp, goblin_city, orcos, elfos, elfos_oscuros, enanos, mercado, mercado2, aldea, santuario, alfa, titan, wyvern, o x z)", "/coins 500 · monedas de oro", "/setrarity mitico · rareza de criaturas y fusiones (comun…unico, auto)", "/fusion test · fusiona tu arma con el siguiente elemento",
 	"/build unlockall · construir y fabricar gratis", "/clear mobs · eliminar enemigos", "/testarena · arena de pruebas con goblins", "/ai on|off · IA de las criaturas", "/dmg 5 · multiplicador de tu daño",
-	"/weather rain|storm|clear · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo", "/vaciar · vaciar la mochila (lo equipado se queda)",
+	"/weather clear|drizzle|rain|storm|hail|tornado|sleet|fog|wind|heat|snow|blizzard|sand|aurora · clima", "/time day|night · hora", "/invasion · oleada goblin hacia ti", "/heal · curarte del todo", "/vaciar · vaciar la mochila (lo equipado se queda)",
 	"/skills max|reset · árbol de habilidades al máximo o reiniciado", "/coins 500 · monedas de oro (comercio en los mercados: /teleport mercado o mercado2)",
 	"/equip botas_lev · equiparte un objeto al momento (botas_lev = volar)",
 	"/planta 2 · ir a otra planta del mundo (como el gólem del centro)",
@@ -412,8 +412,7 @@ static func run_cmd(w, text: String) -> String:
 			P.adm.dm = clampf(pf if pf else 1.0, 0.1, 100.0)
 			adm_log(w, "Multiplicador de daño ×" + js_num(P.adm.dm), C_OK, out)
 		"weather", "clima":
-			_weather().force(w, A0)
-			adm_log(w, "Clima: " + ("lluvia/nieve" if _weather().state(w).on else "despejado"), C_OK, out)
+			adm_log(w, "Clima: " + String(_weather().force(w, A0)), C_OK, out)
 		"time", "hora":
 			var night := A0 == "night" or A0 == "noche"
 			w.day_t = 0.85 if night else 0.38

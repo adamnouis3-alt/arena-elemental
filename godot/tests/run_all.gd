@@ -27,6 +27,8 @@ const FILES := [
 	"res://tests/test_inventory.gd",
 	"res://tests/test_save.gd",
 	"res://tests/test_weather.gd",
+	"res://tests/test_weather_scene.gd",
+	"res://tests/test_weather_fx.gd",
 	"res://tests/test_admin.gd",
 	"res://tests/test_models.gd",
 	"res://tests/test_ui.gd",

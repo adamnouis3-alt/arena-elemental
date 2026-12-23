@@ -20,6 +20,9 @@ float n3(vec3 p){
 		mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
 
+
+#include "res://landscape/weather_clouds.gdshaderinc"
+
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	vec3 base;
@@ -75,5 +78,6 @@ void sky() {
 		col += vec3(.95, .96, 1.) * disc * (2.2 - spots * .9) * mk;
 	}
 	col += vec3(.35, .42, .6) * (pow(max(cm, 0.), 900.) * .5 + pow(max(cm, 0.), 40.) * .06) * mk;
+	col = wx_sky(col, d, normalize(moon_dir), AT_CUBEMAP_PASS, FRAGCOORD.xy); // clima: nubes, bruma, polvo, relámpagos, arcoíris y aurora
 	COLOR = col;
 }

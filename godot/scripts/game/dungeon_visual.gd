@@ -126,6 +126,8 @@ func mood(m) -> void:
 	m.env.fog_depth_begin = 3.0
 	m.env.fog_depth_end = 34.0
 	m.rain.emitting = false
+	if "dust" in m and m.dust != null:
+		m.dust.emitting = false
 
 
 # ---------------- materiales ----------------

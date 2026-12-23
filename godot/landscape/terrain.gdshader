@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D ground_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D path_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -330,5 +331,39 @@ void fragment(){
    ALBEDO*=mix(vec3(1.),vec3(.52,.63,.58),damp);
    ROUGHNESS=mix(ROUGHNESS,.35,damp);
    SPECULAR=mix(SPECULAR,.54,damp);
+ }
+ // Clima (weather_surface.gdshaderinc): tierra mojada, charcos que reflejan el cielo con sus ondas y nieve que cuaja.
+ // el lecho del río (nivel 0) y el del lago (0,706) ya están bajo el agua
+ float wx_lev=distance(wp.xz,vec2(-104.,363.))<56. ? .60 : -.08;
+ float wx_out=smoothstep(wx_lev-.14,wx_lev+.06,wp.y);
+ if(wx_out>.01 && (wx_wet>.01 || wx_snow>.01)){
+   float soak=wx_wet*(1.-.35*stone)*wx_out;
+   ALBEDO*=mix(vec3(1.),vec3(.50,.52,.55),soak);
+   ROUGHNESS=mix(ROUGHNESS,mix(.42,.30,road_alpha),soak*.85);
+   SPECULAR=mix(SPECULAR,.5,soak);
+   // Los charcos salen en lo llano, en las hoyas del ruido, y antes en el camino pisado.
+   float hollow=wx_f(wp.xz*.42)+.10*wx_n(wp.xz*3.1)+.05*road_alpha;
+   float level=mix(1.,.625,smoothstep(.30,1.,wx_wet));
+   float pud=smoothstep(level,level+.07,hollow)*smoothstep(.955,.992,n.y)*(1.-smoothstep(40.,95.,view_dist))*(1.-stone)*smoothstep(wx_lev+.06,wx_lev+.25,wp.y);
+   if(pud>.002){
+     ALBEDO=mix(ALBEDO,ALBEDO*vec3(.42,.40,.38),pud);
+     ROUGHNESS=mix(ROUGHNESS,.035,pud);
+     SPECULAR=mix(SPECULAR,.62,pud);
+     AO=mix(AO,1.,pud);
+     vec2 rs=wx_rings(wp.xz,view_dist)*.16+(vec2(wx_n(wp.xz*5.+wx_time*1.3),wx_n(wp.xz*5.-wx_time*1.1))-.5)*.05*wx_wind.z;
+     NORMAL_MAP=mix(NORMAL_MAP,vec3(.5+clamp(rs.x,-.4,.4),.5-clamp(rs.y,-.4,.4),1.),pud);
+   }
+   float sno=wx_snow_at(wp,n.y)*wx_out;
+   if(sno>.002){
+     float drift=wx_f(wp.xz*.33+wx_wind.xy*.4);
+     float grain=wx_n(wp.xz*38.)*(1.-smoothstep(5.,18.,view_dist));
+     ALBEDO=mix(ALBEDO,vec3(.70,.745,.80)*(.80+.22*drift+.06*grain),sno);
+     float sparkle=step(.985,wx_h(floor(wp.xz*70.)+floor(VIEW.xy*24.)))*(1.-smoothstep(3.,14.,view_dist));
+     ROUGHNESS=mix(ROUGHNESS,mix(.80,.22,sparkle),sno);
+     SPECULAR=mix(SPECULAR,mix(.35,.9,sparkle),sno);
+     vec2 sl=vec2(wx_f(wp.xz*1.1+vec2(.12,0.))-wx_f(wp.xz*1.1-vec2(.12,0.)),wx_f(wp.xz*1.1+vec2(0.,.12))-wx_f(wp.xz*1.1-vec2(0.,.12)))*(1.-smoothstep(12.,45.,view_dist));
+     NORMAL_MAP=mix(NORMAL_MAP,vec3(.5-sl.x*.9,.5+sl.y*.9,1.),sno*.9);
+     AO=mix(AO,1.,sno*.7);
+   }
  }
 }

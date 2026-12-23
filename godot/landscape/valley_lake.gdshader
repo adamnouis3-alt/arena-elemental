@@ -96,4 +96,5 @@ void fragment() {
 	EMISSION=reflected+vec3(.32,.42,.38)*contact.z*.93;
 	SPECULAR=.51;
 	ROUGHNESS=surface_roughness;
+	WX_ICE(wp, depth)
 }

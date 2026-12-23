@@ -84,6 +84,11 @@ func update(w, dt: float, listener: Vector3) -> void:
 	var biome := Terrain.biome(P.pos.x, P.pos.z)
 	var night: bool = w.is_night()
 	target = targets_for(biome, night, P.pos.y, rain, _water, _sea, _fire, in_dungeon, bool(P.fly))
+	# clima realista: el viento del frente (tormenta, ventisca, arena) se oye más
+	var wo: Dictionary = w.get_meta("wx_out") if w.has_meta("wx_out") else {}
+	for wk in ["amb_wind", "amb_wind_cold", "amb_wind_desert"]:
+		if target.has(wk):
+			target[wk] = clampf(float(target[wk]) + float(wo.get("wind", 0.0)) * 0.45, 0.0, 1.0)
 	for k in LOOPS:
 		var cur: float = level[k]
 		var goal: float = target[k]

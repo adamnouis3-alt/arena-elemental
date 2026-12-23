@@ -201,6 +201,7 @@ func run(h) -> void:
 	h.ok(not HV.held_drawn(P), "no weapon: nothing drawn")
 	h.ok(not HV.held_drawn({"eq": {"arma": "espada"}, "hand": "arma"}), "a plain dictionary is not a player")
 	_air(h)
+	_swap_two_hand(h)
 	h.finished = true
 
 
@@ -258,3 +259,35 @@ func _air(h) -> void:
 	h.ok(not String(HC.pick({"atk": A, "hs": 0.0, "gw": "katana"})[0]).begins_with("air_"), "on the ground: the ground swings")
 	h.eq(HC.combat({"drawn": true, "gw": "katana"})[0], "armed_idle", "katana drawn: its own combat stance")
 	h.ok(HC.ONE_HAND_CLIPS.has("armed_idle"), "the katana stance leaves the left hand free (no reach behind the body)")
+
+
+## De un arma a dos manos a una de una mano: el brazo izquierdo suelta el mango poco a poco (antes daba error y se cortaba).
+func _swap_two_hand(h) -> void:
+	var sk := Skeleton3D.new()
+	var hc = HC.new()
+	var up := -1
+	for b in [["LeftShoulder", Vector3(.05, 1.4, 0)], ["LeftUpperArm", Vector3(.12, 0, 0)], ["LeftLowerArm", Vector3(.27, 0, 0)], ["LeftHand", Vector3(.25, 0, 0)]]:
+		var i := sk.add_bone(b[0])
+		sk.set_bone_parent(i, up)
+		sk.set_bone_rest(i, Transform3D(Basis(), b[1]))
+		hc._bi[b[0]] = i
+		up = i
+	var arma := Node3D.new()
+	sk.add_child(arma)
+	(Engine.get_main_loop() as SceneTree).root.add_child(sk)
+	arma.position = Vector3(.1, 1.2, .3)
+	hc._dt = 1.0
+	var giro := func(gw: String) -> float:
+		sk.reset_bone_poses()
+		hc._gw = gw
+		hc._two_hand({"w_hand": arma}, sk, 1.0)
+		return sk.get_bone_pose_rotation(hc._bi.LeftUpperArm).angle_to(sk.get_bone_rest(hc._bi.LeftUpperArm).basis.get_rotation_quaternion())
+	var a: float = giro.call("mandoble")
+	hc._dt = 0.02
+	var b: float = giro.call("espada")
+	h.ok(a > 0.05, "mandoble: la mano izquierda va al mango (%.2f rad)" % a)
+	h.ok(b > 0.02, "de mandoble a espada: la mano izquierda aún está soltando el mango (%.2f rad)" % b)
+	h.near(hc._th_gap, HC.TWO_HANDED.mandoble, 1e-6, "guarda la separación del mandoble mientras suelta")
+	hc._dt = 1.0
+	h.near(giro.call("espada"), 0.0, 1e-4, "espada: brazo izquierdo libre")
+	sk.queue_free()

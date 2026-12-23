@@ -27,6 +27,7 @@ static func capture(main) -> void:
 		"amb": env.ambient_light_color, "amb_e": env.ambient_light_energy, "amb_sky": env.ambient_light_sky_contribution,
 		"fog": env.fog_light_color, "fog_sun": env.fog_sun_scatter, "exp": env.tonemap_exposure,
 		"sun": sun.light_color, "sun_e": sun.light_energy, "gold": main.valley_mode != 0,
+		"fog_d": env.fog_density, "fog_sky": env.fog_sky_affect, "sat": 1.12,
 	})
 
 static func night_k(world) -> float:
@@ -52,7 +53,7 @@ static func tick(main) -> void:
 	env.tonemap_exposure = lerpf(float(b.exp), float(b.exp) * 1.18, n)
 	# cielo: el de día se apaga; pasado SWAP entra el de noche, que sigue el mismo apagado
 	var dim := lerpf(1.0, 0.1, smoothstep(0.0, 0.55, n)) * lerpf(1.0, 0.35, smoothstep(0.55, 1.0, n))
-	if n < SWAP:
+	if n < SWAP and main.get("valley_weather") == null: # con clima (valley_weather.gd) las nubes van siempre en el cielo de noche
 		if env.sky != b.sky: env.sky = b.sky
 		env.background_energy_multiplier = float(b.bg) * dim
 		return

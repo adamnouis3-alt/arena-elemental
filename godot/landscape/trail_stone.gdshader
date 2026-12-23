@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D stone_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool plunge_wet = false;
 uniform bool ravine_stone = false;
@@ -39,4 +40,5 @@ void fragment(){
  ALBEDO*=mix(vec3(1.),vec3(.47,.56,.52),wet);
  ROUGHNESS=mix(.91,.34,wet);
  SPECULAR=mix(.32,.54,wet);
+	WX_COVER(.62, 1.)
 }

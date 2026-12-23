@@ -8,6 +8,9 @@ const SAMPLE_INTERVAL := .135
 const SLOTS := 5
 
 var enabled := true
+var gale := 0. # clima (valley_weather.gd): 0 brisa de siempre .. 1 temporal
+var blow := 0. # 1 solo con el clima «viento fuerte»: arranca hojas (valley_leaf_fall.gd)
+var gale_dir := Vector2.RIGHT
 var clock := 0.
 var direction := Vector2.RIGHT
 var pressure := PackedVector4Array()
@@ -31,8 +34,9 @@ func material(flexibility: float) -> ShaderMaterial:
 
 
 func advance(dt: float, foot: Vector3, on_ground: bool) -> void:
-	clock += dt
+	clock += dt*(1.+1.7*gale)
 	direction = Vector2.from_angle(.43 + .67*sin(clock*.30) + .25*sin(clock*.11+.7))
+	direction = direction.lerp(gale_dir,clampf(gale*1.4,0.,.9)).normalized()
 	if not history.is_empty() and foot.distance_squared_to(Vector3(history[0].x,history[0].y,history[0].z)) > 36.:
 		history.clear()
 	if on_ground:
@@ -59,6 +63,6 @@ func advance(dt: float, foot: Vector3, on_ground: bool) -> void:
 	for mat in materials:
 		mat.set_shader_parameter("wind_clock",clock)
 		mat.set_shader_parameter("wind_direction",direction)
-		mat.set_shader_parameter("wind_enabled",1. if enabled else 0.)
+		mat.set_shader_parameter("wind_enabled",1.+2.1*gale*gale if enabled else 0.)
 		mat.set_shader_parameter("pressure",pressure)
 		mat.set_shader_parameter("pressure_bounds",pressure_bounds)

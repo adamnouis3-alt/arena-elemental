@@ -3,6 +3,7 @@ shader_type spatial;
 // INSTANCE_CUSTOM: xy = empuje en XZ del mundo (quien atraviesa la mata), z = sacudida 0..1,
 // w = 1 con bayas / 0 recogido (las tarjetas de bayas pasan a la celda de hojas).
 render_mode cull_disabled, diffuse_burley;
+#include "res://landscape/weather_surface.gdshaderinc"
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float alpha_cut = 0.42;
@@ -26,7 +27,7 @@ void vertex() {
 	// Viento: vaivén lento de la mata, ráfagas y temblor de las hojas (más en las puntas).
 	float gust = 0.55 + 0.45 * sin(TIME * 0.43 + root.x * 0.021 + root.z * 0.017);
 	float sway = sin(TIME * 1.6 + phase) * 0.045 + sin(TIME * 3.7 + phase * 1.7 + VERTEX.x * 2.1) * 0.016;
-	vec3 off = vec3(wind_dir.x, 0.0, wind_dir.y) * sway * gust * wind_strength * bend;
+	vec3 off = vec3(wind_dir.x, 0.0, wind_dir.y) * sway * gust * wind_strength * (1. + .4 * wx_wind.z * wx_wind.z) * bend;
 	float flutter = sin(TIME * 9.0 + dot(VERTEX, vec3(7.3, 5.1, 3.7)) + phase) * 0.012 * h * wind_strength;
 	off += vec3(flutter, flutter * 0.6, -flutter);
 	// Quien atraviesa la mata la abre y la aplasta un poco; al salir, se sacude.
@@ -58,4 +59,5 @@ void fragment() {
 	BACKLIGHT = backlight_tint * vshade;
 	AO = mix(0.55, 1.0, vshade);
 	AO_LIGHT_AFFECT = 0.35;
+	WX_LEAF(.75, .75)
 }

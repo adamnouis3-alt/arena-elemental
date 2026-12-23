@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://landscape/weather_surface.gdshaderinc"
 
 float hash21(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * .1031);
@@ -50,4 +51,5 @@ void fragment() {
 	ALBEDO = OUTPUT_IS_SRGB ? aged : mix(aged / 12.92, pow((aged + .055) / 1.055, vec3(2.4)), step(vec3(.04045), aged));
 	ROUGHNESS = mix(.98, .83, wear);
 	SPECULAR = .22;
+	WX_COVER(.55, .8)
 }

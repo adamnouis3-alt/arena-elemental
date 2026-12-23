@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley;
+#include "res://landscape/weather_surface.gdshaderinc"
 
 uniform sampler2D slate_grain : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 stone_position;
@@ -47,4 +48,5 @@ void fragment() {
 	ROUGHNESS = mix(.90, .58, damp * .8);
 	SPECULAR = mix(.26, .38, damp);
 	AO = 1. - lamina * .22 - split * .10 - COLOR.g * .12;
+	WX_COVER(.62, 1.)
 }

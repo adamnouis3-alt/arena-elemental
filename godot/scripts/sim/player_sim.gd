@@ -253,9 +253,11 @@ static func update_player(w, dt: float, _t: float) -> void:
 	var water_y := WaterMotion.NO_SURFACE
 	if water != null and not P.fly:
 		water_y = water.surface_at(Vector2(P.pos.x,P.pos.z),g0)
+	if w.cols.ice_at(P.pos.x, P.pos.z, P.pos.y) != -INF: # hielo grueso: se anda por encima (weather.gd)
+		water_y = WaterMotion.NO_SURFACE
 	var in_water: bool = water_y != WaterMotion.NO_SURFACE and P.pos.y < water_y
 	if water == null:
-		in_water = g0 < -0.9 and P.pos.y < 0.
+		in_water = g0 < -0.9 and P.pos.y < 0. and w.cols.ice_y == -INF
 		P.swim = not P.fly and in_water and P.pos.y < -0.6
 	else:
 		P.swim = in_water and P.pos.y < water_y-.6
@@ -876,6 +878,7 @@ static func damage_player(w, d: float, kx: float = 0, kz: float = 0, e: String =
 			return ""
 	if e != "": # golpe elemental: resistencia de la armadura (elf_gear.gd, EQUIP.res)
 		d *= 1.0 - load("res://scripts/sim/elf_gear.gd").resist(P, e)
+		d *= load("res://scripts/sim/weather_effects.gd").elem_mul(w, e) # clima
 	var g: Dictionary = Duel.guard_hit(w, d, kx, kz)
 	var res: String = g.res
 	if res == "parry" or res == "perfect":

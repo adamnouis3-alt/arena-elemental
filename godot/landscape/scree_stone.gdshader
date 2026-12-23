@@ -1,5 +1,6 @@
 shader_type spatial;
 
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D cliff_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool rock_close_detail = true;
@@ -104,4 +105,5 @@ void fragment() {
 	AO_LIGHT_AFFECT = .24;
 	ROUGHNESS = clamp(mix(.91+lichen*.06,.37,wet)+.044*pores-.045*stone_micro,.31,.98);
 	SPECULAR = mix(.29,.44,wet);
+	WX_COVER(.62, 1.)
 }

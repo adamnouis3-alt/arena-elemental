@@ -502,7 +502,14 @@ func adm_buttons(w_) -> Array:
 	return [["unlockall", "★ Desbloquear todo"], ["god", "Invulnerable: %s" % ("sí" if P.adm.god else "no")], ["ai " + ("on" if P.adm.noai else "off"), "IA: %s" % ("apagada" if P.adm.noai else "encendida")],
 		["dmg %d" % (1 if dm >= 10 else (10 if dm >= 2 else 2)), "Daño ×" + Admin.js_num(dm)], ["weather " + ("clear" if wx_on else "storm"), "Quitar lluvia" if wx_on else "Tormenta"],
 		["time " + ("day" if night else "night"), "Hacer de día" if night else "Hacer de noche"], ["invasion", "Invasión goblin"], ["testarena", "Arena de pruebas"], ["heal", "Curar"],
-		["clear mobs", "Limpiar criaturas"], ["giveall", "Todos los objetos"], ["fusion test", "Probar fusión"], ["build unlockall", "Gratis: %s" % ("sí" if P.adm.free else "no")]]
+		["clear mobs", "Limpiar criaturas"], ["giveall", "Todos los objetos"], ["fusion test", "Probar fusión"], ["build unlockall", "Gratis: %s" % ("sí" if P.adm.free else "no")]] + WX_BUTTONS
+
+
+## Clima realista: un botón por cada tiempo (weather.gd force)
+const WX_BUTTONS := [["weather clear", "Clima: despejado"], ["weather drizzle", "Llovizna"], ["weather rain", "Lluvia"],
+	["weather storm", "Tormenta eléctrica"], ["weather hail", "Granizo"], ["weather tornado", "Tornado"],
+	["weather sleet", "Aguanieve"], ["weather fog", "Niebla"], ["weather wind", "Viento fuerte"], ["weather heat", "Calor extremo"],
+	["weather snow", "Nieve"], ["weather blizzard", "Ventisca"], ["weather sand", "Tormenta de arena"], ["weather aurora", "Aurora boreal"]]
 
 
 func _render_adm_b() -> void:

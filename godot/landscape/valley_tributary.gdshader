@@ -67,4 +67,5 @@ void fragment(){
 	EMISSION+=vec3(.24,.33,.30)*(beads*.19+riffles*.09+contact.z*.9);
 	ROUGHNESS=surface_roughness;
 	SPECULAR=.51;
+	WX_ICE(wp, depth)
 }

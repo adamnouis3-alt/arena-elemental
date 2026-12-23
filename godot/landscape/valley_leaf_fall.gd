@@ -4,6 +4,7 @@ const Land := preload("res://landscape/valley_data.gd")
 const Assets := preload("res://landscape/ecology_assets.gd")
 const Wind := preload("res://landscape/foliage_wind.gd")
 const LIMIT := 32
+const GALE_LIMIT := 220 # con «viento fuerte» se arrancan muchas más
 const STEP := 1. / 60.
 const NEAR := 25.
 const FAR := 38.
@@ -41,6 +42,7 @@ var candidates: Array[Dictionary] = []
 var spawn_delay := .03
 var timer := 0.
 var search_due := 0.
+var gale := 0. # 0 brisa .. 1 «viento fuerte» (foliage_wind.gd blow, lo pone valley_weather.gd)
 
 func install(sources: Array[Dictionary], flow: Wind, finish: Material) -> void:
 	name = "HojasDeCopa"
@@ -57,7 +59,7 @@ func install(sources: Array[Dictionary], flow: Wind, finish: Material) -> void:
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
 	multimesh.mesh = Assets.finish(geometry)
-	multimesh.instance_count = LIMIT
+	multimesh.instance_count = GALE_LIMIT
 	multimesh.visible_instance_count = 0
 	multimesh.custom_aabb = AABB(Vector3(-60.,-52.,-60.),Vector3(120.,104.,120.))
 	render = MultiMeshInstance3D.new()
@@ -88,8 +90,11 @@ func search(eye: Vector3) -> void:
 		return eye.distance_squared_to(left.origin)<eye.distance_squared_to(right.origin)
 	)
 
+func limit() -> int:
+	return LIMIT + int((GALE_LIMIT-LIMIT)*gale)
+
 func attach(row: Dictionary, point: int) -> Leaf:
-	if leaves.size()>=LIMIT: return null
+	if leaves.size()>=limit(): return null
 	for previous in leaves:
 		if previous.phase==Phase.HELD and is_same(previous.source,row) and previous.point_index==point: return null
 	var l := Leaf.new()
@@ -103,7 +108,7 @@ func attach(row: Dictionary, point: int) -> Leaf:
 	l.flutter = rng.randf_range(0.,TAU)
 	l.yaw = rng.randf_range(0.,TAU)
 	l.spin = rng.randf_range(-4.2,4.2)
-	l.held_for = rng.randf_range(.44,.82)
+	l.held_for = rng.randf_range(.44,.82)*(1.-.8*gale)
 	l.size = rng.randf_range(.69,1.31)
 	l.color = Color(.68,.66,.48).lerp(Color(1.0,.88,.70),rng.randf())
 	leaves.append(l)
@@ -173,9 +178,9 @@ func advance(dt: float, eye: Vector3, air: Vector2, cam: Camera3D = null) -> voi
 		search_due=.28
 		search(eye)
 	spawn_delay-=dt
-	if spawn_delay<=0. and not candidates.is_empty() and leaves.size()<LIMIT:
-		spawn_delay=rng.randf_range(.23,.44)
-		var primary := mini(4,candidates.size())
+	if spawn_delay<=0. and not candidates.is_empty() and leaves.size()<limit():
+		spawn_delay=rng.randf_range(.23,.44)*lerpf(1.,.06,gale)
+		var primary := mini(4+int(20.*gale),candidates.size())
 		var source := candidates[rng.randi_range(0,primary-1)]
 		attach(source,rng.randi_range(0,source.points.size()-1))
 	for i in range(leaves.size()-1,-1,-1):
@@ -190,7 +195,8 @@ func _process(dt: float) -> void:
 	if cam == null: return
 	var eye := to_local(cam.global_position)
 	timer+=minf(dt,.10)
-	var air := wind.direction*(1.12+.55*sin(wind.clock*1.35)) if wind.enabled else Vector2.ZERO
+	gale = wind.blow
+	var air := wind.direction*(1.+5.*gale)*(1.12+.55*sin(wind.clock*1.35)) if wind.enabled else Vector2.ZERO
 	while timer>=STEP:
 		advance(STEP,eye,air,cam)
 		timer-=STEP

@@ -121,6 +121,79 @@ var remote_vis := {} # remote player id -> HeroVisual
 var ghost: MeshInstance3D
 var bp_vis: Node3D # blueprints, plan preview, carts (blueprint_visual.gd)
 var rain: CPUParticles3D
+var dust: CPUParticles3D # clima realista: arena o nieve arrastrada por el viento (tormenta de arena, ventisca) o granizo
+var bolt: MeshInstance3D # rayo que cae (tormenta eléctrica)
+var bolt_mesh: ImmediateMesh
+var _bolt_at := Vector3.INF
+var drop_mesh: QuadMesh # gota de lluvia (raya)
+var flake: QuadMesh # copo de nieve
+var ground_mat: ShaderMaterial # clima: segunda pasada del terreno con nieve cuajada, suelo mojado y charcos
+const GROUND_WX_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled;
+uniform float snow = 0.0; // nieve cuajada (0..1)
+uniform float wet = 0.0; // suelo mojado y charcos (0..1)
+uniform float rain = 0.0; // lluvia cayendo ahora: ondas en los charcos
+uniform float t = 0.0;
+varying vec3 wp;
+varying vec3 wn;
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
+void fragment() {
+	float up = smoothstep(0.45, 0.85, wn.y); // la nieve no se queda en las paredes de roca
+	float n = vn(wp.xz * 0.45) * 0.55 + vn(wp.xz * 2.1) * 0.3 + vn(wp.xz * 7.0) * 0.15;
+	// la nieve empieza a manchas (huecos entre la hierba) y acaba cubriéndolo todo
+	float s = smoothstep(0.0, 0.18, snow * 1.25 * up - (1.0 - n) * (1.0 - snow) * 0.9) * (wp.y > -0.2 ? 1.0 : 0.0);
+	// charcos: en lo llano, donde el ruido grande hace hondonadas
+	float flat_k = smoothstep(0.94, 0.99, wn.y);
+	float pn = vn(wp.xz * 0.11) * 0.7 + vn(wp.xz * 0.5) * 0.3;
+	float pud = smoothstep(0.66, 0.7, pn + wet * 0.22) * flat_k * smoothstep(0.25, 0.6, wet) * (1.0 - s);
+	float damp = wet * (1.0 - s);
+	vec3 col = vec3(0.03, 0.025, 0.02); // tierra mojada: más oscura
+	float a = damp * 0.38;
+	// agua del charco: refleja el cielo, con ondas de gotas si llueve
+	vec2 rp = wp.xz * 3.0;
+	vec2 rf = fract(rp) - 0.5;
+	float rr = length(rf);
+	float rip = sin(rr * 40.0 - t * 12.0 + hh(floor(rp)) * 6.28) * (1.0 - smoothstep(0.15, 0.5, rr)) * rain;
+	col = mix(col, vec3(0.32, 0.38, 0.44), pud);
+	a = max(a, pud * 0.85);
+	vec3 sc = vec3(0.93, 0.95, 1.0) * mix(0.9, 1.04, n);
+	col = mix(col, sc, s);
+	a = max(a, s * 0.97);
+	ALBEDO = col;
+	ALPHA = a;
+	ROUGHNESS = mix(mix(0.85, 0.05, pud), 0.75, s);
+	METALLIC = pud * 0.4;
+	SPECULAR = mix(0.5, 0.9, pud);
+	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(rip * 0.08, 1.0, rip * 0.08, 0.0)).xyz, pud));
+}
+"""
+var tornado: Node3D # embudo del tornado
+var tornado_mat: ShaderMaterial
+var tornado_dust: CPUParticles3D
+const TORNADO_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
+uniform float t = 0.0;
+uniform float a = 0.0;
+float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+void vertex() {
+	float h = VERTEX.y + 35.0;
+	VERTEX.x += sin(h * 0.07 + t * 1.3) * h * 0.09;
+	VERTEX.z += cos(h * 0.05 + t * 0.9) * h * 0.06;
+}
+void fragment() {
+	float n = vn(vec2(UV.x * 14.0 + t * 4.0 - UV.y * 7.0, UV.y * 9.0 - t * 2.0));
+	float n2 = vn(vec2(UV.x * 30.0 + t * 6.0, UV.y * 20.0));
+	ALBEDO = vec3(0.36, 0.37, 0.39) * (0.6 + 0.6 * n);
+	ALPHA = a * clamp(0.35 + n * 0.55 + n2 * 0.2, 0.0, 1.0) * smoothstep(0.0, 0.08, UV.y) * (1.0 - smoothstep(0.85, 1.0, UV.y) * 0.6);
+}
+"""
 ## Saves read/write user://mundo-save-v2.json; off in headless runs so tests never touch the player's save.
 var saves_enabled := DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--armored-horse-playtest")
 var shake_a := 0.0
@@ -152,6 +225,7 @@ var _loma_qa_pending:=false
 var berry_bushes:Node3D
 const BearCave:=preload("res://landscape/bear_cave.gd")
 var valley_renderer:Node3D
+var valley_weather: Node3D # aspecto del clima (landscape/valley_weather.gd)
 var valley_ambient_fauna:Node3D
 var valley_ambient_boar:Node3D
 var valley_livestock:Node3D # vacas, ovejas y cabras con IA de rebaño (landscape/valley_livestock.gd)
@@ -283,6 +357,7 @@ func finish_world(wait: bool) -> void:
 	world = _gen_world
 	world.ai_lod = true # far creatures think less often (mobs.gd LOD_R)
 	world.armies = not valley_enabled # batallas de la hueste humana (human_army.gd)
+	world.set_meta("wx_hazards", true) # clima: los rayos y tornados hacen daño en la partida de verdad
 	_gen_world = null
 	if valley_enabled:
 		valley_renderer.register_gatherables(world)
@@ -299,6 +374,7 @@ func finish_world(wait: bool) -> void:
 		valley_water_fx = preload("res://landscape/water_fx.gd").new()
 		add_child(valley_water_fx)
 		world.set_meta("valley_water",valley_water_fx.install(valley_renderer))
+		world.cols.ice_water = world.get_meta("valley_water") # hielo a la altura de cada lámina (collision.gd ice_at)
 		if not OS.get_cmdline_user_args().has("--cueva-oso-base"):
 			bear_cave=BearCave.install(self,world)
 	if valley_enabled:
@@ -351,6 +427,7 @@ func finish_world(wait: bool) -> void:
 		valley_ambient_boar=preload("res://landscape/valley_ambient_boar.gd").install(self)
 		preload("res://landscape/valley_blizzard.gd").install(self,world) # ventisca en las cumbres
 		preload("res://landscape/valley_underwater.gd").install(self) # vista bajo el agua al nadar
+		valley_weather = load("res://landscape/valley_weather.gd").install(self)
 		load("res://landscape/valley_portal.gd").install(self,world) # La Puerta: portal a la planta 2 (plantas.gd)
 		load("res://landscape/valley_atlas.gd").install(self,world) # el gólem titán que sostiene el valle
 		valley_livestock=preload("res://landscape/valley_livestock.gd").install(self)
@@ -359,6 +436,7 @@ func finish_world(wait: bool) -> void:
 			valley_birds=load("res://landscape/valley_birds.gd").install(self)
 		_valley_enter_pending=OS.get_cmdline_user_args().has("--entrar-valle") or OS.get_cmdline_user_args().has("--captura-valle")
 		preload("res://landscape/valley_mesh_lod.gd").install(self) # LOD de pinos y encinas, en segundo plano
+		if DisplayServer.get_name()!="headless": _warm_fauna()
 		print("ELEMENTAL_VALLEY_GAME_READY HUD=",hud.name," spawn=",world.P.pos," entities=",world.ents.size())
 		return
 	props.build(world)
@@ -372,6 +450,31 @@ func finish_world(wait: bool) -> void:
 	var rwv = load("res://scripts/game/race_wars_visual.gd") # speech lines, camp banners, O: mando + mapa de guerra
 	if rwv != null:
 		add_child(rwv.new(self))
+
+
+## Monta una vez cada animal del valle mientras se carga: la primera vez de cada uno (oso, caballo de cada capa…)
+## tardaba de 0,2 a 1 s y congelaba el juego al acercarte. Se quedan escondidos y con el destello de golpe puesto: si
+## nadie usa ese material, Godot lo descarta y cada golpe a un animal lo recompilaba (0,3 s de parón).
+func _warm_fauna() -> void:
+	var kinds := {"lobo": 1, "oso": 1, "ciervo": 1, "jabali": 1, "caballo": 1}
+	for o in world.ents: kinds[o.kind] = 1
+	var holder := Node3D.new() # diminutos ante la cámara unos fotogramas, detrás del menú
+	holder.name = "AnimalesPreparados"
+	holder.process_mode = Node.PROCESS_MODE_DISABLED
+	holder.position = Vector3(0, 0, -2)
+	holder.scale = Vector3.ONE * .002
+	for k in kinds:
+		for lit in 2: # sin destello y con él
+			var v = CreatureVisual.new()
+			if k == "lobo": v.set_meta("wolf_v2_wild", true)
+			ValleyFaunaLook.setup(v, k, true)
+			holder.add_child(v)
+			v.set_flash(.01 * lit, "#ffffff")
+	cam.add_child(holder)
+	for c in load("res://scripts/game/oath_horse.gd").COATS:
+		_warm.append(load("res://scripts/game/horse_mesh.gd").coat_mesh(c, true, true))
+	for q in 8: await get_tree().process_frame
+	holder.hide()
 
 
 ## Petición del usuario: sin la montaña del Salón de la Colina ni mazmorras (fallaban). true las devuelve.
@@ -447,16 +550,16 @@ func _build_env() -> void:
 		we.environment = env
 		add_child(we)
 	rain = CPUParticles3D.new() # rain/snow box around the player (updateWeather drops)
-	rain.amount = 1500
-	rain.lifetime = 1.2
+	rain.amount = 4000
+	rain.lifetime = 0.8
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	rain.emission_box_extents = Vector3(30, 1, 30)
+	rain.emission_box_extents = Vector3(20, 5, 20)
 	rain.direction = Vector3.DOWN
 	rain.spread = 0
-	rain.initial_velocity_min = 2
-	rain.initial_velocity_max = 4
+	rain.initial_velocity_min = 10
+	rain.initial_velocity_max = 14
 	var drop := QuadMesh.new()
-	drop.size = Vector2(0.03, 1.1)
+	drop.size = Vector2(0.022, 0.75)
 	var dm := StandardMaterial3D.new()
 	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -464,9 +567,106 @@ func _build_env() -> void:
 	dm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 	drop.material = dm
 	rain.mesh = drop
+	drop_mesh = drop
+	flake = QuadMesh.new() # copo de nieve: cuadradito redondeado que mira a la cámara
+	flake.size = Vector2(0.14, 0.14)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.vertex_color_use_as_albedo = true
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	var fg := GradientTexture2D.new() # disco suave
+	fg.fill = GradientTexture2D.FILL_RADIAL
+	fg.fill_from = Vector2(0.5, 0.5)
+	fg.fill_to = Vector2(1.0, 0.5)
+	var fgr := Gradient.new()
+	fgr.set_color(0, Color(1, 1, 1, 1))
+	fgr.set_color(1, Color(1, 1, 1, 0))
+	fg.gradient = fgr
+	fm.albedo_texture = fg
+	flake.material = fm
 	rain.emitting = false
 	add_child(rain)
 	if valley_enabled: return
+	dust = CPUParticles3D.new()
+	dust.amount = 1200
+	dust.lifetime = 1.6
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(28, 7, 28)
+	dust.spread = 25
+	dust.initial_velocity_min = 1
+	dust.initial_velocity_max = 3
+	dust.scale_amount_min = 0.6
+	dust.scale_amount_max = 1.6
+	var mote := QuadMesh.new()
+	mote.size = Vector2(0.09, 0.09)
+	var mm := StandardMaterial3D.new()
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mm.vertex_color_use_as_albedo = true
+	mm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mote.material = mm
+	dust.mesh = mote
+	dust.emitting = false
+	add_child(dust)
+	# rayo: línea quebrada brillante que se redibuja en cada descarga
+	bolt_mesh = ImmediateMesh.new()
+	bolt = MeshInstance3D.new()
+	bolt.mesh = bolt_mesh
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.albedo_color = Color(0.85, 0.9, 1.0)
+	bm.emission_enabled = true
+	bm.emission = Color(0.8, 0.88, 1.0)
+	bm.emission_energy_multiplier = 6.0
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bolt.material_override = bm
+	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bolt.extra_cull_margin = 500
+	bolt.visible = false
+	add_child(bolt)
+	# tornado: cono invertido con un shader de nubes que giran + polvo en la base
+	tornado = Node3D.new()
+	var funnel := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 16.0
+	cm.bottom_radius = 2.0
+	cm.height = 70.0
+	cm.radial_segments = 24
+	cm.rings = 16
+	cm.cap_top = false
+	cm.cap_bottom = false
+	funnel.mesh = cm
+	funnel.position.y = 35.0
+	tornado_mat = ShaderMaterial.new()
+	var tsh := Shader.new()
+	tsh.code = TORNADO_SHADER
+	tornado_mat.shader = tsh
+	funnel.material_override = tornado_mat
+	funnel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tornado.add_child(funnel)
+	tornado_dust = CPUParticles3D.new()
+	tornado_dust.amount = 500
+	tornado_dust.lifetime = 2.0
+	tornado_dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	tornado_dust.emission_ring_axis = Vector3.UP
+	tornado_dust.emission_ring_radius = 7.0
+	tornado_dust.emission_ring_inner_radius = 2.0
+	tornado_dust.emission_ring_height = 1.0
+	tornado_dust.direction = Vector3.UP
+	tornado_dust.spread = 40
+	tornado_dust.initial_velocity_min = 4
+	tornado_dust.initial_velocity_max = 9
+	tornado_dust.orbit_velocity_min = 0.4
+	tornado_dust.orbit_velocity_max = 0.8
+	tornado_dust.gravity = Vector3(0, -2, 0)
+	tornado_dust.scale_amount_min = 3.0
+	tornado_dust.scale_amount_max = 6.0
+	tornado_dust.mesh = mote
+	tornado_dust.color = Color(0.45, 0.4, 0.33, 0.6)
+	tornado.add_child(tornado_dust)
+	tornado.visible = false
+	add_child(tornado)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
 	add_child(sun)
@@ -1484,6 +1684,9 @@ func _update_sky() -> void:
 					env.fog_mode=Environment.FOG_MODE_EXPONENTIAL
 					_apply_valley_light(valley_mode)
 		if not _valley_mine_inside: load("res://landscape/valley_night.gd").tick(self) # noche del valle (reloj del juego)
+		if valley_weather != null: # aspecto del clima (valley_weather.gd)
+			if _valley_mine_inside: valley_weather.hide_all()
+			else: valley_weather.apply(minf(.05, get_process_delta_time()))
 		return
 	var sk: Dictionary = Weather.sky(world)
 	var wx: Dictionary = world.get_meta("wx_out") if world.has_meta("wx_out") else Weather.info(world)
@@ -1503,18 +1706,138 @@ func _update_sky() -> void:
 	_anime_mood(sk)
 	if props != null:
 		props.set_tree_far(env.fog_depth_end + 40.0) # tree tiles past the fog are not drawn (world_props.gd)
-	var dvn = get_node_or_null("DungeonVisual")
-	if dvn != null:
-		dvn.mood(self) # underground: no sun, dark warm fog
-
 	rain.emitting = wx.rain_visible or wx.snow_visible
-	rain.position = world.P.pos + Vector3(0, 18, 0)
+	rain.position = world.P.pos + Vector3(0, 10, 0)
+	# clima realista: el viento inclina la lluvia y arrastra la nieve
+	var wd: Vector2 = wx.get("wind_dir", Vector2.ZERO)
+	var wv := Vector3(wd.x, 0, wd.y) * float(wx.get("wind", 0.0))
+	var bz := float(wx.get("blizzard", 0.0))
 	if wx.snow_visible:
-		rain.gravity = Vector3(0, -2.6, 0)
+		rain.gravity = Vector3(0, -2.6, 0) + wv * (2.0 + bz * 14.0)
 		rain.color = Color(1, 1, 1, float(wx.snow_opacity))
 	else:
-		rain.gravity = Vector3(0, -30, 0)
-		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity))
+		var sl := float(wx.get("sleet", 0.0)) # aguanieve: gotas más lentas y blanquecinas
+		rain.gravity = Vector3(0, lerpf(-30.0, -14.0, sl), 0) + wv * 9.0
+		rain.color = Color(0.7, 0.8, 1, float(wx.rain_opacity)).lerp(Color(0.92, 0.95, 1.0, float(wx.rain_opacity) * 1.4), sl)
+	var sand := float(wx.get("sand", 0.0))
+	var hail := float(wx.get("hail", 0.0))
+	dust.emitting = sand > 0.05 or bz > 0.05 or hail > 0.05
+	if dust.emitting:
+		if hail > sand and hail > bz: # granizo: bolitas blancas que caen rápido
+			dust.position = world.P.pos + Vector3(0, 14, 0)
+			dust.direction = Vector3.DOWN
+			dust.gravity = Vector3(0, -40, 0) + wv * 6.0
+			dust.color = Color(0.95, 0.97, 1.0, hail * 0.9)
+		else:
+			dust.position = world.P.pos + Vector3(0, 4, 0) - wv * 14.0 # sale a barlovento y cruza delante
+			dust.direction = wv.normalized() if wv.length() > 0.01 else Vector3.RIGHT
+			dust.gravity = wv * 22.0 + Vector3(0, -0.4, 0)
+			dust.color = Color(0.5, 0.33, 0.17, sand * 0.8) if sand >= bz else Color(1, 1, 1, bz * 0.7) # arena marrón
+	_update_bolt(wx)
+	_update_tornado(wx)
+	_update_ground(wx)
+	if wx.snow_visible: # copos de verdad (no rayas): nacen a tu altura para que se vean caer alrededor
+		if rain.mesh != flake:
+			rain.mesh = flake
+			rain.emission_box_extents = Vector3(22, 7, 22)
+			rain.lifetime = 3.5 # los copos caen despacio
+			rain.initial_velocity_min = 0.3
+			rain.initial_velocity_max = 1.2
+		rain.position = world.P.pos + Vector3(0, 6, 0)
+	elif rain.mesh != drop_mesh:
+		rain.mesh = drop_mesh
+		rain.emission_box_extents = Vector3(20, 5, 20)
+		rain.lifetime = 0.8
+		rain.initial_velocity_min = 10.0
+		rain.initial_velocity_max = 14.0
+	var dvn = get_node_or_null("DungeonVisual")
+	if dvn != null:
+		dvn.mood(self) # underground: no sun, dark warm fog (va al final: también apaga lluvia y polvo)
+
+## Rayo visible: zigzag desde las nubes hasta el punto donde cae (weather.gd _strike), con ramas cortas.
+func _update_bolt(wx: Dictionary) -> void:
+	var st := float(wx.get("strike_t", 0.0))
+	if st <= 0.0:
+		bolt.visible = false
+		_bolt_at = Vector3.INF
+		return
+	var at: Vector3 = wx.get("strike", Vector3.ZERO)
+	bolt.visible = fmod(st, 0.12) > 0.03 # parpadea como un rayo de verdad
+	if at == _bolt_at:
+		return
+	_bolt_at = at
+	bolt_mesh.clear_surfaces()
+	bolt_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := at + Vector3(randf_range(-20, 20), 120, randf_range(-20, 20))
+	var pts: Array = [top]
+	for i in range(1, 15):
+		var k := i / 14.0
+		pts.append(top.lerp(at, k) + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)) * (1.0 - k * 0.8))
+	pts[pts.size() - 1] = at
+	_bolt_strip(pts, 0.45)
+	for b in 3: # ramas
+		var s: int = randi_range(2, 9)
+		var p0: Vector3 = pts[s]
+		var dirv := Vector3(randf_range(-1, 1), -1.2, randf_range(-1, 1)).normalized()
+		var br: Array = [p0]
+		for j in 4:
+			br.append(br[j] + dirv * randf_range(5, 9) + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2)))
+		_bolt_strip(br, 0.2)
+	bolt_mesh.surface_end()
+
+
+func _bolt_strip(pts: Array, wdt: float) -> void:
+	for i in pts.size() - 1:
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[i + 1]
+		for side in [Vector3(wdt, 0, 0), Vector3(0, 0, wdt)]: # dos cintas cruzadas: se ve desde cualquier lado
+			bolt_mesh.surface_add_vertex(a - side)
+			bolt_mesh.surface_add_vertex(a + side)
+			bolt_mesh.surface_add_vertex(b + side)
+			bolt_mesh.surface_add_vertex(a - side)
+			bolt_mesh.surface_add_vertex(b + side)
+			bolt_mesh.surface_add_vertex(b - side)
+
+
+## Nieve cuajada, suelo mojado y charcos: segunda pasada sobre el material que tenga el terreno (estándar o anime).
+func _update_ground(wx: Dictionary) -> void:
+	if terrain_node == null:
+		return
+	if ground_mat == null:
+		ground_mat = ShaderMaterial.new()
+		var gs := Shader.new()
+		gs.code = GROUND_WX_SHADER
+		ground_mat.shader = gs
+	var m := terrain_node.get_active_material(0)
+	var sn := float(wx.get("snow_ground", 0.0))
+	var wt := float(wx.get("wet_ground", 0.0))
+	if m != null and m != ground_mat:
+		var want: Material = ground_mat if (sn > 0.005 or wt > 0.005) else null
+		if m.next_pass != want:
+			m.next_pass = want
+	ground_mat.set_shader_parameter("snow", sn)
+	ground_mat.set_shader_parameter("wet", wt)
+	ground_mat.set_shader_parameter("rain", clampf(float(wx.get("rain_opacity", 0.0)) * 2.4, 0.0, 1.0))
+	ground_mat.set_shader_parameter("t", world.T)
+	if fx != null and fx.sky != null:
+		fx.sky.set_ice(float(wx.get("ice", 0.0)), sn)
+
+
+func _update_tornado(wx: Dictionary) -> void:
+	var tr: Array = wx.get("tornado", [])
+	if tr.size() < 3 or float(tr[2]) <= 0.01:
+		tornado.visible = false
+		tornado_dust.emitting = false
+		return
+	tornado.visible = true
+	tornado_dust.emitting = true
+	var x := float(tr[0])
+	var z := float(tr[1])
+	tornado.position = Vector3(x, Terrain.ground(x, z) - 1.0, z)
+	tornado.rotation.y += get_process_delta_time() * 2.5
+	tornado_mat.set_shader_parameter("t", world.T)
+	tornado_mat.set_shader_parameter("a", float(tr[2]) * 0.9)
+
 
 var _forest_k := 0.0 # densidad de bosque alrededor de la cámara, suavizada (niebla del bosque)
 const NIGHT_FILL := 1.1 # luz de ambiente extra de noche: se ve el suelo y a quién tienes delante

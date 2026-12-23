@@ -199,7 +199,7 @@ func armor_k() -> float:
 
 ## spdMul=()=>(P.eq.botas?1.15:1)*(1+sk('agi')*.04)
 func spd_mul() -> float:
-	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) * float(get_meta("dng_spd", 1.0)) * float(get_meta("fear_spd", 1.0)) # velocidad, asesino, carga, Altar del Viento (dungeon_sim.gd), miedo / mancha oscura (shadow_riders.gd)
+	return (1.15 if eq.botas != null else 1.0) * (1.0 + skv("agi") * 0.04) * Attr.speed_mul(self) * float(get_meta("dng_spd", 1.0)) * float(get_meta("fear_spd", 1.0)) * float(get_meta("wx_spd", 1.0)) # clima (weather_effects.gd), velocidad, asesino, carga, Altar del Viento (dungeon_sim.gd), miedo / mancha oscura (shadow_riders.gd)
 
 
 ## lvMul=()=>1+(P.lvl-1)*.06

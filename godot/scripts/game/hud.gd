@@ -10,6 +10,7 @@ extends CanvasLayer
 
 const Ref := preload("res://scripts/data/ref_data.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
+const Weather := preload("res://scripts/sim/weather.gd")
 const JS := preload("res://scripts/core/jsmath.gd")
 const Landmarks := preload("res://scripts/world/landmarks.gd")
 const Combat := preload("res://scripts/sim/combat.gd")
@@ -44,6 +45,7 @@ var dng_labels: Array = [] # dungeons, treasure, bounty board (dungeon_sim.gd ma
 var vil_label: Label
 var clock: Label
 var clock_place: Label
+var wx_label: Label # clima realista: "Lluvia · 12 °C" bajo el lugar
 var cross: Panel
 var spell_label: Label
 var spell_small: Label
@@ -422,6 +424,16 @@ func _build_right() -> void:
 	cbox.add_child(clock)
 	clock_place = Kit.label("", 14, TXT)
 	cbox.add_child(clock_place)
+	wx_label = Kit.label("", 13, TXT) # clima (weather.gd hud_text)
+	Kit.outline(wx_label, 4)
+	wx_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	wx_label.anchor_left = 1.0
+	wx_label.anchor_right = 1.0
+	wx_label.offset_left = -260
+	wx_label.offset_right = -20
+	wx_label.offset_top = 84
+	wx_label.offset_bottom = 103
+	add_child(wx_label)
 	# panel de misiones: emblema, título y botón de plegar; la misión actual (dorada, con su progreso) y la
 	# siguiente de la historia, separadas por una línea
 	quest_panel = St.panel(Vector2(QW, 120), 52)
@@ -686,7 +698,7 @@ func set_style(st: String) -> void:
 	if not new_style:
 		for pb in bars:
 			bars[pb].visible = true
-		for n in [compass, hot_box, quest_label, clock, clock_place]:
+		for n in [compass, hot_box, quest_label, clock, clock_place, wx_label]:
 			n.visible = true
 		bars_box.position = Vector2(20, 12 + MM + 16)
 
@@ -695,7 +707,7 @@ func set_style(st: String) -> void:
 ## y le pasa los datos.
 func _apply_new(w, hi: Dictionary, cdp: float) -> void:
 	var Sp = load("res://scripts/sim/spells.gd")
-	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, pname.get_parent(), minimap, weap_panel,
+	for n in [bars_bg, compass, hot_box, quest_label, clock, clock_place, wx_label, pname.get_parent(), minimap, weap_panel,
 			hot_frame, info_panel, compass_deco, place_panel, quest_panel, bars_box, spell_box, msg_label, ko_label,
 			sneak_label, boss_box, alarm_box, cross]:
 		n.visible = false # el skin dibuja barras, misiones, minimapa y armas: nada del HUD de fantasía oscura encima
@@ -916,6 +928,7 @@ func refresh(w, prompt: String, dt: float = -1.0) -> void:
 	clock.text = clock_text(w)
 	clock_place.text = pn
 	_info(w, pn)
+	if wx_label != null: wx_label.text = Weather.hud_text(w.get_meta("wx_out") if w.has_meta("wx_out") else {})
 	hurt.modulate.a = hurt_alpha(P, Time.get_ticks_msec())
 	var ko: bool = String(P.cap) == "ko" or String(P.cap) == "drag"
 	ko_dim.color.a = JS.lerp_js(ko_dim.color.a, 0.72 if ko else 0.0, minf(1.0, dt * 3.0))

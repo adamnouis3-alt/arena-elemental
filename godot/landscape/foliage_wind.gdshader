@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+#include "res://landscape/weather_surface.gdshaderinc"
 
 uniform float wind_clock;
 uniform vec2 wind_direction = vec2(1.0, 0.0);
@@ -93,4 +94,10 @@ void fragment() {
 	BACKLIGHT = ALBEDO * transmission;
 	ROUGHNESS = mix(mix(.93,mix(.97,.79,tip),grass_detail),mix(.96,mix(.97,.88,tip),grass_detail),natural_finish);
 	SPECULAR = mix(mix(.5,.27,grass_detail),mix(.30,.23,grass_detail),natural_finish);
+	WX_COVER(.75, 0.)
+	if (wx_snow > .01) { // la nieve se posa en la mata entera, sobre todo en las puntas
+		float sn = smoothstep(.12, .62, wx_snow * (.72 + .55 * tip) - .28 * clump_tone);
+		ALBEDO = mix(ALBEDO, vec3(.66, .70, .76), sn * .9);
+		BACKLIGHT *= 1. - sn * .5;
+	}
 }

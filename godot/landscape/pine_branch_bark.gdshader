@@ -1,9 +1,10 @@
 shader_type spatial;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D bark_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D bark_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wp;
 varying vec3 wn;
-void vertex(){ wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz; wn=MODEL_NORMAL_MATRIX*NORMAL; }
+void vertex(){ if(wx_wind.z>.05) VERTEX+=inverse(mat3(MODEL_MATRIX))*wx_sway(MODEL_MATRIX[3].xyz,VERTEX.y); wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz; wn=MODEL_NORMAL_MATRIX*NORMAL; }
 void fragment(){
  vec3 weights=pow(abs(normalize(wn)),vec3(3.));
  weights/=max(dot(weights,vec3(1)),.001);
@@ -13,4 +14,5 @@ void fragment(){
  ALBEDO=a*vec3(.77,.74,.66);
  ROUGHNESS=.67+.26*r;
  SPECULAR=.27;
+	WX_COVER(.55, .8)
 }

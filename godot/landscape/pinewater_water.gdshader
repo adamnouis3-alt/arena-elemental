@@ -126,4 +126,5 @@ void fragment() {
 	METALLIC = 0.0;
 	SPECULAR = .51;
 	ROUGHNESS = surface_roughness;
+	WX_ICE(wp, vertical_depth)
 }

@@ -48,7 +48,7 @@ func run() -> void:
 		ok=ok and exact
 	check(found.tree.has("veterano") and original.fall_leaves==found.points and ok,
 		"anclas derivadas de la encina tallada, a <1cm de sus vértices")
-	check(fall.multimesh.instance_count==Fall.LIMIT and fall.render.cast_shadow==0 and fall.get_child_count()==1,
+	check(fall.multimesh.instance_count==Fall.GALE_LIMIT and fall.render.cast_shadow==0 and fall.get_child_count()==1,
 		"un solo lote multimesh sin sombras individuales")
 	var leaf := fall.attach(found,0)
 	var tree_pose: Transform3D = found.pose
@@ -88,6 +88,10 @@ func run() -> void:
 		"desvanecimiento por tiempo incluso si sigue dentro de cámara")
 	for i in range(95): fall.attach(found,i%found.points.size())
 	check(fall.leaves.size()==Fall.LIMIT,"límite estricto de 32 hojas")
+	fall.gale=1.
+	for i in range(40): fall.attach(found,i%found.points.size())
+	check(fall.limit()==Fall.GALE_LIMIT and fall.leaves.size()>=Fall.LIMIT,"con temporal caben más hojas")
+	fall.gale=0.
 	fall.advance(Fall.STEP,Vector3(1200.,500.,1200.),Vector2.RIGHT)
 	check(fall.leaves.is_empty() and fall.candidates.is_empty(),"desactivación lejos de encinas")
 	var eye := Vector3(tree_pose.origin.x+7.5,tree_pose.origin.y+4.,tree_pose.origin.z+7.5)

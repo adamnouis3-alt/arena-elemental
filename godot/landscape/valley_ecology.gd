@@ -76,6 +76,7 @@ func install(pines: Pine, valley: Node3D, flora: Flora) -> void:
 	oak_mat.vertex_color_is_srgb = true
 	oak_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	oak_mat.roughness = .89
+	oak_mat.set_meta("wx_sway", true) # se mece con el temporal (weather_materials.gd)
 	var oak_models := [Assets.oak(771,1.22,.96),Assets.oak(880,.78,1.11),Assets.oak(909,1.03,.79)]
 	var pine_points: Array = JSON.parse_string(FileAccess.get_file_as_string("res://landscape/assets/pine-crown-anchored.json"))
 	var far := pines.crown(pine_points,true,2)

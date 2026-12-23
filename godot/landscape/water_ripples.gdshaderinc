@@ -1,3 +1,4 @@
+#include "res://landscape/weather_surface.gdshaderinc"
 // Huellas en coordenadas del mundo, recortadas por la propia malla de agua.
 uniform int water_ripple_count = 0;
 uniform vec4 water_ripples[8]; // x, z, edad, intensidad (negativa en la estela)
@@ -22,5 +23,6 @@ vec3 water_ripple(vec2 pt, float depth){
 		slope += delta/max(.12,dist)*sin(phase*16.)*.17*strength;
 		foam += strength*(1.-smoothstep(.015,.13,abs(phase)))*mix(.73,.45,is_wake);
 	}
+	slope += wx_rings(pt,8.)*.34*(1.-smoothstep(.035,.15,length(fwidth(pt)))); // la lluvia pica el agua
 	return vec3(slope,clamp(foam,0.,.68))*smoothstep(.015,.30,depth);
 }

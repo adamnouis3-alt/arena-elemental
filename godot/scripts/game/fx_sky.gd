@@ -28,10 +28,29 @@ uniform float anime = 0.0;
 uniform float ct = 0.0; // deriva de las nubes (s)
 uniform float cover = 0.5; // cobertura de nubes (0 despejado .. 1 cubierto)
 uniform vec3 cloud_col = vec3(1.0);
+uniform float overcast = 0.0; // clima realista: cielo gris cubierto (0..1)
+uniform float dust = 0.0; // tormenta de arena: cielo ocre
 float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 weather_sky(vec3 c, float h) {
+	vec3 g = vec3(0.50, 0.53, 0.57) * (0.08 + 0.92 * day) * (0.85 + 0.15 * smoothstep(-0.1, 0.6, h));
+	c = mix(c, g, overcast * 0.85);
+	return mix(c, vec3(0.5, 0.34, 0.19) * (0.1 + 0.9 * day), dust * 0.92); // polvo marrón
+}
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.07 + vec2(3.1, 7.7); a *= 0.5; } return s; }
+uniform float aurora = 0.0; // aurora boreal (noches despejadas de la tundra)
+// cortinas verdes que ondulan, con el borde de arriba violeta
+vec3 aurora_col(vec3 d) {
+	if (aurora <= 0.0 || d.y <= 0.02) return vec3(0.0);
+	vec2 p = d.xz / (d.y + 0.25);
+	float wav = p.x * 1.6 + vn(vec2(p.y * 0.8, ct * 0.04)) * 5.0 + ct * 0.05;
+	float band = 1.0 - abs(sin(wav + p.y * 0.9));
+	float cur = smoothstep(0.55, 1.0, band) * smoothstep(0.04, 0.22, d.y) * (1.0 - smoothstep(0.45, 0.85, d.y));
+	float rays = 0.55 + 0.45 * vn(vec2(p.x * 9.0 + ct * 0.4, 0.5));
+	vec3 col = mix(vec3(0.15, 1.0, 0.55), vec3(0.65, 0.3, 1.0), smoothstep(0.25, 0.6, d.y));
+	return col * cur * rays * aurora * 0.9;
+}
 // cielo anime: degradado limpio, sol de disco nítido, cúmulos con 2 tonos y borde de luz
 vec3 anime_sky(vec3 d, bool cube) {
 	float h = d.y;
@@ -45,9 +64,12 @@ vec3 anime_sky(vec3 d, bool cube) {
 	c = mix(c, vec3(0.95, 0.52, 0.28), sh * low * (0.35 + 0.55 * pow(s, 3.0)) * 0.8);
 	c = mix(c, vec3(0.74, 0.46, 0.58), sh * smoothstep(0.05, 0.5, h) * (1.0 - t * 0.5) * 0.30);
 	float up = smoothstep(-0.08, 0.02, sun_dir.y);
-	c += vec3(1.0, 0.88, 0.68) * (smoothstep(0.9990, 0.9994, s) * 5.0 + pow(s, 48.0) * 0.35) * up;
+	float clr = 1.0 - max(overcast, dust) * 0.95; // con el cielo cubierto no se ven el sol ni la luna
+	c += vec3(1.0, 0.88, 0.68) * (smoothstep(0.9990, 0.9994, s) * 5.0 + pow(s, 48.0) * 0.35) * up * clr;
 	float m = max(dot(d, -sun_dir), 0.0);
-	c += vec3(0.82, 0.87, 0.97) * (smoothstep(0.9992, 0.9995, m) * 3.0 + pow(m, 90.0) * 0.06) * (1.0 - day);
+	c += vec3(0.82, 0.87, 0.97) * (smoothstep(0.9992, 0.9995, m) * 3.0 + pow(m, 90.0) * 0.06) * (1.0 - day) * clr;
+	c = weather_sky(c, h);
+	c += aurora_col(d);
 	if (!cube && h > 0.0) {
 		vec2 p = d.xz / (h + 0.12) * 1.1 + vec2(ct * 0.012, ct * 0.004);
 		float n = fbm(p);
@@ -76,10 +98,13 @@ void sky() {
 	vec3 c = mix(mix(vec3(0.10, 0.13, 0.20), vec3(0.70, 0.80, 0.88), day), mix(vec3(0.025, 0.035, 0.075), vec3(0.20, 0.40, 0.68), day), t);
 	float s = max(dot(d, sun_dir), 0.0);
 	float sh = 1.0 - smoothstep(0.0, 0.45, abs(sun_dir.y));
-	c += vec3(1.0, 0.48, 0.24) * pow(s, 5.0) * sh * 0.85 * (1.0 - t * 0.6);
-	c += vec3(1.0, 0.82, 0.58) * (pow(s, 1200.0) * 30.0 + pow(s, 60.0) * 0.35) * smoothstep(-0.08, 0.02, sun_dir.y);
+	float clr = 1.0 - max(overcast, dust) * 0.95;
+	c += vec3(1.0, 0.48, 0.24) * pow(s, 5.0) * sh * 0.85 * (1.0 - t * 0.6) * clr;
+	c += vec3(1.0, 0.82, 0.58) * (pow(s, 1200.0) * 30.0 + pow(s, 60.0) * 0.35) * smoothstep(-0.08, 0.02, sun_dir.y) * clr;
 	float m = max(dot(d, -sun_dir), 0.0);
-	c += vec3(0.82, 0.87, 0.98) * (pow(m, 2500.0) * 12.0 + pow(m, 80.0) * 0.08) * (1.0 - day);
+	c += vec3(0.82, 0.87, 0.98) * (pow(m, 2500.0) * 12.0 + pow(m, 80.0) * 0.08) * (1.0 - day) * clr;
+	c = weather_sky(c, h);
+	c += aurora_col(d);
 	c = mix(c, c * 0.55, smoothstep(0.0, -0.25, h));
 	COLOR = c;
 	}
@@ -91,6 +116,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled;
 uniform vec4 water_col : source_color = vec4(0.102, 0.416, 0.549, 0.84);
 uniform float t = 0.0;
+uniform float ice = 0.0; // 0 agua .. 1 helado
+uniform float snow_on_ice = 0.0;
 float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -108,6 +135,16 @@ void fragment() {
 	ALPHA = water_col.a;
 	ROUGHNESS = 0.06;
 	METALLIC = 0.35;
+	if (ice > 0.0) { // río o lago helado: hielo azulado con grietas y nieve encima
+		float cr = smoothstep(0.035, 0.0, abs(vn(wp.xz * 0.6) - 0.5)) * 0.5 + smoothstep(0.025, 0.0, abs(vn(wp.xz * 1.9 + 3.0) - 0.5)) * 0.35;
+		vec3 ic = mix(vec3(0.6, 0.76, 0.87), vec3(0.84, 0.91, 0.97), vn(wp.xz * 0.25)) - cr * 0.2;
+		ic = mix(ic, vec3(0.94, 0.96, 1.0), snow_on_ice * smoothstep(0.3, 0.7, vn(wp.xz * 0.4) + snow_on_ice * 0.4));
+		ALBEDO = mix(ALBEDO, ic, ice);
+		ALPHA = mix(ALPHA, 0.98, ice);
+		ROUGHNESS = mix(ROUGHNESS, 0.12, ice);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, ice));
+
+	}
 }
 """
 
@@ -121,6 +158,8 @@ uniform vec4 shallow_col : source_color = vec4(0.50, 0.88, 0.78, 0.6);
 uniform float t = 0.0;
 uniform float lum = 1.0; // luz del día 0-1: de noche el agua se apaga
 uniform vec3 sky_col = vec3(0.58, 0.72, 0.86); // color del horizonte (reflejo en el ángulo rasante)
+uniform float ice = 0.0; // 0 agua .. 1 helado
+uniform float snow_on_ice = 0.0;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -159,6 +198,16 @@ void fragment() {
 	ALPHA = mix(wc.a, 0.95, foam);
 	EMISSION = vec3(0.16, 0.18, 0.17) * max(foam, crest) * lum;
 	ROUGHNESS = 0.3;
+	if (ice > 0.0) { // río o lago helado: hielo azulado con grietas y nieve encima
+		float cr = smoothstep(0.035, 0.0, abs(vn(wp.xz * 0.6) - 0.5)) * 0.5 + smoothstep(0.025, 0.0, abs(vn(wp.xz * 1.9 + 3.0) - 0.5)) * 0.35;
+		vec3 ic = mix(vec3(0.6, 0.76, 0.87), vec3(0.84, 0.91, 0.97), vn(wp.xz * 0.25)) - cr * 0.2;
+		ic = mix(ic, vec3(0.94, 0.96, 1.0), snow_on_ice * smoothstep(0.3, 0.7, vn(wp.xz * 0.4) + snow_on_ice * 0.4));
+		ALBEDO = mix(ALBEDO, ic, ice);
+		ALPHA = mix(ALPHA, 0.98, ice);
+		ROUGHNESS = mix(ROUGHNESS, 0.12, ice);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, ice));
+		EMISSION *= 1.0 - ice;
+	}
 }
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
@@ -187,6 +236,11 @@ const GRADE_SAT := 1.06
 const GRADE_SAT_WET := 0.35
 const GRADE_CONTRAST := 1.1
 const GRADE_TINT := Color(1.03, 1.0, 0.96)
+
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	var t := clampf((x - a) / (b - a), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
 
 
 ## renderer.toneMapping=ACESFilmicToneMapping; toneMappingExposure=1; bloom pass; grade pass.
@@ -325,12 +379,23 @@ func update(w, dt: float, cam_pos: Vector3) -> void:
 	if sky_mat != null:
 		sky_mat.set_shader_parameter("sun_dir", sk.sun_dir)
 		sky_mat.set_shader_parameter("day", day)
+	# clima realista (weather.gd info): nubosidad, cielo cubierto y polvo
+	var wo: Dictionary = w.get_meta("wx_out") if w.has_meta("wx_out") else {}
+	var cover := float(wo.get("cover", 0.25))
+	var dusty := float(wo.get("sand", 0.0))
+	var oc := maxf(_smooth(0.5, 0.95, cover), float(wo.get("blizzard", 0.0)))
+	if sky_mat != null:
+		sky_mat.set_shader_parameter("overcast", oc)
+		sky_mat.set_shader_parameter("dust", dusty)
+		sky_mat.set_shader_parameter("aurora", float(wo.get("aurora", 0.0)))
+		sky_mat.set_shader_parameter("ct", _wt)
 	stars.position = cam_pos
-	star_mat.albedo_color = Color(1, 1, 1, float(sk.stars_opacity))
-	stars.visible = float(sk.stars_opacity) > 0.001
+	var so := float(sk.stars_opacity) * (1.0 - 0.95 * maxf(oc, dusty))
+	star_mat.albedo_color = Color(1, 1, 1, so)
+	stars.visible = so > 0.001
 	clouds.position = Vector3(cam_pos.x * 0.9, 0, cam_pos.z * 0.9)
 	var cc: Color = sk.cloud_color
-	var co: float = sk.cloud_opacity
+	var co: float = float(sk.cloud_opacity) * (0.5 + 1.2 * cover)
 	var i := 0
 	for c in clouds.get_children():
 		c.position.x += dt * (1 + i % 3)
@@ -348,8 +413,8 @@ func update(w, dt: float, cam_pos: Vector3) -> void:
 		set_wet(wet)
 	if _anime and sky_mat != null: # cúmulos del cielo anime: color del ciclo, más cubierto con lluvia
 		sky_mat.set_shader_parameter("ct", _wt)
-		sky_mat.set_shader_parameter("cover", 0.42 + wet * 0.5)
-		sky_mat.set_shader_parameter("cloud_col", Vector3(cc.r, cc.g, cc.b).lerp(Vector3(0.62, 0.64, 0.7), wet * 0.6))
+		sky_mat.set_shader_parameter("cover", clampf(0.15 + cover * 0.8 + wet * 0.2, 0.0, 1.0))
+		sky_mat.set_shader_parameter("cloud_col", Vector3(cc.r, cc.g, cc.b).lerp(Vector3(0.62, 0.64, 0.7), maxf(wet * 0.6, oc * 0.5)))
 	_wt += dt
 	water_mat.set_shader_parameter("t", _wt)
 	if _anime:
@@ -357,3 +422,10 @@ func update(w, dt: float, cam_pos: Vector3) -> void:
 		water_mat.set_shader_parameter("sky_col", Vector3(lerpf(0.13, 0.58, day), lerpf(0.16, 0.72, day), lerpf(0.30, 0.86, day)))
 	if water_node != null:
 		water_node.position = Vector3(cam_pos.x, 0, cam_pos.z)
+
+
+## Clima: ríos y lagos helados (weather.gd ice) y nieve encima del hielo.
+func set_ice(ice: float, snow: float) -> void:
+	if water_mat != null:
+		water_mat.set_shader_parameter("ice", ice)
+		water_mat.set_shader_parameter("snow_on_ice", snow)

@@ -975,6 +975,16 @@ func apply_world_vis(wv) -> void:
 		var st: Dictionary = load("res://scripts/sim/weather.gd").state(w)
 		st.on = Protocol.truthy(wx[0])
 		st.t = maxf(0.1, Protocol.num(wx[1], 1.0))
+		if wx.size() >= 4: # clima realista: severidad del frente y niebla forzada (validadas)
+			st.sev = clampf(Protocol.num(wx[2], 0.5), 0.0, 1.0)
+			st.fog_hold = clampf(Protocol.num(wx[3], 0.0), 0.0, 120.0)
+		if wx.size() >= 5: # el anfitrión ha cambiado de clima (consola o cada hora): aquí, el mismo
+			var W = load("res://scripts/sim/weather.gd")
+			var ki := int(clampf(Protocol.num(wx[4], -1.0), -1.0, W.HOURLY.size() - 1.0))
+			if ki >= 0 and ki != int(st.ki):
+				var day: float = w.day_t
+				W.force(w, W.HOURLY[ki])
+				w.day_t = day # la hora la manda el anfitrión
 	var cc = wv.get("cc")
 	if cc is Array:
 		var old := {}

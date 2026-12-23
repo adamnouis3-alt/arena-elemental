@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley;
+#include "res://landscape/weather_surface.gdshaderinc"
 uniform sampler2D caliza : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D granalla : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 instance uniform float relief_height = 0.0;
@@ -72,4 +73,5 @@ void fragment() {
 	float area=dot(dx,sx);
 	vec3 g=(sx*dFdx(h)+sy*dFdy(h))*sign(area)/max(abs(area),.000001);
 	NORMAL=normalize(NORMAL-g*min(1.0,.62/max(length(g),.001)));
+	WX_COVER(.62, 1.)
 }

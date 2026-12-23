@@ -488,7 +488,8 @@ static func world_vis(w) -> Dictionary:
 	var fp: Array = []
 	for p in w.fire_patches:
 		fp.append([fx(float(p.x)), fx(float(p.y)), fx(float(p.z)), fx(float(p.r)), fx(float(p.t), 2)])
-	return {"wx": [1 if wx.on else 0, fx(float(wx.t), 1)], "cc": cc, "fp": fp}
+	# [on, t, sev, fog_hold, clima puesto (weather.gd HOURLY)]: la severidad del frente decide llovizna/lluvia/tormenta/arena en cada pantalla
+	return {"wx": [1 if wx.on else 0, fx(float(wx.t), 1), fx(float(wx.get("sev", 0.5)), 3), fx(float(wx.get("fog_hold", 0.0)), 1), int(wx.get("ki", -1))], "cc": cc, "fp": fp}
 
 
 ## send({t:'build',p}) — p = pieceData

@@ -155,27 +155,27 @@ static func valley_color(x: float, z: float) -> Color:
 	return c
 
 
-func _fill(px: float, pz: float, budget: int) -> void:
+func _fill(px: float, pz: float, ms: float) -> void: # ms: tiempo máximo de este fotograma
 	if _left <= 0:
 		return # mapa completo: nada que barrer (antes se recorrían ~200 000 casillas por fotograma)
+	var end := Time.get_ticks_usec() + int(ms * 1000.0)
 	var i0 := int((px + (Terrain.map_side()*.5)) / cell)
 	var j0 := int((pz + (Terrain.map_side()*.5)) / cell)
 	var near_done := _near_ij == Vector2i(i0, j0)
 	for r in (0 if near_done else int(ceil(MM_VIEW * 0.75 / cell)) + 2): # primero lo cercano al jugador, en anillos (todo lo que cabe en el minimapa)
 		for j in range(maxi(0, j0 - r), mini(N, j0 + r + 1)):
-			for i in range(maxi(0, i0 - r), mini(N, i0 + r + 1)):
-				if maxi(absi(i - i0), absi(j - j0)) != r or known[j * N + i] == 1:
+			for i in range(i0 - r, i0 + r + 1, 1 if absi(j - j0) == r or r == 0 else 2 * r): # solo el borde del anillo: recorrer el cuadrado entero daba un tirón cada 2,5 m al andar
+				if i < 0 or i >= N or known[j * N + i] == 1:
 					continue
 				known[j * N + i] = 1
 				_left -= 1
 				img.set_pixel(i, j, cell_color(i * cell - (Terrain.map_side()*.5) + cell * 0.5, j * cell - (Terrain.map_side()*.5) + cell * 0.5))
 				_dirty = true
-				budget -= 1
-				if budget <= 0:
+				if Time.get_ticks_usec() > end:
 					return
 	_near_ij = Vector2i(i0, j0) # el entorno está completo hasta que el jugador cambie de casilla
 	var n := 0
-	while budget > 0 and n < N * N: # luego el resto del mundo, por filas
+	while n < N * N and Time.get_ticks_usec() < end: # luego el resto del mundo, por filas
 		_ptr = (_ptr + 1) % (N * N)
 		n += 1
 		if known[_ptr] == 0:
@@ -185,7 +185,6 @@ func _fill(px: float, pz: float, budget: int) -> void:
 			var j := _ptr / N
 			img.set_pixel(i, j, cell_color(i * cell - (Terrain.map_side()*.5) + cell * 0.5, j * cell - (Terrain.map_side()*.5) + cell * 0.5))
 			_dirty = true
-			budget -= 1
 
 
 ## Actualiza datos de cada fotograma (lo llama hud.gd refresh).
@@ -198,7 +197,7 @@ func update(w_, cdp_: float, charge_: float, hot_alpha_: float, big_: bool) -> v
 	k = clampf(size.y / 1080.0, 0.6, 2.2)
 	vs = size / k
 	if w.P != null:
-		_fill(w.P.pos.x, w.P.pos.z, 12000 if big else 1500) # en el valle, ~2 µs por casilla (relieve): el mapa grande se llena en ~1 s
+		_fill(w.P.pos.x, w.P.pos.z, 14.0 if big else 2.0) # en el valle, ~17 µs por casilla (relieve): con un número fijo de casillas se iban 26 ms por fotograma
 	if _dirty:
 		_dirty = false
 		tex.update(img)
@@ -526,6 +525,8 @@ func _place() -> void:
 	var cx := vs.x * 0.5
 	T.title(self, pn, Vector2(cx, 68), 16, T.GOLD, 1)
 	T.text(self, HudC.clock_text(w), Vector2(cx, 88), 13, Color(T.VIO_L, 0.85), 1)
+	var wt: String = load("res://scripts/sim/weather.gd").hud_text(w.get_meta("wx_out") if w.has_meta("wx_out") else {}) # clima: "Lluvia · 12 °C"
+	if wt != "": T.text(self, wt, Vector2(cx, 105), 13, Color(T.TXT, 0.8), 1)
 
 
 # ---------------- tarjeta de misión ----------------
